@@ -149,7 +149,7 @@ export function NewTaskFrame({
   );
 }
 
-/** What a task becomes is said on a first visit alone, for a task on a repository. */
+/** What becomes of a task is said on a first visit alone. */
 export function NewTaskHeading({
   avatar,
   temporary,
@@ -174,12 +174,12 @@ export function NewTaskHeading({
       >
         {t('composer.heading')}
       </h1>
-      {firstVisit && !temporary ? (
+      {firstVisit ? (
         <p
           data-yields-to-nimbo=""
           className="mt-2.5 max-w-md text-balance text-[15px] leading-[22px] text-secondary"
         >
-          {t('composer.subheadingFirstVisit')}
+          {t(temporary ? 'composer.subheadingFirstVisitScratch' : 'composer.subheadingFirstVisit')}
         </p>
       ) : null}
     </div>

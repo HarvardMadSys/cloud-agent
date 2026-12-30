@@ -31,7 +31,7 @@ from cloud_agent.domain.model_connections import SUPPORTED, current_check
 if TYPE_CHECKING:
     from cloud_agent.application.model_connection_check import FoundModel, ReportProgress
     from cloud_agent.application.model_connection_efforts import EffortRead
-    from cloud_agent.ports import ModelConnectionRepository
+    from cloud_agent.storage.assembly import Storage
 
 
 #: Past it the save fails and writes nothing. A proxy in front must allow more.
@@ -121,7 +121,7 @@ def edited_checks(
 
 
 async def verify_for_save(
-    store: ModelConnectionRepository,
+    store: Storage,
     *,
     user_id: str,
     base_url: str,
@@ -137,7 +137,7 @@ async def verify_for_save(
     Raises:
         CheckLimitReached, VerificationTimedOut, VerificationRefused: Nothing to write.
     """
-    reserved = await store.reserve_model_connection_checks(
+    reserved = await store.model_connections.reserve_model_connection_checks(
         user_id=user_id, count=len(models), limit=CHECKS_PER_HOUR, seconds=3600
     )
     if not reserved:
@@ -288,7 +288,7 @@ def repeated_checks(
 
 
 async def recheck_model(
-    store: ModelConnectionRepository,
+    store: Storage,
     *,
     user_id: str,
     row: dict[str, Any],
@@ -299,7 +299,7 @@ async def recheck_model(
 
     Raises like :func:`verify_for_save`, when the merged facts leave it no agent.
     """
-    reserved = await store.reserve_model_connection_checks(
+    reserved = await store.model_connections.reserve_model_connection_checks(
         user_id=user_id, count=1, limit=CHECKS_PER_HOUR, seconds=3600
     )
     if not reserved:

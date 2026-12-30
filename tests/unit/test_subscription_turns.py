@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 from fastapi import HTTPException
+from tests.support.storage import partial_storage
 
 from cloud_agent import settings
 from cloud_agent.api.workspace import _member_sign_in
@@ -206,7 +207,7 @@ async def test_a_turn_resolves_to_its_agent_protocol_without_reading_a_row(
 ) -> None:
     offer({enabled_key(runtime): True})
     row, plan = await resolve_turn_connection(
-        _NoConnections(),
+        partial_storage(model_connections=_NoConnections()),
         user_id="owner",
         connection_id=f"sub_{runtime}",
         runtime=runtime,
@@ -219,7 +220,7 @@ async def test_a_turn_resolves_to_its_agent_protocol_without_reading_a_row(
 
 async def test_the_claim_names_the_vendor_and_holds_no_secret(offer) -> None:
     offer({enabled_key("codex"): True})
-    access = await access_for_job(_NoConnections(), _job())
+    access = await access_for_job(partial_storage(model_connections=_NoConnections()), _job())
     assert access is not None and access.subscription
     assert (access.api_key, access.relayed, access.local_token) == ("", False, "")
     assert access.base_url == "https://chatgpt.com"

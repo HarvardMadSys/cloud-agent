@@ -18,7 +18,7 @@ from __future__ import annotations
 import asyncio
 import re
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, Protocol
 
 from cloud_agent.domain.errors import Refused, Unavailable
 from cloud_agent.domain.source_control import REPO_PATTERN
@@ -32,14 +32,17 @@ from cloud_agent.source_control.github_app import (
     UserAuthorizationRevoked,
 )
 from cloud_agent.source_control.github_refusals import Withheld, withheld_message
-from cloud_agent.source_control.github_user_token import forget_revoked_token, user_access_token
+from cloud_agent.source_control.github_user_token import (
+    UserTokenStore,
+    forget_revoked_token,
+    user_access_token,
+)
 from cloud_agent.source_control.repository_listings import Listing
 from cloud_agent.source_control.source_control import SourceControlError
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Sequence
 
-    from cloud_agent.ports import SourceControlRepository
     from cloud_agent.source_control.github_app import GitHubAppCredentials
     from cloud_agent.source_control.github_user_token import LiveUserToken
 
@@ -58,6 +61,12 @@ _WAIT_WITH_LAST_S = 1.0
 #: How long the user's installations are waited for. They only tell of a single sign-on, and the
 #: repositories are held back meanwhile, so this is shorter than any page waits for its first list.
 _REACHED_WAIT_S = 3.0
+
+
+class _EntitlementStore(UserTokenStore, Protocol):
+    """What the check asks of ``Storage.source_control``."""
+
+    async def list_repo_grants(self, *, user_id: str) -> list[dict[str, Any]]: ...
 
 
 class RepoNotAllowed(Refused):
@@ -135,7 +144,7 @@ def repo_is_allowed(repo: str, env: dict[str, str] | None = None) -> bool:
 
 
 async def _connected_repos(
-    user_id: str, *, store: SourceControlRepository, app_credentials: GitHubAppCredentials
+    user_id: str, *, store: _EntitlementStore, app_credentials: GitHubAppCredentials
 ) -> Listing:
     """List the user's verified repositories, asking GitHub where no recent answer is kept.
 
@@ -281,7 +290,7 @@ async def _connected_repo(
     repo: str,
     user_id: str,
     *,
-    store: SourceControlRepository,
+    store: _EntitlementStore,
     app_credentials: GitHubAppCredentials,
 ) -> tuple[bool, bool, bool]:
     """Verify one target in constant upstream work.
@@ -312,7 +321,7 @@ async def _ask_for_repo(
     user_id: str,
     installation_ids: tuple[int, ...],
     *,
-    store: SourceControlRepository,
+    store: _EntitlementStore,
     app_credentials: GitHubAppCredentials,
 ) -> tuple[bool, bool, bool]:
     """Answer :func:`_connected_repo` from GitHub, for a user with these installations."""
@@ -385,7 +394,7 @@ async def _moved_repo(
     *,
     token: LiveUserToken,
     installation_ids: tuple[int, ...],
-    store: SourceControlRepository,
+    store: _EntitlementStore,
     app_credentials: GitHubAppCredentials,
 ) -> tuple[bool, bool, bool]:
     """Answer as :func:`_connected_repo` for a name GitHub redirects: never authorized.
@@ -434,7 +443,7 @@ class ListedRepositories:
 async def list_repositories(
     user_id: str,
     *,
-    store: SourceControlRepository | None = None,
+    store: _EntitlementStore | None = None,
     app_credentials: GitHubAppCredentials | None = None,
     env: dict[str, str] | None = None,
     wait_s: float | None = None,
@@ -494,7 +503,7 @@ async def list_repositories(
 async def repos_for_user(
     user_id: str,
     *,
-    store: SourceControlRepository | None = None,
+    store: _EntitlementStore | None = None,
     app_credentials: GitHubAppCredentials | None = None,
     env: dict[str, str] | None = None,
 ) -> list[str]:
@@ -507,7 +516,7 @@ async def require_entitled_repo(
     repo: str,
     user_id: str,
     *,
-    store: SourceControlRepository | None = None,
+    store: _EntitlementStore | None = None,
     app_credentials: GitHubAppCredentials | None = None,
     env: dict[str, str] | None = None,
 ) -> None:

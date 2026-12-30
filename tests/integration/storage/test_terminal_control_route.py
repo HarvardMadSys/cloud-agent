@@ -30,7 +30,7 @@ from tests.support.sandbox_restores import (
 )
 
 if TYPE_CHECKING:
-    from cloud_agent.ports.sandbox import TerminalControlRoute
+    from cloud_agent.domain.sandbox_group import TerminalControlRoute
     from cloud_agent.storage.assembly import Storage
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]

@@ -64,8 +64,8 @@ if TYPE_CHECKING:
     from cloud_agent.application.model_account_link import Models
     from cloud_agent.domain.accounts import AccountRecord
     from cloud_agent.domain.sign_in_provider import IdentityProvider
-    from cloud_agent.ports import SourceControlRepository
     from cloud_agent.ports.accounts import SessionOwner
+    from cloud_agent.storage.assembly import Storage
 
 router = APIRouter(prefix="/v1/auth/provider", tags=["auth"], route_class=LocalAuthRoute)
 
@@ -103,8 +103,8 @@ def _set_flow_cookie(response: Response, value: str) -> None:
     )
 
 
-def _states(request: Request) -> SourceControlRepository:
-    return require_store(app_storage(request)).source_control
+def _storage(request: Request) -> Storage:
+    return require_store(app_storage(request))
 
 
 @router.post("/start", response_model=ProviderRedirectResponse, dependencies=_LOCAL_WRITE)
@@ -122,7 +122,7 @@ async def start_provider_sign_in(
     )
     value = _flow_cookie(request) or secrets.token_urlsafe(32)
     url = await provider_flow.begin(
-        _states(request),
+        _storage(request),
         provider,
         callback=callback,
         flow="sign_in",
@@ -147,8 +147,8 @@ async def start_provider_link(
     if owner.account.provider_key is not None and await _models(request, owner) != "needed":
         raise provider_flow.already_linked(provider)
     await _confirm_link(body, request, background, owner)
-    states = _states(request)
-    if await provider_flow.links_started(states, owner.account.id) >= provider_flow.LINKS_PER_HOUR:
+    store = _storage(request)
+    if await provider_flow.links_started(store, owner.account.id) >= provider_flow.LINKS_PER_HOUR:
         raise typed_error(
             429,
             "provider_link_rate_limited",
@@ -156,7 +156,7 @@ async def start_provider_link(
             **{"Retry-After": "3600"},
         )
     url = await provider_flow.begin(
-        states,
+        store,
         provider,
         callback=callback,
         flow="link",
@@ -168,7 +168,7 @@ async def start_provider_link(
 
 async def _models(request: Request, owner: SessionOwner) -> Models:
     return await models_of(
-        require_store(app_storage(request)),
+        _storage(request),
         user_id=owner.account.id,
         held=owner.account.provider_key,
     )
@@ -235,7 +235,7 @@ async def finish_provider_sign_in(
     )
     owner = await local_session_owner(request, request.headers.get("authorization"))
     flow, verifier = await provider_flow.consume(
-        _states(request),
+        _storage(request),
         state=body.state,
         browser_value=_flow_cookie(request),
         account_id=owner.account.id if owner is not None else None,

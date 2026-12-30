@@ -777,15 +777,14 @@ msgstr ""
 #: ../developer/code-structure.md:101
 msgid ""
 "A port stays in `ports/` only if it has several implementations, as "
-"`ChangeWakes` and the adapters in `ports/external/` do. The other storage "
-"ports each repeat one repository and are to be removed: "
-"`tests/unit/test_storage_ports.py` lists them and refuses a new one. A port "
+"`ChangeWakes` and the adapters in `ports/external/` do. The storage ports in"
+" the table below each repeat one repository and are to be removed. A port "
 "imports only `domain/`, `schemas/`, `cloud_agent_shared`, other ports and "
 "libraries, because its callers and its implementations depend on what it "
 "names."
 msgstr ""
-"有多个实现的 port 才留在 `ports/`，例如 `ChangeWakes` 和 `ports/external/` 中的适配器。其余的存储 "
-"port 各自照搬一个仓储，都要移除：`tests/unit/test_storage_ports.py` 列出了这些 port，并拒绝新增。port "
+"有多个实现的 port 才留在 `ports/`，例如 `ChangeWakes` 和 `ports/external/` "
+"中的适配器。下表中的存储 port 各自照搬一个仓储，都要移除。port "
 "只导入 `domain/`、`schemas/`、`cloud_agent_shared`、其他 port "
 "和第三方库，因为它的调用方和实现都依赖它所引用的东西。"
 
@@ -799,6 +798,106 @@ msgstr ""
 "应用流程抛出领域错误 `Refused` 和 `Unavailable`（`domain/errors.py`），从不抛出 HTTP "
 "错误；`api/errors.py` 把它们映射为状态码、响应头和响应体。有测试禁止 `application/` 和 `domain/` 导入 "
 "FastAPI 和 Starlette。"
+
+#: ../developer/code-structure.md
+msgid "These storage ports are left only because other work is changing them or their repositories. `tests/unit/test_storage_ports.py` lists them as well and refuses a new one."
+msgstr "这些存储 port 还在，只是因为有其他工作正在改动它们或它们的仓储。`tests/unit/test_storage_ports.py` 也列出了它们，并拒绝新增。"
+
+#: ../developer/code-structure.md
+msgid "Port of"
+msgstr "对应的能力"
+
+#: ../developer/code-structure.md
+msgid "The work that changes it"
+msgstr "正在改动它的工作"
+
+#: ../developer/code-structure.md
+msgid "It can be removed when"
+msgstr "何时可以移除"
+
+#: ../developer/code-structure.md
+msgid "`settings`, `compute_resources`"
+msgstr "`settings`、`compute_resources`"
+
+#: ../developer/code-structure.md
+msgid "The administrator settings move into one saved configuration"
+msgstr "管理员设置改为保存在同一份配置中"
+
+#: ../developer/code-structure.md
+msgid "Every administrator setting is saved there"
+msgstr "所有管理员设置都保存在那里"
+
+#: ../developer/code-structure.md
+msgid "`host_pool`"
+msgstr "`host_pool`"
+
+#: ../developer/code-structure.md
+msgid "Administrators are told why a turn waits"
+msgstr "告诉管理员一个轮次为何在等待"
+
+#: ../developer/code-structure.md
+msgid "The reason is shown"
+msgstr "原因已经显示"
+
+#: ../developer/code-structure.md
+msgid "`local_accounts`"
+msgstr "`local_accounts`"
+
+#: ../developer/code-structure.md
+msgid "The administrator pages show more about an account and how it signs in"
+msgstr "管理员页面显示账号的更多信息及其登录方式"
+
+#: ../developer/code-structure.md
+msgid "The pages show both"
+msgstr "两者都已在页面上显示"
+
+#: ../developer/code-structure.md
+msgid "`subscription_logins`"
+msgstr "`subscription_logins`"
+
+#: ../developer/code-structure.md
+msgid "The remaining quota of a person's subscription is shown"
+msgstr "显示个人订阅的剩余额度"
+
+#: ../developer/code-structure.md
+msgid "The quota is shown"
+msgstr "额度已经显示"
+
+#: ../developer/code-structure.md
+msgid "`attempt_commands`, `conversation_queries`, `goal_wakeups`, `pending_messages`"
+msgstr "`attempt_commands`、`conversation_queries`、`goal_wakeups`、`pending_messages`"
+
+#: ../developer/code-structure.md
+msgid "The rules for starting a chat's next turn move to one place"
+msgstr "开始对话下一轮次的规则集中到一处"
+
+#: ../developer/code-structure.md
+msgid "They are in one place"
+msgstr "这些规则已集中到一处"
+
+#: ../developer/code-structure.md
+msgid "`metrics`"
+msgstr "`metrics`"
+
+#: ../developer/code-structure.md
+msgid "Every background queue reports how it stands"
+msgstr "每个后台队列都报告自身状况"
+
+#: ../developer/code-structure.md
+msgid "The queue figures are reported"
+msgstr "队列数据已经上报"
+
+#: ../developer/code-structure.md
+msgid "`admin_runs`, `admin_usage`, `attempt_summaries`, `command_executions`, `context_queries`, `execution_queries`, `file_activity_queries`"
+msgstr "`admin_runs`、`admin_usage`、`attempt_summaries`、`command_executions`、`context_queries`、`execution_queries`、`file_activity_queries`"
+
+#: ../developer/code-structure.md
+msgid "The readers of a run's events move to its spans"
+msgstr "读取运行事件的代码改为读取 span"
+
+#: ../developer/code-structure.md
+msgid "Nothing reads the events any more"
+msgstr "不再有代码读取这些事件"
 
 #: ../developer/code-structure.md:109
 msgid ""

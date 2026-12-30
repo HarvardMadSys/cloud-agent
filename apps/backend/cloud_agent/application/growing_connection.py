@@ -24,7 +24,7 @@ from cloud_agent_shared.model_connections import MAX_MODELS
 
 if TYPE_CHECKING:
     from cloud_agent.application.model_connection_check import ReportProgress
-    from cloud_agent.ports import ModelConnectionRepository
+    from cloud_agent.storage.assembly import Storage
 
 #: How often a change of the owner's own may come between reading the connection and adding to it.
 _ATTEMPTS = 4
@@ -39,7 +39,7 @@ class GrowingConnection:
 
     def __init__(
         self,
-        store: ModelConnectionRepository,
+        store: Storage,
         *,
         user_id: str,
         values: dict[str, Any],
@@ -135,7 +135,7 @@ class GrowingConnection:
         usable = self._usable(entries)
         before = self.row
         if self.row is None:
-            self.row = await self._store.create_model_connection(
+            self.row = await self._store.model_connections.create_model_connection(
                 user_id=self._user_id,
                 values={
                     **self._values,
@@ -173,7 +173,7 @@ class GrowingConnection:
             if not added and checks == kept:
                 return
             try:
-                written = await self._store.commit_verified_update(
+                written = await self._store.model_connections.commit_verified_update(
                     user_id=self._user_id,
                     connection_id=row["id"],
                     expected=row,
@@ -199,7 +199,9 @@ class GrowingConnection:
 
         Nothing more is added to one that is gone, or that has another key or endpoint.
         """
-        now = await self._store.get_model_connection(user_id=self._user_id, connection_id=row["id"])
+        now = await self._store.model_connections.get_model_connection(
+            user_id=self._user_id, connection_id=row["id"]
+        )
         if now is None or now.get("deleted_at") is not None:
             self._closed = True
             return False

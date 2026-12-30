@@ -242,7 +242,7 @@ test.describe('a signed-in reader', () => {
     await expect(project(page)).toBeVisible();
     await expect(prompt(page)).toBeFocused();
     const before = await box(prompt(page));
-    const step = page.getByRole('heading', { level: 2, name: 'Review', exact: true });
+    const step = page.getByRole('region', { name: 'Try one on fixture/repository' });
     await expect(step).toHaveCount(0);
     answer();
     await expect(step).toBeVisible();

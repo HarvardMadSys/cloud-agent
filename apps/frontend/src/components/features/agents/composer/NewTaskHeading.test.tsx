@@ -14,14 +14,13 @@ afterEach(() => {
 });
 
 describe('NewTaskHeading', () => {
-  it('says what a task becomes on a first visit, and only for a repository', () => {
-    const { container, rerender } = render(
-      <NewTaskHeading avatar={null} temporary={false} firstVisit />,
-    );
+  it('says what becomes of a task on a first visit, in Scratch and in a repository', () => {
+    const { rerender } = render(<NewTaskHeading avatar={null} temporary={false} firstVisit />);
     expect(screen.getByText(/works on a copy of your repository/)).toBeVisible();
 
     rerender(<NewTaskHeading avatar={null} temporary firstVisit />);
-    expect(container.querySelector('p')).toBeNull();
+    expect(screen.getByText('An agent does it for you, in the cloud.')).toBeVisible();
+    expect(screen.queryByText(/repository/)).toBeNull();
   });
 
   it('is the heading alone for a returning reader', () => {

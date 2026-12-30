@@ -42,7 +42,7 @@ from cloud_agent_shared.sandbox_archive_settings import GIB, MAX_DELETION_ARCHIV
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Coroutine
 
-    from cloud_agent.ports.sandbox import DeletionFailureDecision
+    from cloud_agent.domain.sandbox_deletion import DeletionFailureDecision
     from cloud_agent.storage.assembly import Storage
 
 logger = get_logger(__name__)

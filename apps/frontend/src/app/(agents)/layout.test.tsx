@@ -733,8 +733,8 @@ describe('AgentsLayout mobile task list', () => {
     },
   );
 
-  // The page stays mounted under the open list, Getting started checklist
-  // included, so the sidebar's row is told to show the next step meanwhile.
+  // The page stays mounted under the open list, with the examples of a first
+  // visit, so the sidebar's row is told to show the next step meanwhile.
   it('tells the first-run answer the page is hidden while the task list covers it', () => {
     renderLayout();
     expect(firstRun.pageHidden).toBe(false);

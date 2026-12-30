@@ -20,14 +20,13 @@ import { useT } from '@/components/providers';
 import { useSiteConfig } from '@/components/providers/SiteConfigProvider';
 import { leaving as gone } from '@/lib/useAction';
 import { ModelConnectionsLink } from '@/components/features/agents/models/ModelConnectionsLink';
-import { CheckIcon } from '@/components/ui/icons';
 
 import { NEW_TASK_PROMPT_ID, useFirstRun, type FirstRunStepId } from './firstRun';
 import { githubAccessUrl, leaveFor } from '@/components/features/agents/githubAccess';
 import { rememberReturn, requestGitHubAccess } from '@/components/features/agents/githubReturn';
 
-// What the getting-started row, the new-task checklist and the Getting started settings page share.
-// Which steps there are is firstRun.tsx's answer.
+// What the getting-started row, the guide on New task, the card after a first task and the Getting
+// started settings page share. Which steps there are is firstRun.tsx's answer.
 
 const STEP_LABELS = {
   model: 'gettingStarted.model',
@@ -57,6 +56,11 @@ export interface ShownStep {
 
 export function stepLabel(step: Pick<ShownStep, 'id' | 'enable'>) {
   return step.enable ? 'gettingStarted.enableModel' : STEP_LABELS[step.id];
+}
+
+/** The GitHub step as an offer, where nothing around it says "Getting started". */
+export function githubOffer(step: GitHubStepId) {
+  return step === 'connect' ? 'gettingStarted.connectOffer' : STEP_LABELS[step];
 }
 
 /** The control that takes one step. `children` is told while the trip to GitHub is starting. */
@@ -131,6 +135,11 @@ export function StepAction({
   );
 }
 
+/** On a phone what opens can start under the fold. */
+function bringIntoView(panel: HTMLElement | null) {
+  panel?.scrollIntoView?.({ block: 'nearest' });
+}
+
 /**
  * A step that leaves for GitHub: it opens a sentence on what GitHub will be asked, with the button
  * that goes there. `panelClassName` lines the sentence up with the step's label.
@@ -172,7 +181,7 @@ export function GitHubStep({
         <DisclosureChevron open={open} className="text-muted" />
       </button>
       {open ? (
-        <div id={panelId} data-disclosure-body="" className={panelClassName}>
+        <div ref={bringIntoView} id={panelId} data-disclosure-body="" className={panelClassName}>
           <p id={aboutId} className="text-[12px] leading-5 text-secondary">
             {t(GITHUB_STEPS[step], { app_name: branding.appName })}
           </p>
@@ -187,127 +196,6 @@ export function GitHubStep({
         </div>
       ) : null}
     </Disclosing>
-  );
-}
-
-function StepMark({ done, number }: { done?: boolean; number: number }) {
-  if (done) {
-    return (
-      <span
-        aria-hidden="true"
-        className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-status-success/15 text-status-success"
-      >
-        <CheckIcon size={12} />
-      </span>
-    );
-  }
-  return (
-    <span
-      aria-hidden="true"
-      className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-border-control text-[12px] tabular-nums text-muted"
-    >
-      {number}
-    </span>
-  );
-}
-
-const ITEM =
-  'flex min-h-10 w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left text-[13px] [@media(pointer:coarse)]:min-h-11';
-// Under the step's label: past its padding, its mark and the gap after it.
-const ITEM_PANEL = 'pb-2 pl-[2.375rem] pr-2';
-
-function StepAhead({
-  step,
-  number,
-  tone,
-  open,
-  onToggle,
-}: {
-  step: ShownStep;
-  number: number;
-  tone: string;
-  open: boolean;
-  onToggle: () => void;
-}) {
-  const t = useT();
-  const className = `ui-focus-ring group ${ITEM} transition-colors hover:bg-surface-hover ${tone}`;
-  const summary = (
-    <>
-      <StepMark number={number} />
-      <span className="min-w-0 flex-1">{t(stepLabel(step))}</span>
-    </>
-  );
-  if (leavesForGitHub(step.id)) {
-    return (
-      <GitHubStep
-        step={step.id}
-        open={open}
-        onToggle={onToggle}
-        className={className}
-        panelClassName={ITEM_PANEL}
-      >
-        {summary}
-      </GitHubStep>
-    );
-  }
-  return (
-    <StepAction step={step.id} className={className}>
-      {() => (
-        <>
-          {summary}
-          <ArrowIcon />
-        </>
-      )}
-    </StepAction>
-  );
-}
-
-/**
- * The steps in order, each ticked once it is behind the owner; the next one stands out. One step
- * is open at a time.
- */
-export function GettingStartedStepList({
-  steps,
-  className,
-}: {
-  steps: ShownStep[];
-  className?: string;
-}) {
-  const t = useT();
-  const [open, setOpen] = useState<FirstRunStepId | null>(null);
-  const next = steps.find((step) => step.done === false)?.id;
-  return (
-    <ol className={className}>
-      {steps.map((step, index) =>
-        step.done ? (
-          <li key={step.id} className={`${ITEM} text-secondary`}>
-            <StepMark done number={index + 1} />
-            <span aria-hidden="true" className="min-w-0 flex-1">
-              {t(stepLabel(step))}
-            </span>
-            <span className="sr-only">
-              {t('gettingStarted.stepDone', { step: t(stepLabel(step)) })}
-            </span>
-          </li>
-        ) : (
-          <li key={step.id}>
-            <StepAhead
-              step={step}
-              number={index + 1}
-              tone={
-                step.id === next
-                  ? 'font-medium text-foreground'
-                  : step.done === undefined
-                    ? 'text-foreground'
-                    : 'text-muted'
-              }
-              open={open === step.id}
-              onToggle={() => setOpen((current) => (current === step.id ? null : step.id))}
-            />
-          </li>
-        ),
-      )}
-    </ol>
   );
 }
 
@@ -430,30 +318,19 @@ export function useSkip(noteClassName: string): {
   };
 }
 
-export function SkipControl({
-  done,
-  total,
+export function SkipButton({
   skipButton,
   onSkip,
-}: {
-  done: number;
-  total: number;
-  skipButton: RefObject<HTMLButtonElement>;
-  onSkip: (event: MouseEvent<HTMLButtonElement>) => void;
-}) {
+}: Pick<ReturnType<typeof useSkip>, 'skipButton' | 'onSkip'>) {
   const t = useT();
   return (
-    <span className="flex items-center gap-1">
-      <span className="tabular-nums">{t('gettingStarted.progress', { done, total })}</span>
-      <span aria-hidden="true">·</span>
-      <button
-        ref={skipButton}
-        type="button"
-        onClick={onSkip}
-        className="ui-focus-ring rounded-lg px-1.5 py-1 transition-colors hover:bg-surface-hover hover:text-foreground [@media(pointer:coarse)]:min-h-11"
-      >
-        {t('gettingStarted.skip')}
-      </button>
-    </span>
+    <button
+      ref={skipButton}
+      type="button"
+      onClick={onSkip}
+      className="ui-focus-ring rounded-lg px-1.5 py-1 transition-colors hover:bg-surface-hover hover:text-foreground [@media(pointer:coarse)]:min-h-11"
+    >
+      {t('gettingStarted.skip')}
+    </button>
   );
 }
