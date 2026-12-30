@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any
 import httpx
 import pytest
 
-from cloud_agent.application.model_connection_check import check_connection, discover_models
+from cloud_agent.application.models.model_connection_check import check_connection, discover_models
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator

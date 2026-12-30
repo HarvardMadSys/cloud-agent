@@ -22,8 +22,8 @@ from tests.servers.test_model_account_api import (  # noqa: F401 -- autouse fixt
 from tests.servers.test_model_connections_api import _UNUSABLE, _encryption, _facts  # noqa: F401
 
 from cloud_agent import settings
-from cloud_agent.application import model_connection_save
-from cloud_agent.application.model_connections import model_connection_cipher
+from cloud_agent.application.models import model_connection_save
+from cloud_agent.application.models.model_connections import model_connection_cipher
 
 _STREAM = {"Accept": "text/event-stream"}
 

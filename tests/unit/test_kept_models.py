@@ -9,8 +9,8 @@ from typing import Any
 import httpx
 import pytest
 
-from cloud_agent.application import kept_models, model_sign_in_secret as secret
-from cloud_agent.application.kept_models import (
+from cloud_agent.application.models import kept_models, model_sign_in_secret as secret
+from cloud_agent.application.models.kept_models import (
     FAILURE_SECONDS,
     MAX_CONNECTIONS,
     KeptModelCache,
@@ -18,7 +18,7 @@ from cloud_agent.application.kept_models import (
     kept_model_offers,
     readable_connections,
 )
-from cloud_agent.application.model_connection_check import CheckStop
+from cloud_agent.application.models.model_connection_check import CheckStop
 from cloud_agent.crypto.credential_cipher import CredentialCipherError
 from cloud_agent.domain.model_sign_in import KEY_BASE_URL, KEY_SECRET
 from cloud_agent_shared.model_connections import MAX_MODELS
