@@ -84,8 +84,9 @@ function useStartup(open: OpenStartup) {
   const goesOn = isStarting(found, run) || isUnderWay(run);
   useStartupPoll(view, own, goesOn && alone);
   useStartupPoll(stagesView, stages, goesOn && job !== null);
-  // They are of now, and an open row is of when the list was read: its own answer comes first.
-  const told = !none && (!alone || own.answered);
+  // What is above the stages comes first: it would push them down. The list's row of one that was
+  // open is of when the list was read, and the stages are of now, so its own answer comes first.
+  const told = alone ? own.answered && !none : found !== null;
   const missing = found === null || !told || run === null;
   const reading = listing || own.loading || stages.loading;
   return { own, stages: told ? stages : null, found, none, loading: !none && missing && reading };

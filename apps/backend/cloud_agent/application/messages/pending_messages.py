@@ -17,7 +17,7 @@ from cloud_agent.application.conversation_access import (
     account_access,
     require_allowed,
 )
-from cloud_agent.application.follow_ups import PreparedFollowUp, prepare_follow_up
+from cloud_agent.application.messages.follow_ups import PreparedFollowUp, prepare_follow_up
 from cloud_agent.domain.errors import Refused, Unavailable
 from cloud_agent.domain.pending_messages import PreparedHead, SettleOutcome
 from cloud_agent.domain.queued_turns import MAX_QUEUED_TURNS_SETTING
@@ -28,7 +28,7 @@ from cloud_agent.source_control.entitlement import RepoAccessUnavailable
 if TYPE_CHECKING:
     from cloud_agent.storage.assembly import Storage
 
-logger = get_logger(__name__)
+logger = get_logger("cloud_agent.application.pending_messages")
 
 #: How many times one settlement re-checks a first message that changed under it. Every
 #: edit triggers another settlement anyway.

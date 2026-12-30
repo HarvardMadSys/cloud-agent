@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any, Literal, get_origin
 from annotated_types import Ge, Le, MaxLen
 from pydantic import BaseModel, ValidationError
 
+from cloud_agent.domain.compute import chosen_configuration
 from cloud_agent.domain.compute_values import (
     PROVIDER_DEFAULTS,
     AutomaticDeploymentSetup,
@@ -252,7 +253,8 @@ def flattened_pool(policy: Mapping[str, Any]) -> dict[str, Any]:
     """
     provider = policy.get("provider_id") or "cloudlab"
     flat = flattened({key: value for key, value in policy.items() if key != "configuration"})
-    flat |= {f"{provider}.{path}": of for path, of in (policy.get("configuration") or {}).items()}
+    chosen = chosen_configuration(policy.get("configuration"))
+    flat |= {f"{provider}.{path}": of for path, of in chosen.items()}
     return {key: value for key, value in flat.items() if value not in (None, {})}
 
 

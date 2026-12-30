@@ -21,7 +21,7 @@ from typing import Any, cast
 
 from tests.support.refusals import raises_http
 
-from cloud_agent.application import session_fork
+from cloud_agent.application.turns import session_fork
 from cloud_agent.storage.assembly import Storage
 from cloud_agent.workers.attempts import reap_expired_attempts
 

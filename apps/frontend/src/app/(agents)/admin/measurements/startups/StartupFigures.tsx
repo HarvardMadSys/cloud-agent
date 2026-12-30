@@ -39,8 +39,9 @@ function figuresOf(summary: AdminStartupSummary): Figure[] {
       label: 'Startups',
       value: number(startups.count),
       note: late ? (
-        <Note title={`${timeTitle(late)}\nNothing is known of the turns before.`}>
-          Recorded since {listDay(new Date(late))}
+        // Short, since the day has its year once that is over, and must not take a second line.
+        <Note title={`Recorded since ${timeTitle(late)}\nNothing is known of the turns before.`}>
+          Since {listDay(new Date(late))}
         </Note>
       ) : (
         <Note>One per run of a turn</Note>
@@ -73,7 +74,11 @@ function figuresOf(summary: AdminStartupSummary): Figure[] {
             {number(never)} more never started
           </Note>
         ) : (
-          <Note title="Failed, stopped, cut off or still under way.">Cut short or under way</Note>
+          <Note
+            title={`${number(failed)} failed, ${number(stopped)} stopped, ${number(lost)} cut off, ${number(open)} still under way`}
+          >
+            {failed > 0 ? `${number(failed)} failed` : 'Cut short or under way'}
+          </Note>
         ),
     },
   ];

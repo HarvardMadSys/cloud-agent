@@ -34,9 +34,15 @@ import {
 } from './selection';
 
 const ALL = 'all';
+/** Every run records its startup now, so the samples of them are from before that. */
+const STARTUP = 'attempt.startup';
 const VIEWS = [
   { value: ALL, label: 'All' },
-  ...LISTED_OPERATIONS.map((operation) => ({ value: operation, label: operationName(operation) })),
+  ...LISTED_OPERATIONS.filter((operation) => operation !== STARTUP).map((operation) => ({
+    value: operation,
+    label: operationName(operation),
+  })),
+  { value: STARTUP, label: 'Earlier startups' },
 ];
 
 const sampleKey = (row: MeasurementSummary) => row.measurement_id;
@@ -70,21 +76,21 @@ const columnsOf = (
     key: 'duration',
     label: 'Duration',
     end: true,
-    width: 'w-[12%] list-phone:w-[23%]',
+    width: 'w-[12%] list-narrow:w-[11%] list-phone:w-[4.75rem]',
     cell: (row) => <SampleDuration of={row} />,
   },
   {
     key: 'result',
     label: 'Result',
     folds: 'phone',
-    width: 'w-[18%] list-narrow:w-[21%]',
+    width: 'w-[18%] list-narrow:w-[21.5%]',
     cell: (row) => <SampleResult of={row} />,
   },
   {
     key: 'server',
     label: 'Server',
     folds: 'phone',
-    width: 'w-[18%]',
+    width: 'w-[18%] list-narrow:w-[20.5%]',
     cell: (row) =>
       row.host_id ? (
         <ServerName host={row.host_id} given={servers.get(row.host_id)} className="text-muted" />
@@ -94,7 +100,7 @@ const columnsOf = (
     key: 'time',
     label: 'Time',
     end: true,
-    width: 'w-40 list-phone:w-[28%]',
+    width: 'w-40 list-phone:w-[6.75rem]',
     bones: ['w-24'],
     cell: (row) => (
       <span
@@ -161,8 +167,7 @@ export function Samples({
   const clear = () => update({ ...EMPTY_SELECTION, run: selection.run });
   const from = everyRun ? ['From every run'] : [];
   // A row of the timings is of one path, agent and profile, for which there is no filter.
-  if (viewOf(selection) === 'attempt.startup')
-    from.push('From every startup path, agent and profile');
+  if (viewOf(selection) === STARTUP) from.push('From every startup path, agent and profile');
 
   return (
     <Section

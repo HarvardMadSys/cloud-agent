@@ -857,10 +857,11 @@ one answers `503`, like any job.
 `GET /v1/agent/jobs/{job_id}/workspace/archive` downloads any retained chat's
 `/workspace` as a gzipped tar. The host compresses it to disk first, so a
 workspace over `workspace_download_max_mib` (default 1024 MiB, before
-compression) is refused with `413` instead of arriving truncated. Its Git data
-counts toward the limit, though the download leaves it out. The file stays on
-the host's disk until it is sent, so an account has at most two downloads open
-at a time, and one more is answered `429`.
+compression) is refused with `413` instead of arriving truncated. The download
+leaves out Git data and the platform's own tool folder,
+`/workspace/.cloud-agent-tools`, though both count toward the limit. The file
+stays on the host's disk until it is sent, so an account has at most two
+downloads open at a time, and one more is answered `429`.
 
 ### Conversation titles
 

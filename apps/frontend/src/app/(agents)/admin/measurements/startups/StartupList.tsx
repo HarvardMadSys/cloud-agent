@@ -81,21 +81,21 @@ const columnsOf = (onOpen: (id: string) => void, servers: Servers): ListColumn<A
     key: 'duration',
     label: 'Duration',
     end: true,
-    width: 'w-[12%] list-phone:w-[23%]',
+    width: 'w-[12%] list-phone:w-[4.75rem]',
     cell: (row) => <StartupDuration of={row} />,
   },
   {
     key: 'result',
     label: 'Result',
     folds: 'phone',
-    width: 'w-[15%]',
+    width: 'w-[15%] list-narrow:w-[17%]',
     cell: (row) => <StartupResult state={row.state} />,
   },
   {
     key: 'server',
     label: 'Server',
     folds: 'phone',
-    width: 'w-[18%]',
+    width: 'w-[18%] list-narrow:w-[22%]',
     cell: (row) => (
       <span className="text-muted">
         <Server of={row} servers={servers} />
@@ -106,7 +106,7 @@ const columnsOf = (onOpen: (id: string) => void, servers: Servers): ListColumn<A
     key: 'started',
     label: 'Started',
     end: true,
-    width: 'w-40 list-phone:w-[28%]',
+    width: 'w-40 list-phone:w-[6.75rem]',
     bones: ['w-24'],
     cell: (row) => (
       <span className="text-muted" title={timeTitle(row.started_at)}>
