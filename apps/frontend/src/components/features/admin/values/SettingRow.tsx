@@ -109,11 +109,16 @@ function lineUnder({
     );
   }
   if (missing) return words.settings.notSetUp;
-  if (followsAll(saved)) return shared.followed;
+  // Without an amount the field has a 0, which reads as none at all.
+  const zero = saved.value === 0 ? field.zero : undefined;
+  if (followsAll(saved)) {
+    return zero && shared.followed ? `${zero}${shared.after}` : shared.followed;
+  }
   if (saved.everyServer !== undefined) {
     return (
       <>
         <span className="min-w-0 truncate">
+          {zero ? `${zero} · ` : null}
           {shared.is(valueInLine(field, saved.everyServer, words))}
         </span>
         <span aria-hidden="true">·</span>
