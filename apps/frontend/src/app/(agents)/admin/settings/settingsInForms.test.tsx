@@ -29,7 +29,6 @@ vi.mock('@/lib/api/adminConfiguration', async (original) => ({
   getRecentSaves: vi.fn(),
 }));
 const notRead = vi.hoisted(() => async () => Promise.reject(new Error('not part of this test')));
-vi.mock('@/lib/api/adminSettings', () => ({ getAgentAdminSettings: notRead }));
 vi.mock('@/lib/api/admin', async (original) => ({
   ...(await original<typeof import('@/lib/api/admin')>()),
   getAgentRunnerHosts: notRead,
