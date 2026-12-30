@@ -14,6 +14,7 @@ import {
   describeStale,
   since,
 } from './describe';
+import { recordNames } from './recordNames';
 
 const TIMEOUT: HostSettingDefinition = {
   key: 'agent_timeout_s',
@@ -447,6 +448,10 @@ describe('accounts', () => {
     expect(said('agent.local_account.approve', {}, about)).toBe(
       'Approved alice@example.com (…045CW6)',
     );
+    // The word that Users has for it.
+    expect(said('agent.local_account.reject', {}, about)).toBe(
+      'Declined alice@example.com (…045CW6)’s application',
+    );
     expect(said('agent.local_account.grant_admin', {}, about)).toBe(
       'Made alice@example.com (…045CW6) an administrator',
     );
@@ -616,9 +621,12 @@ describe('describeStale', () => {
 
 describe('an entry in a list', () => {
   const MEMORY = { ...TIMEOUT, key: 'sandbox_memory_mib', label: 'Memory', unit: 'MiB' as const };
-  const SERVERS = new Map([['compute-1', { name: 'hazel' }]]);
+  const NAMES = recordNames(new Map([['compute-1', { name: 'hazel', allocationId: 'a-1' }]]), [
+    { id: 'conn-key', name: 'Lab key', provider_id: 'existing_ssh' },
+    { id: 'conn-lab', name: 'Lab account', provider_id: 'cloudlab' },
+  ]);
   const row = (...args: Parameters<typeof entry>) =>
-    describeRow(entry(...args), [TIMEOUT, MEMORY], SERVERS);
+    describeRow(entry(...args), [TIMEOUT, MEMORY], NAMES);
   const memory = (previous: number | null, value: number | null) => ({
     sandbox_memory_mib: { previous, value },
   });
@@ -653,7 +661,7 @@ describe('an entry in a list', () => {
       ['agent.runner_host.set_active', { new_host: 'compute-1' }, 'Sent new sandboxes to hazel'],
     ] as const) {
       expect(row(action, details).what).toBe(said);
-      expect(describeAuditEntry(entry(action, details), [], SERVERS)).toBe(said);
+      expect(describeAuditEntry(entry(action, details), [], NAMES)).toBe(said);
     }
   });
 
@@ -700,6 +708,41 @@ describe('an entry in a list', () => {
       target: null,
       values: [],
     });
+  });
+
+  it.each([
+    ['create', 'conn-key', 'Added the SSH key Lab key'],
+    ['update', 'conn-key', 'Updated the SSH key Lab key'],
+    ['create', 'conn-lab', 'Added the cloud account Lab account'],
+    ['remove', 'conn-gone', 'Removed a cloud account or SSH key'],
+  ])('names the account or key it was about: %s %s', (what, id, sentence) => {
+    const over = { target_type: 'compute_connection', target_id: id };
+    expect(row(`agent.compute.connection.${what}`, { connection_id: id }, over)).toEqual({
+      what: sentence,
+      target: null,
+      values: [],
+    });
+  });
+
+  it('has the name of an SSH key and of an account in the place of the ID', () => {
+    expect(
+      row('agent.compute.ssh_key.set', {
+        changes: { ssh_connection_id: { previous: null, value: 'conn-key' } },
+      }).values,
+    ).toEqual(['SSH key: Not set → Lab key']);
+    // One that was removed since has only its ID.
+    expect(
+      row('agent.compute.cloudlab_autoscaling.set', {
+        changes: { connection_id: { previous: 'conn-gone', value: 'conn-lab' } },
+      }).values,
+    ).toEqual(['Cloud account: conn-gone → Lab account']);
+  });
+
+  it('writes a port as a port', () => {
+    const port = { key: 'accounts.smtp_port', label: 'SMTP port', unit: 'port' };
+    const change = { previous: 587, value: 39_135 };
+    const saved = entry('agent.settings.update', { changes: { 'accounts.smtp_port': change } });
+    expect(describeRow(saved, [port]).values).toEqual(['587 → 39135']);
   });
 
   it('names the account it was about, where the sentence does not', () => {

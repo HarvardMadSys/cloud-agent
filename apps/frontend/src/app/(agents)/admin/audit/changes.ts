@@ -5,6 +5,7 @@
 import { isRecord } from '@/lib/record';
 
 import { formatSettingValue } from '../hosts/settings';
+import type { RecordNames } from './recordNames';
 
 type Details = Record<string, unknown>;
 
@@ -85,20 +86,31 @@ export function auditChanges(details: Details | null): AuditChange[] {
   );
 }
 
+/** What holds the ID of a connection is recorded under the name of its column. */
+const FIELD_NAMES = new Map([
+  ['connection_id', 'Cloud account'],
+  ['ssh_connection_id', 'SSH key'],
+]);
+
 /** The name the setting has now, with its key where another setting has the same name. */
 export function changeField(field: string, definitions: NamedSetting[]): string {
   const label = definitions.find((item) => item.key === field)?.label;
-  if (!label) return field;
+  if (!label) return FIELD_NAMES.get(field) ?? field;
   const shared = definitions.some((item) => item.label === label && item.key !== field);
   return shared ? `${label} (${field})` : label;
 }
 
-export function changeValue(value: unknown, field: string, definitions: NamedSetting[]): string {
+export function changeValue(
+  value: unknown,
+  field: string,
+  definitions: NamedSetting[],
+  names?: RecordNames,
+): string {
   if (value === undefined) return 'Not recorded';
   if (value === null) return 'Not set';
   const definition = definitions.find((item) => item.key === field);
   if (definition && typeof value === 'number') return formatSettingValue(definition, value);
-  if (typeof value === 'string') return value === '' ? 'Empty' : value;
+  if (typeof value === 'string') return value === '' ? 'Empty' : (names?.get(value)?.name ?? value);
   if (typeof value === 'boolean') return value ? 'On' : 'Off';
   if (typeof value === 'number') return String(value);
   return JSON.stringify(value);

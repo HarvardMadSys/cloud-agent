@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react';
 
 import { ListHead } from '@/components/features/admin/list/ListHead';
 import { MenuButton } from '@/components/ui/MenuButton';
-import type { ServerName } from '@/lib/api/serverNames';
 import { saveFile } from '@/lib/saveFile';
 import { getErrorMessage } from '@/lib/utils/errors';
 
@@ -11,6 +10,7 @@ import { number } from '../shared';
 import type { NamedSetting } from './changes';
 import { auditCsv, auditJson, collectAuditRows, EXPORT_LIMIT, exportFilename } from './exportRows';
 import { auditFiltersFromQuery, auditQuery } from './filters';
+import type { RecordNames } from './recordNames';
 
 type Format = 'csv' | 'json';
 
@@ -56,14 +56,14 @@ export function AuditHead({
   query,
   since,
   definitions,
-  servers,
+  names,
 }: {
   /** The filters, as the address has them. Another query ends what an export has to say. */
   query: string;
   /** Where the period of the rows on screen begins, once there are any. */
   since: string | null | undefined;
   definitions: NamedSetting[];
-  servers: Map<string, ServerName>;
+  names: RecordNames;
 }) {
   const [state, setState] = useState<ExportState>({ kind: 'idle' });
   const [asked, setAsked] = useState(query);
@@ -88,8 +88,8 @@ export function AuditHead({
       const filename = exportFilename(format);
       const text =
         format === 'csv'
-          ? auditCsv(collected.entries, definitions, servers)
-          : auditJson(collected, rowsAsked, definitions, servers);
+          ? auditCsv(collected.entries, definitions, names)
+          : auditJson(collected, rowsAsked, definitions, names);
       saveFile(new Blob([text], { type: TYPES[format] }), filename);
       setState({
         kind: 'saved',

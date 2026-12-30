@@ -135,7 +135,7 @@ describe('the files', () => {
         { entries: [entry(1)], truncated: false },
         { q: 'rtx', actor: null, actors: 'people' },
         [],
-        new Map([['rtx6000b', { name: 'hazel' }]]),
+        new Map([['rtx6000b', { name: 'hazel', kind: 'server' }]]),
         new Date('2026-12-21T15:30:00Z'),
       ),
     );

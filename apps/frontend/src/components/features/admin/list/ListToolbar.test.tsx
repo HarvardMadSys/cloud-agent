@@ -28,11 +28,13 @@ function List({
   start = {},
   ordered = false,
   waiting = 3,
+  teamPending,
   selection,
 }: {
   start?: Partial<State>;
   ordered?: boolean;
   waiting?: number | null;
+  teamPending?: boolean;
   selection?: ListSelection;
 }) {
   const [state, setState] = useState<State>({ ...INITIAL, team: '', ...start });
@@ -44,6 +46,7 @@ function List({
     key: 'team',
     label: 'Team',
     applied: state.team,
+    pending: teamPending,
     onRemove: () => change({ team: '' }),
   });
   const order = choiceFilter({
@@ -60,6 +63,7 @@ function List({
       <ListToolbar
         search={{ label: 'Find a server', value: state.q, onChange: (q) => change({ q }) }}
         views={{
+          name: 'servers',
           items: [
             { value: 'all', label: 'All' },
             { value: 'waiting', label: 'Waiting', count: waiting, attention: true },
@@ -157,6 +161,10 @@ describe('the search', () => {
 });
 
 describe('the views', () => {
+  /** In the place of the count of Waiting. */
+  const bone = () =>
+    screen.getByRole('button', { name: /^Waiting/ }).querySelector('[class*="animate-pulse"]');
+
   it('press one at a time, with their counts', () => {
     render(<List />);
     const views = screen.getByRole('group', { name: 'Show' });
@@ -171,11 +179,20 @@ describe('the views', () => {
 
   it('have a bone in the place of a number until it is counted, and call for nothing at 0', () => {
     const { rerender } = render(<List waiting={null} />);
-    const waiting = screen.getByRole('button', { name: 'Waiting' });
-    expect(waiting.querySelector('.w-\\[2ch\\]')).toBeInTheDocument();
+    expect(bone()).toBeInTheDocument();
     rerender(<List waiting={0} />);
-    expect(waiting.querySelector('.w-\\[2ch\\]')).not.toBeInTheDocument();
+    expect(bone()).toBeNull();
     expect(screen.getByText('0')).not.toHaveClass('text-status-info');
+  });
+
+  it('have a bone as wide as the count was that this browser showed last', () => {
+    localStorage.clear();
+    const { unmount } = render(<List waiting={null} />);
+    expect(bone()).toHaveStyle({ width: '2ch' });
+    unmount();
+    render(<List waiting={132} />).unmount();
+    render(<List waiting={null} />);
+    expect(bone()).toHaveStyle({ width: '3ch' });
   });
 });
 
@@ -231,6 +248,17 @@ describe('the filters', () => {
     render(<List ordered start={{ order: 'newest' }} />);
     const { panel } = await openFilters('Sort and filter 1');
     expect(within(panel).getByRole('combobox', { name: 'Order' })).toHaveTextContent('Newest');
+  });
+
+  it('show no name that is still read, and have the button beside it then', () => {
+    const { rerender } = render(<List start={{ team: '01JF8Z6Q' }} teamPending />);
+    expect(screen.getByText('Team')).toBeInTheDocument();
+    expect(screen.queryByText('01JF8Z6Q')).toBeNull();
+    const remove = () => screen.getByLabelText('Remove the filter Team');
+    expect(remove()).toHaveClass('invisible');
+    rerender(<List start={{ team: '01JF8Z6Q' }} />);
+    expect(screen.getByText('01JF8Z6Q')).toBeInTheDocument();
+    expect(remove()).not.toHaveClass('invisible');
   });
 
   it('name one that a link set, which has no field', async () => {

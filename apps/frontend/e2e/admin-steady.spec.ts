@@ -1,5 +1,6 @@
 import type { Page, Route } from '@playwright/test';
 import {
+  answerTo,
   heldAdministrator,
   PAGES,
   readsOf,
@@ -182,6 +183,61 @@ test('counts read before move no view while they are read again', async ({ page 
   await expect(page.getByRole('button', { name: 'Refresh' })).toBeEnabled();
   expect(await placesOf(page)).toEqual(places);
 });
+
+test('counts that this browser has shown before have their room when the page is opened again', async ({
+  page,
+}) => {
+  await page.setViewportSize(DESKTOP);
+  const reads = await heldAdministrator(page, 'many');
+  await page.goto('/admin/users');
+  await reads.answer('accounts');
+  const all = usersViews(page).getByRole('button', { name: 'All 132' });
+  await expect(all).toBeVisible();
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => (answer = resolve));
+  await page.route('**/api/v1/admin/accounts?*', async (route) => {
+    await held;
+    await route.fallback();
+  });
+  await page.reload();
+  await expect(usersViews(page).getByRole('button', { name: /^Closed/ })).toBeVisible();
+  await expect(all).toHaveCount(0);
+  const starts = () =>
+    usersViews(page)
+      .getByRole('button')
+      .evaluateAll((views) => views.map((view) => view.getBoundingClientRect().left));
+  const before = await starts();
+  answer();
+  await expect(all).toBeVisible();
+  // Half a pixel is what the heavier digits of those who wait add.
+  (await starts()).forEach((start, at) =>
+    expect(Math.abs(start - before[at])).toBeLessThanOrEqual(0.5),
+  );
+});
+
+for (const [name, viewport] of [
+  ['desktop', DESKTOP],
+  ['400 px', PHONE],
+] as const)
+  test(`the account that a link holds the log to is named in place, ${name}`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    const id = '01JF8Z6Q3V0R5K7N2M4P6T8W9Y';
+    const log = answerTo('audit', 'many') as { entries: object[] };
+    const about = { target_user_id: id, subject_label: 'visiting.researcher@lab.example.edu' };
+    const entries = log.entries.map((entry) => ({ ...entry, ...about }));
+    const reads = await heldAdministrator(page, 'many', { audit: { ...log, entries } });
+    await page.goto(`/admin/audit?user=${id}`);
+    const label = page.getByText('Only about');
+    await expect(label).toBeVisible();
+    const before = (await label.boundingBox())!;
+    expect(before.height).toBeLessThan(20);
+    const remove = page.getByRole('button', { name: 'Remove the filter Only about' });
+    await expect(remove).toHaveCount(0);
+    await reads.answer('audit');
+    await expect(remove).toBeVisible();
+    await expect(label.locator('..')).toContainText('visiting.researcher@lab.example.edu');
+    expect(await label.boundingBox()).toEqual(before);
+  });
 
 test.describe('a list that is read again', () => {
   test.use({ viewport: DESKTOP });

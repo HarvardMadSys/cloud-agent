@@ -4,19 +4,20 @@ import {
   linkFilter,
   type ListFilter,
 } from '@/components/features/admin/list/listFilters';
+import { useLinkedName } from '@/components/features/admin/list/useLinkedName';
 import { useT } from '@/components/providers/LocaleProvider';
 import type { AccountEntry } from '@/lib/api/accounts';
 import type { Density } from './density';
 import { filtersFromQuery, queryFromFilters, type UserFilters } from './filters';
 import { COUNT_VIEWS, DENSITIES, FILTERS, SORTS, STATES, translated } from './options';
 
-/** The team a team filter names, by the name its listed members carry. */
-function teamName(accounts: AccountEntry[], teamId: string): string {
+/** The name that a team's listed members carry. */
+function teamName(accounts: AccountEntry[], teamId: string): string | null {
   for (const account of accounts) {
     const team = account.teams?.find((candidate) => candidate.id === teamId);
     if (team) return team.name;
   }
-  return teamId;
+  return null;
 }
 
 /** What the bar over the list holds: its views with their counts, its filters and its order. */
@@ -25,6 +26,7 @@ export function usePeopleBar({
   onChange,
   counts,
   accounts,
+  read,
   density,
   onDensity,
 }: {
@@ -33,6 +35,8 @@ export function usePeopleBar({
   /** Undefined until they are read. */
   counts: Record<string, number> | undefined;
   accounts: AccountEntry[];
+  /** Whether `accounts` were read, or could not be. */
+  read: boolean;
   density: Density;
   onDensity: (density: Density) => void;
 }) {
@@ -43,6 +47,10 @@ export function usePeopleBar({
   );
   // A view that is pressed says already what these two hold the list to.
   const held = (filter: ListFilter) => (view ? { ...filter, applied: null } : filter);
+  const team = useLinkedName(filters.team || null, {
+    read,
+    name: teamName(accounts, filters.team),
+  });
   const all: ListFilter[] = [
     choiceFilter({
       key: 'sort',
@@ -91,12 +99,14 @@ export function usePeopleBar({
       linkFilter({
         key: 'team',
         label: t('adminAccounts.teamLabel'),
-        applied: teamName(accounts, filters.team),
+        applied: team.name ?? filters.team,
+        pending: team.pending,
         onRemove: () => change({ team: '' }),
       }),
     );
   return {
     views: {
+      name: 'users',
       items: COUNT_VIEWS.map(({ key, label, status }) => ({
         value: key,
         label: t(label),

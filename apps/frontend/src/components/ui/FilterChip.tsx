@@ -7,6 +7,7 @@ import {
   type ReactNode,
 } from 'react';
 
+import { Bone } from './Bone';
 import { CloseIcon } from './icons';
 import { IconButton } from './IconButton';
 
@@ -67,6 +68,7 @@ function AppliedFilterImpl(
   {
     label,
     title,
+    pending = false,
     removeLabel,
     onRemove,
     children,
@@ -75,6 +77,8 @@ function AppliedFilterImpl(
     label?: ReactNode;
     /** The value in full, or more about it, on hover. */
     title?: string;
+    /** The value is still read. The button comes with it, so that it never moves. */
+    pending?: boolean;
     /** The name of the button. */
     removeLabel: string;
     onRemove: () => void;
@@ -85,11 +89,21 @@ function AppliedFilterImpl(
 ) {
   return (
     <span className="inline-flex min-h-8 min-w-0 max-w-[min(100%,20rem)] items-center gap-1.5 rounded-lg bg-surface-muted pl-3 pr-1 text-xs text-foreground">
-      {label ? <span className="text-secondary">{label}</span> : null}
-      <span className="min-w-0 truncate" title={title}>
-        {children}
-      </span>
-      <IconButton ref={ref} onClick={onRemove} label={removeLabel} title={removeLabel}>
+      {label ? <span className="shrink-0 text-secondary">{label}</span> : null}
+      {pending ? (
+        <Bone className="h-2.5 w-24" />
+      ) : (
+        <span className="min-w-0 truncate" title={title}>
+          {children}
+        </span>
+      )}
+      <IconButton
+        ref={ref}
+        onClick={onRemove}
+        label={removeLabel}
+        title={removeLabel}
+        className={pending ? 'invisible' : ''}
+      >
         <CloseIcon size={12} />
       </IconButton>
     </span>

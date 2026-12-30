@@ -8,11 +8,12 @@ import { useAuth } from '@/components/providers';
 import { useSignedInAccount } from '@/components/providers/AuthProvider';
 import { Section } from '@/components/ui/Section';
 import type { AdminAuditLogEntry, HostSettingDefinition } from '@/lib/api/admin';
-import { serverNames, type ServerName } from '@/lib/api/serverNames';
+import { serverNames } from '@/lib/api/serverNames';
 
 import { useAdminView } from '../../adminKept';
 import { auditColumns } from '../../audit/auditColumns';
 import { AuditDrawer } from '../../audit/AuditDrawer';
+import { recordNames, type RecordNames } from '../../audit/recordNames';
 import { DETAIL_COLUMN } from '../../console';
 import { LoadMore } from '../../CursorList';
 import { ServerActivity } from '../../hosts/ServerOperations';
@@ -26,7 +27,7 @@ import {
 import { useCursorPages, type CursorPages } from '../../useCursorPages';
 import type { OneServer } from './oneServer';
 
-const UNREAD = new Map<string, ServerName>();
+const UNREAD: RecordNames = new Map();
 
 const merge = (previous: ServerHistoryPage, next: ServerHistoryPage): ServerHistoryPage => ({
   ...next,
@@ -59,7 +60,10 @@ export function HistoryTab({
 }) {
   const account = useSignedInAccount();
   const snapshot = inventory.inventory;
-  const servers = useMemo(() => (snapshot ? serverNames(snapshot) : UNREAD), [snapshot]);
+  const names = useMemo(
+    () => (snapshot ? recordNames(serverNames(snapshot), []) : UNREAD),
+    [snapshot],
+  );
   const targets = targetsOf(server);
   const list = useCursorPages<ServerHistoryPage>({
     first: useAdminView(serverHistory, targets, null),
@@ -81,7 +85,7 @@ export function HistoryTab({
         </Section>
       )}
       <Section title="Changes">
-        <Changes list={list} definitions={definitions} servers={servers} />
+        <Changes list={list} definitions={definitions} names={names} />
       </Section>
     </div>
   );
@@ -93,17 +97,17 @@ const entryKey = (entry: AdminAuditLogEntry) => String(entry.id);
 function Changes({
   list,
   definitions,
-  servers,
+  names,
 }: {
   list: CursorPages<ServerHistoryPage>;
   definitions: HostSettingDefinition[];
-  servers: Map<string, ServerName>;
+  names: RecordNames;
 }) {
   const userId = useAuth().state.user?.id ?? null;
   const [open, setOpen] = useState<AdminAuditLogEntry | null>(null);
   const columns = useMemo(
-    () => auditColumns({ definitions, servers, userId, onOpen: setOpen }),
-    [definitions, servers, userId],
+    () => auditColumns({ definitions, names, userId, onOpen: setOpen }),
+    [definitions, names, userId],
   );
   const { page } = list;
   const entries = page?.entries ?? null;
@@ -139,7 +143,7 @@ function Changes({
           // A new read has the later state of a request that was still in progress.
           entry={listed ?? open}
           definitions={definitions}
-          servers={servers}
+          names={names}
           onClose={() => setOpen(null)}
         />
       )}

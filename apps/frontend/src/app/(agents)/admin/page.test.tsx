@@ -467,6 +467,9 @@ describe('the admin Overview', () => {
       by_user: { group_count: 0, groups: [], other: null },
     }));
     render(<AdminOverviewPage />);
+    const strip = await screen.findByLabelText('Headline figures');
+    // The server adds up nothing for no turns, and nothing is what they used.
+    expect(await within(strip).findByRole('link', { name: 'Tokens 0' })).toBeInTheDocument();
     expect(await part('Leases ending first')).toHaveTextContent('No server has a lease that ends');
     expect(await part('Recent changes')).toHaveTextContent('None of these changes yet');
     expect(await screen.findAllByText('No turns in the last 7 days')).toHaveLength(2);

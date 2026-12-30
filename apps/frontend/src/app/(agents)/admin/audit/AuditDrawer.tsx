@@ -11,7 +11,6 @@ import { Drawer } from '@/components/ui/Drawer';
 import { Fact, Facts } from '@/components/ui/Facts';
 import { RetryNotice } from '@/components/ui/RetryNotice';
 import type { AdminAuditLogEntry } from '@/lib/api/admin';
-import type { ServerName } from '@/lib/api/serverNames';
 
 import { AccountName } from '../accountNames';
 import { useAdminView } from '../adminKept';
@@ -23,6 +22,7 @@ import { AuditResult } from './AuditResult';
 import type { NamedSetting } from './changes';
 import { describeActor, describeRow, recordedChanges } from './describe';
 import { auditHref, type AuditFilters } from './filters';
+import type { RecordNames } from './recordNames';
 
 /** Actors the list shows while Automation is hidden. */
 const PEOPLE = new Set(['admin', 'named_token', 'break_glass']);
@@ -99,12 +99,14 @@ function ChangeTable({ changes }: { changes: Changes }) {
 function Details({
   entry,
   definitions,
+  names,
 }: {
   entry: AdminAuditLogEntry;
   definitions: NamedSetting[];
+  names: RecordNames;
 }) {
   const { target_user_id: subject, target_type: type, target_id: id } = entry;
-  const changes = recordedChanges(entry, definitions);
+  const changes = recordedChanges(entry, definitions, names);
   const [change] = changes.length === 1 ? changes : [];
   return (
     <>
@@ -198,7 +200,7 @@ export const AUDIT_LIST = 'admin:audit';
 interface DrawerProps {
   id: number;
   definitions: NamedSetting[];
-  servers: Map<string, ServerName>;
+  names: RecordNames;
   onClose: () => void;
 }
 
@@ -207,7 +209,7 @@ export function AuditDrawer({
   id,
   entry,
   definitions,
-  servers,
+  names,
   onClose,
   children,
 }: DrawerProps & {
@@ -219,7 +221,7 @@ export function AuditDrawer({
   const opener = useMemo(() => rowOpener(String(id), AUDIT_LIST), [id]);
   return (
     <Drawer
-      title={entry ? describeRow(entry, definitions, servers).what : `Entry #${id}`}
+      title={entry ? describeRow(entry, definitions, names).what : `Entry #${id}`}
       description={
         entry ? <Time value={entry.created_at}>{listTime(entry.created_at)}</Time> : undefined
       }
@@ -227,7 +229,11 @@ export function AuditDrawer({
       returnFocus={opener}
       lang="en"
     >
-      {entry ? <Details key={id} entry={entry} definitions={definitions} /> : children}
+      {entry ? (
+        <Details key={id} entry={entry} definitions={definitions} names={names} />
+      ) : (
+        children
+      )}
     </Drawer>
   );
 }

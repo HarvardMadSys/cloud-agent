@@ -132,6 +132,17 @@ export function isFiltered(filters: AuditFilters): boolean {
   return rowsQuery({ ...filters, everyone: false }) !== '';
 }
 
+/**
+ * Back to the history that a link opened, with Automation as it is: its own chip ends it. Where
+ * nothing narrows it further, this ends it too.
+ */
+export function clearedFilters(filters: AuditFilters): AuditFilters {
+  const { user, object, everyone } = filters;
+  if (user === null && object === null) return NO_FILTERS;
+  const linked = { ...NO_FILTERS, user, object, everyone };
+  return rowsQuery(linked) === rowsQuery(filters) ? NO_FILTERS : linked;
+}
+
 /** Midnight at the start of a local day, `offset` days on, as an ISO instant. */
 function localDay(value: string, offset = 0): string | null {
   const [year, month, date] = value.split('-').map(Number);

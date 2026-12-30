@@ -170,6 +170,7 @@ export function AppliedFilters({
           }}
           label={filter.label}
           title={typeof filter.applied === 'string' ? filter.applied : undefined}
+          pending={filter.pending}
           removeLabel={words.removeFilter(filter.label)}
           onRemove={() => {
             pressed.current = at;

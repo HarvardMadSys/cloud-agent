@@ -3,7 +3,6 @@
 import { useState } from 'react';
 
 import { Bone } from '@/components/ui/Bone';
-import { EmptyState } from '@/components/ui/EmptyState';
 import { compactCount } from '@/lib/metricFormat';
 
 import { AccountName } from '../accountNames';
@@ -11,7 +10,7 @@ import { EMPTY_VALUE } from '../console';
 import { dateTime, number } from '../shared';
 import type { PartRead } from '../useAdminRead';
 import { notFinal, reportedTokens } from '../usage/dashboard';
-import { LIST_ROW, OverviewPart } from './OverviewPart';
+import { LIST_ROW, NoTurns, NoTurnsOutline, OverviewPart } from './OverviewPart';
 import { USAGE_DAYS } from './present';
 import type { UsageRead } from './useOverview';
 
@@ -33,7 +32,14 @@ function AboutUsers({ read }: { read: UsageRead | null }) {
   );
 }
 
-export function MostActiveUsers({ read }: { read: PartRead<UsageRead> }) {
+export function MostActiveUsers({
+  read,
+  quiet,
+}: {
+  read: PartRead<UsageRead>;
+  /** The week had no turn when it was last read. */
+  quiet: boolean;
+}) {
   // Under a list that came after the page was drawn, nothing moves up for fewer rows.
   const [reserved] = useState(read.data === null);
   return (
@@ -42,14 +48,12 @@ export function MostActiveUsers({ read }: { read: PartRead<UsageRead> }) {
       scope={`Tokens, last ${USAGE_DAYS} days`}
       about={<AboutUsers read={read.data} />}
       read={read}
-      loading={<Outline />}
+      loading={quiet ? <NoTurnsOutline /> : <Outline />}
     >
       {({ usage: { summary, by_user: users } }) =>
         // No room is held without a turn, as Turns per day holds none.
         summary.run_count === 0 ? (
-          <EmptyState className="py-2.5 text-sm leading-5">
-            No turns in the last {USAGE_DAYS} days
-          </EmptyState>
+          <NoTurns />
         ) : (
           <ul className={reserved ? 'min-h-[12.8125rem]' : undefined}>
             {users.groups.slice(0, ROWS).map(({ key, usage }) => {

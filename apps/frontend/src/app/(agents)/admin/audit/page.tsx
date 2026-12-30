@@ -24,19 +24,20 @@ import { useQueryFilters } from '../useQueryFilters';
 import { auditColumns } from './auditColumns';
 import { AUDIT_LIST, AuditDrawer, LinkedEntry } from './AuditDrawer';
 import { AuditHead } from './AuditExport';
-import { auditListFilters, withCategory } from './auditListFilters';
+import { auditListFilters, useLinkedAccount, withCategory } from './auditListFilters';
 import type { NamedSetting } from './changes';
 import {
   auditFiltersFromQuery,
   auditQuery,
+  clearedFilters,
   isFiltered,
-  NO_FILTERS,
   queryFromAuditFilters,
   rowsQuery,
   TEXT_LIMIT,
   VIEWS,
   type AuditFilters,
 } from './filters';
+import { useRecordNames } from './useRecordNames';
 
 type AuditPage = AdminAuditLogResponse & {
   /** Where the period begins, for every page of the list. */
@@ -84,6 +85,7 @@ export default function AdminAuditLogPage() {
   const onDenied = useCallback(() => setDenied(true), []);
   const definitions = useSettingDefinitions(onDenied);
   const servers = useServerNames();
+  const names = useRecordNames(servers);
 
   const queryKey = rowsQuery(filters);
   const query = useMemo(() => auditQuery(auditFiltersFromQuery(queryKey)), [queryKey]);
@@ -98,6 +100,7 @@ export default function AdminAuditLogPage() {
   });
   const { page } = list;
   const entries = page?.entries ?? null;
+  const account = useLinkedAccount(filters, list);
   // Of the whole log, so they stay while other filters are read.
   if (page && page.write_failures !== failures) setFailures(page.write_failures);
 
@@ -110,16 +113,16 @@ export default function AdminAuditLogPage() {
     [change],
   );
   const columns = useMemo(
-    () => auditColumns({ definitions, servers, userId, onOpen }),
-    [definitions, servers, userId, onOpen],
+    () => auditColumns({ definitions, names, userId, onOpen }),
+    [definitions, names, userId, onOpen],
   );
 
   if (denied) return <AdminRequired message="The audit log is visible to admins only." />;
 
-  const clear = () => setFilters(NO_FILTERS);
+  const clear = () => setFilters(clearedFilters);
   return (
     <AdminPage section="audit">
-      <AuditHead query={queryKey} since={page?.since} definitions={definitions} servers={servers} />
+      <AuditHead query={queryKey} since={page?.since} definitions={definitions} names={names} />
       {failures && failures.count > 0 && <WriteFailures failures={failures} />}
       {page && list.error !== null && (
         <ListStale
@@ -145,7 +148,7 @@ export default function AdminAuditLogPage() {
             current: views.find((view) => view.value === filters.category)?.value ?? 'all',
             onChange: (view) => change(withCategory(filters, view === 'all' ? null : view)),
           }}
-          filters={auditListFilters(filters, entries, change)}
+          filters={auditListFilters(filters, account, change)}
           onClearFilters={clear}
           onRefresh={list.reload}
           refreshing={list.reading}
@@ -178,7 +181,7 @@ export default function AdminAuditLogPage() {
           clicked={clicked}
           listed={entries?.find((entry) => entry.id === filters.entry)}
           definitions={definitions}
-          servers={servers}
+          names={names}
           onDenied={onDenied}
           onClose={() => change({ entry: null })}
         />

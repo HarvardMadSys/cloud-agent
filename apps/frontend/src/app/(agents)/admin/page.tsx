@@ -82,9 +82,15 @@ export default function AdminOverviewPage() {
   );
 }
 
+/** Its place beside Refresh is as wide before it is known as right after. */
 function Updated({ at }: { at: string | undefined }) {
   const now = useNow(at !== undefined);
-  if (at === undefined) return null;
+  if (at === undefined)
+    return (
+      <span aria-hidden className={`invisible ${FINE_PRINT}`}>
+        Updated just now
+      </span>
+    );
   return (
     <span className={FINE_PRINT}>
       Updated <Time value={at}>{ago(at, now)}</Time>
