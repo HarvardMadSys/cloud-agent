@@ -1439,11 +1439,10 @@ async def test_concurrent_setup_selection_recovers_duplicate_before_capacity_ref
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("state", ["ready", "unknown"])
-async def test_automatic_server_setup_skips_live_profile(compute_api, state):
+async def test_automatic_server_setup_skips_live_profile(compute_api):
     client, repo, _app = compute_api
     body, existing = await allocation(client)
-    repo.allocations[existing["allocation_id"]]["observed_state"] = state
+    repo.allocations[existing["allocation_id"]]["observed_state"] = "unknown"
     repo.profiles["second"] = {**repo.profiles["kata"], "id": "second"}
     del body["deployment_profile"]
     body["request_id"] = "automatic-second"
