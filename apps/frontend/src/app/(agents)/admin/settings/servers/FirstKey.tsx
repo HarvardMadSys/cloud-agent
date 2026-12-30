@@ -20,7 +20,7 @@ import { useAction } from '@/lib/useAction';
 import { APIError } from '@/lib/utils/errors';
 
 import { settingsChanged, settingsChangeFailed } from '../../adminReads';
-import { CREDENTIALS_SETUP, SSH_KEY_SECTION } from '../../hosts/ComputeCredentials';
+import { SSH_KEY_SETTING } from '../../hosts/ComputeCredentials';
 import { computeConnections, computeProviders } from '../../reads/servers';
 import { ConnectionDialog, CreateKeyDialog } from './ConnectionDialog';
 
@@ -75,7 +75,7 @@ export function FirstKey({
   catalog,
   connections,
   onChanged,
-  chooseAt = `${CREDENTIALS_SETUP}#${SSH_KEY_SECTION}`,
+  chooseAt = SSH_KEY_SETTING,
   row,
 }: {
   catalog: ComputeCatalog;

@@ -1,6 +1,6 @@
 'use client';
 
-// Where new sandboxes go: automatic, or one server the admin picks. Existing
+// Where new sandboxes go: any server, or one the admin picks. Existing
 // sandboxes stay where they are.
 
 import { FIELD_LABEL } from '@/components/ui/FormField';
@@ -15,7 +15,7 @@ interface PlacementControlProps {
   busy: boolean;
   /** False until the pool has been read. */
   loaded: boolean;
-  /** The server new chats are pinned to, or null for automatic placement. */
+  /** The server new chats are pinned to, or null for any server. */
   activeHost: string | null;
   /** The pinned server cannot take new chats now. */
   selectionUnavailable: boolean;
@@ -54,7 +54,7 @@ export default function PlacementControl({
         onValueChange={(next) => onPin(next || null)}
         className="ui-input w-full sm:w-auto sm:min-w-56"
         options={[
-          { value: '', label: 'Automatic — available servers' },
+          { value: '', label: 'Any server' },
           ...(selectionUnavailable ? [UNAVAILABLE_PLACEMENT] : []),
           ...availableHosts.map((host) => ({
             value: host.host,

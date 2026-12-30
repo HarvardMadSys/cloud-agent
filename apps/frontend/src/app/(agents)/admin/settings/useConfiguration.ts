@@ -34,7 +34,6 @@ const POLL_MS = 30_000;
 const NOTHING: Catalogue = {
   subjects: [],
   fields: [],
-  published: [],
   definitions: new Map(),
   when: new Map(),
   defaultsIn: new Map(),
@@ -210,9 +209,14 @@ export function useConfiguration({
     onShow: show,
   });
 
-  /** Shows the setting `key`, or what it depends on where it does not apply. */
-  const reveal = (key: string) => {
-    const field = catalogue.fields.find((one) => one.key === key);
+  /**
+   * Shows the setting `key`, or what it depends on where it does not apply. Auto-scaling has some
+   * of the settings of new servers again, so the subject `on` comes before the others.
+   */
+  const reveal = (key: string, on?: string | null) => {
+    const named = catalogue.fields.filter((one) => one.key === key);
+    const { title } = catalogue.subjects.find((one) => one.key === on) ?? {};
+    const field = named.find(({ path }) => path[0] === title) ?? named[0];
     if (field) show(governorOf(catalogue, field, editor.valueOf) ?? field);
   };
   const found = useCallback(() => setWanted(null), []);

@@ -26,9 +26,9 @@ const ROW =
 const ignoreDenied = () => {};
 
 /** The setting a record is about. One server's own value is of a setting that every server has. */
-function fieldOf({ published }: Catalogue, { document, key }: SettingChange) {
+function fieldOf({ fields }: Catalogue, { document, key }: SettingChange) {
   const place = document === 'server' ? 'servers' : document;
-  return published.find((field) => field.document === place && field.key === key);
+  return fields.find((field) => field.document === place && field.key === key);
 }
 
 /** A recorded value in words. A record may hold what this release does not know. */

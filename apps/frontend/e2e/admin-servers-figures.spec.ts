@@ -30,7 +30,7 @@ test('each figure leads to what it counts, and auto-scaling opens what it does',
   await figure.click();
   await drawer.getByRole('link', { name: 'Settings' }).click();
   await expect(page).toHaveURL(/\/admin\/settings\/auto-scaling$/);
-  await expect(page.locator('#compute-setting-autoscaling')).toBeInViewport();
+  await expect(page.getByRole('switch', { name: 'Auto-scaling' })).toBeInViewport();
 });
 
 /** Three servers in a row failed, until the button is chosen. */

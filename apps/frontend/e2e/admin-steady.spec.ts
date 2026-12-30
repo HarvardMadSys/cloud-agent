@@ -113,7 +113,7 @@ for (const [name, viewport] of [
       });
     }
 
-    for (const subject of ['sandboxes', 'servers', 'security'])
+    for (const subject of ['sandboxes', 'security'])
       test(`the ${subject} settings stay where they are as each read answers`, async ({ page }) => {
         const order = readsOf('/admin/settings/general').reverse();
         await openInTurn(page, `/admin/settings/${subject}`, order, 'few');

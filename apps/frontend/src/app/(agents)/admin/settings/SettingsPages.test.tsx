@@ -40,6 +40,7 @@ vi.mock('@/lib/api/compute', async (original) => ({
   ...(await original<typeof import('@/lib/api/compute')>()),
   getComputeServers: vi.fn(async () => Promise.reject(new Error('not part of this test'))),
   getComputeConnections: vi.fn(async () => Promise.reject(new Error('not part of this test'))),
+  getComputeAutomaticSetup: vi.fn(async () => Promise.reject(new Error('not part of this test'))),
   getComputeSetups: vi.fn(async () => Promise.reject(new Error('not part of this test'))),
   getComputeProviders: vi.fn(async () => Promise.reject(new Error('not part of this test'))),
   getCloudLabAutoscaling: vi.fn(async () => Promise.reject(new Error('not part of this test'))),
@@ -47,9 +48,8 @@ vi.mock('@/lib/api/compute', async (original) => ({
 vi.mock('@/lib/api/admin', async (original) => ({
   ...(await original<typeof import('@/lib/api/admin')>()),
   getAgentRunnerHosts: vi.fn(),
+  listAdminAuditLog: vi.fn(async () => ({ entries: [], next_before_id: null })),
 }));
-// Each has tests of its own, and a page of its own later.
-vi.mock('./ComputeSettings', () => ({ default: () => null }));
 
 const read = vi.mocked(api.getConfiguration);
 const save = vi.mocked(api.saveConfiguration);
@@ -128,9 +128,7 @@ describe('the settings pages', () => {
       const published = page.groups.flatMap(({ settings }) =>
         settings.map((one) => `${one.document}/${one.key}`),
       );
-      // These have forms of their own, which `ComputeSettings` draws.
-      const inRows = published.filter((id) => !/^(compute|autoscaling)\//.test(id));
-      expect([...seen].sort()).toEqual(inRows.sort());
+      expect([...seen].sort()).toEqual(published.sort());
     });
 
   it('moves between subjects without losing a change or asking again', async () => {

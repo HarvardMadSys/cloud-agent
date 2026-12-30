@@ -18,8 +18,9 @@ export const GROUP = 'mt-9 first:mt-0';
 /** The rows begin at the rule under a group's name. */
 export const AT_RULE = '-mt-2';
 
-/** The id of a setting's control. */
-const controlId = ({ key }: Pick<SettingField, 'key'>) => `setting-${key}`;
+/** The id of a setting's control. Auto-scaling has some of the settings of new servers again. */
+const controlId = ({ document, key }: Pick<SettingField, 'document' | 'key'>) =>
+  `setting-${document === 'autoscaling' ? `${document}.` : ''}${key}`;
 
 interface RowsProps {
   fields: SettingField[];

@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 
 import { usePoll } from '@/lib/usePoll';
 
@@ -16,9 +16,10 @@ const POLL_MS = 30_000;
 const ignoreDenied = () => {};
 
 /** What the settings can name, as it is now: servers, accounts, SSH keys and server setups. */
-export function useServerChoices(): ServerChoices {
+export function useServerChoices(): { servers: ServerChoices; readAgain: () => void } {
   const [round, setRound] = useState(0);
-  usePoll(() => setRound((value) => value + 1), POLL_MS);
+  const readAgain = useCallback(() => setRound((value) => value + 1), []);
+  usePoll(readAgain, POLL_MS);
   const { data: read } = useAdminRead(useAdminView(runnerPool), round, ignoreDenied);
   const { data: inventory } = useAdminRead(useAdminView(computeServers), round, ignoreDenied);
   const { data: accounts } = useAdminRead(useAdminView(computeConnections), round, ignoreDenied);
@@ -44,7 +45,7 @@ export function useServerChoices(): ServerChoices {
       };
     }, [pool, inventory]),
   );
-  return useMemo(() => {
+  const servers = useMemo((): ServerChoices => {
     const { names, available } = JSON.parse(said) as {
       names: [string, string][];
       available: string[] | null;
@@ -61,4 +62,5 @@ export function useServerChoices(): ServerChoices {
       ),
     };
   }, [said, accounts, setups, catalog]);
+  return { servers, readAgain };
 }

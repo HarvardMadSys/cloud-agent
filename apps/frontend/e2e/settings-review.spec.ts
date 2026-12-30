@@ -1,6 +1,5 @@
 import { type Page } from '@playwright/test';
 import { heldAdministrator, readsOf } from './adminPages';
-import { settled } from './motion';
 import { expect, test } from './network-change';
 import { SettingsServer } from './settingsServer';
 
@@ -10,25 +9,9 @@ let server: SettingsServer;
 
 test.beforeEach(async ({ page }) => {
   const { answer } = await heldAdministrator(page, 'few');
-  for (const read of [...readsOf('/admin/settings/general'), ...readsOf('/admin/servers')])
-    await answer(read);
+  for (const read of readsOf('/admin/settings/general')) await answer(read);
   server = new SettingsServer({ 'application/web_base_url': { value: ALIAS } });
   await server.route(page);
-  await page.route('**/api/admin/agent/compute-defaults/cloudlab', (route) =>
-    route.fulfill({
-      json: {
-        defaults: {
-          project: 'example-lab',
-          duration: 24,
-          node_types: ['xl170'],
-          profile_project: 'example-lab',
-          profile_name: 'agent-server',
-          node_type_binding: 'phystype',
-          ssh_username: 'operator',
-        },
-      },
-    }),
-  );
 });
 
 const bar = (page: Page) => page.getByRole('region', { name: 'Unsaved changes' });
@@ -62,21 +45,3 @@ test('the web address warns when it names another origin, and still saves', asyn
   // By its id: the closed dialog's fading copy repeats the sentence for a moment.
   await expect(page.locator('#setting-web_base_url-warning')).toHaveText(warning(other));
 });
-
-for (const width of [1100, 404])
-  test(`the bar of a card stands over the one of the page at ${width}px`, async ({
-    page,
-  }, testInfo) => {
-    await page.setViewportSize({ width, height: 760 });
-    await page.goto('/admin/settings/servers');
-    await page.getByRole('textbox', { name: 'Package registry' }).fill('https://npm.example.org');
-    await expect(bar(page).getByRole('button', { name: 'Review' })).toBeInViewport({ ratio: 1 });
-    await page.getByRole('button', { name: 'Edit CloudLab defaults' }).click();
-    await page.getByRole('textbox', { name: 'CloudLab project' }).fill('another-lab');
-    const review = page.getByRole('button', { name: 'Review CloudLab defaults changes' });
-    await expect(review).toBeInViewport({ ratio: 1 });
-    await settled(bar(page));
-    const [card, whole] = [(await review.boundingBox())!, (await bar(page).boundingBox())!];
-    expect(card.y + card.height).toBeLessThanOrEqual(whole.y);
-    await page.screenshot({ path: testInfo.outputPath('two-bars.png') });
-  });

@@ -48,9 +48,26 @@ describe('Find a setting', () => {
     expect(keys('登录')).toContain('accounts.session_ttl_days');
     expect(keys('提供的模型')).toEqual(['Provided models']);
     expect(keys('令牌')).toEqual(['Admin tokens']);
-    expect(keys('authorized_keys')).toEqual(['SSH key', 'SSH keys']);
+    expect(keys('authorized_keys')).toEqual(['SSH keys']);
+    expect(keys('initial duration')).toEqual(
+      expect.arrayContaining(['cloudlab.duration', 'chameleon.duration']),
+    );
+    expect(keys('自动扩缩容')).toContain('enabled');
     expect(keys('Codex')).toContain('Codex');
     expect(keys('agent versions')).toEqual(expect.arrayContaining(['Claude Code', 'Antigravity']));
+  });
+
+  it('finds the settings of servers and auto-scaling by the names their forms had', () => {
+    for (const [name, key] of [
+      ['Maximum hosts', 'max_hosts'],
+      ['Decision cooldown', 'cooldown_seconds'],
+      ['Request renewal automatically', 'renewal_policy.enabled'],
+      ['Deployment profiles', 'deployment_profiles'],
+      ['Preferred node types', 'cloudlab.node_types'],
+      ['CloudLab defaults', 'cloudlab.project'],
+      ['this node', 'server_setup.control.address'],
+    ])
+      expect(keys(name), name).toContain(key);
   });
 
   it('answers with what has to be changed first for a setting that does not apply', () => {

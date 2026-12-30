@@ -35,18 +35,10 @@ export type { ServerChoices };
 
 type When = Record<string, SettingValue>[];
 
-/**
- * Stored documents whose settings still have forms of their own, under Servers and Auto-scaling.
- * They get no rows, so that no value is on a page twice, until the rows replace those forms.
- */
-const IN_FORMS: ReadonlySet<string> = new Set(['compute', 'autoscaling']);
-
 export interface Catalogue {
   subjects: Subject[];
-  /** Every setting that has a row, in the order of the pages. */
+  /** Every setting, in the order of the pages. */
   fields: SettingField[];
-  /** Every setting that is published. A record of a change may be about any of them. */
-  published: SettingField[];
   definitions: ReadonlyMap<string, SettingDefinition>;
   /** On what other values a setting depends. */
   when: ReadonlyMap<string, When>;
@@ -151,7 +143,6 @@ export function toField(
 export function catalogueOf(configuration: Configuration, servers: ServerChoices): Catalogue {
   const definitions = new Map<string, SettingDefinition>();
   const when = new Map<string, When>();
-  const all: SettingField[] = [];
   const defaultsIn = new Map<string, string>();
   const subjects = configuration.pages.map((page): Subject => {
     const subject: Subject = { ...page, groups: [], advanced: [] };
@@ -167,19 +158,16 @@ export function catalogueOf(configuration: Configuration, servers: ServerChoices
           creates: page.key === KEYS_SUBJECT && definition.secret === true,
         };
       });
-      all.push(...fields);
-      const rows = fields.filter(({ document }) => !IN_FORMS.has(document));
-      if (!rows.length) continue;
       const list = published.advanced ? subject.advanced : subject.groups;
       // One title stands over all its parts, each with a condition of its own.
       const last = list.at(-1);
-      if (last?.title === published.title) last.fields.push(...rows);
-      else list.push({ title: published.title, fields: rows });
+      if (last?.title === published.title) last.fields.push(...fields);
+      else list.push({ title: published.title, fields });
     }
     return subject;
   });
   const fields = subjects.flatMap(fieldsOf);
-  return { subjects, fields, published: all, definitions, when, defaultsIn };
+  return { subjects, fields, definitions, when, defaultsIn };
 }
 
 /** The address of a setting. */

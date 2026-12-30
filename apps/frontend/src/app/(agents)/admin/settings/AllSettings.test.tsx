@@ -8,7 +8,6 @@ import { openReview, saveIn } from '@/components/features/admin/values/editingTe
 import { ToastProvider } from '@/components/providers/ToastProvider';
 import * as api from '@/lib/api/adminConfiguration';
 import { getAgentAdminSettings } from '@/lib/api/adminSettings';
-import { getCloudLabAutoscaling, type CloudLabAutoscalingSnapshot } from '@/lib/api/compute';
 import { appQueryClient } from '@/lib/query/appQueryClient';
 import { runnerHost } from '@/test/runnerHost';
 import { runnerPool } from '@/test/runnerPool';
@@ -34,7 +33,6 @@ vi.mock('@/lib/api/adminSettings', () => ({
 }));
 vi.mock('@/lib/api/compute', async (original) => ({
   ...(await original<typeof import('@/lib/api/compute')>()),
-  getCloudLabAutoscaling: vi.fn(),
   getComputeServers: vi.fn(async () => Promise.reject(new Error('not part of this test'))),
   getComputeConnections: vi.fn(async () => Promise.reject(new Error('not part of this test'))),
   getComputeSetups: vi.fn(async () => Promise.reject(new Error('not part of this test'))),
@@ -44,7 +42,6 @@ vi.mock('@/lib/api/admin', async (original) => ({
   ...(await original<typeof import('@/lib/api/admin')>()),
   getAgentRunnerHosts: vi.fn(async () => runnerPool({ hosts: [runnerHost({ host: 'runner-a' })] })),
 }));
-vi.mock('./ComputeSettings', () => ({ default: () => null }));
 
 const WEB_ADDRESS = { key: 'web_base_url', label: 'Web address' };
 const CREDENTIAL_KEY = { key: 'source_control_encryption_key', label: 'User credential key' };
@@ -104,9 +101,6 @@ const drawn = () =>
 beforeEach(() => {
   appQueryClient.clear();
   vi.mocked(getAgentAdminSettings).mockRejectedValue(new Error('not part of this test'));
-  vi.mocked(getCloudLabAutoscaling).mockResolvedValue({
-    policy: { enabled: true, min_hosts: 2, max_hosts: 6, provider_id: 'cloudlab' },
-  } as CloudLabAutoscalingSnapshot);
 });
 afterEach(() => {
   cleanup();
@@ -128,6 +122,9 @@ describe('All settings', () => {
         'application/web_search_provider': { value: 'brave' },
         'application/github_app_id': { value: '7' },
         'application/alert_webhook_url': { configured: true },
+        'autoscaling/enabled': { value: true },
+        'autoscaling/min_hosts': { value: 2 },
+        'autoscaling/max_hosts': { value: 6 },
       }),
     );
     expect(subject('General')).toHaveTextContent('Cloud Agent at agent.example.org1 changed');
@@ -192,7 +189,7 @@ describe('All settings', () => {
     ['compute', 'Servers', 'servers'],
     ['autoscaling', 'Auto-scaling', 'auto-scaling'],
   ] as const)(
-    'tells a change of %s, and finds nothing of its form twice',
+    'tells a change of %s, counts it and finds the setting',
     async (stored, page, address) => {
       const server = settingsServer({ [`${stored}/cloudlab.project`]: { value: 'old-lab' } });
       const changes = { 'cloudlab.project': 'new-lab' };
@@ -206,9 +203,12 @@ describe('All settings', () => {
         'href',
         `/admin/settings/${address}#cloudlab.project`,
       );
-      expect(subject(page)).not.toHaveTextContent('changed');
+      expect(subject(page)).toHaveTextContent('1 changed');
       type('cloudlab.project');
-      expect(document.querySelector(`[data-setting^="${stored}/"]`)).toBeNull();
+      const row = document.querySelector<HTMLElement>(
+        `[data-setting="${stored}//cloudlab.project"]`,
+      )!;
+      expect(within(row).getByRole('textbox')).toHaveValue('new-lab');
     },
   );
 
@@ -291,7 +291,6 @@ describe('All settings', () => {
   });
 
   it('keeps the settings when the changes cannot be read', async () => {
-    vi.mocked(getCloudLabAutoscaling).mockRejectedValue(new Error('No answer'));
     const server = settingsServer();
     await open('/admin/settings', server);
     cleanup();
@@ -352,10 +351,6 @@ describe('Find a setting', () => {
       'href',
       '/admin/security#admin-tokens',
     );
-    type('autoscaling pool');
-    const found = screen.getAllByRole('link', { name: 'Auto-scaling' });
-    fireEvent.click(found.find((link) => !rail().contains(link))!);
-    expect(at()).toBe('/admin/settings/auto-scaling#compute-setting-autoscaling');
   });
 
   it('leads from a setting that does not apply to the one that keeps it from it', async () => {

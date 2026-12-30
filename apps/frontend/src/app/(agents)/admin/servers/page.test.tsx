@@ -202,9 +202,9 @@ describe('AdminServersPage', () => {
     renderPage();
     const select = await screen.findByLabelText('New sandbox location');
     expect(select).toHaveTextContent('runner-a');
-    chooseOption(select, 'Automatic — available servers');
+    chooseOption(select, 'Any server');
     await waitFor(() => expect(mocked.pin).toHaveBeenCalledWith(null));
-    expect(screen.getByLabelText('New sandbox location')).toHaveTextContent(/^Automatic/);
+    expect(screen.getByLabelText('New sandbox location')).toHaveTextContent('Any server');
     expect(await screen.findByRole('status')).toHaveTextContent('assigned automatically');
   });
 
@@ -261,7 +261,7 @@ describe('AdminServersPage', () => {
     );
     renderPage();
     const select = await screen.findByLabelText('New sandbox location');
-    expect(optionNames(select)).toEqual(['Automatic — available servers', 'runner-a', 'runner-b']);
+    expect(optionNames(select)).toEqual(['Any server', 'runner-a', 'runner-b']);
   });
 
   it('forgets only a disabled Host record after explaining the scope', async () => {

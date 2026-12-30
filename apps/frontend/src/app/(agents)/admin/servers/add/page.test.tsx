@@ -402,7 +402,7 @@ describe('what a server needs first', () => {
     render(<AddServerPage />);
     expect(await screen.findByRole('link', { name: 'Choose a key' })).toHaveAttribute(
       'href',
-      '/admin/settings/servers?from=add-server#compute-setting-ssh-key',
+      '/admin/settings/servers?from=add-server#ssh_connection_id',
     );
   });
 

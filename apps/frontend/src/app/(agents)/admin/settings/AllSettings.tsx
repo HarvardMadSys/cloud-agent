@@ -7,17 +7,12 @@ import { Bone } from '@/components/ui/Bone';
 import { ForwardIcon } from '@/components/ui/icons';
 import { StatusText } from '@/components/ui/StatusText';
 
-import { useAdminView } from '../adminKept';
-import { autoScaling } from '../reads/servers';
-import { useAdminRead } from '../useAdminRead';
 import { fieldsOf, isChanged, type ServerChoices, type Subject } from './catalogue';
 import { RecentChanges } from './RecentChanges';
 import type { SetupLeft } from './setupLeft';
 import { subjectHref } from './subjects';
 import { summaryOf } from './summaries';
 import type { ConfigurationState } from './useConfiguration';
-
-const ignoreDenied = () => {};
 
 /** What there is to say at the end of a subject's row. */
 function Count({ toSetUp, changed }: { toSetUp: number; changed: number }) {
@@ -75,11 +70,7 @@ export function AllSettings({
   left: SetupLeft | null;
 }) {
   const { configuration, catalogue, editor, savedOf, failed } = settings;
-  const { data: scaling, answered } = useAdminRead(useAdminView(autoScaling), 0, ignoreDenied);
-  const beside = {
-    servers: servers.available && servers.names.size,
-    autoScaling: scaling?.policy ?? null,
-  };
+  const beside = { servers: servers.available && servers.names.size };
   const applying = new Set(editor.fields.map(idOf));
   const changedIn = (key: string) => {
     const subject = catalogue.subjects.find((one) => one.key === key);
@@ -95,7 +86,6 @@ export function AllSettings({
   const counts = new Map(subjects.map(({ key }) => [key, changedIn(key)]));
   const summary = (key: string) => {
     if (!configuration) return failed ? '' : null;
-    if (key === 'auto-scaling' && !answered) return null;
     return summaryOf(key, catalogue, savedOf, beside);
   };
   const documents = Object.values(configuration?.documents ?? {});

@@ -289,7 +289,7 @@ describe('Server setup', () => {
     // Keys are saved already, so which of them is the administrator's to say.
     expect(within(missing).getByRole('link', { name: 'Choose a key' })).toHaveAttribute(
       'href',
-      '/admin/settings/servers#compute-setting-ssh-key',
+      '/admin/settings/servers#ssh_connection_id',
     );
     expect(screen.getByRole('button', { name: 'Prepare' })).toBeDisabled();
     expect(screen.getByRole('link', { name: 'Add by hand' })).toHaveAttribute(

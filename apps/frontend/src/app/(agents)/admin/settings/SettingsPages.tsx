@@ -16,7 +16,6 @@ import {
 import { ValueEditing } from '@/components/features/admin/values/ValueEditing';
 import { rolloutInWords } from '@/components/features/admin/values/words';
 import { About } from '@/components/ui/About';
-import { BelowRead } from '@/components/ui/BelowRead';
 import { BackLink } from '@/components/ui/BackLink';
 import { useEscape } from '@/components/ui/escapeLayers';
 import { PageHeader } from '@/components/ui/PageHeader';
@@ -39,7 +38,6 @@ import { useBackToAddServer } from '../servers/add/fromAddServer';
 import { AdminRequired, dateTime } from '../shared';
 import { AllSettings } from './AllSettings';
 import { rollout, rolloutOf, type ServerChoices, type Subject } from './catalogue';
-import ComputeSettings from './ComputeSettings';
 import { COUNTS } from './counts';
 import { GitHubAppRow } from './GitHubAppRow';
 import { ListChips } from './ListChips';
@@ -48,14 +46,9 @@ import { found, foundInWords, SettingResults } from './SettingResults';
 import type { Found } from './searchSettings';
 import { setupLeft, type SetupLeft } from './setupLeft';
 import { missingIn } from './SetupRequired';
+import { autoScalingParts, serversParts, type ComputeParts } from './servers/parts';
 import { SubjectGroups, SubjectOutline, type GroupParts } from './SubjectGroups';
-import {
-  EXPECTED_SUBJECTS,
-  SETTINGS,
-  subjectAt,
-  subjectHref,
-  subjectOfComputeSection,
-} from './subjects';
+import { EXPECTED_SUBJECTS, settingIn, SETTINGS, subjectAt, subjectHref } from './subjects';
 import { useTests } from './TestButtons';
 import { useConfiguration, type ConfigurationState } from './useConfiguration';
 import { useFindShortcut, useSearch } from './useSearch';
@@ -115,13 +108,6 @@ function useSubjectAddress() {
   return { subject, visits, go, replaces, follow };
 }
 
-/** What stood before a setting's key in the addresses that the former pages gave. */
-const FORMER_IDS = /^(application|host|archive)-setting-/;
-const FORMER_KEYS: Record<string, string> = {
-  'archive-setting-checkpoints': 'checkpoints_enabled',
-  'archive-setting-s3_uri': 'bucket',
-};
-
 /** Brings the setting in the address on screen, an address from before the subjects included. */
 function useAddressedSetting(
   { subject, visits, replaces }: ReturnType<typeof useSubjectAddress>,
@@ -147,15 +133,10 @@ function useAddressedSetting(
         return;
       }
       if (!name) return;
-      const compute = subjectOfComputeSection(name);
-      if (compute && compute !== latest.current.subject) {
-        const { search, hash } = window.location;
-        window.history.replaceState(null, '', `${subjectHref(compute)}${search}${hash}`);
-      } else if (!compute) {
-        replaces.current = true;
-        latest.current.reveal(FORMER_KEYS[name] ?? name.replace(FORMER_IDS, ''));
-        replaces.current = false;
-      }
+      replaces.current = true;
+      const { key, subject: of } = settingIn(name);
+      latest.current.reveal(key, of ?? latest.current.subject);
+      replaces.current = false;
     };
     show();
     window.addEventListener('hashchange', show);
@@ -309,11 +290,12 @@ function SubjectBody({
   subject,
   settings,
   servers,
+  ...compute
 }: {
   subject: Subject;
   settings: ConfigurationState;
   servers: ServerChoices;
-}) {
+} & ComputeParts) {
   const { configuration, editor } = settings;
   const setup = useAdminSetup();
   const tests = useTests((group) =>
@@ -355,6 +337,8 @@ function SubjectBody({
         ),
       },
     },
+    servers: serversParts(settings, compute),
+    'auto-scaling': autoScalingParts(settings, compute),
   };
   return (
     <SubjectGroups
@@ -368,22 +352,21 @@ function SubjectBody({
   );
 }
 
-/** Everything of the subject on screen. Forms that are saved another way stay mounted. */
+/** Everything of the subject on screen. */
 function SubjectContent({
   current,
   listed,
   settings,
   servers,
   followed,
-  onDenied,
+  ...compute
 }: {
   current: string | null;
   listed: Listed | undefined;
   settings: ConfigurationState;
   servers: ServerChoices;
   followed: boolean;
-  onDenied: () => void;
-}) {
+} & ComputeParts) {
   const { configuration, catalogue, failed } = settings;
   const subject = catalogue.subjects.find(({ key }) => key === current);
   return (
@@ -403,17 +386,11 @@ function SubjectContent({
           label="Loading settings…"
           outline={<SubjectOutline />}
         >
-          {subject ? <SubjectBody subject={subject} settings={settings} servers={servers} /> : null}
+          {subject ? (
+            <SubjectBody subject={subject} settings={settings} servers={servers} {...compute} />
+          ) : null}
         </Outlined>
       ) : null}
-      <BelowRead ready={configuration !== null || failed !== null}>
-        <div className={subject?.groups.length ? 'mt-9' : undefined}>
-          <ComputeSettings
-            subject={current === 'servers' || current === 'auto-scaling' ? current : null}
-            onAccessDenied={onDenied}
-          />
-        </div>
-      </BelowRead>
     </>
   );
 }
@@ -569,7 +546,7 @@ function Overview({
 
 /** Unmounted once a read or a save says admin access is gone, which stops every poll. */
 function SettingsView({ onDenied }: { onDenied: () => void }) {
-  const servers = useServerChoices();
+  const { servers, readAgain } = useServerChoices();
   const address = useSubjectAddress();
   const { subject: current, visits, go, follow } = address;
   const search = useSearch(current, visits, go);
@@ -636,6 +613,10 @@ function SettingsView({ onDenied }: { onDenied: () => void }) {
               settings={settings}
               servers={servers}
               followed={visits > 0}
+              onChanged={() => {
+                readAgain();
+                void settings.retry();
+              }}
               onDenied={onDenied}
             />
             {configuration && failed ? <StaleNotice {...settings} /> : null}

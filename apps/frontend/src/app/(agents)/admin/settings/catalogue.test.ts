@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import type { SettingField, SettingValue } from '@/components/features/admin/values/types';
-import { configurationOf, SERVER_SETTINGS, SETTING_IDS } from '@/test/settings';
+import type { SettingValue } from '@/components/features/admin/values/types';
+import { configurationOf, SERVER_SETTINGS } from '@/test/settings';
 
 import {
   appliesIn,
@@ -86,32 +86,6 @@ describe('a saved secret and where it is sent', () => {
     expect(again(['smtp_host', 'smtp_password'])).toEqual({});
     expect(again(['smtp_host'], false)).toEqual({});
     expect(again(['smtp_from'])).toEqual({});
-  });
-});
-
-describe('the settings that still have forms of their own', () => {
-  const FORMS = /^(compute|autoscaling)\//;
-  const named = (fields: SettingField[]) => fields.map(({ document, key }) => `${document}/${key}`);
-
-  it('have no rows, and every other setting has one', () => {
-    const { subjects, fields, published } = catalogueOf(configurationOf(), SERVERS);
-    expect(SETTING_IDS.some((id) => FORMS.test(id))).toBe(true);
-    expect(named(fields)).toEqual(SETTING_IDS.filter((id) => !FORMS.test(id)));
-    expect(named(published)).toEqual(SETTING_IDS);
-    const groups = subjects.flatMap((one) => [...one.groups, ...one.advanced]);
-    expect(groups.filter((group) => !group.fields.length)).toEqual([]);
-  });
-
-  it.each(['compute', 'autoscaling'])('are those of %s', (document) => {
-    const configuration = configurationOf();
-    const [page] = configuration.pages;
-    const [group] = page.groups;
-    const settings = group.settings.map((one) => ({ ...one, document })) as typeof group.settings;
-    const pages = [{ ...page, groups: [{ ...group, settings }] }];
-    const { subjects, fields, published } = catalogueOf({ ...configuration, pages }, SERVERS);
-    expect(fields).toEqual([]);
-    expect(subjects).toMatchObject([{ key: page.key, groups: [], advanced: [] }]);
-    expect(published).toHaveLength(settings.length);
   });
 });
 

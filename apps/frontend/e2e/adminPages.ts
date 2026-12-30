@@ -426,6 +426,25 @@ const modelUsage = () => ({
   truncated: false,
 });
 
+const setups = (size: Size) => ({
+  setups: rows(size, 1, 6, (index) => ({
+    id: `setup-${index}`,
+    label: `Server ${index}`,
+    ready: true,
+    pending: false,
+    automatic: true,
+    servers: [],
+  })),
+});
+
+const setupStatus = () => ({
+  available: true,
+  blocked_reasons: [],
+  deployment_sha: 'c'.repeat(40),
+  revision: 1,
+  values_changed: false,
+});
+
 const operations = (size: Size) => ({
   operations: rows(size, 1, 20, (index) => ({
     id: `op-${index}`,
@@ -659,6 +678,8 @@ const READS = {
   modelUsage: [`${ADMIN}/operator-model-connections/*/usage?*`, modelUsage],
   providers: [`${ADMIN}/compute-providers`, () => providers],
   connections: [`${ADMIN}/compute-connections`, () => ({ connections: [] })],
+  setups: [`${ADMIN}/compute-deployment-profiles`, setups],
+  setupStatus: [`${ADMIN}/compute-automatic-setup`, setupStatus],
   operations: [`${ADMIN}/compute-operations`, operations],
   autoScaling: [`${ADMIN}/compute-autoscaling/cloudlab`, autoScaling],
   sandboxes: [`${ADMIN}/sandboxes?*`, sandboxes],
@@ -717,6 +738,25 @@ export const PAGES = {
   '/admin/database': ['tables', 'pgAdmin', 'backup'],
   '/admin/settings': ['hosts', 'servers', 'configuration', 'recentSaves', 'autoScaling'],
   '/admin/settings/general': ['hosts', 'servers', 'configuration'],
+  '/admin/settings/servers': [
+    'hosts',
+    'servers',
+    'configuration',
+    'providers',
+    'connections',
+    'setups',
+    'setupStatus',
+    'audit',
+  ],
+  '/admin/settings/auto-scaling': [
+    'hosts',
+    'servers',
+    'configuration',
+    'providers',
+    'connections',
+    'setups',
+    'autoScaling',
+  ],
 } satisfies Record<string, Read[]>;
 
 export type AdminPath = keyof typeof PAGES;

@@ -147,7 +147,7 @@ settings differ from their defaults. **Changed** lists those, and **To set up**
 the settings that a part of the service waits for. **Recently changed** names the
 newest changes with who made them; **Audit log** has all of them.
 
-Change an application setting where it stands. A bar at the foot of the page
+Change a setting where it stands. A bar at the foot of the page
 counts what is not saved, across all the pages of Settings. **Discard** takes all
 of it back and offers **Undo**. **Review** (Ctrl+S, or ⌘S on a Mac) lists each
 change with the saved and the new value; the cross beside a change leaves it
@@ -172,12 +172,12 @@ a credential, none. A missing key under **Security** can be made there with
 **Create**. **Send a test** beside **Email** and beside **Alerts** sends one with
 the saved values.
 
-Each section of **CloudLab defaults**, **Chameleon defaults** and
-**Auto-scaling** is read-only until you choose **Edit**. Change its fields, select **Review changes**, check the current
-and proposed values, then choose **Apply changes**. A row that holds one choice
-has no **Edit**: choose the **SSH key** every server signs in with, then
-**Review change**. When the server refuses a save, the review stays open and
-says why; **Back to editing** keeps the drafts. **Admin → Agents** holds each
+While auto-scaling is off, each of its settings without a value of its own shows
+the one under **Servers** that it follows. Turning it on, or saving any change
+while it is on, stores these values, so the review lists them under the change.
+If one of them was changed meanwhile, the review asks again.
+
+**Admin → Agents** holds each
 agent's version for new tasks: a choice in its menu, **Update**, **Install**,
 **Retry** and **Go back** each ask first, and say in that dialog why the server
 refused. Cloud accounts, SSH keys, **Server setup**, provided models and the
@@ -4280,8 +4280,9 @@ runs (one unbroken arc from 37 turns), and inside it an arc for CPU and one for 
 machines adds up their turns and shows the highest CPU and memory among them, with each
 machine and its own figures beside the dial. **Table** shows
 the same servers in rows, and the choice is kept in the browser. The
-**New sandbox location** selector over the list picks where a chat with no sandbox is
-created; the default, **Automatic**, lets whichever host polls first take it.
+**New sandbox location** selector over the list, which is **Start on** in **Admin →
+Settings → Sandboxes**, picks where a chat with no sandbox is
+created; the default, **Any server**, lets whichever host polls first take it.
 Once a group exists, only its owning host can claim its turns. Runners pull work,
 so placement is enforced when a runner claims a job:
 
