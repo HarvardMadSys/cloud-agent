@@ -5,6 +5,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { chooseOption } from './__tests__/select';
 import { AmountField } from './AmountField';
 
 afterEach(cleanup);
@@ -50,6 +51,52 @@ describe('AmountField', () => {
     // A number still chooses its own.
     render(<Harness emptyIn="minutes" />);
     expect(unit()).toHaveTextContent('hours');
+  });
+
+  describe('for which 0 is no amount', () => {
+    it('says the word for it, and takes a number in its place', () => {
+      const onChange = vi.fn();
+      render(<Harness value={0} zero="No limit" onChange={onChange} />);
+      expect(number()).toHaveValue('');
+      expect(number()).toHaveAttribute('placeholder', 'No limit');
+      type('5');
+      expect(onChange).toHaveBeenLastCalledWith(5);
+      expect(number()).not.toHaveAttribute('placeholder');
+      type('0');
+      expect(number()).toHaveValue('0');
+      fireEvent.blur(number());
+      expect(number()).toHaveValue('');
+      expect(number()).toHaveAttribute('placeholder', 'No limit');
+      expect(onChange).toHaveBeenLastCalledWith(0);
+    });
+
+    it('does not take an emptied field for it', () => {
+      const onChange = vi.fn();
+      render(<Harness value={5} zero="No limit" onChange={onChange} />);
+      type('');
+      fireEvent.blur(number());
+      expect(onChange).toHaveBeenLastCalledWith(null);
+      expect(number()).not.toHaveAttribute('placeholder');
+    });
+
+    it('stays at it when another unit is chosen, in which the number is then typed', () => {
+      const onChange = vi.fn();
+      render(<Harness value={0} zero="No limit" onChange={onChange} />);
+      chooseOption(unit(), 'hours');
+      expect(onChange).not.toHaveBeenCalled();
+      expect(number()).toHaveAttribute('placeholder', 'No limit');
+      expect(unit()).toHaveTextContent('hours');
+      type('2');
+      expect(onChange).toHaveBeenLastCalledWith(7200);
+    });
+
+    it('goes up from it and down to it with the arrow keys', () => {
+      render(<Harness value={0} zero="No limit" minimum={0} />);
+      fireEvent.keyDown(number(), { key: 'ArrowUp' });
+      expect(number()).toHaveValue('1');
+      fireEvent.keyDown(number(), { key: 'ArrowDown' });
+      expect(number()).toHaveAttribute('placeholder', 'No limit');
+    });
   });
 
   it('offers a last choice that is no amount, with a field of its own', async () => {

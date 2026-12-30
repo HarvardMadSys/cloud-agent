@@ -88,6 +88,23 @@ test('its rows in the Audit log ask about unsaved changes first', async ({ page 
   await expect(page.getByRole('dialog')).toHaveCount(0);
 });
 
+test('the notice of a save stands beside the drawer, not over its Close', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/admin/settings/general');
+  await organization(page).fill('Another Lab');
+  await bar(page).getByRole('button', { name: 'Review' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
+  const toast = page.locator('[data-toasts] .ui-toast');
+  await expect(toast).toContainText('1 setting saved');
+  await openHistory(page);
+  await settled(page.locator('[data-toasts]'));
+  const [over, beside] = [await drawer(page).boundingBox(), await toast.boundingBox()];
+  expect(beside!.x + beside!.width).toBeLessThanOrEqual(over!.x);
+  await drawer(page).getByRole('button', { name: 'Close' }).click();
+  await expect(drawer(page)).toBeHidden();
+  await expect(toast).toBeVisible();
+});
+
 test('nothing in the drawer moves when the values arrive', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/admin/settings/general');
