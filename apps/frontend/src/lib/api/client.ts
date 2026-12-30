@@ -196,15 +196,17 @@ function statusLine(resp: Response): string {
   return resp.statusText ? `HTTP ${resp.status}: ${resp.statusText}` : `HTTP ${resp.status}`;
 }
 
-export async function jsonOrThrow<T>(resp: Response): Promise<T> {
-  if (resp.ok) {
-    try {
-      return (await resp.json()) as T;
-    } catch (cause) {
-      noteBrokenAnswer(resp, cause);
-      throw cause;
-    }
+async function readContent<T>(resp: Response): Promise<T> {
+  try {
+    return (await resp.json()) as T;
+  } catch (cause) {
+    noteBrokenAnswer(resp, cause);
+    throw cause;
   }
+}
+
+export async function jsonOrThrow<T>(resp: Response): Promise<T> {
+  if (resp.ok) return readContent<T>(resp);
 
   let errorData: unknown = null;
   try {

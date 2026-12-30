@@ -185,7 +185,7 @@ export function createFixture() {
       usage: {},
       usageSource: {},
       changesLive: false,
-      // How long nothing has changed, as the change stream's hello says; left out unless a spec sets it.
+      // For how long the change stream's hello says that nothing changed; left out while unset.
       changesQuietMs: undefined,
       // What `/v1/agent/service-load` answers; a spec sets it with `configure`.
       serviceLoad: 'normal',

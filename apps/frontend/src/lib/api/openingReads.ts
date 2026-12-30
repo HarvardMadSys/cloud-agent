@@ -9,11 +9,13 @@
 export const OPENING_READ_LOST_MS = 10_000;
 
 /**
- * What a page reads again when it is told that it may have missed changes: its lists, notices, turns
- * with their usage, waiting messages and questions. Another read that is lost is not mended by that.
+ * What a page reads again when it is told that it may have missed changes: its lists, notices,
+ * turns with their usage, waiting messages and questions. That mends no other read.
  */
-const READ_AGAIN =
-  /^\/v1\/agent\/(conversations|projects|notifications\/[^?]*|jobs\/[^/?]+(\/(usage|thread))?|threads\/[^/?]+\/(messages|questions))(\?|$)/;
+const READ_AGAIN = new RegExp(
+  '^/v1/agent/(conversations|projects|notifications/state|jobs/[^/?]+(/usage|/thread)?|' +
+    'threads/[^/]+/(messages|questions))([?]|$)',
+);
 
 let opening = true;
 /** Each read that is out. */
