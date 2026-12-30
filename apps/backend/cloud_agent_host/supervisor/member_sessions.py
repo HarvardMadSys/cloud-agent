@@ -675,7 +675,7 @@ class MemberSessions:
             window.sampler.sample(window.handle, closing_census)
         # Closed before the reaper and permission normalizer below: those platform processes
         # must not be billed to the tool call they clean up after.
-        observation = self._finish_guest_observation(group, observer_cursor)
+        observation = self._finish_guest_observation(group, observer_cursor, window)
         turn_resources = self._freeze_turn_window(thread_id, token, window, observation)
         telemetry = SharedTurnTelemetry(
             observation=observation,
@@ -782,13 +782,26 @@ class MemberSessions:
             member.resident_state = "live"
 
     def _finish_guest_observation(
-        self, group: _Group, observer_cursor: GuestObserverCursor | None
+        self,
+        group: _Group,
+        observer_cursor: GuestObserverCursor | None,
+        window: MemberWindow | None,
     ) -> GuestObservation:
-        """Close the turn's guest process observation, or say why there is none."""
+        """Close the turn's guest process observation, or say why there is none.
+
+        The window reads what a long journal still holds for it before the cursor is released.
+        """
         if self._manager.backend.runtime != KATA_RUNTIME:
             return GuestObservation.unavailable("sandbox is not a Kata guest")
+
+        def read_tail(drained: GuestObservation) -> None:
+            if window is not None:
+                window.read_tail(self._manager.member_window_journal_delta, group.spec, drained)
+
         try:
-            observation = self._manager.finish_guest_observation(group.spec, observer_cursor)
+            observation = self._manager.finish_guest_observation(
+                group.spec, observer_cursor, before_release=read_tail
+            )
         except Exception as exc:
             observation = GuestObservation.unavailable(str(exc))
         return replace(observation, source=observation.source or GUEST_OBSERVER_SOURCE)
