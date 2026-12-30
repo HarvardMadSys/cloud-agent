@@ -20,7 +20,8 @@ describe('the figures of a turn', () => {
           model_seconds: 1667,
           tool_seconds: 6490,
           first_output_seconds: 96,
-          output_tokens_per_second: 257,
+          // To three decimals, as the server sends it.
+          output_tokens_per_second: 4734.848,
         }}
       />,
     );
@@ -29,7 +30,7 @@ describe('the figures of a turn', () => {
     expect(section.getByText('27m 47s')).toBeVisible();
     expect(section.getByText('108m 10s')).toBeVisible();
     expect(section.getByText('1m 36s')).toBeVisible();
-    expect(section.getByText('257')).toBeVisible();
+    expect(section.getByText('4,735')).toBeVisible();
     expect(section.getByText('Time taken').parentElement).toHaveTextContent(
       'Time taken2m 5sWith startup',
     );
@@ -52,6 +53,17 @@ describe('the figures of a turn', () => {
       'title',
       expect.stringContaining('Runtime-reported output tokens'),
     );
+  });
+
+  it('keeps a decimal of a speed so low that it matters', () => {
+    const statistics = {
+      model_seconds: 40,
+      tool_seconds: 0,
+      first_output_seconds: 2,
+      output_tokens_per_second: 0.448,
+    };
+    render(<TurnFigures started={null} finished={null} statistics={statistics} />);
+    expect(screen.getByText('0.4')).toBeVisible();
   });
 
   it.each([

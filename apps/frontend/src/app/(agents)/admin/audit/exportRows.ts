@@ -3,7 +3,8 @@ import { listAdminAuditLog } from '@/lib/api/admin';
 
 import { csvCell } from '../csv';
 import type { NamedSetting } from './changes';
-import { describeAuditEntry, type ServerNames } from './describe';
+import { describeAuditEntry } from './describe';
+import type { RecordNames } from './recordNames';
 
 /** 50 pages of the largest page the server serves. */
 export const EXPORT_LIMIT = 5_000;
@@ -34,9 +35,9 @@ export async function collectAuditRows(
 }
 
 /** The sentence names a server as the page does; its id is in `target_id` and `details`. */
-function exported(entry: AdminAuditLogEntry, definitions: NamedSetting[], servers: ServerNames) {
+function exported(entry: AdminAuditLogEntry, definitions: NamedSetting[], names: RecordNames) {
   const { id, created_at, action, ...rest } = entry;
-  const description = describeAuditEntry(entry, definitions, servers);
+  const description = describeAuditEntry(entry, definitions, names);
   return { id, created_at, action, description, ...rest };
 }
 
@@ -44,9 +45,9 @@ function exported(entry: AdminAuditLogEntry, definitions: NamedSetting[], server
 export function auditCsv(
   entries: AdminAuditLogEntry[],
   definitions: NamedSetting[],
-  servers: ServerNames,
+  names: RecordNames,
 ): string {
-  const rows = entries.map((entry) => exported(entry, definitions, servers));
+  const rows = entries.map((entry) => exported(entry, definitions, names));
   const columns = rows.length > 0 ? Object.keys(rows[0]) : ['id', 'created_at', 'action'];
   const lines = [
     columns.join(','),
@@ -61,7 +62,7 @@ export function auditJson(
   collected: CollectedRows,
   query: AdminAuditLogQuery,
   definitions: NamedSetting[],
-  servers: ServerNames,
+  names: RecordNames,
   exportedAt: Date = new Date(),
 ): string {
   const filters = Object.fromEntries(
@@ -74,7 +75,7 @@ export function auditJson(
       limit: EXPORT_LIMIT,
       truncated: collected.truncated,
       count: collected.entries.length,
-      entries: collected.entries.map((entry) => exported(entry, definitions, servers)),
+      entries: collected.entries.map((entry) => exported(entry, definitions, names)),
     },
     null,
     2,

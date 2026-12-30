@@ -33970,7 +33970,8 @@
                   "millicores",
                   "per 15 minutes",
                   "per hour",
-                  "per day"
+                  "per day",
+                  "port"
                 ],
                 "type": "string"
               },

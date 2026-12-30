@@ -5,6 +5,7 @@
 import { isRecord } from '@/lib/record';
 
 import { formatSettingValue } from '../hosts/settings';
+import type { RecordNames } from './recordNames';
 
 type Details = Record<string, unknown>;
 
@@ -85,20 +86,38 @@ export function auditChanges(details: Details | null): AuditChange[] {
   );
 }
 
+/** The fields that hold the ID of a cloud account or an SSH key, which have no other name. */
+export const HOLDS_CONNECTION: ReadonlyMap<string, string> = new Map([
+  ['connection_id', 'Cloud account'],
+  ['ssh_connection_id', 'SSH key'],
+]);
+
 /** The name the setting has now, with its key where another setting has the same name. */
 export function changeField(field: string, definitions: NamedSetting[]): string {
   const label = definitions.find((item) => item.key === field)?.label;
-  if (!label) return field;
+  if (!label) return HOLDS_CONNECTION.get(field) ?? field;
   const shared = definitions.some((item) => item.label === label && item.key !== field);
   return shared ? `${label} (${field})` : label;
 }
 
-export function changeValue(value: unknown, field: string, definitions: NamedSetting[]): string {
+/** A recorded text, which may be the ID of something that has a name. */
+function textValue(value: string, field: string, names?: RecordNames): string {
+  const name = names?.known.get(value)?.name;
+  if (name !== undefined) return name;
+  return HOLDS_CONNECTION.has(field) && names?.gone.has(value) ? `${value} (removed)` : value;
+}
+
+export function changeValue(
+  value: unknown,
+  field: string,
+  definitions: NamedSetting[],
+  names?: RecordNames,
+): string {
   if (value === undefined) return 'Not recorded';
   if (value === null) return 'Not set';
   const definition = definitions.find((item) => item.key === field);
   if (definition && typeof value === 'number') return formatSettingValue(definition, value);
-  if (typeof value === 'string') return value === '' ? 'Empty' : value;
+  if (typeof value === 'string') return value === '' ? 'Empty' : textValue(value, field, names);
   if (typeof value === 'boolean') return value ? 'On' : 'Off';
   if (typeof value === 'number') return String(value);
   return JSON.stringify(value);

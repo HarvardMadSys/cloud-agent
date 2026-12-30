@@ -132,6 +132,19 @@ export function isFiltered(filters: AuditFilters): boolean {
   return rowsQuery({ ...filters, everyone: false }) !== '';
 }
 
+/**
+ * Without what was chosen on the page. The history that a link opened stays, with Automation as it
+ * is: each has a chip that ends it.
+ */
+export function clearedFilters(filters: AuditFilters): AuditFilters {
+  const { user, object, everyone } = filters;
+  return user === null && object === null ? NO_FILTERS : { ...NO_FILTERS, user, object, everyone };
+}
+
+/** Whether `clearedFilters` changes which rows there are. */
+export const canClear = (filters: AuditFilters) =>
+  rowsQuery(clearedFilters(filters)) !== rowsQuery(filters);
+
 /** Midnight at the start of a local day, `offset` days on, as an ISO instant. */
 function localDay(value: string, offset = 0): string | null {
   const [year, month, date] = value.split('-').map(Number);

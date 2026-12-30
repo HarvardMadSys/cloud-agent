@@ -7,6 +7,7 @@ import {
   type ListFilter,
 } from '@/components/features/admin/list/listFilters';
 import { listDay } from '@/components/features/admin/list/listTime';
+import { useLinkedName } from '@/components/features/admin/list/useLinkedName';
 import { FormField } from '@/components/ui/FormField';
 import type { AdminAuditLogEntry } from '@/lib/api/admin';
 import { shortId } from '@/lib/shortId';
@@ -110,20 +111,33 @@ function periodFilter(filters: AuditFilters, change: Change): ListFilter {
   };
 }
 
+type LinkedName = ReturnType<typeof useLinkedName>;
+
+/** The name of the account that a link opened: the newest row about it has the trail's own. */
+export function useLinkedAccount(
+  { user }: AuditFilters,
+  { page, error }: { page: { entries: AdminAuditLogEntry[] } | null; error: string | null },
+): LinkedName {
+  const row = page?.entries.find((entry) => entry.target_user_id === user);
+  return useLinkedName(user, {
+    read: page !== null || error !== null,
+    name: row
+      ? accountName(user, row.subject_label, since(row.subject_deleted, row.subject_erased))
+      : null,
+  });
+}
+
 /** The one account or thing whose history a link opened. */
 function scopeFilter(
   { user, object }: AuditFilters,
-  entries: AdminAuditLogEntry[] | null,
+  account: LinkedName,
   change: Change,
 ): ListFilter[] {
   const onRemove = () => change({ user: null, object: null });
   if (user !== null) {
-    // The newest row about the account names it as the trail knows it.
-    const named = entries?.find((entry) => entry.target_user_id === user);
-    const applied = named
-      ? accountName(user, named.subject_label, since(named.subject_deleted, named.subject_erased))
-      : shortId(user);
-    return [linkFilter({ key: 'scope', label: 'Only about', applied, onRemove })];
+    const { name, pending } = account;
+    const applied = name ?? shortId(user);
+    return [linkFilter({ key: 'scope', label: 'Only about', applied, pending, onRemove })];
   }
   if (object === null) return [];
   const applied = `${object.type} ${object.id}`;
@@ -133,13 +147,13 @@ function scopeFilter(
 /** What the log can be held to besides its search and its views, in the order of the panel. */
 export function auditListFilters(
   filters: AuditFilters,
-  entries: AdminAuditLogEntry[] | null,
+  account: LinkedName,
   change: Change,
 ): ListFilter[] {
   const { category, action } = filters;
   const other = OTHER_KINDS.find((kind) => kind.key === category);
   return [
-    ...scopeFilter(filters, entries, change),
+    ...scopeFilter(filters, account, change),
     choiceFilter({
       key: 'kind',
       label: 'Kind',

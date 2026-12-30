@@ -3,7 +3,6 @@
 
 import type { AdminAuditLogEntry, HostSettingDefinition } from '@/lib/api/admin';
 import type { AdminSettingDefinition } from '@/lib/api/adminSettings';
-import type { ServerName } from '@/lib/api/serverNames';
 import { asRecord } from '@/lib/record';
 
 import {
@@ -14,6 +13,7 @@ import {
   type NamedSetting,
 } from '../audit/changes';
 import { describeAuditEntry } from '../audit/describe';
+import type { RecordNames } from '../audit/recordNames';
 
 /** What names the things in an audit record, as far as it has been read. */
 export interface ChangeNames {
@@ -21,7 +21,7 @@ export interface ChangeNames {
   hostSettings: HostSettingDefinition[];
   /** The deployment's own settings. */
   settings: AdminSettingDefinition[];
-  servers: Map<string, ServerName>;
+  records: RecordNames;
 }
 
 /** Saves of settings, which are named by what they changed and not by the form they were in. */
@@ -42,7 +42,7 @@ function fieldName(field: string, names: ChangeNames): string {
 
 function valueOf(value: unknown, field: string, names: ChangeNames): string {
   if (typeof value === 'boolean') return value ? 'On' : 'Off';
-  return changeValue(value, field, settingsOf(names));
+  return changeValue(value, field, settingsOf(names), names.records);
 }
 
 /** `Off → On`, or `Enabled: Off → On and 2 more` where the field is not named yet. */
@@ -58,7 +58,7 @@ export function recentChange(
   names: ChangeNames,
 ): { text: string; detail: string | null } {
   const details = asRecord(entry.details);
-  const server = names.servers.get(String(details.host ?? ''))?.name;
+  const server = names.records.known.get(String(details.host ?? ''))?.name;
   const changes = auditChanges(entry.details).filter(({ field }) => field !== 'revision');
   if (SETTINGS.has(entry.action) && changes.length > 0) {
     const where = details.host ? ` on ${server ?? String(details.host)}` : '';
@@ -68,10 +68,7 @@ export function recentChange(
       detail: valuesOf(changes, one, names),
     };
   }
-  const text = describeAuditEntry(
-    server ? { ...entry, details: { ...details, host: server } } : entry,
-    names.hostSettings,
-  );
+  const text = describeAuditEntry(entry, names.hostSettings, names.records);
   const target = entry.target_label;
   const lines = [
     target && !text.includes(target) ? target : null,
