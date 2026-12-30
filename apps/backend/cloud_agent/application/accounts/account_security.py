@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING
 from cloud_agent.accounts.mail import AccountMail
 from cloud_agent.accounts.passwords import hash_password, verify_password
 from cloud_agent.accounts.policy import is_email_domain_blocked
-from cloud_agent.application.accounts import (
+from cloud_agent.application.accounts.accounts import (
     BlockedEmailDomain,
     normalize_email,
     require_strong_password,
@@ -25,8 +25,8 @@ from cloud_agent.application.accounts import (
 from cloud_agent.domain.accounts import IdentifierTaken, SelfDeleteRefused
 
 if TYPE_CHECKING:
-    from cloud_agent.application.accounts import LocalAccountFlows
-    from cloud_agent.application.phone_accounts import PhoneFlows
+    from cloud_agent.application.accounts.accounts import LocalAccountFlows
+    from cloud_agent.application.accounts.phone_accounts import PhoneFlows
     from cloud_agent.domain.accounts import AccountRecord
 
 #: How recently an account with neither password nor phone must have signed in with

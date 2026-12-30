@@ -40,7 +40,7 @@ if TYPE_CHECKING:
     from cloud_agent.domain.account_records import TerminationAttempt
     from cloud_agent.storage.assembly import Storage
 
-logger = get_logger(__name__)
+logger = get_logger("cloud_agent.application.owner_termination")
 
 ENFORCEMENT_INTERVAL_S = 30.0
 ENFORCEMENT_BATCH = 50

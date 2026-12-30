@@ -80,6 +80,38 @@ for (const width of [1440, 390])
     ]);
   });
 
+for (const width of [1440, 1280, 1180, 1024])
+  test(`a long refusal leaves the name of its number as it is at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    // The link opens the settings that are folded.
+    await page.goto('/admin/settings/auto-scaling#renewal_policy.stop_claims_before_seconds');
+    const refused = row(page, 'renewal_policy.stop_new_groups_before_seconds');
+    const name = refused.locator('label', { hasText: 'Refuse sandboxes before the end' });
+    const before = (await name.boundingBox())!;
+    await refused.getByRole('textbox').fill('9999');
+    await expect(refused.getByRole('alert')).toHaveText(
+      'Extend by must be longer than Ask before the end, that longer than Refuse sandboxes ' +
+        'before the end, and that not shorter than Refuse turns before the end.',
+    );
+    const { width: now, height } = (await name.boundingBox())!;
+    expect({ width: now, height }).toEqual({ width: before.width, height: before.height });
+    const was = refused.getByText('Was 30 minutes');
+    expect(await was.evaluate((line) => line.scrollWidth - line.clientWidth)).toBe(0);
+    await expect(refused.getByRole('button', { name: /^Undo/ })).toBeVisible();
+    expect((await refused.boundingBox())!.height).toBeLessThan(170);
+  });
+
+for (const width of [1024, 390])
+  test(`a reason may be wider than a number without a unit at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto('/admin/settings/auto-scaling');
+    const most = row(page, 'max_hosts');
+    await most.getByRole('textbox').fill('999');
+    await expect(most.getByRole('alert')).toHaveText(/^Between 0 and \d+\.$/);
+    // One line of it.
+    expect((await most.getByRole('alert').boundingBox())!.height).toBe(16);
+  });
+
 test('the switch says what is missing, and each leads to where it is solved', async ({ page }) => {
   server = new SettingsServer({ 'servers/active_host': { value: 'compute-000' } });
   await server.route(page);
