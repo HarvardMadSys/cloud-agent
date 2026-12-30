@@ -1335,7 +1335,7 @@ are `GET /v1/agent/jobs/{id}/thread/events`, `GET /v1/agent/jobs/{id}/events`, `
 them `attempt_telemetry` in a turn's row. An API client reads `GET
 /v1/agent/jobs/{id}/thread/trajectory`, `GET /v1/agent/jobs/{id}/trajectory/stream`
 and `GET /v1/agent/jobs/{id}/attempts/{attempt_id}/records` instead ([web
-app](web-app.md)). A proxy of your own must pass
+app](web-sidebar.md#conversation-history-api)). A proxy of your own must pass
 `/api/v1/agent/jobs/<job>/trajectory/stream` unbuffered ([the
 edge](operations.md#the-edge-and-request-logs)).
 

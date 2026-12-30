@@ -168,7 +168,7 @@ for (const [size, viewport] of [
       const places = async () => [await link.boundingBox(), await prepare.boundingBox()];
       await expect(prepare).toBeDisabled();
       const before = await places();
-      for (const read of [...PAGES.setup.reads, 'settings', 'queue'] as Read[])
+      for (const read of [...PAGES.setup.reads, 'configuration', 'queue'] as Read[])
         await reads.answer(read);
       await expect(page.getByText('Not prepared', { exact: true })).toBeVisible();
       await expect(prepare).toBeEnabled();

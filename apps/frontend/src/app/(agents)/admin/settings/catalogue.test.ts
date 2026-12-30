@@ -136,25 +136,6 @@ it('reads a value with the revision of its document and the servers it has reach
   });
 });
 
-describe('a setting of one server', () => {
-  it('says what it is without a value, for which there is no default', () => {
-    const slots = definitionOf('slots');
-    expect(toField(slots, ['Server elm'])).toMatchObject({
-      path: ['Server elm'],
-      default: '',
-      unset: 'The number from its installation',
-    });
-    expect(valueFrom(slots, null)).toBe('');
-    expect(valueFrom(slots, 6)).toBe(6);
-  });
-
-  it('keeps the order of a list where it matters, and what follows from a choice', () => {
-    expect(toField(definitionOf('node_types'), []).ordered).toBe(true);
-    const { choices } = toField(definitionOf('management_mode'), []);
-    expect(choices?.map(({ consequence }) => Boolean(consequence))).toEqual([true, true]);
-  });
-});
-
 it('lists the servers for new sandboxes by name, the saved one in its place in any state', () => {
   const servers: ServerChoices = {
     names: new Map([
@@ -175,4 +156,23 @@ it('lists the servers for new sandboxes by name, the saved one in its place in a
     { value: 'runner-c', label: 'oak-9' },
     { value: 'runner-a', label: 'oak-10' },
   ]);
+});
+
+describe('a setting of one server', () => {
+  it('says what it is without a value, for which there is no default', () => {
+    const slots = definitionOf('slots');
+    expect(toField(slots, ['Server elm'])).toMatchObject({
+      path: ['Server elm'],
+      default: '',
+      unset: 'The number from its installation',
+    });
+    expect(valueFrom(slots, null)).toBe('');
+    expect(valueFrom(slots, 6)).toBe(6);
+  });
+
+  it('keeps the order of a list where it matters, and what follows from a choice', () => {
+    expect(toField(definitionOf('node_types'), []).ordered).toBe(true);
+    const { choices } = toField(definitionOf('management_mode'), []);
+    expect(choices?.map(({ consequence }) => Boolean(consequence))).toEqual([true, true]);
+  });
 });
