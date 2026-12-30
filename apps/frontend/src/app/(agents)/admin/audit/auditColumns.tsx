@@ -47,8 +47,11 @@ export function auditColumns({
         return (
           <>
             <RowName onOpen={() => onOpen(entry)}>
-              {waits && isAboutConnection(entry) ? (
-                <ComingName className="w-44">{what}</ComingName>
+              {isAboutConnection(entry) ? (
+                // One line, as its outline is.
+                <span title={waits ? undefined : what} className="block truncate">
+                  {waits ? <ComingName className="w-44">{what}</ComingName> : what}
+                </span>
               ) : (
                 what
               )}

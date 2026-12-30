@@ -436,8 +436,13 @@ test.describe('at the width an administrator reads it', () => {
     const before = await tops();
     answer();
     await expect(page.getByRole('button', { name: 'Added the SSH key Lab key' })).toBeVisible();
-    await expect(rows.nth(1)).toContainText('that was removed since (conn-old)');
+    await expect(rows.nth(1)).toContainText('conn-old (removed)');
     expect(await tops()).toEqual(before);
+    // Whole in the entry, where the row has no room for it.
+    await rows.nth(1).getByRole('button').first().click();
+    await expect(
+      page.getByRole('dialog', { name: 'Added the cloud account or SSH key conn-old (removed)' }),
+    ).toBeVisible();
   });
 
   test('the controls are as tall as fields and buttons are in the rest of the app', async ({

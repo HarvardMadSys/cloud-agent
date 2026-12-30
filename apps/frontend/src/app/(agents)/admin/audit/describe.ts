@@ -332,9 +332,8 @@ function connection(
   const named = names?.known.get(id);
   if (named)
     return `${done} the ${named.kind === 'key' ? 'SSH key' : 'cloud account'} ${named.name}`;
-  if (!names?.gone.has(id)) return `${done} the cloud account or SSH key ${shortId(id)}`;
-  const since = done === 'Removed' ? '' : ' that was removed since';
-  return `${done} a cloud account or SSH key${since} (${shortId(id)})`;
+  const since = done !== 'Removed' && names?.gone.has(id) ? ' (removed)' : '';
+  return `${done} the cloud account or SSH key ${shortId(id)}${since}`;
 }
 
 const SENTENCES: Record<string, Sentence> = {

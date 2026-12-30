@@ -109,8 +109,8 @@ describe('the names of keys and cloud accounts in the Audit log', () => {
     await waitFor(() =>
       expect(rows()).toEqual([
         'Added the SSH key Key new',
-        'Added a cloud account or SSH key that was removed since (gone-one)',
-        'Added a cloud account or SSH key that was removed since (gone-two)',
+        'Added the cloud account or SSH key gone-one (removed)',
+        'Added the cloud account or SSH key gone-two (removed)',
       ]),
     );
     expect(connections).toHaveBeenCalledTimes(2);
@@ -181,7 +181,7 @@ describe('the names of keys and cloud accounts in the Audit log', () => {
     await act(async () => answer(named('lab')));
     expect(await said).toEqual([
       'Added the SSH key Key lab',
-      'Added a cloud account or SSH key that was removed since (gone-one)',
+      'Added the cloud account or SSH key gone-one (removed)',
     ]);
   });
 
