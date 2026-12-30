@@ -11,6 +11,7 @@ import { SECTION_HEADING } from '@/components/ui/Section';
 import { createAutomaticComputeSetup, type ComputeConnection } from '@/lib/api/compute';
 import { clearSetupDraft, keepSetupDraft } from '@/lib/serverSetupDraft';
 import { useAction } from '@/lib/useAction';
+import { useMountedRef } from '@/lib/useMountedRef';
 
 import type { ServerSetup } from '../../../reads/connections';
 import { SetupKey, useSetupKey } from './HostKeys';
@@ -81,6 +82,7 @@ export function PrepareDialog({
   const [unfinished, setUnfinished] = useState(start.unfinished);
   const { busy, error, run, clear } = useAction();
   const sending = busy !== false;
+  const mounted = useMountedRef();
 
   // Resuming keeps the key that the run began with, so that it stays the same request.
   const keyId = unfinished?.keyId ?? signInKey(setup)?.id;
@@ -89,6 +91,8 @@ export function PrepareDialog({
 
   const prepare = async () => {
     if (!keyId || !setupKey.ready || !(await setupKey.prepare())) return;
+    // Its account may have signed out in another tab meanwhile, which forgets what was typed.
+    if (!mounted.current) return;
     const parameters: AutomaticSetupParameters = {
       control: {
         connection_id: keyId,

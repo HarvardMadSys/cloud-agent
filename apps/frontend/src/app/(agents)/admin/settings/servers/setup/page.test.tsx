@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { agentApiBase } from '@/config/env';
@@ -546,6 +546,28 @@ describe('Server setup', () => {
         'control-key',
       );
       expect(sent()).toHaveLength(1);
+    });
+
+    it('keeps and sends nothing once the page has gone while the key was checked', async () => {
+      let release = () => {};
+      const released = new Promise<void>((resolve) => (release = resolve));
+      const check = vi.mocked(api.validateComputeConnection).getMockImplementation()!;
+      vi.mocked(api.validateComputeConnection).mockImplementation(async (...asked) => {
+        await released;
+        return check(...asked);
+      });
+      await open();
+      fill();
+      fireEvent.change(field(), { target: { value: LINE } });
+      send();
+      await waitFor(() => expect(api.validateComputeConnection).toHaveBeenCalled());
+
+      cleanup();
+      await act(async () => release());
+      await waitFor(() => expect(kept.status).toBe('verified'));
+      await act(async () => {});
+      expect(sent()).toHaveLength(0);
+      expect(sessionStorage).toHaveLength(0);
     });
 
     it('prepares nothing while they are for another machine', async () => {
