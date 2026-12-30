@@ -18,8 +18,8 @@ from tests.unit.test_live_stream_deltas import _codex_turn, _turn_completed
 
 from cloud_agent_host import bounded_output
 from cloud_agent_host.bounded_output import MAX_HELD_OUTPUT_BYTES, HeldOutput
+from cloud_agent_host.cli_events.reply_preview import ReplyPreview
 from cloud_agent_host.drivers import DriverError, TurnInput
-from cloud_agent_host.reply_preview import ReplyPreview
 from cloud_agent_host.runtimes import ClaudeCodeRuntime
 from cloud_agent_host.runtimes.codex.app_server import CodexTurnUsage
 from cloud_agent_host.runtimes.codex.open_reasoning import OpenReasoning

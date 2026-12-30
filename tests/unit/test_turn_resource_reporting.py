@@ -221,7 +221,7 @@ def test_the_last_report_of_a_turns_window_counts_and_costs_no_request_of_its_ow
 )
 def test_a_calls_name_is_masked_before_its_timing_row_cuts_it(name, value, reported):
     """The sandbox manager leaves the cut to the runner, which knows the values."""
-    from cloud_agent_host.harness_event import HarnessEvent
+    from cloud_agent_host.cli_events.harness_event import HarnessEvent
     from cloud_agent_host.observe.turn_recorder import TurnRecorder
 
     recorder = TurnRecorder("athr_1")

@@ -151,6 +151,19 @@ describe('AmountField', () => {
     expect(number()).toHaveValue('1.5');
   });
 
+  it('rounds to the stored unit where that is only kept whole, and keeps what was typed', () => {
+    const onChange = vi.fn();
+    render(<Harness whole unit="MiB" value={2048} onChange={onChange} />);
+    type('2.1');
+    expect(onChange).toHaveBeenLastCalledWith(2150);
+    fireEvent.blur(number());
+    expect(number()).toHaveValue('2.1');
+    expect(unit()).toHaveTextContent('GiB');
+    fireEvent.keyDown(number(), { key: 'ArrowUp' });
+    expect(onChange).toHaveBeenLastCalledWith(3174);
+    expect(number()).toHaveValue('3.1');
+  });
+
   it('changes the value with the unit and keeps the number', () => {
     const onChange = vi.fn();
     render(<Harness onChange={onChange} />);

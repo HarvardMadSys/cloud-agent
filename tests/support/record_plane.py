@@ -8,9 +8,9 @@ from typing import TYPE_CHECKING, Any
 
 import httpx
 
+from cloud_agent_host.cli_events.normalized_event import NormalizedEvent
+from cloud_agent_host.cli_events.reply_preview import REPLY_PREVIEW
 from cloud_agent_host.control_plane_client import ControlPlane
-from cloud_agent_host.normalized_event import NormalizedEvent
-from cloud_agent_host.reply_preview import REPLY_PREVIEW
 from cloud_agent_shared.trajectory.records import Grow, Open, read_record
 from cloud_agent_shared.trajectory.spans import fold
 

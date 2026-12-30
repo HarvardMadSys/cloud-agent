@@ -18,6 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from pydantic.json_schema import SkipJsonSchema  # noqa: TC002 — Pydantic resolves it at runtime.
 
 from cloud_agent.api._owner_auth import require_agent_owner
+from cloud_agent.api._sensitive_routes import never_cached
 from cloud_agent.api._stream_slots import CONNECTION_TEST_SLOTS
 from cloud_agent.api.deps import get_storage
 from cloud_agent.api.mcp_authorization import router as authorization_router
@@ -68,7 +69,7 @@ if TYPE_CHECKING:
 
 logger = get_logger(__name__)
 
-router = APIRouter(prefix="/v1/agent/mcp", tags=["agent-mcp"])
+router = APIRouter(prefix="/v1/agent/mcp", tags=["agent-mcp"], dependencies=[Depends(never_cached)])
 
 #: Bounds on what one request may set, in characters. A transport, a location, an authentication
 #: kind and a template are names of ours; a header holds at most 8 KiB (``net_policy``). A

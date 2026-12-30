@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from cloud_agent_host.normalized_event import LIFECYCLE, NormalizedEvent
+from cloud_agent_host.cli_events.normalized_event import LIFECYCLE, NormalizedEvent
 from cloud_agent_shared.contract.manager_start import ModelsListed
 from cloud_agent_shared.subscription_models import MODELS_LISTED
 

@@ -23,6 +23,7 @@ from cloud_agent_host.claimed_job import (
     model_connection_launch,
     require_residency_connection,
 )
+from cloud_agent_host.cli_events.normalized_event import NormalizedEvent
 from cloud_agent_host.container.chat_sandbox import CHAT_WORKDIR, ChatSandboxSpec
 from cloud_agent_host.container.chat_sandbox_models import CHAT_UPLOADS_DIR
 from cloud_agent_host.container.retained_backend import RetainedChatBackend
@@ -34,7 +35,6 @@ from cloud_agent_host.github_relay_env import residency_github_launch
 from cloud_agent_host.launch.facets import ResidentLaunch, launch_secrets
 from cloud_agent_host.local_settings import host_setting, source_import_max_bytes
 from cloud_agent_host.logging_utils import get_logger
-from cloud_agent_host.normalized_event import NormalizedEvent
 from cloud_agent_host.observe.resources import shared_member_resource_rollup
 from cloud_agent_host.sandbox_manager_client import (
     SandboxManagerClient,

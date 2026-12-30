@@ -12,6 +12,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 
 from cloud_agent.api._owner_auth import require_agent_owner
+from cloud_agent.api._sensitive_routes import never_cached
 from cloud_agent.api.deps import (
     get_current_user,
     get_owner_directory,
@@ -23,7 +24,7 @@ from cloud_agent.schemas.session import SessionUserResponse
 
 logger = get_logger(__name__)
 
-router = APIRouter(prefix="/v1/session")
+router = APIRouter(prefix="/v1/session", dependencies=[Depends(never_cached)])
 
 
 @router.post("/logout")

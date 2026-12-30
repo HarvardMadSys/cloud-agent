@@ -18,8 +18,7 @@ from cloud_agent_host.cli_connection import (
     compat_launch,
     metered_cli_url,
 )
-from cloud_agent_host.container.chat_sandbox_models import CLAUDE_MEMORY_DIR
-from cloud_agent_host.normalized_event import (
+from cloud_agent_host.cli_events.normalized_event import (
     ERROR,
     LIFECYCLE,
     MESSAGE,
@@ -39,14 +38,15 @@ from cloud_agent_host.normalized_event import (
     reported_context_windows,
     session_title_payload,
 )
-from cloud_agent_host.reply_preview import ReplyPreview
-from cloud_agent_host.shortened_record import SHORTENED, ShortenedRecord, shortened_payload
-from cloud_agent_host.unreadable_fields import (
+from cloud_agent_host.cli_events.reply_preview import ReplyPreview
+from cloud_agent_host.cli_events.unreadable_fields import (
     OPTIONAL_FLAG,
     OPTIONAL_TEXT,
     unreadable,
     unreadable_text,
 )
+from cloud_agent_host.container.chat_sandbox_models import CLAUDE_MEMORY_DIR
+from cloud_agent_host.shortened_record import SHORTENED, ShortenedRecord, shortened_payload
 from cloud_agent_shared.event_payloads import parsed_cli_line
 from cloud_agent_shared.model_connections import anthropic_base_url
 from cloud_agent_shared.protocol_compat import ORIGIN_PLACEHOLDER, TOKEN_PLACEHOLDER

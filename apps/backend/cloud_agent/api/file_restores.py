@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any, NamedTuple
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from cloud_agent.api._owner_auth import _owned_job, require_agent_owner
+from cloud_agent.api._sensitive_routes import never_cached
 from cloud_agent.api.deps import get_agent_app_credentials, get_storage, require_store
 from cloud_agent.api.errors import typed_error
 from cloud_agent.application.workspace.chat_workspace import (
@@ -50,7 +51,7 @@ if TYPE_CHECKING:
 
 logger = get_logger(__name__)
 
-router = APIRouter(prefix="/v1/agent", tags=["agent-jobs"])
+router = APIRouter(prefix="/v1/agent", tags=["agent-jobs"], dependencies=[Depends(never_cached)])
 
 #: The restores a chat's page shows.
 MOST_LISTED = 50
