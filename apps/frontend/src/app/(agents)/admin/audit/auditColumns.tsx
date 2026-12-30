@@ -9,7 +9,7 @@ import { AuditResult, plainlyDone } from './AuditResult';
 import type { NamedSetting } from './changes';
 import { ComingName } from './ComingName';
 import { describeRow } from './describe';
-import { isAboutConnection, isNamedByIt, waitsForName } from './entryNames';
+import { isNamedByIt, waitsForName, waitsInWords } from './entryNames';
 import type { RecordNames } from './recordNames';
 
 /**
@@ -48,7 +48,7 @@ export function auditColumns({
         return (
           <>
             <RowName onOpen={() => onOpen(entry)}>
-              {isAboutConnection(entry) ? (
+              {isNamedByIt(entry) ? (
                 // One line, as its outline is.
                 <span title={waits ? undefined : what} className="block truncate">
                   <ComingName coming={waits} className="w-44">
@@ -56,7 +56,7 @@ export function auditColumns({
                   </ComingName>
                 </span>
               ) : (
-                <ComingName coming={waits && isNamedByIt(entry)} className="w-44">
+                <ComingName coming={waitsInWords(what, entry, names)} className="w-44" keepsLines>
                   {what}
                 </ComingName>
               )}

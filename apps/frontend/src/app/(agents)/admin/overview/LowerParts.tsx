@@ -25,15 +25,7 @@ const useLastUsers = browserSetting(
  * The parts under the figures, in one grid, so that both columns start at the same places: two
  * abreast where each is at least 18rem wide, one under another otherwise.
  */
-export function LowerParts({
-  reads,
-  names,
-  userId,
-}: {
-  reads: OverviewReads;
-  names: ChangeNames;
-  userId: string | null;
-}) {
+export function LowerParts({ reads, names }: { reads: OverviewReads; names: ChangeNames }) {
   const [lastUsers, setLastUsers] = useLastUsers();
   const week = reads.week.data?.usage;
   const users = week && (week.summary.run_count === 0 ? 0 : week.by_user.groups.length);
@@ -45,7 +37,7 @@ export function LowerParts({
       <TurnsPerDay read={reads.week} quiet={lastUsers === 0} />
       <MostActiveUsers read={reads.week} last={lastUsers} />
       <LeasesEnding read={reads.servers} operations={reads.operations} />
-      <RecentChanges read={reads.overview} names={names} userId={userId} />
+      <RecentChanges read={reads.overview} names={names} />
     </div>
   );
 }
