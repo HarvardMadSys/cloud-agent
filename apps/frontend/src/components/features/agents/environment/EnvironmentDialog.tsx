@@ -102,6 +102,7 @@ export function EnvironmentDialog({
   initial,
   globals: openedWith,
   repos = [],
+  githubConnected = true,
   teams = [],
   snapshotsEnabled = false,
   onSaved,
@@ -110,6 +111,8 @@ export function EnvironmentDialog({
   initial: EnvironmentConfig;
   globals: EnvironmentConfig;
   repos?: string[];
+  /** Whether the owner can choose from GitHub's repositories at all. */
+  githubConnected?: boolean;
   /** Teams a new environment may be created for: those you own or administer. */
   teams?: EnvironmentTeam[];
   /** Whether a passing test also saves the installation for new tasks. */
@@ -352,8 +355,14 @@ export function EnvironmentDialog({
               isNew={isNew}
               readOnly={readOnly}
               repos={repos}
+              githubConnected={githubConnected}
               teams={teams}
               change={change}
+              onLeave={(event) => {
+                if (!dirty) return;
+                event.preventDefault();
+                requestClose();
+              }}
             />
           )}
           {team ? (

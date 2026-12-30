@@ -1,6 +1,8 @@
 'use client';
 
-import { FormField } from '@/components/ui/FormField';
+import Link from 'next/link';
+import type { MouseEvent } from 'react';
+import { FormField, FIELD_LABEL } from '@/components/ui/FormField';
 import { useT } from '@/components/providers';
 import type { Translator } from '@/lib/i18n/translate';
 import { Select } from '@/components/ui/Select';
@@ -31,6 +33,45 @@ export function withChoicesOffered(
   return { ...value, repo: initial.repo || stillOffered(value.repo, repos), team };
 }
 
+/** Without GitHub there is nothing to choose from: a way to connect it takes the list's place. */
+function RepositoryField({
+  value,
+  repos,
+  githubConnected,
+  onChange,
+  onLeave,
+}: {
+  value: string;
+  repos: string[];
+  githubConnected: boolean;
+  onChange: (repo: string) => void;
+  onLeave: (event: MouseEvent) => void;
+}) {
+  const t = useT();
+  if (!githubConnected && !repos.length)
+    return (
+      <div className="space-y-1.5 text-sm">
+        <p className={FIELD_LABEL}>{t('environment.repository')}</p>
+        <Link href="/settings/integrations" onClick={onLeave} className="ui-link">
+          {t('temporaryWorkspace.connect')}
+        </Link>
+      </div>
+    );
+  return (
+    <FormField label={t('environment.repository')}>
+      <Select
+        className="ui-input block w-full"
+        value={value}
+        onValueChange={onChange}
+        options={[
+          { value: '', label: t('environment.chooseRepository') },
+          ...repos.map((r) => ({ value: r, label: r })),
+        ]}
+      />
+    </FormField>
+  );
+}
+
 /**
  * An environment's name and, while it is new, its repository (when it did not
  * come with one) and its owner (when there are teams to choose from).
@@ -41,8 +82,10 @@ export function EnvironmentFields({
   isNew,
   readOnly,
   repos,
+  githubConnected,
   teams,
   change,
+  onLeave,
 }: {
   /** The environment as the dialog opened it. */
   initial: EnvironmentConfig;
@@ -52,9 +95,12 @@ export function EnvironmentFields({
   readOnly: boolean;
   /** Repositories a new environment may be for. */
   repos: string[];
+  githubConnected: boolean;
   /** Teams a new environment may be created for. */
   teams: EnvironmentTeam[];
   change: (next: EnvironmentConfig) => void;
+  /** Follows a link to another page. */
+  onLeave: (event: MouseEvent) => void;
 }) {
   const t = useT();
   return (
@@ -71,17 +117,13 @@ export function EnvironmentFields({
         />
       </FormField>
       {isNew && !initial.repo ? (
-        <FormField label={t('environment.repository')}>
-          <Select
-            className="ui-input block w-full"
-            value={value.repo ?? ''}
-            onValueChange={(repo) => change({ ...value, repo })}
-            options={[
-              { value: '', label: t('environment.chooseRepository') },
-              ...repos.map((r) => ({ value: r, label: r })),
-            ]}
-          />
-        </FormField>
+        <RepositoryField
+          value={value.repo ?? ''}
+          repos={repos}
+          githubConnected={githubConnected}
+          onChange={(repo) => change({ ...value, repo })}
+          onLeave={onLeave}
+        />
       ) : null}
       {isNew && teams.length ? (
         <OwnerSelect

@@ -702,6 +702,51 @@ describe('typing while a request is out', () => {
   });
 });
 
+describe('a new environment without GitHub', () => {
+  const connect = () => screen.getByRole('link', { name: 'temporaryWorkspace.connect' });
+  const openNew = (props: { repos?: string[]; githubConnected?: boolean }) =>
+    render(
+      <EnvironmentDialog
+        initial={{ ...config, id: null, repo: '', name: '', revision: 0 }}
+        globals={globals}
+        onSaved={vi.fn()}
+        onClose={vi.fn()}
+        {...props}
+      />,
+    );
+
+  it('leads to where GitHub is connected, instead of an empty list', () => {
+    openNew({ githubConnected: false });
+    expect(connect()).toHaveAttribute('href', '/settings/integrations');
+    expect(screen.queryByLabelText('environment.repository')).toBeNull();
+    // Nothing is typed yet, so the link is followed.
+    connect().addEventListener('click', (event) => {
+      expect(event.defaultPrevented).toBe(false);
+      event.preventDefault();
+    });
+    fireEvent.click(connect());
+    expect(screen.queryByText('environment.discardConfirm')).toBeNull();
+  });
+
+  it('asks before the link drops what was typed', () => {
+    openNew({ githubConnected: false });
+    fireEvent.change(screen.getByPlaceholderText('environment.namePlaceholder'), {
+      target: { value: 'Dev' },
+    });
+    expect(fireEvent.click(connect())).toBe(false);
+    expect(screen.getByText('environment.discardConfirm')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['GitHub is connected', { githubConnected: true }],
+    ['the deployment lists repositories', { githubConnected: false, repos: ['org/web'] }],
+  ])('offers the list where %s', (_, props) => {
+    openNew(props);
+    expect(screen.getByLabelText('environment.repository')).toBeInTheDocument();
+    expect(screen.queryByRole('link')).toBeNull();
+  });
+});
+
 it('lets go of a repository and a team that the newest lists no longer have', async () => {
   vi.mocked(saveEnvironment).mockResolvedValue({ ...config, id: 'created' });
   const form = (repos: string[], teams: (typeof platform)[]) => (
