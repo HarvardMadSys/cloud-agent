@@ -43,6 +43,8 @@ test('the keys lead to a page, and Escape back to where the reader was', async (
   await administrator(page);
   await page.goto('/admin');
   const pages = page.getByRole('navigation', { name: 'Admin sections' }).getByRole('link');
+  // The list is drawn once the page knows who reads it. This is its last link.
+  await expect(pages.filter({ hasText: 'Database' })).toBeVisible();
   const names = await pages.allTextContents();
   await search(page, '');
   await expect(page.getByRole('option')).toHaveText(names.map((name) => new RegExp(`^${name}`)));
