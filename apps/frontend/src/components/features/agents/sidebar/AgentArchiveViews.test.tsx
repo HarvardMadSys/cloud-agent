@@ -44,6 +44,7 @@ vi.mock('@/components/providers', async () => {
 });
 
 vi.mock('@/lib/api/agents', () => ({
+  listAgentProjects: vi.fn(),
   listAgentConversations: vi.fn(),
   archiveAgentJob: mocks.archive,
   restoreAgentJob: mocks.restore,
