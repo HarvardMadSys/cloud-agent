@@ -187,7 +187,7 @@ describe("a server's SSH key", () => {
     );
     expect(within(access).getByText('3d ago')).toHaveAttribute('dateTime', added);
     // The account keeps its name alone: it has no fingerprint.
-    expect(access).toHaveTextContent('Accountcloudlab agentfiChecked');
+    expect(access).toHaveTextContent('CloudLab accountcloudlab agentfiChecked');
   });
 });
 

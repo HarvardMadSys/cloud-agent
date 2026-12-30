@@ -23,6 +23,7 @@ import { getErrorMessage } from '@/lib/utils/errors';
 import { ConnectionDialog } from '../settings/servers/ConnectionDialog';
 import { ConnectionState } from '../settings/servers/ConnectionState';
 import { AT_RULE } from '../settings/SubjectGroups';
+import { credentialLabel } from './ComputeCredentials';
 import { addressOf } from './format';
 import SshKeyName from './SshKeyName';
 
@@ -122,8 +123,9 @@ export default function ServerAccess({
           const ssh = connection.provider_id === 'existing_ssh';
           const registered = usesRegisteredHostKey(allocation, connection);
           const kind = ssh ? 'SSH key' : 'account';
+          const { label } = catalog.providers.find(({ id }) => id === connection.provider_id) ?? {};
           return (
-            <AccessRow key={connection.id} label={ssh ? 'SSH key' : 'Account'}>
+            <AccessRow key={connection.id} label={credentialLabel(connection.provider_id, label)}>
               <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
                 <div className="min-w-0 flex-1 basis-40 py-1.5">
                   {ssh ? (
