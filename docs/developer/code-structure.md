@@ -103,7 +103,7 @@ HOST  cloud_agent_host/
                 container.retained_backend  container.sandbox_commands
                 container.sandbox_files  container.sandbox_markers
                 container.sandbox_preflight  container.sandbox_terminals
-  guard         network  observe
+  network       network  observe
   engine        action_receipts  container  host_capacity  local_settings  memory_room
                 network.network_guard  network.network_guard_helper  storage_admission
                 storage_attestation
@@ -130,7 +130,7 @@ HOST  cloud_agent_host/
 | Host | `supervisor` | The life of a sandbox group, with its archives and checkpoints |
 | Host | `sessions` | Live CLI sessions, the adapter of each CLI, and what a member gets before and beside its CLI |
 | Host | `sandbox` | The container of one group: its members, files, terminals and markers |
-| Host | `guard` | The network of a group, and the observers of a sandbox |
+| Host | `network` | The network of a group, and the observers of a sandbox |
 | Host | `engine` | Docker and Kata, the host's network rules, and facts about the host |
 | Host | `foundation` | Helpers that need nothing else of the host |
 

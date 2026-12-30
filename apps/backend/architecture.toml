@@ -72,7 +72,7 @@ modules = [
     "providers.compute.sandbox_provenance",
 ]
 
-# The design has one more rule for the host: only `sandbox` and `guard` import the container
+# The design has one more rule for the host: only `sandbox` and `network` import the container
 # modules of `engine`. It is not held yet, because more than a hundred pairs of modules break it.
 # Nearly all of them import `container.sandbox` or `container.chat_sandbox_models`, so the rule can
 # come once the values in these two have moved down.
@@ -109,7 +109,7 @@ layers = [
         "container.sandbox_commands", "container.sandbox_files", "container.sandbox_markers",
         "container.sandbox_preflight", "container.sandbox_terminals",
     ] },
-    { name = "guard", holds = "The network of a group, and the observers of a sandbox", modules = ["network", "observe"] },
+    { name = "network", holds = "The network of a group, and the observers of a sandbox", modules = ["network", "observe"] },
     { name = "engine", holds = "Docker and Kata, the host's network rules, and facts about the host", modules = [
         "action_receipts", "container", "host_capacity", "local_settings", "memory_room",
         "network.network_guard", "network.network_guard_helper", "storage_admission", "storage_attestation",

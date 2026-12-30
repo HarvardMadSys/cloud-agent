@@ -316,7 +316,7 @@ msgid "The container of one group: its members, files, terminals and markers"
 msgstr "一个沙箱组的容器：成员、文件、终端和标记"
 
 #: ../developer/code-structure.md
-msgid "`guard`"
+msgid "`network`"
 msgstr ""
 
 #: ../developer/code-structure.md
