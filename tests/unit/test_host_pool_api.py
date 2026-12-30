@@ -1096,9 +1096,9 @@ async def test_a_heartbeat_delivers_archive_policy_and_tracks_exact_sandbox_mana
     delivered = response.json()["sandbox_archive_settings"]
     assert delivered["revision"] == 4
     assert delivered["enabled"] is True
-    assert "aws_access_key_id" not in delivered
-    assert "aws_secret_access_key" not in delivered
-    assert "aws_secret_access_key_configured" not in delivered
+    key_fields = {"aws_access_key_id", "aws_secret_access_key", "aws_secret_access_key_configured"}
+    # The flag is there only where a key is saved.
+    assert not (key_fields | {"access_key_auth"}) & delivered.keys()
     listed = (await async_client.get("/admin/agent/runner-hosts", headers=ADMIN)).json()
     assert listed["hosts"][0]["sandbox_archive_settings_applied_revision"] == 4
 
