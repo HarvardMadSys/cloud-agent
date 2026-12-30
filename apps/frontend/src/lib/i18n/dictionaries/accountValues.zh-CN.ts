@@ -60,6 +60,7 @@ export const accountValuesZhCN: Record<keyof typeof accountValuesEn, string> = {
   'adminAccounts.values.undoLeavesOut': '{saved}。撤销时不会改回{names}。',
   'adminAccounts.values.changedBack': '已改回',
   'adminAccounts.values.notChangedBack': '未能改回。{why}',
+  'adminAccounts.values.undoLost': '撤销：{why}',
   'adminAccounts.values.changedAgain': '{names}之后又有改动。',
   'adminAccounts.values.titleOne': '查看 1 项更改',
   'adminAccounts.values.title': '查看 {count} 项更改',

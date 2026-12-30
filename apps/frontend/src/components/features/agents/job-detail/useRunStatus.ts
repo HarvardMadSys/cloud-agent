@@ -3,11 +3,11 @@
 import { useState } from 'react';
 import { useT } from '@/components/providers';
 import { useHeldState } from '@/components/ui/CrossfadeLabel';
+import { formatDuration, runClock } from '@/lib/metricFormat';
 import { useNow } from '@/lib/useNow';
 import {
   isLiveRunState,
   RUN_STATE_LABELS,
-  runClock,
   runElapsed,
   type RunState,
   type RunTimeJob,
@@ -31,7 +31,9 @@ export function useRunStatus(job: RunTimeJob & { id: string }, state: RunState, 
   const live = isLiveRunState(run);
   const now = useNow(live);
   const elapsed = runElapsed(job, run, now, seenAt);
-  const clock = elapsed === undefined ? undefined : runClock(elapsed);
+  // Once the run has ended its time is the recorded one, as the run's details say it.
+  const say = live ? runClock : formatDuration;
+  const clock = elapsed === undefined ? undefined : (say(elapsed) ?? undefined);
   return {
     run,
     live,

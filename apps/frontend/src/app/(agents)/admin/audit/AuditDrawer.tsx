@@ -24,7 +24,8 @@ import type { NamedSetting } from './changes';
 import { ComingName } from './ComingName';
 import { describeRow, recordedChanges } from './describe';
 import { auditHref, type AuditFilters } from './filters';
-import { isNamedByIt, waitsForName, type RecordNames } from './recordNames';
+import { isNamedByIt, waitsForName } from './entryNames';
+import type { RecordNames } from './recordNames';
 
 /** Actors the list shows while Automation is hidden. */
 const PEOPLE = new Set(['admin', 'named_token', 'break_glass']);
