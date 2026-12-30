@@ -83,7 +83,8 @@ export function DetailSection({
 }) {
   const t = useT();
   return (
-    <section className="space-y-1.5">
+    // Under a finger the (i) reaches 12px below its line.
+    <section className={about ? 'space-y-1.5 [@media(pointer:coarse)]:space-y-3' : 'space-y-1.5'}>
       {title === undefined ? null : (
         <div className="flex items-center justify-between gap-2">
           <span className="flex min-w-0 items-center gap-1">

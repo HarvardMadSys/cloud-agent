@@ -16,6 +16,7 @@ import {
   followsAll,
   idOf,
   isChange,
+  sourceOf,
   valueInLine,
   valueInWords,
   valueWithout,
@@ -135,6 +136,8 @@ function lineUnder({
     );
   }
   if (missing) return words.settings.notSetUp;
+  const source = sourceOf(field, saved.value);
+  if (source) return <span>{source}</span>;
   // Without an amount the field has a 0, which reads as none at all.
   const zero = saved.value === 0 ? field.zero : undefined;
   if (followsAll(saved)) {

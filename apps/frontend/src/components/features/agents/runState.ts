@@ -100,14 +100,6 @@ export const RUN_STATE_LABELS: Record<RunState, TranslationKey> = {
   failed: 'runState.failed',
 };
 
-/** Whole seconds: "45s", "3m 5s", "1h 2m". */
-export function runClock(ms: number): string {
-  const seconds = Math.max(0, Math.floor(ms / 1000));
-  const minutes = Math.floor(seconds / 60);
-  if (minutes >= 60) return `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
-  return minutes ? `${minutes}m ${seconds % 60}s` : `${seconds}s`;
-}
-
 /** The ms between two recorded times, when both parse and the second is not before the first. */
 export function recordedSpan(from?: string | null, to?: string | null): number | undefined {
   const start = Date.parse(from ?? '');

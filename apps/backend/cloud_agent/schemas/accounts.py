@@ -437,7 +437,7 @@ class ListedAdministratorsResponse(BaseModel):
 
 
 class AccountLookupResponse(BaseModel):
-    """The accounts that exist among the ids asked for, so a page can name them."""
+    """The accounts that exist among the ids asked for, or that a search found."""
 
     accounts: list[AccountEntry]
 

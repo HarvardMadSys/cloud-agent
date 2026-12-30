@@ -148,12 +148,12 @@ export async function saveOver(
       const lost = cause instanceof AnswerLost;
       if (!lost && !(cause instanceof APIError && cause.code === 'version_conflict')) throw cause;
       const read = await accountNow(id);
-      if (!read) return { failed: t('adminAccounts.lost.unread') };
+      if (!read) return { failed: t('adminAccounts.lost.unread'), lost };
       keep(read);
       now = read;
       // The request may still be on its way: it is the administrator's to send again.
       if (lost && !changes.every((change) => hasIt(read, change))) {
-        return { failed: t('adminAccounts.values.lost') };
+        return { failed: t('adminAccounts.values.lost'), lost };
       }
     }
   }

@@ -197,6 +197,33 @@ test('a link to a value of the server setup opens the form at it', async ({ page
   await expect(dialog.getByRole('textbox', { name: 'Blocked networks' })).toBeFocused();
 });
 
+test('the search of the console opens that form from the page itself, each time', async ({
+  page,
+}) => {
+  const reads = await open(page, 'setup');
+  for (const read of [...PAGES.setup.reads, 'settings', 'queue', 'configuration'] as Read[])
+    await reads.answer(read);
+  await expect(page.getByText('Prepared 5', { exact: true })).toBeVisible();
+  const search = page.getByRole('dialog', { name: 'Search', exact: true });
+  const dialog = page.getByRole('dialog', { name: 'Prepare again?' });
+  for (const time of ['first', 'second']) {
+    await page.keyboard.press('ControlOrMeta+k');
+    await expect(search.getByRole('combobox')).toBeFocused();
+    await page.keyboard.type('dns server');
+    await expect(search.getByRole('option', { name: /^DNS server/ })).toBeVisible();
+    await page.keyboard.press('Enter');
+    await expect(dialog.getByRole('textbox', { name: 'DNS server' }), time).toBeFocused();
+    await expect(search).toHaveCount(0);
+    await expect(page).toHaveURL(/\/servers\/setup#server_setup\.dns_server$/);
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+  }
+  // Back leads to the page as it was opened.
+  await page.goBack();
+  await expect(page).toHaveURL(/\/servers\/setup$/);
+  await expect(page.getByText('Prepared 5', { exact: true })).toBeVisible();
+});
+
 test('Add server says what is needed first, and is as wide as a phone', async ({ page }) => {
   await page.setViewportSize({ width: 400, height: 760 });
   const reads = await heldAdministrator(page, 'few');
