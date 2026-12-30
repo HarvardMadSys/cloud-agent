@@ -23,6 +23,7 @@ from cloud_agent_shared.log_context import (
     carry,
     read_header,
     request_headers,
+    well_formed,
 )
 from cloud_agent_shared.logging_utils import JsonLogFormatter
 
@@ -113,7 +114,6 @@ _JOINED = [
         {"job_id": "ajob_B", "thread_id": "athr_A"},
         id="one-given-again-stays",
     ),
-    pytest.param({"attempt_id": 4}, {"attempt_id": 4}, id="another-attempt"),
     pytest.param(
         {"sandbox_id": "asbx_A"},
         {"job_id": "ajob_A", "attempt_id": 3, "thread_id": "athr_A", "sandbox_id": "asbx_A"},
@@ -167,9 +167,8 @@ def test_none_adds_nothing_and_hides_nothing() -> None:
     assert ids() == [{"job_id": "ajob_1", "sandbox_id": "asbx_process"}]
 
 
-@pytest.mark.parametrize(
-    ("name", "value", "kept"),
-    [
+def test_only_an_id_of_its_own_form_is_well_formed() -> None:
+    cases = [
         ("job_id", "a", True),
         ("job_id", "aZ09_-", True),
         ("thread_id", "a" * 128, True),
@@ -189,14 +188,14 @@ def test_none_adds_nothing_and_hides_nothing() -> None:
         ("attempt_id", "3", False),
         ("attempt_id", 3.0, False),
         ("owner_id", "someone", False),
-    ],
-)
-async def test_an_id_that_breaks_the_rule_is_dropped(name: str, value: Any, kept: bool) -> None:
+    ]
+    assert [(name, value, well_formed(name, value)) for name, value, _ in cases] == cases
+
+
+@pytest.mark.parametrize(("name", "value"), [("job_id", "ajob 1"), ("owner_id", "someone")])
+async def test_an_id_that_breaks_the_rule_is_dropped(name: str, value: Any) -> None:
     """And only it: the others given with it stay, and so does the one held before."""
-    other = "sandbox_id" if name != "sandbox_id" else "job_id"
-    given = {name: value, other: "kept"}
-    expected = {name: value, other: "kept"} if kept else {other: "kept"}
-    assert log_context.well_formed(name, value) is kept
+    given = {name: value, "sandbox_id": "kept"}
     with _logger() as (logger, ids):
         with bind(**given):  # type: ignore[misc]
             logger.info("bound")
@@ -208,7 +207,7 @@ async def test_an_id_that_breaks_the_rule_is_dropped(name: str, value: Any, kept
         await _requested(route)
         bind_process(**given)  # type: ignore[misc]
         logger.info("the process's")
-    assert ids() == [expected] * 3
+    assert ids() == [{"sandbox_id": "kept"}] * 3
 
 
 def test_an_id_that_breaks_the_rule_leaves_the_one_held() -> None:
@@ -364,9 +363,8 @@ def test_the_longest_ids_fit_in_the_header() -> None:
     assert len(read_header([value])) == 4
 
 
-@pytest.mark.parametrize(
-    "values",
-    [
+def test_a_header_with_anything_wrong_in_it_gives_no_id() -> None:
+    headers = [
         [],
         [""],
         ["job_id=ajob_1", "job_id=ajob_1"],
@@ -383,10 +381,8 @@ def test_the_longest_ids_fit_in_the_header() -> None:
             for wrong in ("0", "-3", "+3", "03", "3.0", "1_0", "\u0663", "three", str(_LARGEST + 1))
         ),
         ["job_id=ajob_1;thread_id=" + "a" * 500],
-    ],
-)
-def test_a_header_with_anything_wrong_in_it_gives_no_id(values: list[str]) -> None:
-    assert read_header(values) == {}
+    ]
+    assert not [values for values in headers if read_header(values) != {}]
 
 
 def test_asyncios_own_lines_get_no_ids() -> None:

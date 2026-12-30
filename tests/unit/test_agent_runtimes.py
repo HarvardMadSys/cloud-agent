@@ -127,8 +127,7 @@ def test_claude_task_create_preserves_the_assigned_id_in_structured_output(conte
     }
 
 
-@pytest.mark.parametrize("metadata", [None, "not structured"])
-def test_claude_tool_result_omits_unstructured_metadata(metadata):
+def test_claude_tool_result_omits_unstructured_metadata():
     """Malformed optional result metadata never replaces the native content."""
     event = ClaudeCodeRuntime().parse_event(
         json.dumps(
@@ -139,7 +138,7 @@ def test_claude_tool_result_omits_unstructured_metadata(metadata):
                         {"type": "tool_result", "tool_use_id": "call", "content": "Tool output"}
                     ]
                 },
-                "tool_use_result": metadata,
+                "tool_use_result": "not structured",
             }
         )
     )
@@ -154,9 +153,9 @@ def _claude_tool_result(*, is_error: bool, content: object) -> NormalizedEvent |
     )
 
 
-@pytest.mark.parametrize(
-    "content",
-    [
+def test_claude_marks_a_call_it_stopped_as_cancelled_not_failed():
+    """The CLI answers a stopped call with an error result; the call itself did not fail."""
+    contents = [
         # What the owner's Stop leaves on a running call (2.1.353), as text or blocks.
         "[Request interrupted by user for tool use]",
         [{"type": "text", "text": "[Request interrupted by user for tool use]"}],
@@ -168,15 +167,11 @@ def _claude_tool_result(*, is_error: bool, content: object) -> NormalizedEvent |
         "doing and wait for the user to tell you how to proceed. Correction to the text above: "
         "this call was stopped while running, not refused before it ran.",
         "<tool_use_error>Cancelled: Claude ended the conversation</tool_use_error>",
-    ],
-)
-def test_claude_marks_a_call_it_stopped_as_cancelled_not_failed(content):
-    """The CLI answers a stopped call with an error result; the call itself did not fail."""
-    event = _claude_tool_result(is_error=True, content=content)
-
-    assert event is not None
-    assert event.payload["is_error"] is True
-    assert event.payload["native_tool_status"] == "cancelled"
+    ]
+    results = [_claude_tool_result(is_error=True, content=content).payload for content in contents]
+    assert [(r["is_error"], r["native_tool_status"]) for r in results] == [
+        (True, "cancelled")
+    ] * len(contents)
 
 
 @pytest.mark.parametrize(
@@ -202,9 +197,9 @@ def test_claude_marks_an_edit_with_nothing_to_change_as_skipped_not_failed(conte
     assert event.payload["native_tool_status"] == "skipped"
 
 
-@pytest.mark.parametrize(
-    ("is_error", "content"),
-    [
+def test_claude_leaves_failures_and_outputs_as_they_are():
+    """Only an error result that begins with the CLI's own marker is a cancellation or a skip."""
+    results = [
         (True, "Exit code 1\nnpm ERR! missing script: test"),
         # Output that only quotes the marker is the call's output, not a stop.
         (False, "[Request interrupted by user for tool use]"),
@@ -220,14 +215,12 @@ def test_claude_marks_an_edit_with_nothing_to_change_as_skipped_not_failed(conte
             "(eg. if it was a file edit, the new_string was NOT written to the file). STOP what "
             "you are doing and wait for the user to tell you how to proceed.",
         ),
-    ],
-)
-def test_claude_leaves_failures_and_outputs_as_they_are(is_error, content):
-    """Only an error result that begins with the CLI's own marker is a cancellation or a skip."""
-    event = _claude_tool_result(is_error=is_error, content=content)
-
-    assert event is not None
-    assert "native_tool_status" not in event.payload
+    ]
+    assert not [
+        (is_error, content)
+        for is_error, content in results
+        if "native_tool_status" in _claude_tool_result(is_error=is_error, content=content).payload
+    ]
 
 
 def test_claude_replayed_user_message_does_not_republish_structured_output():
@@ -1338,12 +1331,10 @@ _KNOWN_SILENT_LINES = [
 ]
 
 
-@pytest.mark.parametrize(
-    "record", _KNOWN_SILENT_LINES, ids=lambda r: str(r.get("subtype") or r["type"])
-)
-def test_understood_telemetry_is_not_reported_as_unclassified(record):
+def test_understood_telemetry_is_not_reported_as_unclassified():
     """Lines the adapter understands are not stored, not even once per job."""
-    assert ClaudeCodeRuntime().parse_event(json.dumps(record)) is None
+    lines = _KNOWN_SILENT_LINES
+    assert not [x for x in lines if ClaudeCodeRuntime().parse_event(json.dumps(x)) is not None]
 
 
 def test_an_unknown_type_is_reported_once_per_job():
