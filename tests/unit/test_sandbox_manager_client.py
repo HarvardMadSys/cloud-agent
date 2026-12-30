@@ -19,11 +19,12 @@ from cloud_agent_host.sandbox_manager_client import (
     SandboxManagerError,
     sandbox_manager_from_env,
 )
+from cloud_agent_host.service import attempt_lease
 from cloud_agent_host.session_lifecycle import (
     ARCHIVE_OPERATION_TIMEOUT_S,
     LOADING_ACQUIRE_TIMEOUT_S,
 )
-from cloud_agent_shared.contract.manager_members import SETTLE, SharedSettleRequest
+from cloud_agent_shared.contract.manager_members import SETTLE, SettledSession, SharedSettleRequest
 
 
 def _spec() -> ChatSandboxSpec:
@@ -578,6 +579,43 @@ def test_endpoint_specific_fields_remain_validated_after_object_decoding(call, b
 
     assert raised.value.status_code == 502
     assert str(raised.value) == expected
+
+
+@pytest.mark.parametrize(
+    ("answer", "settled"),
+    [
+        ({"native_session_id": "native-1", "generation": "wrong"}, True),
+        ({"native_session_id": None}, True),
+        ({"native_session_id": 5, "generation": 1}, False),
+        ({"generation": 1}, False),
+    ],
+)
+def test_a_settlement_needs_only_the_session_of_its_answer(monkeypatch, answer, settled):
+    """The manager settled the turn, so another field must not make it a failure."""
+    monkeypatch.setattr(attempt_lease.time, "sleep", lambda _seconds: None)
+    asked = []
+    client = _client(lambda request: asked.append(request) or httpx.Response(200, json=answer))
+
+    def settle() -> dict[str, Any]:
+        return attempt_lease._retry_lifecycle_receipt(
+            "settle",
+            "ajob_source",
+            client,
+            SETTLE,
+            "athr_source",
+            SharedSettleRequest(token="lease", job_id="ajob_source", context_status="new"),
+            heart=mock.Mock(lease_lost=False),
+            reading=SettledSession,
+        )
+
+    with client._client:
+        if settled:
+            assert settle() == {"native_session_id": answer["native_session_id"]}
+        else:
+            with pytest.raises(SandboxManagerError, match="invalid data"):
+                settle()
+
+    assert len(asked) == (1 if settled else 3)
 
 
 def test_a_crash_an_older_sandbox_manager_answers_as_plain_text_still_names_the_call():

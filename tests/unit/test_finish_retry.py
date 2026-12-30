@@ -325,7 +325,7 @@ def test_a_finished_answer_waits_for_a_busy_sandbox_manager(monkeypatch, busy_s)
     def configure(_control: Any, supervisor: Any, _finish: Any) -> None:
         settled = supervisor.send_step.return_value
 
-        def settle(call: Any, *_args: Any) -> Any:
+        def settle(call: Any, *_args: Any, **_options: Any) -> Any:
             if call is not SETTLE or clock.now >= busy_s:
                 return settled
             clock.now += 10
