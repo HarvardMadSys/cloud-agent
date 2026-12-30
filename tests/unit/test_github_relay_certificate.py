@@ -44,6 +44,42 @@ async def test_the_script_says_when_its_certificate_ends(made) -> None:
     assert datetime.strptime(printed[1], "%b %d %H:%M:%S %Y GMT").replace(tzinfo=UTC) == end
 
 
+@pytest.mark.parametrize(
+    ("name", "accepted"),
+    [
+        ("DNS:github.com", True),
+        ("DNS:api.github.com", True),
+        ("DNS:example.com", False),
+        ("IP:192.0.2.1", False),
+        ("IP:2001:db8::1", False),
+        ("DNS:github.com, IP:192.0.2.1", False),
+    ],
+)
+async def test_the_ca_is_trusted_for_githubs_names_and_no_address(
+    made, tmp_path, name, accepted
+) -> None:
+    directory, _said = made
+    (tmp_path / "leaf.ext").write_text(f"subjectAltName = {name}\n")
+
+    def openssl(*args: Any) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            ["openssl", *map(str, args)], cwd=tmp_path, capture_output=True, text=True
+        )
+
+    openssl(
+        *("req", "-new", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256", "-nodes"),
+        *("-subj", "/O=leaf", "-keyout", "leaf.key", "-out", "leaf.csr"),
+    ).check_returncode()
+    openssl(
+        *("x509", "-req", "-in", "leaf.csr", "-CA", directory / "ca.pem"),
+        *("-CAkey", directory / "ca.key", "-set_serial", "7", "-days", "1"),
+        *("-extfile", "leaf.ext", "-out", "leaf.pem"),
+    ).check_returncode()
+    verified = openssl("verify", "-CAfile", directory / "ca.pem", "leaf.pem")
+    assert (verified.returncode == 0) is accepted, verified.stderr
+    assert accepted or "excluded subtree" in verified.stderr or "permitted" in verified.stderr
+
+
 async def test_a_chain_ends_with_its_first_certificate_to_end(made, tmp_path) -> None:
     directory, _said = made
     chain = tmp_path / "chain.pem"

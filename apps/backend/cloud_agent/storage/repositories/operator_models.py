@@ -395,14 +395,21 @@ class PostgresOperatorModelRepository:
             )
         return None if row is None else _connection(row)
 
-    async def mark_operator_key_refused(self, *, connection_id: str, refused: bool) -> None:
-        """Record that the provider refuses the stored key, or accepts it again."""
+    async def mark_operator_key_refused(
+        self, *, connection_id: str, config_revision: int, refused: bool
+    ) -> None:
+        """Record that the provider refuses the stored key, or accepts it again.
+
+        Only while the connection is still at ``config_revision``, which the request was sent at:
+        an answer about a key that was replaced meanwhile says nothing of the new one.
+        """
         value = "COALESCE(key_refused_at, NOW())" if refused else "NULL"
         async with self._pool.acquire() as conn:
             await conn.execute(
                 f"UPDATE agent_operator_model_connections SET key_refused_at = {value} "
-                "WHERE id = $1 AND deleted_at IS NULL",
+                "WHERE id = $1 AND config_revision = $2 AND deleted_at IS NULL",
                 connection_id,
+                config_revision,
             )
 
     async def model_relay_host_count(self) -> int:

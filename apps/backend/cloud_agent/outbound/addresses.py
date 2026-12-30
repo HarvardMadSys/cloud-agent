@@ -10,6 +10,8 @@ from __future__ import annotations
 import asyncio
 import ipaddress
 import socket
+import threading
+from collections import Counter
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextvars import ContextVar
 from dataclasses import dataclass, replace
@@ -31,6 +33,10 @@ if TYPE_CHECKING:
 _ACTIVE_PINS: ContextVar[Mapping[str, tuple[str, ...]] | None] = ContextVar(
     "dial_pins", default=None
 )
+
+#: Whose names the current task looks up. A child task inherits it, so an authenticated request's
+#: whole work counts as its owner's; ``None`` is the deployment's own.
+_LOOKING_UP_FOR: ContextVar[str | None] = ContextVar("looking_up_for", default=None)
 
 _Address = ipaddress.IPv4Address | ipaddress.IPv6Address
 
@@ -321,6 +327,57 @@ def _is_resolvable_name(host: str) -> bool:
 #: so these have threads of their own, and the service's other lookups do not wait for them.
 #: Sixty-four is how many requests the MCP relay lets one chat have open.
 _LOOKUPS = ThreadPoolExecutor(max_workers=64, thread_name_prefix="name-lookup")
+#: Of them, how many one owner's lookups may hold, so that names which never answer do not take
+#: every thread from the others.
+OWNER_MAX_LOOKUPS = 16
+
+
+class _OwnerLookups:
+    """How many lookups each owner has. One counts until its thread is free, however many left."""
+
+    def __init__(self) -> None:
+        """Start with none."""
+        self._lock = threading.Lock()  # A lookup ends on its own thread.
+        self._running: Counter[str] = Counter()
+
+    def begin(self, owner: str) -> None:
+        """Count one more, or refuse it as a lookup that failed for now."""
+        with self._lock:
+            if self._running[owner] >= OWNER_MAX_LOOKUPS:
+                raise socket.gaierror(
+                    socket.EAI_AGAIN, "this account already has as many name lookups as it may"
+                )
+            self._running[owner] += 1
+
+    def end(self, owner: str, _job: Future[list[Any]] | None = None) -> None:
+        """Count one less."""
+        with self._lock:
+            self._running[owner] -= 1
+            if not self._running[owner]:
+                del self._running[owner]
+
+
+_OWNER_LOOKUPS = _OwnerLookups()
+
+
+def look_up_for(owner: str) -> None:
+    """Count this task's lookups from here on as ``owner``'s. Set where a request is let in."""
+    _LOOKING_UP_FOR.set(owner)
+
+
+def _submitted(host: str, port: int | None, type: int) -> Future[list[Any]]:
+    """The lookup, given to a thread and counted as its owner's until that thread is free."""
+    owner = _LOOKING_UP_FOR.get()
+    if owner is None:
+        return _LOOKUPS.submit(socket.getaddrinfo, host, port, type=type)
+    _OWNER_LOOKUPS.begin(owner)
+    try:
+        job = _LOOKUPS.submit(socket.getaddrinfo, host, port, type=type)
+    except BaseException:
+        _OWNER_LOOKUPS.end(owner)
+        raise
+    job.add_done_callback(partial(_OWNER_LOOKUPS.end, owner))
+    return job
 
 
 @dataclass(eq=False)
@@ -339,12 +396,13 @@ async def look_up(host: str, port: int | None, *, type: int = 0) -> list[Any]:
     """``getaddrinfo`` for a name a user chose. All who ask while it runs share one lookup.
 
     One that has no thread yet is dropped once nobody waits for it, so that names whose
-    askers have given up do not hold up later ones.
+    askers have given up do not hold up later ones. Past :data:`OWNER_MAX_LOOKUPS` of the task's
+    owner (:func:`look_up_for`), a new one fails with :class:`OSError` at once.
     """
     key = (asyncio.get_running_loop(), host, port, type)  # A future serves one loop.
     lookup = _looking_up.get(key)
     if lookup is None:
-        job = _LOOKUPS.submit(socket.getaddrinfo, host, port, type=type)
+        job = _submitted(host, port, type)
         lookup = _looking_up[key] = _Lookup(job, asyncio.wrap_future(job))
         lookup.answer.add_done_callback(partial(_looked_up, key))
     lookup.waiting += 1

@@ -11,8 +11,9 @@
 #   relay.key  its key, for the github-relay service only.
 #
 # The CA is name-constrained to github.com and api.github.com, which admits
-# every name under github.com and nothing else. Its key signs relay.pem here and
-# nothing more, so keep it offline or delete it.
+# every name under github.com and nothing else. IP addresses are excluded by
+# name, because a constraint on one kind of name does not limit another. Its key
+# signs relay.pem here and nothing more, so keep it offline or delete it.
 # relay.pem lasts 397 days and the CA 1,825. Nothing renews either: before
 # relay.pem ends, run this again into a new directory and follow "Replacing the
 # GitHub relay's certificate" in docs/developer/operations.md.
@@ -34,7 +35,7 @@ CN = FreeInference GitHub relay CA
 [ca]
 basicConstraints = critical, CA:TRUE, pathlen:0
 keyUsage = critical, keyCertSign, cRLSign
-nameConstraints = critical, permitted;DNS:github.com, permitted;DNS:api.github.com
+nameConstraints = critical, permitted;DNS:github.com, permitted;DNS:api.github.com, excluded;IP:0.0.0.0/0.0.0.0, excluded;IP:0:0:0:0:0:0:0:0/0:0:0:0:0:0:0:0
 subjectKeyIdentifier = hash
 CNF
 

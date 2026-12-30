@@ -697,6 +697,9 @@ download with an error, so the browser does not keep a truncated file. The API i
 `GET /admin/agent/database-backup` (whether it is allowed, and whether the image
 has `pg_dump`) and `POST /admin/agent/database-backup`.
 
+A client-key passphrase in the URL (`sslpassword`) could reach `pg_dump` only on
+its command line, so with one the download is refused with 503.
+
 The archive holds every account, conversation and setting; treat it as the
 database itself. Saved secrets stay encrypted under
 `AGENT_SETTINGS_ENCRYPTION_KEY`, which the download does not contain: keep the
@@ -1828,6 +1831,17 @@ catalogue past a bound is refused, not cut short: the test fails with a message
 that names the bound, the connection is marked failed, and its earlier snapshot
 is not replaced.
 
+What a chat's servers offer together is bounded too. A list that merges them holds
+at most 16 MiB of their entries: the first server whose entries do not fit is left
+out whole, with every server after it, and the relay logs
+`agent_mcp_host_catalogue_full` with their aliases. An account may have 50
+connections, and adding or importing one more is answered `429`; an account that
+already has more keeps them.
+
+A server's address is looked up on one of 64 threads that all accounts share, and
+one account may use 16 at once. One more lookup fails as a name that could not be
+looked up right now.
+
 Browser sign-ins are bounded as well. An account starts two at a time
 (`POST /v1/agent/mcp/connections/{connection_id}/authorize`) and the service 32;
 one more gets the same `429`. In a sign-in and in the renewal of a token, the
@@ -2482,10 +2496,11 @@ refuses:
 - a query string on a write whose JSON body it checks (creating a ref or a pull
   request), and such a body sent as another type or naming a key twice. GitHub
   is sent the document the relay checked, written out again;
-- reads of the repository's administration, its secrets, variables and
-  secret-scanning alerts, and its unpublished vulnerability data: security
-  advisories, code scanning, Dependabot and vulnerability alerts, also when
-  whitespace or a `;` parameter sits beside the name;
+- reads of the repository's administration (its traffic, teams and interaction
+  limits included), its secrets, variables and secret-scanning alerts, and its
+  unpublished vulnerability data: security advisories, code scanning, Dependabot
+  and vulnerability alerts, also when whitespace or a `;` parameter sits beside
+  the name;
 - comparing with a branch of another repository (`main...user:branch`), and
   opening a pull request from one: a `head` of `owner:branch` whose owner is not
   this repository's, or any `head_repo`. `branch`, and `owner:branch` with this
@@ -2544,7 +2559,11 @@ The relay keeps 1,000 connections to GitHub, and a request holds one from before
 any of its body is read until its answer has been relayed, so a body the relay
 holds to check counts while it arrives. A JSON body it checks may hold at most
 1 MiB and 25,000 values (a request for 100 Git LFS objects holds about 300), and
-must arrive within a minute, or the request is answered `408`. Each chat may
+must arrive within a minute, or the request is answered `408`. So is a body that
+goes on as it comes, a push included, once its sandbox has sent nothing for a
+minute or has kept the relay waiting for an hour in all; the time GitHub takes
+does not count. An answer whose sandbox reads nothing of it for five minutes is
+cut. Each chat may
 have 32 requests at GitHub at once, and
 the requests that present no placeholder (git's first try at any repository,
 and requests with a token the sandbox brought itself) may have 500 together,
@@ -2562,7 +2581,9 @@ To turn it on:
    offline, or delete it: nothing at runtime needs it, and rotating makes a new
    CA. The CA is name-constrained to `github.com` and `api.github.com`, which,
    as DNS name constraints do, admits every name under `github.com` as well,
-   so whoever holds `ca.key` could sign for any of them. Give `relay.pem` and
+   so whoever holds `ca.key` could sign for any of them. IP addresses are excluded; a CA
+   made before they were is replaced as
+   [below](#replacing-the-github-relays-certificate). Give `relay.pem` and
    `relay.key` to the control plane (`AGENT_GITHUB_RELAY_TLS_DIR`) and `ca.pem`
    to every host (`AGENT_SANDBOX_GITHUB_RELAY_CA_FILE`).
 2. Give `relay.key` to the relay's user. The `github-relay` container runs as

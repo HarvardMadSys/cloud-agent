@@ -5,12 +5,29 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING, Any
 
+from cloud_agent.domain.errors import Refused
 from cloud_agent.storage.repositories.mcp._common import McpRepositoryBase
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
     import asyncpg
+
+
+#: The connections one owner may have. Every one is read to answer a chat's list of tools.
+MAX_OWNER_CONNECTIONS = 50
+
+
+class ConnectionLimitReached(Refused):
+    """The owner already has as many connections as they may; nothing was added."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "limited",
+            "mcp_connection_limit",
+            f"An account can have at most {MAX_OWNER_CONNECTIONS} MCP connections, so nothing was "
+            "added. Remove one you no longer use, or add fewer at once.",
+        )
 
 
 class ConnectionsMixin(McpRepositoryBase):
@@ -33,7 +50,10 @@ class ConnectionsMixin(McpRepositoryBase):
     async def get_mcp_connection(
         self, *, connection_id: int, user_id: str | None = None
     ) -> dict[str, Any] | None:
-        """One connection by immutable id, optionally checked against its owner."""
+        """One connection by immutable id, or one that ``user_id`` has now.
+
+        Only the id alone also finds a disconnected one, with its ``deleted_at``.
+        """
         async with self._pool.acquire() as conn:
             if user_id is None:
                 row = await conn.fetchrow(
@@ -43,7 +63,7 @@ class ConnectionsMixin(McpRepositoryBase):
             else:
                 row = await conn.fetchrow(
                     f"SELECT {self._MCP_CONNECTION_COLUMNS} FROM agent_mcp_connections "
-                    "WHERE id = $1 AND user_id = $2",
+                    "WHERE id = $1 AND user_id = $2 AND deleted_at IS NULL",
                     connection_id,
                     user_id,
                 )
@@ -130,7 +150,16 @@ class ConnectionsMixin(McpRepositoryBase):
         auth_config_patch: Mapping[str, Any] | None = None,
         sealed_launch_spec: Mapping[str, Any] | None = None,
     ) -> dict[str, Any]:
-        """Insert one connection on ``conn`` and store any credential with it."""
+        """Insert one connection on ``conn`` and store any credential with it.
+
+        Raises :class:`ConnectionLimitReached` for one past :data:`MAX_OWNER_CONNECTIONS`.
+        """
+        # Taken by every insert: it serializes setup retries, even before the first row exists,
+        # and keeps the owner's count true until the row is in.
+        await conn.execute(
+            "SELECT pg_advisory_xact_lock(hashtextextended('agent-mcp-setup:' || $1, 0))",
+            user_id,
+        )
         if (
             reuse_pending
             and location == "remote"
@@ -142,11 +171,6 @@ class ConnectionsMixin(McpRepositoryBase):
             and access_token_ciphertext is None
             and sealed_launch_spec is None
         ):
-            # Serializes setup retries even before the first row exists.
-            await conn.execute(
-                "SELECT pg_advisory_xact_lock(hashtextextended('agent-mcp-setup:' || $1, 0))",
-                user_id,
-            )
             existing = await conn.fetchrow(
                 f"""
                 SELECT {self._MCP_CONNECTION_COLUMNS}
@@ -168,6 +192,12 @@ class ConnectionsMixin(McpRepositoryBase):
             )
             if existing is not None:
                 return self._mcp_connection(existing)
+        live = await conn.fetchval(
+            "SELECT COUNT(*) FROM agent_mcp_connections WHERE user_id = $1 AND deleted_at IS NULL",
+            user_id,
+        )
+        if live >= MAX_OWNER_CONNECTIONS:
+            raise ConnectionLimitReached
         stored_auth_config = dict(auth_config)
         if access_token_ciphertext is not None:
             stored_auth_config.update(auth_config_patch or {})
