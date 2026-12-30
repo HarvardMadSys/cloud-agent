@@ -298,9 +298,10 @@ function Sections({
 }) {
   const events = useMemo(() => orderedEvents(history.events), [history.events]);
   const attempts = detail?.deletion_attempts ?? [];
+  const deleted = observation.sandbox.deletion_state === 'deleted';
   return (
     <div className={DETAIL_COLUMN}>
-      <SandboxNow observation={observation} />
+      {deleted ? null : <SandboxNow observation={observation} />}
       <SandboxFacts
         observation={observation}
         taskCount={history.member_history_count ?? history.members.length}
@@ -311,7 +312,7 @@ function Sections({
         members={history.members}
         now={detail?.members ?? null}
         totalCount={history.member_history_count}
-        deleted={observation.sandbox.deletion_state === 'deleted'}
+        deleted={deleted}
         truncated={history.member_history_truncated}
       />
       {attempts.length > 0 ? <DeletionAttempts attempts={attempts} /> : null}

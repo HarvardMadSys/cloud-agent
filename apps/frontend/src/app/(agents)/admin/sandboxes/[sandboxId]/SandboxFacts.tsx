@@ -15,6 +15,7 @@ import { taskName } from '../../taskTitle';
 import { WorkplaceFact } from '../../workplace';
 import { serverNow } from '../liveReadings';
 import { formatBytes, type SandboxObservation } from '../present';
+import { Code, limitsSet } from './SandboxNow';
 
 /** An execution profile's name in words, for those that have one; the others are named as set. */
 const ISOLATION: Record<string, string> = {
@@ -25,6 +26,23 @@ const ISOLATION: Record<string, string> = {
 /** The owner's initial is 44px in both directions under a finger: up, down and to the left. */
 const INITIAL_REACH =
   '[@media(pointer:coarse)]:[&>button:first-child]:-my-3 [@media(pointer:coarse)]:[&>button:first-child]:-ml-[18px] [@media(pointer:coarse)]:[&>button:first-child]:py-3 [@media(pointer:coarse)]:[&>button:first-child]:pl-[18px]';
+
+/** What is under Now while there is a sandbox, and still known of one that was deleted. */
+function LastFacts({ sandbox }: Pick<SandboxObservation, 'sandbox'>) {
+  return (
+    <>
+      <Fact label="Limits set">{limitsSet(sandbox)}</Fact>
+      <Fact label="Container name">
+        <Code>{sandbox.container_name}</Code>
+      </Fact>
+      {sandbox.container_id ? (
+        <Fact label="Container ID">
+          <Code>{sandbox.container_id}</Code>
+        </Fact>
+      ) : null}
+    </>
+  );
+}
 
 /** What the sandbox is: its owner, where it runs, what it runs and when it was last used. */
 export function SandboxFacts({
@@ -108,6 +126,7 @@ export function SandboxFacts({
             <span className={EMPTY_VALUE}>None</span>
           )}
         </Fact>
+        {sandbox.deletion_state === 'deleted' ? <LastFacts sandbox={sandbox} /> : null}
       </Facts>
     </Section>
   );
