@@ -584,6 +584,19 @@ test.describe('on a phone', () => {
     }
   });
 
+  test('a time with its year stays in its column', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 760 });
+    await asAdministrator(page, [], [entry(1, { created_at: '2020-12-28T12:00:00Z' })]);
+    await page.goto('/admin/audit');
+    const time = page.locator('[data-row] time');
+    await expect(time).toHaveText(/^28 Dec 2020, /);
+    const room = await time.evaluate((shown) => {
+      const [text, cell] = [shown, shown.closest('td')!].map((one) => one.getBoundingClientRect());
+      return Math.min(text.left - cell.left, cell.right - text.right);
+    });
+    expect(room).toBeGreaterThanOrEqual(0);
+  });
+
   test('names and links in a row and in an entry have a finger’s reach', async ({ page }) => {
     const account = (over: object = {}) => ({ subject_label: 'kit@example.test', ...over });
     await asAdministrator(

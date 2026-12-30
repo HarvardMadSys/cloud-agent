@@ -26,10 +26,10 @@ from cloud_agent.api.deps import (
     get_storage,
     require_store,
 )
-from cloud_agent.application.goals.start import start_goal
-from cloud_agent.application.job_admission import create_job_as
-from cloud_agent.application.turn_stop import interrupt_stopped_turn
+from cloud_agent.application.messages.job_admission import create_job_as
 from cloud_agent.application.turns.advance import advance
+from cloud_agent.application.turns.goal_start import start_goal
+from cloud_agent.application.turns.turn_stop import interrupt_stopped_turn
 from cloud_agent.application.workspace.chat_workspace import chat_workspace_id, registered_host
 from cloud_agent.application.workspace.terminal_coordination import resume_settled_terminal
 from cloud_agent.domain.execution import RUNNING, TERMINAL_STATES
@@ -65,9 +65,10 @@ if TYPE_CHECKING:
 
 
 from cloud_agent.api._environment_route_policy import EnvironmentSensitiveRoute
+from cloud_agent.api._sensitive_routes import never_cached
 from cloud_agent.api.errors import no_such_thread_error, typed_error
 
-router = APIRouter(prefix="/v1/agent")
+router = APIRouter(prefix="/v1/agent", dependencies=[Depends(never_cached)])
 
 logger = get_logger("cloud_agent.api.routes")
 

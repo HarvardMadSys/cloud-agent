@@ -20,7 +20,7 @@ from tests.support.compute_resources import (
     operation,
     resource,
 )
-from tests.support.configuration import save_settings
+from tests.support.configuration import CLOUDLAB_POOL, save_pool, save_settings
 from tests.support.host_pool import (
     archive_settings,
     claim_job as _claim,
@@ -29,6 +29,8 @@ from tests.support.host_pool import (
 )
 from tests.support.session_forks import refused_fork
 
+from cloud_agent.domain.compute_values import RenewalPolicy
+from cloud_agent.domain.configuration import SettingsRefused
 from cloud_agent.domain.host_pool import hash_secret
 from cloud_agent.storage._sql.compute_admission import (
     host_compute_admission,
@@ -104,16 +106,17 @@ async def wait_until_blocked_by(db, blocker_pid: int) -> None:
     raise AssertionError("slot target transaction did not reach the expected database lock")
 
 
-async def test_provider_defaults_are_isolated_and_replace_atomically(host_pool_store):
+async def test_provider_defaults_are_isolated(host_pool_store):
     repo = host_pool_store.compute_resources
     assert await repo.provider_defaults("cloudlab") == {}
 
-    saved = {"project": "research", "duration": 12}
-    assert await repo.set_provider_defaults("cloudlab", saved, **BY_ADMIN) == 1
-    other = {"network": "test"}
-    assert await repo.set_provider_defaults("chameleon", other, **BY_ADMIN) == 2
-    assert await repo.provider_defaults("cloudlab") == saved
-    assert await repo.provider_defaults("chameleon") == other
+    async def save(changes: dict) -> int:
+        return await save_settings(host_pool_store, "compute", changes)
+
+    assert await save({"cloudlab.project": "research", "cloudlab.duration": 12}) == 1
+    assert await save({"chameleon.network": "test"}) == 2
+    assert await repo.provider_defaults("cloudlab") == {"project": "research", "duration": 12}
+    assert await repo.provider_defaults("chameleon") == {"network": "test"}
 
 
 async def test_concurrent_request_replay_creates_one_allocation_and_conflicts_on_changed_payload(
@@ -2200,39 +2203,21 @@ async def test_autoscaling_policy_propagates_renewal_only_to_live_owned_allocati
         "stop_new_groups_before_seconds": 3600,
         "stop_claims_before_seconds": 600,
         "reason": "keep autoscaled staging capacity available",
-        "rotation_enabled": False,
-        "max_node_age_seconds": 604800,
-        "node_types": [],
-        "node_type_binding": "phystype",
-    }
-    policy = {
-        "enabled": False,
-        "min_hosts": 0,
-        "max_hosts": 2,
-        "connection_id": None,
-        "configuration": {},
-        "deployment_profiles": ["renew-route-one", "renew-route-two"],
-        "sandbox_storage_path": None,
-        "renewal_policy": renewal,
-        "scale_up_sustain_seconds": 120,
-        "scale_down_idle_seconds": 3600,
-        "cooldown_seconds": 600,
-        "scale_down_enabled": False,
     }
 
-    saved = await repo.update_cloudlab_autoscaling(
-        expected_revision=0,
-        policy=policy,
-        profile_snapshots={
-            "renew-route-one": {"id": "renew-route-one"},
-            "renew-route-two": {"id": "renew-route-two"},
+    saved = await save_pool(
+        host_pool_store,
+        {
+            "max_hosts": 2,
+            "deployment_profiles": "renew-route-one, renew-route-two",
+            **{f"renewal_policy.{key}": value for key, value in renewal.items()},
         },
-        **BY_ADMIN,
     )
 
-    assert saved["policy"]["renewal_policy"] == renewal
-    assert (await repo.get_allocation(first))["policy"] == renewal
-    assert (await repo.get_allocation(second))["policy"] == renewal
+    whole = RenewalPolicy(**renewal).model_dump(mode="json")
+    assert saved["policy"]["renewal_policy"] == whole
+    assert (await repo.get_allocation(first))["policy"] == whole
+    assert (await repo.get_allocation(second))["policy"] == whole
     assert (await repo.get_allocation(manual))["policy"] == old_policy
 
 
@@ -2413,7 +2398,6 @@ async def test_autoscale_retire_rechecks_busy_host_under_lock(host_pool_db, host
 async def test_unchanged_enabled_policy_can_pause_with_unverified_connections(
     host_pool_db, host_pool_store
 ):
-    repo = host_pool_store.compute_resources
     async with host_pool_db.acquire() as conn:
         await conn.execute(
             """INSERT INTO agent_compute_connections
@@ -2433,43 +2417,19 @@ async def test_unchanged_enabled_policy_can_pause_with_unverified_connections(
                (deployment_profile,profile_snapshot)
                VALUES ('pause-route','{"id":"pause-route"}')"""
         )
-    paused_policy = {
-        "enabled": False,
-        "min_hosts": 1,
-        "max_hosts": 1,
-        "connection_id": "pause-cloudlab",
-        "configuration": {"project": "research"},
-        "deployment_profiles": ["pause-route"],
-        "sandbox_storage_path": None,
-        "renewal_policy": {},
-        "scale_up_sustain_seconds": 120,
-        "scale_down_idle_seconds": 3600,
-        "cooldown_seconds": 600,
-        "scale_down_enabled": False,
-    }
 
-    saved = await repo.update_cloudlab_autoscaling(
-        expected_revision=0,
-        policy=paused_policy,
-        profile_snapshots={},
-        **BY_ADMIN,
-    )
+    saved = await save_pool(host_pool_store, {"enabled": False})
 
     assert saved["policy"]["enabled"] is False
     assert saved["policy"]["revision"] == 1
     assert [reservation["deployment_profile"] for reservation in saved["profile_reservations"]] == [
         "pause-route"
     ]
-    with pytest.raises(ValueError, match="autoscaling_connection_unverified"):
-        await repo.update_cloudlab_autoscaling(
-            expected_revision=1,
-            policy={
-                **paused_policy,
-                "configuration": {"project": "changed-while-paused"},
-            },
-            profile_snapshots={"pause-route": {"id": "pause-route"}},
-            **BY_ADMIN,
-        )
+    with pytest.raises(SettingsRefused) as refused:
+        await save_pool(host_pool_store, {"cloudlab.project": "changed-while-paused"})
+    assert [(one.key, one.message) for one in refused.value.refusals] == [
+        ("connection_id", "Check this account first.")
+    ]
 
 
 @pytest.mark.parametrize("degraded_connection", ["scale-cloudlab", "scale-ssh"])
@@ -2490,27 +2450,9 @@ async def test_autoscale_create_rechecks_connection_health_after_enable(
             masked_summary="configured",
             status="verified",
         )
-    await repo.set_sign_in_key("scale-ssh", **BY_ADMIN)
-    policy = {
-        "enabled": True,
-        "min_hosts": 0,
-        "max_hosts": 1,
-        "connection_id": "scale-cloudlab",
-        "configuration": {},
-        "deployment_profiles": ["scale-route"],
-        "sandbox_storage_path": None,
-        "renewal_policy": {},
-        "scale_up_sustain_seconds": 120,
-        "scale_down_idle_seconds": 3600,
-        "cooldown_seconds": 600,
-        "scale_down_enabled": False,
-    }
-    await repo.update_cloudlab_autoscaling(
-        expected_revision=0,
-        policy=policy,
-        profile_snapshots={"scale-route": {"id": "scale-route"}},
-        **BY_ADMIN,
-    )
+    await save_settings(host_pool_store, "compute", {"ssh_connection_id": "scale-ssh"})
+    own = {"connection_id": "scale-cloudlab", "deployment_profiles": "scale-route"}
+    await save_pool(host_pool_store, {**CLOUDLAB_POOL, **own})
     # Simulate a legacy/degraded row that predates the update fence.
     async with host_pool_db.acquire() as conn:
         await conn.execute(
@@ -2554,27 +2496,9 @@ async def test_connection_rotation_requires_pause_and_blocked_acquire(
             masked_summary="configured",
             status="verified",
         )
-    await repo.set_sign_in_key("rotate-ssh", **BY_ADMIN)
-    policy = {
-        "enabled": True,
-        "min_hosts": 0,
-        "max_hosts": 1,
-        "connection_id": "rotate-cloudlab",
-        "configuration": {},
-        "deployment_profiles": ["rotate-route"],
-        "sandbox_storage_path": None,
-        "renewal_policy": {},
-        "scale_up_sustain_seconds": 120,
-        "scale_down_idle_seconds": 3600,
-        "cooldown_seconds": 600,
-        "scale_down_enabled": False,
-    }
-    await repo.update_cloudlab_autoscaling(
-        expected_revision=0,
-        policy=policy,
-        profile_snapshots={"rotate-route": {"id": "rotate-route"}},
-        **BY_ADMIN,
-    )
+    await save_settings(host_pool_store, "compute", {"ssh_connection_id": "rotate-ssh"})
+    own = {"connection_id": "rotate-cloudlab", "deployment_profiles": "rotate-route"}
+    await save_pool(host_pool_store, {**CLOUDLAB_POOL, **own})
     queued = await repo.create_autoscale_allocation_operation(
         expected_revision=1,
         expected_generation=1,
@@ -2600,12 +2524,7 @@ async def test_connection_rotation_requires_pause_and_blocked_acquire(
             expected_revision=1,
         )
 
-    await repo.update_cloudlab_autoscaling(
-        expected_revision=1,
-        policy={**policy, "enabled": False},
-        profile_snapshots={},
-        **BY_ADMIN,
-    )
+    await save_pool(host_pool_store, {"enabled": False})
     # Pausing allows repair only after the pre-submit operation is no longer
     # pending or running, closing the check-to-provider-call rotation window.
     with pytest.raises(ValueError, match="autoscaling_connection_in_use"):
@@ -2668,7 +2587,7 @@ async def test_terminal_failed_acquire_history_does_not_block_new_autoscale_crea
                VALUES ('replacement-cloudlab','CloudLab','cloudlab','ciphertext','verified'),
                       ('replacement-ssh','SSH','existing_ssh','ciphertext','verified')"""
         )
-        await repo.set_sign_in_key("replacement-ssh", **BY_ADMIN)
+        await save_settings(host_pool_store, "compute", {"ssh_connection_id": "replacement-ssh"})
         await conn.execute(
             """UPDATE agent_cloudlab_autoscaling_policy
                SET enabled=TRUE,max_hosts=1,
@@ -3439,7 +3358,7 @@ async def test_host_release_moves_reserved_routes_with_their_stored_profiles(
                VALUES ('pool-cloudlab','CloudLab','cloudlab','ciphertext','verified'),
                       ('pool-ssh','SSH','existing_ssh','ciphertext','verified')"""
         )
-        await repo.set_sign_in_key("pool-ssh", **BY_ADMIN)
+        await save_settings(host_pool_store, "compute", {"ssh_connection_id": "pool-ssh"})
         await conn.execute(
             """UPDATE agent_cloudlab_autoscaling_policy
                SET enabled=TRUE,min_hosts=0,max_hosts=2,

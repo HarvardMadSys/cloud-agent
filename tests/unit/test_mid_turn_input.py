@@ -21,6 +21,7 @@ from tests.unit.test_shared_session_supervisor import _launch, _Manager, _member
 
 from cloud_agent_host import drivers
 from cloud_agent_host.cli_connection import EMPTY_RUNTIME_MCP_CONFIG
+from cloud_agent_host.cli_events.normalized_event import RAW
 from cloud_agent_host.drivers import (
     LINE,
     TURN_COMPLETED,
@@ -29,7 +30,6 @@ from cloud_agent_host.drivers import (
     PendingInput,
     TurnInput,
 )
-from cloud_agent_host.normalized_event import RAW
 from cloud_agent_host.runtimes import (
     ClaudeCodeRuntime,
     CodexRuntime,

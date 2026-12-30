@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 
+import { clockTime, timeTitle } from '@/components/features/admin/dates';
 import { Bone } from '@/components/ui/Bone';
 import { EmptyState } from '@/components/ui/EmptyState';
 import type { AdminAuditLogEntry } from '@/lib/api/admin';
@@ -11,10 +12,9 @@ import { ActorInWords } from '../audit/ActorInWords';
 import { ComingName } from '../audit/ComingName';
 import { auditOutcome } from '../audit/describe';
 import { isNamedByIt, waitsForName, waitsInWords } from '../audit/entryNames';
-import { timeTitle } from '../shared';
 import type { PartRead } from '../useAdminRead';
 import { OverviewPart } from './OverviewPart';
-import { AUDIT_HREF, auditEventHref, dayTime } from './present';
+import { AUDIT_HREF, auditEventHref } from './present';
 import { recentChange, type ChangeNames } from './recentChange';
 
 const ROW =
@@ -104,7 +104,7 @@ function Change({ entry, names }: { entry: AdminAuditLogEntry; names: ChangeName
       <div className="max-w-[45%] shrink-0 text-right text-xs leading-5 text-muted">
         <ActorInWords by={entry} room="w-24 sm:w-28" className="block truncate" />
         <time dateTime={entry.created_at} title={timeTitle(entry.created_at)} className="block">
-          {dayTime(Date.parse(entry.created_at))}
+          {clockTime(entry.created_at)}
         </time>
       </div>
     </li>

@@ -7,6 +7,7 @@ import '@testing-library/jest-dom/vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { dateTime, timeTitle, utcTime } from '@/components/features/admin/dates';
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import type { AccountEntry } from '@/lib/api/accounts';
 import { loadDictionary } from '@/lib/i18n/translate';
@@ -18,16 +19,17 @@ import * as models from '@/lib/api/adminOperatorModels';
 
 import { ConnectionSection } from './models/ConnectionSection';
 import { providedConnection } from './models/modelsTestFixtures';
-import { ago, dateTime, Time, timeTitle, TimeWithUtc } from './shared';
+import { ago } from './shared';
+import { Time, TimeWithUtc } from './Time';
 import { AccountFacts } from './users/AccountFacts';
 import { AccountHistory } from './users/AccountHistory';
 import { defaultRunningTurns } from '@/test/accounts';
 
 const NOON = '2026-12-10T12:00:00Z';
 // The same instant in New York, then in UTC.
-const ENGLISH_LOCAL = /^Dec 10, 2026, 7:00:00\sAM EST$/;
-const ENGLISH_HOVER = /^Dec 10, 2026, 7:00:00\sAM EST\nDec 10, 2026, 12:00:00\sPM UTC$/;
-const CHINESE_HOVER = /^2026年12月10日 GMT-5 07:00:00\n2026年12月10日 UTC 12:00:00$/;
+const ENGLISH_LOCAL = '10 Dec 2026, 07:00';
+const ENGLISH_HOVER = '10 Dec 2026, 07:00:00 EST\n10 Dec 2026, 12:00:00 UTC';
+const CHINESE_HOVER = '2026年12月10日 07:00:00 GMT-5\n2026年12月10日 12:00:00 UTC';
 
 inTimeZone('America/New_York');
 
@@ -48,38 +50,38 @@ function chooseChinese() {
 }
 
 describe('an English page', () => {
-  it('says a time in English and local time, its zone named, with UTC on hover', () => {
-    expect(dateTime(NOON)).toMatch(ENGLISH_LOCAL);
-    expect(dateTime(NOON, { utc: true })).toMatch(/^Dec 10, 2026, 12:00:00\sPM UTC$/);
-    expect(dateTime(NOON, { form: 'short' })).toMatch(/^Dec 10, 7:00\sAM EST$/);
-    expect(timeTitle(NOON)).toMatch(ENGLISH_HOVER);
+  it('says a time in English and local time, with its seconds, its zone and UTC on hover', () => {
+    expect(dateTime(NOON)).toBe(ENGLISH_LOCAL);
+    expect(utcTime(NOON)).toBe('10 Dec 2026, 12:00 UTC');
+    expect(timeTitle(NOON)).toBe(ENGLISH_HOVER);
 
     render(<Time value={NOON} />);
     const time = screen.getByText(ENGLISH_LOCAL);
     expect(time.tagName).toBe('TIME');
     expect(time).toHaveAttribute('dateTime', NOON);
-    expect(time).toHaveAttribute('title', expect.stringMatching(ENGLISH_HOVER));
+    expect(time).toHaveAttribute('title', ENGLISH_HOVER);
   });
 
-  it('keeps a relative time short, with its exact local time and UTC on hover', () => {
+  it('keeps an age short, with its exact local time and UTC on hover', () => {
     render(<Time value={NOON}>{ago(NOON, Date.parse('2026-12-11T09:00:00Z'))}</Time>);
-    expect(screen.getByText('21h ago')).toHaveAttribute(
-      'title',
-      expect.stringMatching(ENGLISH_HOVER),
-    );
+    expect(screen.getByText('21h ago')).toHaveAttribute('title', ENGLISH_HOVER);
   });
 
   it('says a day past a week in local days, not UTC ones', () => {
     // 1:00 UTC on the 2nd is still the 1st in New York.
-    expect(ago('2026-12-02T01:00:00Z', Date.parse(NOON))).toBe('Dec 1');
+    expect(ago('2026-12-02T01:00:00Z', Date.parse(NOON))).toBe('1 Dec');
+    // Of another year too, until it is half a year ago.
+    const january = Date.parse('2027-01-05T17:00:00Z');
+    expect(ago('2026-12-20T17:00:00Z', january)).toBe('20 Dec');
+    expect(ago('2026-06-20T17:00:00Z', january)).toBe('20 Jun 2026');
   });
 
   it('prints UTC below the local time in a details view, where no hover is needed', () => {
     render(<TimeWithUtc value={NOON} />);
     const local = screen.getByText(ENGLISH_LOCAL);
-    expect(local).toHaveAttribute('title', expect.stringMatching(ENGLISH_HOVER));
+    expect(local).toHaveAttribute('title', ENGLISH_HOVER);
     // Those who cannot hover read the UTC time as text.
-    const utc = screen.getByText(/^Dec 10, 2026, 12:00:00\sPM UTC$/);
+    const utc = screen.getByText('10 Dec 2026, 12:00 UTC');
     expect(utc).not.toHaveAttribute('title');
     expect(utc.previousElementSibling).toBe(local);
     cleanup();
@@ -87,6 +89,13 @@ describe('an English page', () => {
     render(<TimeWithUtc value={null} />);
     expect(screen.getByText('Unavailable')).not.toHaveAttribute('title');
     expect(screen.queryByText(/UTC/)).not.toBeInTheDocument();
+  });
+
+  it('has the seconds where they are asked for', () => {
+    const local = '10 Dec 2026, 07:00:00';
+    const utc = '10 Dec 2026, 12:00:00 UTC';
+    render(<TimeWithUtc value={NOON} seconds />);
+    expect(screen.getByText(local).nextElementSibling).toHaveTextContent(utc);
   });
 
   it('says what it cannot read, with nothing to hover', () => {
@@ -130,7 +139,7 @@ describe("a page in the administrator's language", () => {
     const days = screen.getAllByText(/^10 Dec( 2026)?(, 07:00)?$/);
     expect(days).toHaveLength(4);
     for (const day of days) {
-      expect(day).toHaveAttribute('title', expect.stringMatching(ENGLISH_HOVER));
+      expect(day).toHaveAttribute('title', ENGLISH_HOVER);
     }
     expect(screen.getByText(/admin@example\.test$/)).toBeInTheDocument();
 
@@ -138,7 +147,7 @@ describe("a page in the administrator's language", () => {
     const chineseDays = screen.getAllByText(/^(2026年)?12月10日( 07:00)?$/);
     expect(chineseDays).toHaveLength(4);
     for (const day of chineseDays) {
-      expect(day).toHaveAttribute('title', expect.stringMatching(CHINESE_HOVER));
+      expect(day).toHaveAttribute('title', CHINESE_HOVER);
     }
   });
 
@@ -159,18 +168,13 @@ describe("a page in the administrator's language", () => {
     );
     const alert = screen.getByRole('alert');
     expect(alert).toHaveTextContent(
-      /The provider has refused the stored API key since Dec 10, 2026, 7:00:00\sAM EST\./,
+      'The provider has refused the stored API key since 10 Dec 2026, 07:00.',
     );
-    expect(alert).toHaveAttribute('title', expect.stringMatching(ENGLISH_HOVER));
+    expect(alert).toHaveAttribute('title', ENGLISH_HOVER);
 
     chooseChinese();
-    expect(screen.getByRole('alert')).toHaveTextContent(
-      '服务商自 2026年12月10日 GMT-5 07:00:00 起',
-    );
-    expect(screen.getByRole('alert')).toHaveAttribute(
-      'title',
-      expect.stringMatching(CHINESE_HOVER),
-    );
+    expect(screen.getByRole('alert')).toHaveTextContent('服务商自 2026年12月10日 07:00 起');
+    expect(screen.getByRole('alert')).toHaveAttribute('title', CHINESE_HOVER);
   });
 });
 
@@ -179,6 +183,6 @@ describe('for a viewer whose time is UTC', () => {
 
   it('prints the one time once', () => {
     render(<TimeWithUtc value={NOON} />);
-    expect(screen.getAllByText(/Dec 10, 2026, 12:00:00\sPM UTC/)).toHaveLength(1);
+    expect(screen.getAllByText(/10 Dec 2026, 12:00/)).toHaveLength(1);
   });
 });

@@ -22,9 +22,9 @@ from tests.integration.servers.test_pending_message_queue import (
     limit_queued_turns as limit_queued_turns,
 )
 
-from cloud_agent.application import pending_messages
 from cloud_agent.application.detached_work import finish_detached_work
 from cloud_agent.application.goals import controller
+from cloud_agent.application.messages import pending_messages
 from cloud_agent.application.turns import advance
 from cloud_agent.domain.conversation_refusals import AttachmentsUnavailable
 

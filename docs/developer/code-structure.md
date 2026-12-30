@@ -47,8 +47,9 @@ Never name a new field a bare `generation`: say what it counts, as in
 ## The layers
 
 A module imports only from its own layer and the layers below it, and the
-packages of one layer do not import each other in a circle. Imports inside
-functions and for types count too.
+packages of one layer do not import each other in a circle, nor do the packages
+and modules directly in `application/`. Imports inside functions and for types
+count too.
 [`apps/backend/architecture.toml`](../../apps/backend/architecture.toml) names
 the layers. No import breaks these rules, and `tests/unit/test_layers.py`
 refuses one that does. After a change to a layer, run
@@ -79,8 +80,8 @@ CONTROL PLANE  cloud_agent/
 
 HOST  cloud_agent_host/
   programs      archive_relay  candidate_check  claimed_job  cli_versions
-                control_plane_answers  control_plane_client  ephemeral_sign_in  event_sender
-                manager_api  question_change_signals  runner  sandbox_manager
+                control_plane_answers  control_plane_client  ephemeral_sign_in  manager_api
+                ordered_sender  question_change_signals  runner  sandbox_manager
                 sandbox_manager_client  service  source_prefetch  source_preparation
                 terminal_session  turn  turn_log
   supervisor    archive  member_manifest  supervisor
@@ -101,11 +102,9 @@ HOST  cloud_agent_host/
   engine        action_receipts  container  host_capacity  local_settings  memory_room
                 network.network_guard  network.network_guard_helper  storage_admission
                 storage_attestation
-  foundation    atomic_file  bounded_output  driver_errors  error_pages  github_relay_env
-                guest_json  harness_event  host_credential  line_guard  logging_utils  loops
-                normalized_event  refused_call  reply_preview  request_meter
-                session_lifecycle  shared_client  shortened_record  stream_deltas
-                stream_redaction  unreadable_fields  upload_receipts
+  foundation    atomic_file  bounded_output  cli_events  driver_errors  github_relay_env
+                guest_json  host_credential  logging_utils  loops  refused_call
+                session_lifecycle  shared_client  shortened_record  upload_receipts
 ```
 
 | Program | Layer | What it holds |
@@ -183,6 +182,9 @@ a field of their listener's class in `workers/process_services.py`,
 | `application/models/` | Connecting models: checking, saving and ending a connection, signing in at a provider, and kept vendor sign-ins | What a model connection or a sign-in for models does changes |
 | `application/integrations/` | Connecting MCP servers and SSH servers, and creating the deployment's GitHub App | What may be connected, or how a connection is checked, changes |
 | `application/workspace/` | Opening a chat's files and terminals for one request of its owner, which repositories the owner may still see, and the incidents of a chat's sandbox | Who may open a workspace or a terminal, or what a chat is told about its sandbox, changes |
+| `application/messages/` | Rewriting a draft, admitting a new task or message, sending waiting messages in order, and delivering one into a running turn | What a sent message must pass, or when it is delivered, changes |
+| `application/turns/` | Starting a chat's next turn, handing a claimed one to its host, stopping it, and native Forks | What starts, or what a turn is given at its claim, changes |
+| `application/accounts/` | Accounts and teams: sign-in, mail to owners, termination and erasure | What an account or a team may do, or what ends with it, changes |
 | `providers/` | External provider implementations, compute adapters in `compute/` | A provider's integration behavior changes |
 
 The other packages each own one feature or concern, which the flows and routes
@@ -255,7 +257,7 @@ repository's method would not take.
 
 `mcp/runtime.py` owns MCP sessions: lazy host construction, fenced reaping,
 maintenance and closing. The relay's handlers and bootstrap both call it
-directly. `application/send_now.py` owns the eager send-now handoff tasks;
+directly. `application/messages/send_now.py` owns the eager send-now handoff tasks;
 crash recovery stays with the durable delivery rows and their recovery worker.
 
 `application/workspace/chat_workspace.py` opens a chat's workspace for one request of its
@@ -322,6 +324,7 @@ The host package groups its modules by concern. Paths below are relative to
 | `resident/` | Live CLI processes in retained containers, and how each is launched and reused |
 | `environment/` | Repository environments: preparation, the group of a test or prebuild, and the setup script |
 | `cli_versions/` | Agent CLI versions downloaded on demand and their checks |
+| `cli_events/` | What a CLI writes and the events it becomes: streamed text merged and masked, model requests counted, unreadable output reported |
 | `launch/`, `runtimes/`, `manager_api/` | Launch facets, the Agent CLI adapters, and the Sandbox Manager's HTTP layer, with its copy of the profiling policy and what it measures of a call |
 
 The top level keeps the process entry points (`runner.py`,
@@ -332,12 +335,11 @@ a runner) and the modules several packages share, such as `claimed_job.py`,
 
 | Top-level modules | Own |
 |---|---|
-| `drivers`, `driver_errors`, `harness_event`, `normalized_event`, `reply_preview`, `unreadable_fields`, `line_guard`, `cli_connection`, `native_process_input` | The Driver, Session and Turn contract, its errors and stream items, the events they become, what a CLI is connected to, and its stdin |
+| `drivers`, `driver_errors`, `cli_connection`, `native_process_input` | The Driver, Session and Turn contract, its errors, what a CLI is connected to, and its stdin |
 | `launch_record`, `session_lifecycle` | What each launch of a CLI records, and the calls about a group that the runner and the Sandbox Manager share |
 | `member_manifest` | What the supervisor and the archives keep of one member |
-| `claimed_job`, `control_plane_client`, `event_sender`, `question_change_signals`, `turn_log` | A turn's claim, its worker HTTP calls and its event uploads |
+| `claimed_job`, `control_plane_client`, `turn_log`, `ordered_sender`, `question_change_signals` | A turn's claim, its worker HTTP calls, and its log with the uploads of it |
 | `sandbox_manager_client`, `refused_call` | The runner's client for the Sandbox Manager, and the manager's answer when it declines a call |
-| `request_meter` | A member's model requests, as its loopback service reports them |
 | `subscription_sign_in`, `kept_logins`, `github_relay_env`, `ssh_access` | A member's vendor sign-in, its way to the GitHub relay, and its SSH servers |
 | `source_preparation`, `source_prefetch` | The trusted Git work that prepares the source of a chat or of an environment's test |
 | `action_receipts` | What became of each manual command of an environment |
@@ -346,7 +348,7 @@ a runner) and the modules several packages share, such as `claimed_job.py`,
 | `sandbox_incidents`, `storage_admission` | Sandbox incidents, and refusing new sandboxes when storage is short |
 | `host_credential`, `local_settings` | Where a host keeps the credential it enrolled with, and its own values for the settings |
 | `loops` | When each background loop of the Sandbox Manager last succeeded, and what is logged while one fails |
-| `stream_deltas`, `stream_redaction`, `bounded_output`, `shortened_record`, `error_pages`, `guest_json`, `atomic_file`, `logging_utils` | Merging and masking streamed text, bounded reads of what a sandbox writes, durable files and logging |
+| `bounded_output`, `shortened_record`, `guest_json`, `atomic_file`, `logging_utils` | Bounded reads of what a sandbox writes, durable files and logging |
 
 `sandbox_manager.py` builds the Sandbox Manager's app: it starts and stops the
 app's dependencies in order, and binds the route classes in `manager_api/` to
@@ -405,12 +407,12 @@ each claim carries. Each claimed turn runs in a child process,
   outside the sandbox.
 
 `claimed_job.py` defines claim payloads and lease errors.
-`control_plane_client.py` owns attempt-scoped worker HTTP calls, deadlines and
-event replay; it queues a turn's events on the ordered sender in
-`event_sender.py`, which uploads them in batches. `stream_redaction.py` masks
-the pieces of a streamed text together, so a secret split across two rows is
-stored in neither. `turn_log.py` reads what is told of a turn as the records of its log,
-by the rules in `cloud_agent_shared/trajectory/events/`; no host uploads them yet.
+`control_plane_client.py` owns attempt-scoped worker HTTP calls, their deadlines
+and what is sent again. `cli_events/stream_redaction.py` masks the pieces of a
+streamed text together, so a secret split across two of them is stored in neither.
+`turn_log.py` then reads what is told of the turn as records, by the rules in
+`cloud_agent_shared/trajectory/events/`, and the ordered sender in
+`ordered_sender.py` uploads them in batches.
 
 ### Containers and the group lifecycle
 

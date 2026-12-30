@@ -130,28 +130,6 @@ class FakeHostStore(AllCapabilities):
     async def host_settings(self) -> tuple[int, dict[str, Any]]:
         return 7, dict(self.global_settings)
 
-    async def set_runner_host_settings(
-        self, *, host: str, changes: dict[str, int | None], actor_id: str, admin_ip: str
-    ) -> bool:
-        # Mirrors the store: an unknown host changes nothing and says so.
-        row = self.rows.get(host)
-        if row is None:
-            return False
-        row["settings_desired"] = _changed(row.get("settings_desired") or {}, changes)
-        self.recorded.append(("one host's settings", actor_id, admin_ip))
-        return True
-
-
-def _changed(stored: dict[str, Any], changes: dict[str, int | None]) -> dict[str, Any]:
-    """Merge an admin's change the way the store does: None clears one key."""
-    updated = dict(stored)
-    for key, value in changes.items():
-        if value is None:
-            updated.pop(key, None)
-        else:
-            updated[key] = value
-    return updated
-
 
 def _admin_app(store: FakeHostStore | None) -> FastAPI:
     """Mount the admin router over one store."""
@@ -428,78 +406,16 @@ async def test_sizing_an_autoscaling_managed_host_is_refused(admin_client):
 
 
 @pytest.mark.asyncio
-async def test_container_sizes_of_every_server_can_be_overridden_and_reset(admin_client):
-    client, store = admin_client
-    store.seed("runner-a")
-    sizes = {
-        "sandbox_cpu_millicores": 1250,
-        "sandbox_memory_mib": 8192,
-        "sandbox_disk_mib": 20480,
-    }
-    store.global_settings = sizes
-
-    response = await client.put(
-        "/admin/agent/runner-hosts/runner-a/settings",
-        json={"settings": {"sandbox_cpu_millicores": 500, "sandbox_disk_mib": 0}},
-        headers=ADMIN,
-    )
-    assert response.status_code == 200
-    assert response.json()["hosts"][0]["settings_desired"] == {
-        "sandbox_cpu_millicores": 500,
-        "sandbox_disk_mib": 0,
-    }
-
-    response = await client.put(
-        "/admin/agent/runner-hosts/runner-a/settings",
-        json={"settings": {"sandbox_cpu_millicores": None, "sandbox_disk_mib": None}},
-        headers=ADMIN,
-    )
-    assert response.status_code == 200
-    assert response.json()["hosts"][0]["settings_desired"] == {}
-    assert response.json()["host_settings"] == sizes
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "settings",
-    [
-        {"agent_timeout_s": 59},
-        {"no_such_setting": 1},
-        {"terminal_max_sessions": True},
-        {},
-    ],
-)
-async def test_a_setting_outside_its_bounds_is_refused_and_nothing_is_stored(
-    admin_client, settings
-):
-    client, store = admin_client
-    store.seed("runner-a")
-
-    response = await client.put(
-        "/admin/agent/runner-hosts/runner-a/settings", json={"settings": settings}, headers=ADMIN
-    )
-    assert response.status_code == 422
-
-    assert not store.rows["runner-a"].get("settings_desired")
-    assert store.recorded == []
-
-
-@pytest.mark.asyncio
-async def test_a_server_setting_is_kept_on_its_row_and_reported_beside_the_hosts_own(
-    admin_client,
-):
+async def test_a_server_setting_is_reported_beside_the_hosts_own(admin_client):
     client, store = admin_client
     store.seed("runner-a")
     store.rows["runner-a"].update(
+        settings_desired={"source_import_max_mib": 4096},
         settings_applied={"source_import_max_mib": 1024},
         settings_local={"source_import_max_mib": 1024},
     )
 
-    response = await client.put(
-        "/admin/agent/runner-hosts/runner-a/settings",
-        json={"settings": {"source_import_max_mib": 4096}},
-        headers=ADMIN,
-    )
+    response = await client.get("/admin/agent/runner-hosts", headers=ADMIN)
 
     assert response.status_code == 200
     (row,) = response.json()["hosts"]
@@ -507,19 +423,6 @@ async def test_a_server_setting_is_kept_on_its_row_and_reported_beside_the_hosts
     assert row["settings_desired"] == {"source_import_max_mib": 4096}
     assert row["settings_applied"] == {"source_import_max_mib": 1024}
     assert row["settings_local"] == {"source_import_max_mib": 1024}
-
-
-@pytest.mark.asyncio
-async def test_setting_an_unknown_server_is_a_404(admin_client):
-    client, _ = admin_client
-
-    response = await client.put(
-        "/admin/agent/runner-hosts/nope/settings",
-        json={"settings": {"agent_timeout_s": 900}},
-        headers=ADMIN,
-    )
-
-    assert response.status_code == 404
 
 
 @pytest.mark.asyncio
@@ -534,25 +437,6 @@ async def test_a_value_no_host_could_apply_is_not_shown_as_set(admin_client):
 
     assert (body["host_settings_revision"], body["host_settings"]) == (7, {"agent_timeout_s": 900})
     assert body["hosts"][0]["settings_desired"] == {}
-
-
-@pytest.mark.asyncio
-async def test_setting_changes_are_saved_in_the_administrators_name(admin_client):
-    client, store = admin_client
-    store.seed("runner-a")
-    store.global_settings = {"agent_timeout_s": 7200}
-    store.rows["runner-a"]["settings_desired"] = {"terminal_max_sessions": 8}
-
-    await client.put(
-        "/admin/agent/runner-hosts/runner-a/settings",
-        json={"settings": {"terminal_max_sessions": None}},
-        headers=ADMIN,
-    )
-
-    assert store.global_settings == {"agent_timeout_s": 7200}
-    assert store.rows["runner-a"]["settings_desired"] == {}
-    assert store.recorded == [("one host's settings", "admin-token", "127.0.0.1")]
-    assert len(store.audit) == 0
 
 
 @pytest.mark.asyncio

@@ -23,7 +23,7 @@ from cloud_agent.api.model_connections import (
     _view,
     verification_failed,
 )
-from cloud_agent.application.model_account_link import OwnerLink, shared_provider
+from cloud_agent.application.accounts.model_account_link import OwnerLink, shared_provider
 from cloud_agent.application.models.model_connection_save import (
     CheckLimitReached,
     VerificationRefused,

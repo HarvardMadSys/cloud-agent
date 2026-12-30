@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any, override
 
 from cloud_agent_host.bounded_output import HeldOutput
 from cloud_agent_host.cli_connection import EMPTY_RUNTIME_MCP_CONFIG, ExactBaseUrl, RuntimeMCPConfig
-from cloud_agent_host.normalized_event import (
+from cloud_agent_host.cli_events.normalized_event import (
     CONTEXT_TEXT_CHARS,
     ERROR,
     LIFECYCLE,
@@ -26,8 +26,8 @@ from cloud_agent_host.normalized_event import (
     one_of,
     reported_compaction,
 )
-from cloud_agent_host.reply_preview import ReplyPreview
-from cloud_agent_host.unreadable_fields import (
+from cloud_agent_host.cli_events.reply_preview import ReplyPreview
+from cloud_agent_host.cli_events.unreadable_fields import (
     OPTIONAL_LIST,
     OPTIONAL_TEXT,
     unreadable,

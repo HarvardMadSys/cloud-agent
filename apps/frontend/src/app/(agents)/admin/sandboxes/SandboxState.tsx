@@ -1,8 +1,8 @@
+import { timeTitle } from '@/components/features/admin/dates';
 import { RowLine } from '@/components/features/admin/list/ListTable';
 import { StatusText, type StatusTone } from '@/components/ui/StatusText';
 import type { AdminSandbox } from '@/lib/api/adminSandboxes';
 
-import { timeTitle } from '../shared';
 import { deletionStatus } from './present';
 
 const STATES: Record<string, { label: string; tone?: StatusTone }> = {

@@ -112,9 +112,12 @@ export function JobViewPage(props: JobViewProps) {
       <ScrollArea
         key={partPage}
         label={t(VIEW_LABELS[partPage])}
-        className={`flex flex-1 flex-col px-4 pb-[calc(1rem+var(--ui-safe-bottom))] pt-4 ${stale}`}
+        className={`flex flex-1 flex-col px-4 pb-[calc(1rem+var(--ui-safe-bottom))] ${stale}`}
       >
-        <JobView {...props} view={partPage} />
+        {/* Not the scroller's own padding: the trajectory's toolbar would stick below it. */}
+        <div className="flex flex-1 flex-col pt-4">
+          <JobView {...props} view={partPage} />
+        </div>
       </ScrollArea>
     </div>
   );

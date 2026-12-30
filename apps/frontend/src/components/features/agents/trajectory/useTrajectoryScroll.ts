@@ -111,7 +111,7 @@ function placesOf({ all: rows, selected }: Rows, edge: number): Places {
 
 /** What the list was drawn for. */
 interface Drawn {
-  narrowed: boolean;
+  narrowing: string | null;
   live: boolean;
   selectedKey: string | null;
   source: string;
@@ -166,7 +166,7 @@ export function useTrajectoryScroll({
   shown,
   reached,
   listed,
-  narrowed,
+  narrowing,
   selectedKey,
   live,
   loading,
@@ -182,8 +182,8 @@ export function useTrajectoryScroll({
   reached: readonly TrajectoryStep[];
   /** The steps the search and the filter keep, without the rows shown as their context. */
   listed: readonly TrajectoryStep[];
-  /** A search or a filter is on. */
-  narrowed: boolean;
+  /** The search and the filter that are on, or null. */
+  narrowing: string | null;
   selectedKey: string | null;
   /** The newest run has not ended. */
   live: boolean;
@@ -214,7 +214,7 @@ export function useTrajectoryScroll({
   const places = useRef<Places>({ top: null, selected: null });
   /** The scroll offset and its limit when this hook last looked. */
   const seen = useRef<ScrollEnd | null>(null);
-  const before = useRef<Drawn>({ narrowed, live, selectedKey, source });
+  const before = useRef<Drawn>({ narrowing, live, selectedKey, source });
   const news = useRef<StepNews>(NO_NEWS);
   /** The sources whose list was read whole: from then on, a step that joins it is news. */
   const read = useRef(new Set<string>());
@@ -238,6 +238,18 @@ export function useTrajectoryScroll({
     // Only a write that moved the list has a scroll event to come.
     if (scrollToOffset(scroller, top)) wrote.current = true;
   }, []);
+
+  /**
+   * Safari moves the list while its rows change for another agent, search or filter. No reader
+   * scrolled then: that is undone.
+   */
+  const undoShift = useCallback(
+    (scroller: HTMLElement, was: Drawn, now: Drawn) => {
+      const chosen = now.source !== was.source || now.narrowing !== was.narrowing;
+      if (chosen && seen.current) scrollTo(scroller, seen.current.top);
+    },
+    [scrollTo],
+  );
 
   /**
    * Before anything here moves the list: whether it was scrolled since it was last looked at.
@@ -362,7 +374,7 @@ export function useTrajectoryScroll({
   // was.
   useLayoutEffect(() => {
     const was = before.current;
-    before.current = { narrowed, live, selectedKey, source };
+    before.current = { narrowing, live, selectedKey, source };
     const hadRows = rows.current.all.length > 0;
     rows.current = rowsOf(section, selectedKey);
     const known = news.current;
@@ -373,6 +385,7 @@ export function useTrajectoryScroll({
       fadeIn(rows.current.all.filter((row) => arrived.has(row.dataset.stepKey ?? '')));
     const scroller = section && scrollerOf(section);
     if (!section || !scroller || scroller.clientHeight === 0) return;
+    undoShift(scroller, was, before.current);
     // The scroll event comes with the next frame: a list drawn again before it keeps the scroll.
     const scrolled = noteMoved(scroller);
     if (scrolled !== 0 && hadRows) places.current = scrolledPlaces(places.current, scrolled);
@@ -380,7 +393,7 @@ export function useTrajectoryScroll({
     following.current = follows(following.current, was, before.current, seen.current);
 
     // Following outlasts a search that left no row to hold instead.
-    const cleared = was.narrowed && !narrowed;
+    const cleared = was.narrowing !== null && narrowing === null;
     if (following.current && !(cleared && hadRows)) keepEnd(scroller);
     else if (cleared) restoreCleared(section, scroller, selectedKey);
     else if (placed.current) {
@@ -395,7 +408,7 @@ export function useTrajectoryScroll({
     steps,
     shown,
     listed,
-    narrowed,
+    narrowing,
     live,
     loading,
     source,
@@ -408,6 +421,7 @@ export function useTrajectoryScroll({
     noteMoved,
     restore,
     restoreCleared,
+    undoShift,
   ]);
 
   // Every other change of height: the step in progress, a call's output, the composer, the window.

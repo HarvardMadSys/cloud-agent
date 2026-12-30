@@ -156,10 +156,9 @@ describe('admin measurements page', () => {
     expect(getMeasurement).not.toHaveBeenCalled();
 
     expect(openAbout('Measurements')).toHaveTextContent(/none of these is the wait a user saw/);
-    expect(within(await timings()).getByText('Run Sep 17, 6:00 AM EDT · host-a')).toHaveAttribute(
-      'title',
-      'run-1',
-    );
+    expect(
+      within(await timings()).getByText(/^Run 17 Sep( 2026)?, 06:00 · host-a$/),
+    ).toHaveAttribute('title', 'run-1');
     const heads = within(await timings()).getAllByRole('columnheader');
     expect(heads.map((head) => head.textContent)).toEqual([
       'Operation',
@@ -182,9 +181,7 @@ describe('admin measurements page', () => {
     ]);
     expect(within(cells[0]).getByText('(5 not counted)')).toHaveAttribute(
       'title',
-      expect.stringMatching(
-        /3 with collection incomplete, 2 not successful.*one sample can be both/,
-      ),
+      expect.stringMatching(/3 partly measured, 2 not successful.*one sample can be both/),
     );
     expect(within(cells[3]).getByText('9 ms')).toHaveAttribute('title', '9,000 µs');
     // What a phone has no columns for stands under the name.
@@ -291,7 +288,7 @@ describe('admin measurements page', () => {
     expect(within(row1).getByText('12.40 s')).toHaveAttribute('title', '12,401,792 µs');
     const result = (name: HTMLElement) =>
       within(name.closest('tr')!).getAllByRole('cell')[1].textContent;
-    expect(result(startup)).toBe('OK');
+    expect(result(startup)).toBe('Done');
     expect(result(await sampleButton('File listing'))).toBe('Failed');
     expect(result(await sampleButton('File opening · read file'))).toBe('Partly measured');
   });
@@ -394,7 +391,7 @@ describe('admin measurements page', () => {
     // What the list knows is there at once.
     const drawer = screen.getByRole('dialog', { name: 'File listing' });
     expect(within(drawer).getByText('host-a')).toBeInTheDocument();
-    expect(within(drawer).getByText('OK')).toBeInTheDocument();
+    expect(within(drawer).getByText('Done')).toBeInTheDocument();
     const timeline = await within(drawer).findByRole('table', { name: 'Where the time went' });
     expect(vi.mocked(getMeasurement).mock.calls[0][0]).toBe('msm_1');
     expect(listMeasurements).toHaveBeenCalledTimes(1);
@@ -464,19 +461,16 @@ describe('admin measurements page', () => {
     render(<AdminMeasurementsPage />);
 
     const notice = await screen.findByRole('alert');
-    expect(within(notice).getByText(/Collection did not close/)).toBeInTheDocument();
-    expect(within(notice).getByText(/Failed at stage “sandbox.start”/)).toBeInTheDocument();
-    expect(within(notice).getByText(/sandbox_manager:call-1/)).toBeInTheDocument();
-    expect(
-      within(notice).getByText(/never answered: sandbox_manager:call-2:sandbox.start/),
-    ).toBeInTheDocument();
-    expect(within(notice).getByText(/never reported: Sandbox Manager/)).toBeInTheDocument();
+    expect(within(notice).getByText(/Not all of it was measured/)).toBeInTheDocument();
+    expect(within(notice).getByText(/Failed at the stage “Sandbox start”/)).toBeInTheDocument();
+    expect(within(notice).getByText(/time limit in call-1/)).toBeInTheDocument();
+    expect(within(notice).getByText(/no times for Sandbox start \(call-2\)/)).toBeInTheDocument();
     const timeline = screen.getByRole('table', { name: 'Where the time went' });
     const wake = within(timeline).getByText('Sandbox Manager wake').closest('tr')!;
     expect(within(wake).getByText('Failed')).toBeInTheDocument();
     expect(within(wake).getByText('900 µs')).toHaveAttribute(
       'title',
-      expect.stringMatching(/a floor/),
+      expect.stringMatching(/at least this long/),
     );
   });
 
@@ -643,10 +637,10 @@ describe('admin measurements page', () => {
     const replace = vi.spyOn(window.history, 'replaceState');
     render(<AdminMeasurementsPage />);
     const picker = await within(await timings()).findByLabelText('Run');
-    expect(picker).toHaveTextContent('Sep 18, 5:30 AM EDT · all servers');
+    expect(picker).toHaveTextContent(/18 Sep( 2026)?, 05:30 · all servers/);
     expect(vi.mocked(summarizeProfilingRun).mock.calls[0][0]).toBe('run-2');
 
-    chooseOption(picker, 'Sep 17, 6:00 AM EDT · host-a');
+    chooseOption(picker, /^17 Sep( 2026)?, 06:00 · host-a$/);
     await waitFor(() => expect(summarizeProfilingRun).toHaveBeenCalledTimes(2));
     expect(vi.mocked(summarizeProfilingRun).mock.calls[1][0]).toBe('run-1');
     await waitFor(() =>
@@ -860,7 +854,7 @@ describe('measurement collection control', () => {
     expect(await within(card()).findByText('On')).toBeInTheDocument();
     expect(within(card()).getByText('File access')).toBeInTheDocument();
     expect(within(card()).getByText('host-a')).toBeInTheDocument();
-    expect(within(card()).getByText('since Sep 21, 6:00 AM EDT')).toBeInTheDocument();
+    expect(within(card()).getByText(/^since 21 Sep( 2026)?, 06:00$/)).toBeInTheDocument();
     expect(within(card()).queryByText(/stops/)).not.toBeInTheDocument();
     expect(within(card()).getByText('0 samples')).toBeInTheDocument();
     // A change takes a while to reach every process.
@@ -996,7 +990,7 @@ describe('measurement collection control', () => {
       });
 
       expect(await within(card()).findByText('Off')).toBeInTheDocument();
-      expect(within(card()).getByText('last run stopped Sep 21, 6:03 AM EDT')).toHaveAttribute(
+      expect(within(card()).getByText(/^last run stopped 21 Sep( 2026)?, 06:03$/)).toHaveAttribute(
         'title',
         'prun-1',
       );

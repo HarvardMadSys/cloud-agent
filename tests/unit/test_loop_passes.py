@@ -11,7 +11,7 @@ from tests.support.background_loops import end_loops, start_loop
 from tests.support.storage import partial_storage
 
 from cloud_agent import settings
-from cloud_agent.application.owner_termination import (
+from cloud_agent.application.accounts.owner_termination import (
     ENFORCEMENT_DEADLINE_S,
     ENFORCEMENT_INTERVAL_S,
 )

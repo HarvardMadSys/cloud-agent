@@ -12,7 +12,7 @@ from fastapi import Depends, HTTPException, Query
 from cloud_agent.api._admin_router import admin_router
 from cloud_agent.api.deps import get_owner_directory, get_required_storage
 from cloud_agent.api.errors import typed_error
-from cloud_agent.application.teams import (
+from cloud_agent.application.accounts.teams import (
     admin_audit_events,
     admin_team_detail,
     admin_team_summaries,

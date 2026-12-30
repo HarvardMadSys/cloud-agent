@@ -75,8 +75,6 @@ class AutoscalingDocument(Document):
     }
     former_values_fit = True
     unset: ClassVar = flattened_pool(CloudLabAutoscalingPolicy().model_dump(mode="json"))
-    #: Saving the same policy again clears what the pool gave up on, for the page of its own form.
-    again: ClassVar[bool] = False
 
     @override
     def knows(self, key: str) -> bool:
@@ -192,9 +190,7 @@ class AutoscalingDocument(Document):
         if pool is None:
             # A value of it was refused already, so nothing is saved.
             return
-        if pool.revision != self.revision:
-            raise PoolMoved
-        if pool.compute_revision not in (None, self._compute.revision):
+        if (pool.revision, pool.compute_revision) != (self.revision, self._compute.revision):
             raise PoolMoved
         self._policy = dict(pool.policy)
         self.after = flattened_pool(self._policy)
@@ -207,11 +203,6 @@ class AutoscalingDocument(Document):
         if self.edit.pool is None:
             return super().changes
         return audited_changes(self.before, self.after, unset=self.unset, secrets=self.secrets)
-
-    @property
-    @override
-    def saved_again(self) -> bool:
-        return self.again
 
     @property
     @override
@@ -228,10 +219,10 @@ class AutoscalingDocument(Document):
             refusals += await self._unusable_key(conn)
         if not self._needed_setups <= self.edit.pool.setups.keys():
             message = "Every server setup must be prepared and ready."
-            refusals.append(self.refusal("deployment_profiles", message, "setup_unavailable"))
+            refusals.append(self.refusal("deployment_profiles", message))
         if policy["enabled"] and await self._pinned(conn):
             message = "Set the server for new sandboxes to Any server before auto-scaling is on."
-            refusals.append(self.refusal("enabled", message, "placement_pinned"))
+            refusals.append(self.refusal("enabled", message))
         assert self._current is not None
         # Members keep their own provider, so the pool switches only once it is empty.
         if provider != self._current["provider_id"] and await conn.fetchval(
@@ -241,7 +232,7 @@ class AutoscalingDocument(Document):
                  AND a.observed_state NOT IN ('terminated','absent') LIMIT 1"""
         ):
             message = "Remove every server of the pool before it uses another provider."
-            refusals.append(self.refusal("provider_id", message, "provider_in_use"))
+            refusals.append(self.refusal("provider_id", message))
         account = policy.get("connection_id")
         if self._checks_account and account is not None:
             status = await self._status(conn, account, provider)
@@ -251,7 +242,7 @@ class AutoscalingDocument(Document):
                     message = (
                         "Enter the token of this account again first: the API address changed."
                     )
-                refusals.append(self.refusal("connection_id", message, "connection_unverified"))
+                refusals.append(self.refusal("connection_id", message))
         for setup in sorted(self._needed_setups):
             refusals += await self._unfit_setup(conn, setup)
         return refusals
@@ -278,7 +269,6 @@ class AutoscalingDocument(Document):
                 None,
                 SSH_KEY,
                 f"{message} Auto-scaling signs in with it.",
-                "connection_unverified",
             )
         ]
 
@@ -299,14 +289,14 @@ class AutoscalingDocument(Document):
         assert self.edit.pool is not None
         if await conn.fetchval(_MANUAL_OWNER_SQL, setup):
             message = f"A server you added uses the setup {setup}."
-            return [self.refusal("deployment_profiles", message, "setup_in_use")]
+            return [self.refusal("deployment_profiles", message)]
         source = self.edit.pool.setups.get(setup, {}).get("source_bundle")
         # The caller read it before taking the compute fence, which removal takes too.
         if source == f"stored-profile:{setup}:bundle" and not await conn.fetchval(
             "SELECT 1 FROM agent_compute_deployment_profiles WHERE id=$1", setup
         ):
             message = f"The setup {setup} was removed."
-            return [self.refusal("deployment_profiles", message, "setup_removed")]
+            return [self.refusal("deployment_profiles", message)]
         return []
 
     @override
@@ -390,14 +380,3 @@ class AutoscalingDocument(Document):
             json.dumps(self._policy["renewal_policy"]),
         )
         await conn.execute(START_ANEW_SQL)
-
-
-class ResavedPolicy(AutoscalingDocument):
-    """The whole policy as its own form saves it. Every save starts a new revision."""
-
-    again = True
-
-    @override
-    def takes_defaults(self, key: str) -> Collection[str]:
-        """None: the form sends the values themselves."""
-        return ()
