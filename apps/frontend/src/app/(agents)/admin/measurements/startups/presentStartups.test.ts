@@ -143,11 +143,11 @@ describe('whyNone', () => {
   });
 
   it('says since when they are recorded, for a period that begins or lies before', () => {
-    expect(why({ recorded_since: '2026-12-27T12:00:00Z' })).toBe(
-      'No turn started in the last 7 days. Startups are recorded since 27 Dec, 07:00.',
+    expect(why({ recorded_since: '2026-12-27T12:00:00Z' })).toMatch(
+      /^No turn started in the last 7 days\. Startups are recorded since 27 Dec( 2026)?, 07:00\.$/,
     );
-    expect(why({ recorded_since: UNTIL })).toBe(
-      'Startups are recorded since 28 Dec, 09:30, after this period.',
+    expect(why({ recorded_since: UNTIL })).toMatch(
+      /^Startups are recorded since 28 Dec( 2026)?, 09:30, after this period\.$/,
     );
   });
 });

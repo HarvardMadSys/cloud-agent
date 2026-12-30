@@ -487,7 +487,12 @@ test.describe('at 1,024px', () => {
       const accounts = [
         { ...applicant, waitlist: withdrawn },
         { ...applicant, id: 'paused', status: 'suspended', waitlist: withdrawn },
-        { ...lead, teams: [{ id: 'team-1', name: 'Compilers', role: 'member' }] },
+        {
+          ...lead,
+          teams: [{ id: 'team-1', name: 'Compilers', role: 'member' }],
+          // The widest time: one of another year names it.
+          last_active_at: '2025-11-19T12:00:00Z',
+        },
       ];
       return route.fulfill({ json: { accounts, total: 3, counts: { all: 3 } } });
     });

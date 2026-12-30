@@ -100,8 +100,10 @@ function TeamsCell({ account: { teams } }: { account: AccountEntry }) {
 function When({ value, never }: { value: string | null | undefined; never: TranslationKey }) {
   const t = useT();
   if (!value) return <span className="text-muted">{t(never)}</span>;
+  // One of another year names it, and is too wide for one line of a narrow list.
+  const thisYear = new Date(value).getFullYear() === new Date().getFullYear();
   return (
-    <span className="whitespace-nowrap">
+    <span className={thisYear ? 'whitespace-nowrap' : undefined}>
       <ListedTime value={value} />
     </span>
   );
