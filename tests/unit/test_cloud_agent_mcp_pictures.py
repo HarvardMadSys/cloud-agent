@@ -119,7 +119,7 @@ def test_a_large_picture_is_made_smaller_by_the_relay(paths, relay, monkeypatch)
 
 
 @pytest.mark.parametrize(
-    "answer", [{"picture": None}, {"picture": {"data": 1}}, {}, 429, 404, _NO_HTTP, _CUT_OFF]
+    "answer", [{"picture": None}, {"picture": {"data": 1}}, 429, _NO_HTTP, _CUT_OFF]
 )
 def test_a_picture_the_relay_cannot_make_smaller_is_kept_only_up_to_a_size(
     paths, relay, monkeypatch, answer

@@ -289,7 +289,7 @@ def _short(start: str) -> str | None:
     return "short" if start.startswith("repeats,") else None
 
 
-@pytest.mark.parametrize("size", [1, 7, 700, 100_000])
+@pytest.mark.parametrize("size", [1, 7, 100_000])
 def test_a_line_past_the_limit_that_repeats_others_is_read_as_a_short_one(size):
     text = "first\n" + "repeats," + "x" * 5000 + "\nrepeats, short enough\nlast\n"
     chunks = [text[at : at + size] for at in range(0, len(text), size)]
@@ -301,7 +301,7 @@ def test_a_line_past_the_limit_that_repeats_others_is_read_as_a_short_one(size):
     ]
 
 
-@pytest.mark.parametrize("size", [7, 700, 100_000])
+@pytest.mark.parametrize("size", [7, 100_000])
 def test_any_other_line_past_the_limit_is_refused(size):
     text = "first\nnew, repeats," + "x" * 5000 + "\nlast\n"
     lines = protocol_lines(

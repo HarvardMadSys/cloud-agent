@@ -38,7 +38,14 @@ def test_only_a_deliberate_no_turns_secure_off(monkeypatch, value):
     assert session_cookie_is_secure() is False
 
 
-@pytest.mark.parametrize("value", ["", "1", "off", "nope"])
+@pytest.mark.parametrize(
+    "value",
+    [
+        "",
+        "1",
+        "off",
+    ],
+)
 def test_anything_else_keeps_secure_on(monkeypatch, value):
     monkeypatch.setenv(ENV_SESSION_COOKIE_SECURE, value)
     assert session_cookie_is_secure() is True

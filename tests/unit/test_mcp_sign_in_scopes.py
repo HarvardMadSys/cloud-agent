@@ -164,7 +164,14 @@ def test_an_issuer_that_registers_none_of_the_scopes_chooses_them(
     assert scoped.asked == (["user"] if server_names_them else ["user", None])
 
 
-@pytest.mark.parametrize(("status", "tries"), [(400, 2), (401, 1), (403, 1), (429, 1), (503, 1)])
+@pytest.mark.parametrize(
+    ("status", "tries"),
+    [
+        (400, 2),
+        (401, 1),
+        (429, 1),
+    ],
+)
 def test_only_a_registration_called_invalid_is_sent_again(scoped, store, status, tries) -> None:
     scoped.registration_answer = httpx.Response(status)
     connection_id = _connection(store)

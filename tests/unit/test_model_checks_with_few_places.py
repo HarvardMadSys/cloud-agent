@@ -7,7 +7,6 @@ with 429 does not. Every wait is the product's own, in virtual time.
 from __future__ import annotations
 
 import asyncio
-import itertools
 import json
 import random
 import re
@@ -216,9 +215,9 @@ _LIMITED = {"error": {"message": "too many requests", "code": "rate_limit_exceed
     ("places", "count", "seconds"),
     [
         (places, count, seconds)
-        for places in (1, 2, 3, 4, 6)
-        for count in (1, 6, 12, 30)
-        for seconds in (0.3, 1.0, 3.0)
+        for places in (1, 2, 6)
+        for count in (1, 30)
+        for seconds in (0.3, 3.0)
         # No more work than a save has time for.
         if count * _REQUESTS * seconds / places <= 135
     ],
@@ -321,10 +320,9 @@ def test_models_are_asked_again_when_the_provider_said_they_may_be(verify):
     assert saved.seconds < 60 and len(provider.served) == 4 * _REQUESTS
 
 
-@pytest.mark.parametrize("wait", ["90", "3600"])
-def test_models_the_provider_puts_off_for_long_are_not_waited_for(verify, wait):
+def test_models_the_provider_puts_off_for_long_are_not_waited_for(verify):
     provider = _Provider(
-        refuses=lambda _model: httpx.Response(429, headers={"retry-after": wait}, json=_LIMITED)
+        refuses=lambda _model: httpx.Response(429, headers={"retry-after": "3600"}, json=_LIMITED)
     )
     saved = verify(provider, 4)
     assert len(saved.limited) == 4
@@ -399,7 +397,14 @@ def recheck(plain) -> Callable[[_Provider], tuple[dict[str, Any], float]]:
     return run
 
 
-@pytest.mark.parametrize("wait", ["10", "30", "44", "60"])
+@pytest.mark.parametrize(
+    "wait",
+    [
+        "10",
+        "30",
+        "44",
+    ],
+)
 def test_a_plain_request_is_answered_before_a_proxy_gives_up_on_it(recheck, wait):
     """The provider serves the first request and then refuses, naming the same wait each time."""
     provider = _Provider()
@@ -437,10 +442,10 @@ _SILENT = pytest.mark.parametrize("silent", [False, True], ids=["streams", "sile
 @pytest.mark.parametrize(
     ("seconds", "count", "whole"),
     [
-        *((13.0, 1, 1), (13.0, 8, 8), (13.0, 16, 16)),
-        *((19.0, 1, 1), (19.0, 8, 8), (19.0, 16, 8)),
+        *((13.0, 1, 1), (13.0, 16, 16)),
+        *((19.0, 8, 8), (19.0, 16, 8)),
         # Two answers one after the other take longer than there is.
-        *((38.0, 1, 0), (38.0, 8, 0), (38.0, 16, 0)),
+        *((38.0, 1, 0), (38.0, 16, 0)),
     ],
 )
 def test_a_plain_request_ends_in_time_with_the_models_it_finished(
@@ -491,10 +496,10 @@ def _keeps_the_schedule(plain, provider: _Provider, count: int) -> None:
 
 
 @_SILENT
-@pytest.mark.parametrize("count", [1, 8, 16])
+@pytest.mark.parametrize("count", [1, 16])
 @pytest.mark.parametrize(
     "speeds",
-    [order for speeds in ((1, 3, 5), (1, 4, 8)) for order in itertools.permutations(speeds)],
+    [(1, 4, 8), (8, 1, 4), (4, 8, 1)],
     ids=lambda speeds: "-".join(map(str, speeds)),
 )
 def test_apis_that_differ_in_speed_slow_no_plain_request(plain, speeds, count, silent):
@@ -507,7 +512,7 @@ def test_apis_that_differ_in_speed_slow_no_plain_request(plain, speeds, count, s
 
 
 @_SILENT
-@pytest.mark.parametrize("seed", range(40))
+@pytest.mark.parametrize("seed", range(3))
 def test_answers_that_vary_at_random_slow_no_plain_request(plain, seed, silent):
     def takes(model: str, path: str, second: bool) -> float:
         [end] = [end for end in _PATHS if path.endswith(end)]

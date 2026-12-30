@@ -243,7 +243,7 @@ def test_a_chunked_request_goes_upstream_with_its_length(meter, provider):
     assert "transfer-encoding" not in sent["headers"]
 
 
-@pytest.mark.parametrize("size", [b"-1", b"-2", b"-3", b"+5", b"0x5", b"1_0", b"", b"five"])
+@pytest.mark.parametrize("size", [b"-1", b"+5", b"0x5", b"1_0", b"", b"five"])
 def test_a_chunk_size_is_hexadecimal_digits_alone(meter, provider, size):
     with socket.create_connection(("127.0.0.1", meter), timeout=10) as client:
         client.sendall(

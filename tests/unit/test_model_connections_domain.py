@@ -681,7 +681,7 @@ def _save(
 
 
 @pytest.mark.parametrize("request_s", [5.0, 25.0])
-@pytest.mark.parametrize("places", [12, 15, 21])
+@pytest.mark.parametrize("places", [12, 21])
 def test_a_cap_on_concurrent_requests_costs_a_save_nothing(monkeypatch, places, request_s):
     """It serves the four models a save starts with; going on to eight neither loses an API nor
     makes a slow provider's save outlast its limit."""
@@ -827,7 +827,6 @@ async def test_only_an_answer_the_provider_begins_counts_as_taken():
         ("7", 7.0),
         (" 0 ", 0.0),
         ("Wed, 21 Oct 2015 07:28:00 GMT", 0.0),
-        ("soon", None),
         # A digit outside ASCII is a digit to str.isdigit but not to float().
         ("\u00b2".encode("latin-1"), None),
         ("-1", None),

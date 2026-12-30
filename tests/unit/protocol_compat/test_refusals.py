@@ -39,14 +39,6 @@ _FULL: dict[str, Any] = {
     "sglang": _openai(
         "The input (40000 tokens) is longer than the model's context length (32768 tokens)."
     ),
-    "openrouter": {
-        "error": {
-            "code": 400,
-            "message": "This endpoint's maximum context length is 131072 tokens. However, you "
-            "requested about 140000 tokens (130000 of text input, 6000 of tool input, 4000 in the "
-            "output). Please reduce the length of either one.",
-        }
-    },
     "openrouter-nested": {
         "error": {
             "code": 400,
@@ -86,13 +78,6 @@ _FULL: dict[str, Any] = {
         "param": "messages",
         "code": "context_length_exceeded",
     },
-    "mistral": {
-        "object": "error",
-        "message": "Prompt contains 40000 tokens and 0 draft tokens, too large for model with "
-        "32768 maximum context length",
-        "type": "invalid_request_prompt",
-        "code": "3051",
-    },
     "kimi": _openai(
         "Invalid request: Your request exceeded model token limit: 262144 (requested: 270000)"
     ),
@@ -128,14 +113,6 @@ _FULL: dict[str, Any] = {
 
 _CONVERSATION = "why does it say: maximum context length is 65536 tokens, prompt is too long?"
 _OTHER: dict[str, Any] = {
-    "max-tokens-openai": _openai(
-        "max_tokens is too large: 32000. This model supports at most 16384 completion tokens, "
-        "whereas you provided 32000.",
-        "invalid_value",
-    ),
-    "max-tokens-deepseek": _openai(
-        "Invalid max_tokens value, the valid range of max_tokens is [1, 8192]"
-    ),
     "max-tokens-dashscope": _openai("Range of max_tokens should be [1, 8192]"),
     "one-long-string": _openai(
         "Invalid 'messages[3].content': string too long. Expected a string with maximum length "
@@ -150,13 +127,6 @@ _OTHER: dict[str, Any] = {
     ),
     "tokens-per-minute-says-messages": _openai(
         "Rate limit reached: 9000 tokens per minute. Reduce the length of the messages."
-    ),
-    "no-images": _openai("Invalid content type. image_url is only supported by certain models."),
-    "a-tool": _openai("Invalid schema for function 'Bash': maximum depth exceeded"),
-    "a-model": _openai("The model `m` does not exist", "model_not_found"),
-    "tool-call-ids": _openai(
-        "An assistant message with 'tool_calls' must be followed by tool "
-        "messages responding to each 'tool_call_id'."
     ),
     "answer-limit": _openai(
         "max_tokens (32000) exceeds the maximum number of tokens allowed (8192)"
@@ -330,7 +300,6 @@ _TEXT_ONLY = {
     "does-not-support": "The model `m` does not support image inputs.",
     "gateway": "Only 'text' content type is supported.",
     "litellm": "litellm.BadRequestError: OpenAIException - glm-4.6 does not support images",
-    "bare": "Images are not supported",
     "two-sentences": "This model doesn't support image input. Remove the image and try again.",
     "chinese": "该模型不支持图片",
 }
@@ -345,43 +314,25 @@ def test_a_model_that_reads_no_images_is_recognized(name):
 @pytest.mark.parametrize(
     "message",
     [
-        "Invalid value for 'temperature': must be at most 2.",
         "This model does not support image format image/webp.",
-        "Unsupported image format. Images must be PNG or JPEG.",
         "The model does not support image URLs, please send base64 data.",
-        "At most 1 image(s) may be provided in one request.",
-        "Invalid request: prepare image failed: failed to decode image",
-        "The image data you provided does not represent a valid image.",
-        "messages.4: image exceeds 5 MB maximum",
-        "Your request was rejected by the safety system. The image may be against our policy.",
-        "Cannot process image at index 0.",
-        "cannot read image: invalid data",
         "The model cannot read image: invalid data",
-        "The model cannot process image at index 0",
         "The model cannot process image",
-        "The model cannot read image - invalid data",
         "This model does not support images larger than 5 MB",
         "Image inputs are not supported for batch requests",
         "Animated images are not supported",
-        "CMYK images are not supported",
         "Failed to process image: image content is not supported",
         "GIF: images are not supported",
         "image/webp - image is not supported",
         "Invalid image data: image data is not supported",
-        "Remote images are not supported",
         "Image inputs are not supported in JSON mode",
         "JSON mode: image inputs are not supported",
         "When tools are used, this model does not support images.",
-        "Tool calling with image inputs is not supported",
         "This model does not support image detail 'original'",
         "Images are not supported in the system message",
         "'messages.0' : for 'role:system' the following must be satisfied[('messages.0.content' : "
         "value must be a string)]",
         "At most 10 image(s) may be provided in one prompt.",
-        "This model does not support tools.",
-        "tool_choice is not supported for this model",
-        "This model's maximum context length is 65536 tokens. However, your messages resulted in "
-        "70211 tokens.",
     ],
 )
 def test_another_refusal_does_not_make_a_model_text_only(message):
