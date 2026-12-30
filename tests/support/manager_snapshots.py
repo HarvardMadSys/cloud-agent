@@ -10,7 +10,7 @@ from tests.support.sandbox_manager_stand_ins import ArchiveController, SharedSup
 from cloud_agent_host.container.chat_sandbox import ChatSandboxInspection, ChatSandboxManager
 from cloud_agent_host.container.chat_sandbox_models import ChatSandboxStatus
 from cloud_agent_host.container.sandbox import ContainerBackend, SandboxError
-from cloud_agent_host.environment_run import environment_run_spec
+from cloud_agent_host.environment.environment_run import environment_run_spec
 from cloud_agent_host.sandbox_manager import create_app
 from cloud_agent_host.supervisor.group_archive_policy import ControllerArchivePolicy
 

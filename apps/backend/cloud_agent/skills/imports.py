@@ -16,10 +16,11 @@ import httpx
 import yaml
 from pydantic import ValidationError
 
-from cloud_agent.domain.skills import SkillError, skill_max_bytes, skill_size_label
+from cloud_agent.domain.skills import SkillError, skill_size_label
 from cloud_agent.domain.source_control import REPO_PATTERN
 from cloud_agent.outbound.clients import AddressPolicy, outbound_client
 from cloud_agent.schemas.skills import SkillContent
+from cloud_agent.settings import skill_max_bytes
 from cloud_agent.source_control.github_app import GitHubAppError, read_repository_contents
 
 #: The YAML reader is slow, the more so the deeper lists are nested. A name and a description, all

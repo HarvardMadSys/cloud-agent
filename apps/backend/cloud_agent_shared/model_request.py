@@ -1,9 +1,9 @@
 """One request to a model provider, as the member's loopback service saw it.
 
 The service that measures a request's prefix (:mod:`cloud_agent_shared.request_prefix`) also
-follows the request to its end (``cloud_agent_host.model_request_log``) and then writes a record on
-the CLI's stderr, where the host reads it. A record holds times, sizes, a status and the provider's
-own ids, never text.
+follows the request to its end (``cloud_agent_host.loopback.model_request_log``) and then writes a
+record on the CLI's stderr, where the host reads it. A record holds times, sizes, a status and the
+provider's own ids, never text.
 
 Every request the service sends is one record: a refused one, one the CLI gave up, and each try of
 one it sent again. Records are numbered from 1 in the order they end, per service process, so a gap

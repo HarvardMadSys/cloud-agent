@@ -195,7 +195,7 @@ function EventRow({
       <div className="flex shrink-0 flex-wrap gap-1">
         {point ? (
           <Button
-            size="sm"
+            size="compact"
             onClick={() => onSelect(point.index)}
             title={t('context.events.showInTrendTip', { index: point.index + 1 })}
           >
@@ -204,7 +204,7 @@ function EventRow({
         ) : null}
         <Button
           look="ghost"
-          size="sm"
+          size="compact"
           onClick={() => onOpenPoint({ jobId: event.job_id, turnNo: event.turn_no, spanId: step })}
         >
           {t(step === null ? 'context.openTurn' : 'context.openStep')}

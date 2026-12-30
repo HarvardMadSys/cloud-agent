@@ -33,7 +33,7 @@ from cloud_agent_host.container.sandbox import KATA_RUNTIME
 from cloud_agent_host.driver_errors import NativeSessionGone
 from cloud_agent_host.drivers import CommandsLeft
 from cloud_agent_host.observe.guest_observer import GUEST_OBSERVER_SOURCE, GuestObservation
-from cloud_agent_host.resident_transport import ResidentTransport
+from cloud_agent_host.resident.resident_transport import ResidentTransport
 
 
 class _HeldStartManager(_Manager):
@@ -1289,7 +1289,7 @@ def test_nothing_from_before_a_turn_is_spared_once_the_cli_has_ended(left: Comma
 
 def test_kata_observer_failure_keeps_the_source_and_reports_a_gap():
     class Manager(_Manager):
-        def finish_guest_observation(self, _spec, _cursor):
+        def finish_guest_observation(self, _spec, _cursor, **_options):
             return GuestObservation.unavailable("observer stopped")
 
     manager = Manager()

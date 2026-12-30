@@ -18,10 +18,7 @@ export function JobDetailProviders({
   failed,
   children,
 }: {
-  panels: Pick<
-    JobDetailPanels,
-    'job' | 'openWorkspaceFile' | 'openContextView' | 'threadJobs' | 'getTrajectorySteps'
-  >;
+  panels: Pick<JobDetailPanels, 'job' | 'openWorkspaceFile' | 'openContextView' | 'threadJobs'>;
   trajectory: Trajectory;
   /** The trajectory is still being read, or could not all be read. */
   loading: boolean;
@@ -31,11 +28,7 @@ export function JobDetailProviders({
   return (
     <WorkspaceLinkProvider onOpenFile={panels.openWorkspaceFile}>
       <ThreadContextProvider job={panels.job} onOpen={panels.openContextView}>
-        <ConversationMetricsProvider
-          jobs={panels.threadJobs}
-          trajectory={trajectory}
-          getSteps={panels.getTrajectorySteps}
-        >
+        <ConversationMetricsProvider jobs={panels.threadJobs} trajectory={trajectory}>
           <LatestRequestProvider jobs={panels.threadJobs} {...{ trajectory, loading, failed }}>
             <RunUsageProvider job={panels.job}>
               <FileRestoresProvider job={panels.job} threadJobs={panels.threadJobs}>

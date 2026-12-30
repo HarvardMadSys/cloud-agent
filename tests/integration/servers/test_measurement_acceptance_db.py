@@ -6,7 +6,7 @@ and sandboxes made through the repositories, the real collector, ingest, bounded
 writer and Admin API.
 
 Only the workspace's content is simulated: the sandbox manager stand-in answers
-the real fragment protocol (:mod:`cloud_agent_host.operation_call`). Every row
+the real fragment protocol (:mod:`cloud_agent_host.manager_api.operation_call`). Every row
 is read back through SQL and through the Admin routes a reader uses.
 """
 
@@ -44,7 +44,7 @@ from cloud_agent.sandbox_manager.sandbox_manager_client import (
     SandboxManagerStream,
 )
 from cloud_agent.storage.assembly import Storage
-from cloud_agent_host import operation_call
+from cloud_agent_host.manager_api import operation_call
 from cloud_agent_shared import operation_profiling
 from cloud_agent_shared.contract.manager_files import OPEN_PATH
 from cloud_agent_shared.contract.manager_sessions import REGISTER_GROUP

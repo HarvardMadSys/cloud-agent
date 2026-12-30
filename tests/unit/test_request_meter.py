@@ -8,8 +8,8 @@ import pytest
 
 from cloud_agent_host import request_meter
 from cloud_agent_host.drivers import HarnessTurn
-from cloud_agent_host.loopback_service import PrefixMeter
-from cloud_agent_host.model_request_log import RequestLog
+from cloud_agent_host.loopback.loopback_service import PrefixMeter
+from cloud_agent_host.loopback.model_request_log import RequestLog
 from cloud_agent_host.request_meter import MAX_PENDING_PREFIXES, MeterRecords, TurnMeter
 from cloud_agent_shared.request_prefix import RECORD_MARKER, measure, record_line
 

@@ -11,6 +11,7 @@ import threading
 import time
 from dataclasses import replace
 
+import pytest
 from tests.unit.test_chat_sandbox import _plain_group_network, _spec  # noqa: F401 - autouse fixture
 
 from cloud_agent_host.container.chat_sandbox import ChatSandboxManager
@@ -80,6 +81,37 @@ def test_retained_guest_journal_rotates_only_without_active_turns(monkeypatch):
     assert controller.starts == 1
     assert controller.idle_begins == [True, False, True]
     assert third.observer_pid == 92
+
+
+def test_a_drained_cursor_is_released_only_after_its_caller_read_the_rest(monkeypatch):
+    """Until then a sibling's begin must not rotate the journal, and a failed read releases too."""
+    manager = ChatSandboxManager(ContainerBackend(image="registry/agent:1", runtime=KATA_RUNTIME))
+    drained = GuestObservation.unavailable("observer stopped")
+    idle_begins: list[bool] = []
+
+    class Controller:
+        def begin(self, *, user_uid, idle=True, measurement_id=None):
+            idle_begins.append(idle)
+            return GuestObserverCursor(uid=user_uid, observer_pid=91, available=idle)
+
+        def finish(self, _cursor):
+            return drained
+
+    monkeypatch.setattr(manager, "_guest_observer_controller", lambda _spec: Controller())
+    seen: list[GuestObservation] = []
+
+    def read_rest(observation):
+        seen.append(observation)
+        manager.begin_guest_observation(_spec(), user_uid=MEMBER_UID_BASE + 1)
+        raise RuntimeError("no answer")
+
+    cursor = manager.begin_guest_observation(_spec(), user_uid=MEMBER_UID_BASE)
+    with pytest.raises(RuntimeError, match="no answer"):
+        manager.finish_guest_observation(_spec(), cursor, before_release=read_rest)
+    manager.begin_guest_observation(_spec(), user_uid=MEMBER_UID_BASE)
+
+    assert seen == [drained]
+    assert idle_begins == [True, False, True]
 
 
 def test_one_containers_observer_begin_never_waits_for_anothers(monkeypatch):

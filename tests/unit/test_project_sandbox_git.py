@@ -19,7 +19,7 @@ from cloud_agent_host.source_preparation import (
     _resident_base_ready,
     import_retained_base,
 )
-from cloud_agent_host.workspace_git import (
+from cloud_agent_host.workspace.workspace_git import (
     GitMount,
     read_multi_base_file,
     run_multi_git,
