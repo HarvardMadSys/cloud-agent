@@ -193,6 +193,20 @@ export interface AgentDiffFile {
   symlink?: true;
 }
 
+/** A file from a recorded native diff, never the shared workspace's live Git view. */
+export interface RecordedTurnFile {
+  path: string;
+  lines: DiffLine[];
+  /** Absent for binary and metadata-only changes. */
+  add?: number;
+  del?: number;
+}
+
+export interface RecordedFileSelection {
+  jobId: string;
+  file: RecordedTurnFile;
+}
+
 export interface AgentGoal {
   objective: string;
   state: 'active' | 'paused' | 'complete';
