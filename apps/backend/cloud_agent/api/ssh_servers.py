@@ -388,22 +388,23 @@ async def _check_failed(
     check_id: int,
     step: str,
 ) -> HTTPException:
-    """Record a failed check and answer with its owner-facing reason."""
+    """Record a failed check and answer with its owner-facing reason.
+
+    The failure is of the server as ``row`` has it, so one edited meanwhile does not show it.
+    """
     await store.ssh_servers.finish_ssh_check(
         check_id=check_id,
         kind="check_failed",
         detail={"step": step, "error": failure.error},
     )
-    current = await store.ssh_servers.get_ssh_server(user_id=user_id, server_id=row["id"])
-    if current is not None:
-        await store.ssh_servers.update_ssh_server(
-            user_id=user_id,
-            server_id=row["id"],
-            revision=current["revision"],
-            values={"last_check_at": datetime.now(UTC), "last_check_error": failure.error},
-            event="updated",
-            detail={"last_check_error": failure.error},
-        )
+    await store.ssh_servers.update_ssh_server(
+        user_id=user_id,
+        server_id=row["id"],
+        revision=row["revision"],
+        values={"last_check_at": datetime.now(UTC), "last_check_error": failure.error},
+        event="updated",
+        detail={"last_check_error": failure.error},
+    )
     return typed_error(422, f"ssh_check_{failure.error}", _CHECK_MESSAGES[failure.error])
 
 

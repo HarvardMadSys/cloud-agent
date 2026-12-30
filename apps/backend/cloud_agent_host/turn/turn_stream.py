@@ -16,11 +16,12 @@ from cloud_agent_host.claimed_job import ClaimedJob, LeaseLost
 from cloud_agent_host.error_pages import without_page, without_page_in
 from cloud_agent_host.logging_utils import get_logger
 from cloud_agent_host.normalized_event import SERVER_FAILED_PREFIX, NormalizedEvent, cut_once_masked
+from cloud_agent_host.owner_errors import log_hidden_text
 from cloud_agent_host.sandbox_manager_client import (
     SandboxManagerClient,
     SandboxManagerError,
 )
-from cloud_agent_host.turn.run_failure import SANDBOX_FAILED, log_hidden_text
+from cloud_agent_host.turn.run_failure import SANDBOX_FAILED
 from cloud_agent_shared.subscriptions import SIGN_IN_REQUIRED
 from cloud_agent_shared.trajectory.stages import STAGE
 

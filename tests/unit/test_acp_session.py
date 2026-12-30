@@ -122,6 +122,9 @@ class _AcpProcess:
     def kill(self) -> None:
         self.killed.set()
 
+    def abandon(self) -> None:
+        self.kill()
+
     def poll(self) -> int | None:
         return None
 

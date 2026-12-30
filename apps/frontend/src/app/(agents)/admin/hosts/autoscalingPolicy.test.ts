@@ -150,6 +150,7 @@ function snapshot(
   return {
     policy: policy(),
     members: [],
+    observed_at: '2026-10-10T12:00:00Z',
     profile_reservations: [],
     ...rest,
     runtime: {

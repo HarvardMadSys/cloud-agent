@@ -12,8 +12,10 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
+from cloud_agent.api import deps
 from cloud_agent.application.model_connection_check import guard_base_url
-from cloud_agent.application.ssh_servers import resolve_public_ipv4
+from cloud_agent.application.model_connection_stream import CheckStop
+from cloud_agent.application.ssh_servers import CheckFailed, resolve_public_ipv4
 from cloud_agent.outbound import addresses
 from cloud_agent.outbound.addresses import (
     EgressPolicy,
@@ -23,6 +25,7 @@ from cloud_agent.outbound.addresses import (
     pinned_addresses,
     resolve_checked,
 )
+from cloud_agent.relays.mcp import callers
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Iterator
@@ -166,3 +169,124 @@ async def test_a_lookup_that_fails_after_everyone_gave_up_logs_no_error(
     await asyncio.sleep(0.2)
     gc.collect()
     assert caplog.records == []
+
+
+def _as_owner(owner: str, host: str, check: Callable[[str], Awaitable[Any]] = _mcp_server) -> Any:
+    """A lookup in a task of its own, as a request of ``owner`` makes it."""
+
+    async def asked() -> Any:
+        addresses.look_up_for(owner)
+        return await check(host)
+
+    return asyncio.ensure_future(asked())
+
+
+@pytest.fixture
+def silent_names(monkeypatch: pytest.MonkeyPatch) -> Iterator[threading.Event]:
+    """A resolver that answers ``slow*`` names only once the event is set, on threads of its own."""
+    answer = threading.Event()
+
+    def getaddrinfo(host: str, *_args: Any, **_kwargs: Any) -> list[Any]:
+        if host.startswith("slow"):
+            answer.wait(60)
+        return _answers("93.184.216.34")
+
+    monkeypatch.setattr(socket, "getaddrinfo", getaddrinfo)
+    monkeypatch.setattr(addresses, "_LOOKUPS", ThreadPoolExecutor(64))
+    monkeypatch.setattr(addresses, "_OWNER_LOOKUPS", addresses._OwnerLookups())
+    yield answer
+    answer.set()
+
+
+async def test_one_owners_silent_names_leave_threads_for_the_others(
+    silent_names: threading.Event,
+) -> None:
+    asked = [_as_owner("user-1", f"slow{number}.example.com") for number in range(64)]
+    await asyncio.sleep(0.05)
+    async with asyncio.timeout(3):
+        assert await _as_owner("user-2", "other.example.com") == ("93.184.216.34",)
+    refused = [asker for asker in asked if asker.done()]
+    assert len(refused) == 64 - addresses.OWNER_MAX_LOOKUPS
+    assert all(isinstance(asker.exception(), OSError) for asker in refused)
+
+    # Whoever asked has left, but the threads are still taken.
+    for asker in asked:
+        asker.cancel()
+    await asyncio.gather(*asked, return_exceptions=True)
+    with pytest.raises(OSError):
+        await _as_owner("user-1", "other.example.com")
+
+    silent_names.set()
+    async with asyncio.timeout(3):
+        while addresses._OWNER_LOOKUPS._running:
+            await asyncio.sleep(0.01)
+        assert await _as_owner("user-1", "other.example.com") == ("93.184.216.34",)
+
+
+async def test_a_lookup_dropped_before_it_ran_no_longer_counts(
+    silent_names: threading.Event, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(addresses, "_LOOKUPS", ThreadPoolExecutor(1))
+    asked = [_as_owner("user-1", f"slow{number}.example.com") for number in range(3)]
+    await asyncio.sleep(0.05)
+    for asker in asked:
+        asker.cancel()
+    await asyncio.gather(*asked, return_exceptions=True)
+    assert addresses._OWNER_LOOKUPS._running == {"user-1": 1}
+
+
+@pytest.mark.parametrize(
+    ("check", "refusal"),
+    [
+        (_mcp_server, OSError),
+        (_model_provider, CheckStop),
+        (resolve_public_ipv4, CheckFailed),
+    ],
+)
+async def test_a_lookup_past_the_owners_share_reads_as_unreachable(
+    check: Callable[[str], Awaitable[Any]],
+    refusal: type[Exception],
+    silent_names: threading.Event,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(addresses, "OWNER_MAX_LOOKUPS", 1)
+    waiting = _as_owner("user-1", "slow.example.com")
+    await asyncio.sleep(0.05)
+    with pytest.raises(refusal):
+        await _as_owner("user-1", "other.example.com", check)
+    # The same name asked again shares the lookup under way, and takes no second thread.
+    shared = _as_owner("user-1", "slow.example.com")
+    silent_names.set()
+    async with asyncio.timeout(3):
+        assert await waiting == await shared
+
+
+async def test_an_authenticated_request_looks_names_up_as_its_owner(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Both ways in: a page or API client's session, and a sandbox's credential for its tools."""
+
+    async def session(*_args: Any) -> Any:
+        return SimpleNamespace(account=SimpleNamespace(id="session-owner"))
+
+    async def turn(*_args: Any) -> dict[str, Any]:
+        return {"user_id": "turn-owner"}
+
+    monkeypatch.setattr(deps, "local_session_owner", session)
+    monkeypatch.setattr(callers, "running_turn", turn)
+    monkeypatch.setattr(callers, "recheck_fence", turn)
+    residency = SimpleNamespace(residency_generation=1)
+    monkeypatch.setattr(
+        callers, "_PLACEHOLDER", SimpleNamespace(residency=lambda _presented: residency)
+    )
+    store: Any = SimpleNamespace(credential_queries=SimpleNamespace(resolve_residency_attempt=None))
+
+    async def counted(let_in: Awaitable[Any]) -> str | None:
+        await let_in
+        return addresses._LOOKING_UP_FOR.get()
+
+    request: Any = SimpleNamespace()
+    session_owner = asyncio.create_task(counted(deps.get_current_user(request, None, store)))
+    assert await session_owner == "session-owner"
+    turn_owner = asyncio.create_task(counted(callers.authorize_fence(None, store)))
+    assert await turn_owner == "turn-owner"

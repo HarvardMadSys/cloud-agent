@@ -74,7 +74,9 @@ class FakeStore(AllCapabilities):
         self, *, connection_id: int, user_id: str | None = None
     ) -> dict[str, Any] | None:
         row = self.connections.get(connection_id)
-        if row is None or (user_id is not None and row["user_id"] != user_id):
+        if row is None:
+            return None
+        if user_id is not None and (row["user_id"] != user_id or row["deleted_at"] is not None):
             return None
         return self._row(connection_id)
 
@@ -700,6 +702,21 @@ class TestConnectionManagement:
         assert row["access_token_ciphertext"] is None
         assert row["deleted_at"] is not None
         assert row["authorization_epoch"] == 2
+
+    @pytest.mark.parametrize("path", ["authorize", "test"])
+    def test_a_disconnected_connection_contacts_no_server(self, monkeypatch, path) -> None:
+        """Its owner removed it, so no page or script that still knows its id may use it."""
+        contacted = AsyncMock(side_effect=AssertionError("the server was contacted"))
+        monkeypatch.setattr("cloud_agent.mcp.oauth.discover_authorization_server", contacted)
+        monkeypatch.setattr("cloud_agent.outbound.addresses.look_up", contacted)
+        monkeypatch.setenv("AGENT_MCP_PUBLIC_BASE_URL", "https://api.example.com")
+        store = FakeStore()
+        connection_id = _seed(store, auth_kind="oauth")
+        with _client(store) as client:
+            assert client.delete(f"/v1/agent/mcp/connections/{connection_id}").status_code == 204
+            response = client.post(f"/v1/agent/mcp/connections/{connection_id}/{path}")
+        assert response.status_code == 404, response.text
+        assert contacted.await_count == 0
 
     @pytest.mark.parametrize(
         "launch,reason",

@@ -122,16 +122,24 @@ export function ProviderSignInAgain({ name }: { name: string }) {
 
 const LINK_REFUSALS: Readonly<Record<string, TranslationKey>> = {
   last_sign_in_method: 'providerSignIn.lastMethod',
+  sign_in_method_kept: 'security.signInMethodKept',
   provider_not_linked: 'providerSignIn.notLinkedNow',
   provider_already_linked: 'providerSignIn.alreadyLinked',
   sign_in_provider_unavailable: 'providerSignIn.notOffered',
 };
 
-/** A refusal above, else the server's words, else `fallback`. */
-export function useProviderRefusal(fallback: TranslationKey): (cause: unknown) => string {
+/** One of `refusals`, else the server's words, else `fallback`. */
+export function useRefusal(
+  refusals: Readonly<Record<string, TranslationKey>>,
+  fallback: TranslationKey,
+): (cause: unknown) => string {
   const t = useT();
   return (cause) =>
-    cause instanceof APIError && Object.hasOwn(LINK_REFUSALS, cause.code)
-      ? t(LINK_REFUSALS[cause.code])
+    cause instanceof APIError && Object.hasOwn(refusals, cause.code)
+      ? t(refusals[cause.code])
       : say(t, failure(cause, fallback));
+}
+
+export function useProviderRefusal(fallback: TranslationKey): (cause: unknown) => string {
+  return useRefusal(LINK_REFUSALS, fallback);
 }

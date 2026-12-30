@@ -501,6 +501,32 @@ async def test_a_failed_check_is_recorded_and_explained_without_the_remotes_outp
     assert [event["kind"] for event in repository.events].count("check_failed") == 1
 
 
+async def test_a_failed_check_says_nothing_of_a_server_edited_meanwhile(
+    app, monkeypatch, repository
+):
+    async with client(app) as http:
+        server = await _create(http)
+        path = f"{PATH}/{server['id']}"
+        _checks(monkeypatch)
+
+        async def edited_first(_address):
+            edited = await http.patch(
+                path, json={"revision": 1, "address": "new.example.org"}, headers=headers()
+            )
+            assert edited.status_code == 200
+            raise CheckFailed("not_public")
+
+        monkeypatch.setattr(api, "resolve_public_ipv4", edited_first)
+        refused = await http.post(f"{path}/scan", json={"revision": 1}, headers=headers())
+        listed = await http.get(PATH, headers=headers())
+
+    assert refused.json()["detail"]["error"]["type"] == "ssh_check_not_public"
+    (shown,) = listed.json()["servers"]
+    assert (shown["address"], shown["revision"]) == ("new.example.org", 2)
+    assert shown["last_check_error"] is None
+    assert [event["kind"] for event in repository.events].count("check_failed") == 1
+
+
 async def test_checks_are_limited_per_owner_per_hour(app, monkeypatch, repository):
     async with client(app) as http:
         server = await _create(http)

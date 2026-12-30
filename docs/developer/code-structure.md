@@ -81,8 +81,8 @@ CONTROL PLANE  cloud_agent/
 HOST  cloud_agent_host/
   programs      archive_relay  candidate_check  claimed_job  control_plane_answers
                 control_plane_client  ephemeral_sign_in  event_sender  manager_api
-                question_change_signals  runner  runtime_downloads  runtime_probe
-                runtime_probe_model  sandbox_incident_routes  sandbox_manager
+                owner_errors  question_change_signals  runner  runtime_downloads
+                runtime_probe  runtime_probe_model  sandbox_incident_routes  sandbox_manager
                 sandbox_manager_client  sandbox_manager_profiling_policy  service
                 source_prefetch  source_preparation  terminal_session  turn  turn_log
   supervisor    archive  member_manifest  supervisor

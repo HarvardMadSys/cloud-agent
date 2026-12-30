@@ -167,10 +167,9 @@ async def list_memory_projects(
     store: Storage | None = Depends(get_storage),
 ) -> MemoryProjects:
     """List repositories and Named Projects the owner worked in or keeps memories for."""
-    repo_store = require_store(store).agent_memory
-    projects = await repo_store.memory_projects(user["user_id"])
-    named_fn = getattr(repo_store, "memory_named_projects", None)
-    named = await named_fn(user["user_id"]) if callable(named_fn) else []
+    memories = require_store(store).agent_memory
+    projects = await memories.memory_projects(user["user_id"])
+    named = await memories.memory_named_projects(user["user_id"])
     return MemoryProjects(
         projects=projects,
         named_projects=[MemoryNamedProject.model_validate(item) for item in named],
