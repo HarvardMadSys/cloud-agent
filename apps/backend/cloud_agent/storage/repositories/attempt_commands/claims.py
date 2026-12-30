@@ -667,11 +667,8 @@ async def _take_host_slot(
 async def _start_attempt(
     conn: Any,
     pick: _Pick,
+    request: _ClaimRequest,
     *,
-    worker_id: str,
-    lease_ttl_seconds: float,
-    host: str,
-    attestation: _ClaimAttestation,
     gate: _Gate,
 ) -> tuple[Any, Any]:
     """Create the turn's next fenced attempt and mark the turn running.
@@ -679,6 +676,7 @@ async def _start_attempt(
     Returns its row, and the sandbox, read again when this claim moved the group here.
     """
     job_row, thread_sandbox = pick.job_row, pick.thread_sandbox
+    host, attestation = request.host, request.attestation
     job_id = job_row["id"]
     next_no = await conn.fetchval(
         "SELECT COALESCE(MAX(attempt_no), 0) + 1 FROM agent_attempts WHERE job_id = $1",
@@ -715,18 +713,18 @@ async def _start_attempt(
             (job_id, thread_id, attempt_no, lease_owner, lease_generation,
              lease_expires_at, base_sha, host_id,
              sandbox_runtime, sandbox_image_digest, runtime_version,
-             host_kernel, guest_kernel, deployment_sha, log_version)
+             host_kernel, guest_kernel, deployment_sha, log_version, uploads)
         VALUES ($1, $13, $2, $3, $4, clock_timestamp() + make_interval(secs => $5), $6, $7,
-                $8, $9, $10, $11, $12, $14, {LOG_VERSION})
+                $8, $9, $10, $11, $12, $14, {LOG_VERSION}, $15)
         RETURNING id, attempt_no, lease_generation,
                   sandbox_runtime, sandbox_image_digest, runtime_version,
                   {unserved_sql("agent_attempts")}
         """,
         job_id,
         next_no,
-        worker_id,
+        request.worker_id,
         next_no,
-        lease_ttl_seconds,
+        request.lease_ttl_seconds,
         job_row["base_sha"],
         host,
         attestation.sandbox_runtime,
@@ -736,6 +734,7 @@ async def _start_attempt(
         attestation.guest_kernel,
         job_row["thread_id"],
         attestation.deployment_sha,
+        0 if request.writes_records else None,
     )
     await conn.execute(
         "UPDATE agent_jobs SET state = 'running', current_attempt_id = $2, "
@@ -794,6 +793,8 @@ class _ClaimRequest(NamedTuple):
     max_running_turns_per_user: int
     #: Whether an account may have a cap of its own.
     running_turn_exceptions: bool
+    #: Whether the host tells of the turn in records.
+    writes_records: bool
 
 
 async def _try_claim(
@@ -842,15 +843,7 @@ async def _try_claim(
             conn, pick, host=host, credential_hash=request.credential_hash, gate=gate
         ):
             return None
-        attempt, thread_sandbox = await _start_attempt(
-            conn,
-            pick,
-            worker_id=request.worker_id,
-            lease_ttl_seconds=request.lease_ttl_seconds,
-            host=host,
-            attestation=attestation,
-            gate=gate,
-        )
+        attempt, thread_sandbox = await _start_attempt(conn, pick, request, gate=gate)
     return _claim_payload(pick.job_row, attempt, thread_sandbox)
 
 
@@ -874,6 +867,7 @@ class ClaimsMixin(AttemptCommandsBase, AttemptCommands):
         expected_deployment_sha: str | None = None,
         max_running_turns_per_user: int = 0,
         running_turn_exceptions: bool = False,
+        writes_records: bool = False,
     ) -> ClaimRow | None:
         attestation = _parse_attestation(
             claim_attestation or {}, expected_deployment_sha=expected_deployment_sha
@@ -888,6 +882,7 @@ class ClaimsMixin(AttemptCommandsBase, AttemptCommands):
             attestation=attestation,
             max_running_turns_per_user=max_running_turns_per_user,
             running_turn_exceptions=running_turn_exceptions,
+            writes_records=writes_records,
         )
         busy_owners: list[str] = []
         until = time.monotonic() + CLAIM_OWNER_WAIT_MS / 1000

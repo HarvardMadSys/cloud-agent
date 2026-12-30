@@ -17,6 +17,7 @@ if TYPE_CHECKING:
 
     from cloud_agent.domain.execution import ClaimRow, ReportedEvent
     from cloud_agent.domain.goals import GoalReportEnvelope
+    from cloud_agent.domain.record_uploads import RecordUpload
 
 #: Every outcome of :meth:`AttemptCommands.record_attempt_turn_summary`.
 #: ``stored`` and ``duplicate`` are success -- a retried post is the same
@@ -60,6 +61,7 @@ class AttemptCommands(Protocol):
         expected_deployment_sha: str | None = None,
         max_running_turns_per_user: int = 0,
         running_turn_exceptions: bool = False,
+        writes_records: bool = False,
     ) -> ClaimRow | None:
         """Claim the oldest queued job, creating a new fenced attempt.
 
@@ -114,6 +116,9 @@ class AttemptCommands(Protocol):
         cap at all. The turns of an owner at the cap are skipped and stay
         queued until one of the owner's running turns ends. The cap is only
         read here, so lowering it stops nothing.
+
+        ``writes_records`` says that the host tells of the turn in records
+        (:meth:`store_upload`), and otherwise it does so in events.
         """
         ...
 
@@ -245,6 +250,28 @@ class AttemptCommands(Protocol):
         next pass, instead of taking back every attempt this pass closed. The
         jobs of those that committed have their streams woken to read the
         control event, once the pass has given its connection back.
+        """
+        ...
+
+    async def store_upload(
+        self, *, attempt_id: int, lease_generation: int, upload: RecordUpload
+    ) -> bool | None:
+        """Store the records a host sent of its turn, and act on what else it says, once.
+
+        Returns whether the turn's owner asked it to stop, or ``None`` when the caller lost the
+        lease, or claimed the turn as one that it tells of in events. The stop is the job's flag as
+        this transaction read it: a runner sends an upload every few hundred milliseconds while a
+        turn's output flows, so the answer brings an owner's Stop well before the next heartbeat
+        does. An upload whose number was stored already changes nothing and answers the same.
+        """
+        ...
+
+    async def set_workspace_ready(
+        self, *, attempt_id: int, lease_generation: int, ready: bool
+    ) -> bool:
+        """Say whether the turn's workspace may be written to beside the agent, and log it.
+
+        False when the caller lost the lease.
         """
         ...
 

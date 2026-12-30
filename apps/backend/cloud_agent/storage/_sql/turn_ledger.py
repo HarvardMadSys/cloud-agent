@@ -53,14 +53,12 @@ from cloud_agent.domain.conversation_refusals import TurnNotSettled
 from cloud_agent.domain.execution import (
     ATTEMPT_ABORTED,
     CANCELLED,
-    EVENT_ATTEMPT_ABORTED,
-    EVENT_ATTEMPT_SUPERSEDED,
     FAILED,
     QUEUED,
     TERMINAL_STATES,
-    ReportedEvent,
 )
 from cloud_agent.domain.goals import GoalReportEnvelope
+from cloud_agent.domain.notices import attempt_aborted, attempt_superseded
 from cloud_agent.domain.pending_messages import QUEUE_PAUSED_FAILED
 from cloud_agent.domain.turn_endings import (
     Ending,
@@ -75,7 +73,6 @@ from cloud_agent.domain.turn_endings import (
     wait_before_retry,
 )
 from cloud_agent.logging_utils import get_logger
-from cloud_agent.storage._sql.events import insert_events
 from cloud_agent.storage._sql.fences import leased_attempt_sql
 from cloud_agent.storage._sql.goals import (
     arm_finish_wakeup,
@@ -104,6 +101,7 @@ from cloud_agent.storage._sql.sandbox_transitions import (
     TRANSITION_MEMBERS_SQL,
 )
 from cloud_agent.storage._sql.trajectory_events import record_end
+from cloud_agent.storage._sql.turn_log import add_notice
 from cloud_agent.storage._sql.turn_tries import read_tries
 from cloud_agent_shared.sandbox_restore import (
     CHECKPOINT_INVALID_RELEASE_REASON,
@@ -463,18 +461,6 @@ async def _attempt_ended(conn: Any, attempt_id: int, *, host_id: str | None) -> 
     await release_host_slot(conn, host_id)
 
 
-async def _store_event(
-    conn: Any, job_id: str, attempt_id: int, event_type: str, payload: dict[str, Any]
-) -> None:
-    # The batch insert (``_sql/events.py``) relies on the attempt's row being locked.
-    await insert_events(
-        conn,
-        job_id=job_id,
-        attempt_id=attempt_id,
-        events=[ReportedEvent.now(event_type, payload)],
-    )
-
-
 # -- a claim that is handed back ----------------------------------------------
 
 
@@ -502,9 +488,7 @@ async def _hand_back(conn: Any, cause: HandedBack) -> Ended | None:
     # Attempt, conversation, job. A release that lands on ``cancelled`` pauses an automatic
     # round's goal, which writes the conversation.
     await lock_conversation_by_job(conn, job_id=job_id)
-    # The store's own job id, not the caller's: `agent_job_events.job_id` has no foreign key, so a
-    # mismatched pair would write into another tenant's stream.
-    await _store_event(conn, job_id, attempt_id, EVENT_ATTEMPT_ABORTED, {"reason": reason})
+    await add_notice(conn, job_id=job_id, attempt_id=attempt_id, notice=attempt_aborted(reason))
     facts = await _read_facts(conn, job_id=job_id, attempt_id=attempt_id)
     assert facts is not None, "an attempt has a turn"
     # Only a restore whose host found the checkpoint invalid can have it given up, which decides
@@ -602,8 +586,8 @@ async def _expire(conn: Any, cause: LeaseExpired) -> Ended:
         "RETURNING attempt_no",
         attempt_id,
     )
-    superseded = {"attempt_no": attempt_no, "reason": "lease_expired"}
-    await _store_event(conn, job_id, attempt_id, EVENT_ATTEMPT_SUPERSEDED, superseded)
+    superseded = attempt_superseded(attempt_no)
+    await add_notice(conn, job_id=job_id, attempt_id=attempt_id, notice=superseded)
     got = how_far(
         job_id=job_id,
         attempt_id=attempt_id,

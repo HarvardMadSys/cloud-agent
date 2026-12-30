@@ -114,6 +114,10 @@ class WorkerClaimRequest(BaseModel):
     attestation: WorkerClaimAttestation = Field(
         ..., description="What this exact runner replica runs; required for every claim."
     )
+    writes_records: bool = Field(
+        False,
+        description="The host tells of the turn in records. One that does not sends events.",
+    )
 
 
 #: The longest an idle host may park a wait.
