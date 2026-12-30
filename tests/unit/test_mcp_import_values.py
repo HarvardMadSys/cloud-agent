@@ -183,12 +183,14 @@ def test_a_key_left_out_of_a_header_is_asked_for(name: str, value: Any, scheme: 
     assert draft.warnings == ()
 
 
-@pytest.mark.parametrize("name", ["KEYCLOAK_URL", "KEYBOARD_LAYOUT", "MONKEY", "MAX_TOKENS"])
-@pytest.mark.parametrize("value", ["", None])
-def test_a_setting_that_only_sounds_like_a_key_may_be_left_empty(name: str, value: Any) -> None:
-    assert [
-        secret.value for secret in _draft(**{name: value}).secrets if secret.value is None
-    ] == []
+def test_a_setting_that_only_sounds_like_a_key_may_be_left_empty() -> None:
+    asked = [
+        (name, value)
+        for name in ("KEYCLOAK_URL", "KEYBOARD_LAYOUT", "MONKEY", "MAX_TOKENS")
+        for value in ("", None)
+        if any(secret.value is None for secret in _draft(**{name: value}).secrets)
+    ]
+    assert asked == []
 
 
 def test_a_header_from_no_variable_is_asked_for() -> None:
@@ -236,12 +238,11 @@ def _kept(name: str, value: Any) -> str:
     return "sealed" if draft.secrets else "plain"
 
 
-@pytest.mark.parametrize(
-    ("name", "value", "before", "now"),
-    [
+def test_what_an_import_keeps_of_a_value() -> None:
+    cases: list[tuple[str, Any, str]] = [
         # A key's name, whatever stands around the word.
         *(
-            (name, value, outcome, outcome)
+            (name, value, outcome)
             for name in (
                 *(
                     "API_KEY",
@@ -259,61 +260,47 @@ def _kept(name: str, value: Any) -> str:
             if (name, value) != ("MAX_SECRET", "1234567")
         ),
         # A setting that only has such a word in its name.
-        ("MAX_TOKENS", 64000, "refused", "plain"),
-        ("tokenLimit", "4096", "refused", "plain"),
-        ("TOKENS_PER_MINUTE", "90k", "refused", "plain"),
-        ("MAX_TOKENS", "abc", "refused", "refused"),
-        ("REQUIRE_AUTH_TOKEN", True, "refused", "plain"),
-        ("USE_API_KEY", "0", "refused", "plain"),
-        ("PASSWORD", "1", "refused", "refused"),
-        ("KEYCLOAK_REALM", "main", "refused", "plain"),
-        ("KEYBOARD", "us", "refused", "plain"),
+        ("MAX_TOKENS", 64000, "plain"),
+        ("tokenLimit", "4096", "plain"),
+        ("TOKENS_PER_MINUTE", "90k", "plain"),
+        ("MAX_TOKENS", "abc", "refused"),
+        ("REQUIRE_AUTH_TOKEN", True, "plain"),
+        ("USE_API_KEY", "0", "plain"),
+        ("PASSWORD", "1", "refused"),
+        ("KEYCLOAK_REALM", "main", "plain"),
+        ("KEYBOARD", "us", "plain"),
         # Names that may be a key's: a value that can be sealed is, and none is refused.
-        ("X_AUTH", _LONG, "plain", "sealed"),
-        ("AUTH_HEADER", _LONG, "plain", "sealed"),
-        ("DB_PASS", _LONG, "plain", "sealed"),
-        ("DB_PWD", _LONG, "plain", "sealed"),
-        ("SSH_PASSPHRASE", _LONG, "plain", "sealed"),
-        ("MCP_AUTH", "oauth", "plain", "plain"),
-        ("X_AUTH", "none", "plain", "plain"),
-        ("PWD", "/tmp", "plain", "plain"),
-        ("PROJECT_PWD", "/home/me/project", "plain", "plain"),
-        ("PROJECT_PWD", "C:\\Users\\me", "plain", "plain"),
-        ("PWD", "/workspace/some/folder", "plain", "plain"),
+        ("X_AUTH", _LONG, "sealed"),
+        ("AUTH_HEADER", _LONG, "sealed"),
+        ("DB_PASS", _LONG, "sealed"),
+        ("DB_PWD", _LONG, "sealed"),
+        ("SSH_PASSPHRASE", _LONG, "sealed"),
+        ("MCP_AUTH", "oauth", "plain"),
+        ("X_AUTH", "none", "plain"),
+        ("PWD", "/tmp", "plain"),
+        ("PROJECT_PWD", "/home/me/project", "plain"),
+        ("PROJECT_PWD", "C:\\Users\\me", "plain"),
+        ("PWD", "/workspace/some/folder", "plain"),
         # A value that carries a credential, under any name.
-        ("GREETING", _BEARER, "plain", "sealed"),
-        ("EXTRA", f"authorization: basic {_LONG}", "plain", "sealed"),
-        ("OPENAPI_MCP_HEADERS", json.dumps({"Authorization": _BEARER}), "plain", "sealed"),
-        ("OPENAPI_MCP_HEADERS", json.dumps({"X-Api-Key": _LONG}), "plain", "sealed"),
-        ("OTLP_HEADERS", f"Authorization=Bearer%20{_LONG}", "plain", "sealed"),
-        ("DATABASE_URL", f"postgresql://app:{_LONG}@db.example.com/app", "plain", "sealed"),
-        ("UPSTREAMS", f"https://a.example, https://:{_LONG}@example.com/", "plain", "sealed"),
+        ("GREETING", _BEARER, "sealed"),
+        ("EXTRA", f"authorization: basic {_LONG}", "sealed"),
+        ("OPENAPI_MCP_HEADERS", json.dumps({"Authorization": _BEARER}), "sealed"),
+        ("OPENAPI_MCP_HEADERS", json.dumps({"X-Api-Key": _LONG}), "sealed"),
+        ("OTLP_HEADERS", f"Authorization=Bearer%20{_LONG}", "sealed"),
+        ("DATABASE_URL", f"postgresql://app:{_LONG}@db.example.com/app", "sealed"),
+        ("UPSTREAMS", f"https://a.example, https://:{_LONG}@example.com/", "sealed"),
         # And one that carries none.
-        ("AUTH_URL", "https://auth.example.com/login", "plain", "plain"),
-        ("SITE", "https://example.com/a:b@c", "plain", "plain"),
-        ("PROXY", "http://user@example.com:8080", "plain", "plain"),
-        ("TITLE", "Basic of the day", "plain", "plain"),
-        ("PROMPT", "Use basic authentication for the site", "plain", "plain"),
-        ("EXTRA", "use basic dXNlcjpwYXNz here", "plain", "sealed"),
-        ("AUTHOR", "Bearer", "plain", "plain"),
-        ("PASS_THROUGH_HEADERS", "accept,user-agent", "plain", "plain"),
-        ("ROOT", "", "plain", "plain"),
-    ],
-)
-def test_what_an_import_keeps_of_a_value(name: str, value: Any, before: str, now: str) -> None:
-    """``before`` is what an import did until it told settings from keys.
-
-    None that was sealed or refused as a key may become readable but for a setting, and none that
-    was saved may be refused.
-    """
-    assert _kept(name, value) == now
-    assert (before, now) in {
-        ("refused", "plain"),
-        ("plain", "sealed"),
-        ("refused", "refused"),
-        ("sealed", "sealed"),
-        ("plain", "plain"),
-    }
+        ("AUTH_URL", "https://auth.example.com/login", "plain"),
+        ("SITE", "https://example.com/a:b@c", "plain"),
+        ("PROXY", "http://user@example.com:8080", "plain"),
+        ("TITLE", "Basic of the day", "plain"),
+        ("PROMPT", "Use basic authentication for the site", "plain"),
+        ("EXTRA", "use basic dXNlcjpwYXNz here", "sealed"),
+        ("AUTHOR", "Bearer", "plain"),
+        ("PASS_THROUGH_HEADERS", "accept,user-agent", "plain"),
+        ("ROOT", "", "plain"),
+    ]
+    assert [(name, value, _kept(name, value)) for name, value, _ in cases] == cases
 
 
 def test_a_setting_is_named_when_it_is_kept_and_a_sealed_value_can_be_opened() -> None:
