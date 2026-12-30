@@ -144,7 +144,7 @@ test.describe('beside the task list at 1,100px', () => {
       await page.keyboard.press('Tab');
       await expect(button).toBeFocused();
       const tip = page.getByRole('tooltip');
-      await expect(tip).toHaveText(/^\w+: failed( · \w+: failed){3,}$/);
+      await expect(tip).toHaveText(/^\w+: failed(\n\w+: failed){3,}$/, { useInnerText: true });
       const box = (await tip.boundingBox())!;
       expect(box.x).toBeGreaterThanOrEqual(0);
       expect(box.x + box.width).toBeLessThanOrEqual(width);

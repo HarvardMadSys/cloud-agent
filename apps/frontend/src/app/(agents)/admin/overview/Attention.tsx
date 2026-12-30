@@ -97,5 +97,5 @@ function Lead({ item }: { item: Extract<AttentionItem, { href: string }> }) {
     </Link>
   );
   // Neither the keyboard nor a screen reader comes to the words of the line.
-  return item.hint ? <Tooltip content={item.hint.replaceAll('\n', ' · ')}>{link}</Tooltip> : link;
+  return item.hint ? <Tooltip content={item.hint}>{link}</Tooltip> : link;
 }
