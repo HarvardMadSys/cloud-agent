@@ -20,7 +20,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 from urllib.parse import urlsplit
 
-from cloud_agent.application import sign_in_provider as provider_flow
+from cloud_agent.application.accounts import sign_in_provider as provider_flow
 from cloud_agent.application.models import model_sign_in
 from cloud_agent.application.models.model_connections import (
     model_connection_cipher,
@@ -39,7 +39,7 @@ if TYPE_CHECKING:
     from cloud_agent.domain.sign_in_provider import IdentityProvider
     from cloud_agent.storage.assembly import Storage
 
-logger = get_logger(__name__)
+logger = get_logger("cloud_agent.application.model_account_link")
 
 #: What a link asks the person to allow on the provider's page: a key for their models.
 KEY_SCOPE = "api_key"

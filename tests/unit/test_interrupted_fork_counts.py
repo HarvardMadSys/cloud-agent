@@ -19,7 +19,7 @@ from tests.support.pi_process import PiProcess
 from tests.unit.test_live_sessions import _LiveProcess, _protocol_context, _turn_lines
 from tests.unit.test_native_fork_helpers import _claude_script, _script
 
-from cloud_agent.application.session_fork import _numbers_to_count
+from cloud_agent.application.turns.session_fork import _numbers_to_count
 from cloud_agent_host.driver_errors import ForkPointUnknown, place_in_history
 from cloud_agent_host.runtimes import CodexRuntime, PiRuntime
 from cloud_agent_host.runtimes.claude import member as claude_member

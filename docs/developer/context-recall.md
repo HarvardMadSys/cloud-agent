@@ -292,10 +292,12 @@ the bridge behind the summary repeats the owner's words. A prompt that does not 
 the summary either fails and asks for a model with a larger window.
 
 The limit of a piece is set by our plugin `opencode-summary-pieces.ts`. With a plugin,
-OpenCode does not start before it has installed `@opencode-ai/plugin` from npm, so
-the wrapper that starts it lists ours only where that is already installed, in any
-version. It is therefore missing while a chat is in its first server process, and in a
-sandbox that never had a network. The plugin tells the bridge when it is loaded, so no
+OpenCode does not start before it has installed `@opencode-ai/plugin` from npm. Only
+tools and plugins in OpenCode's config directory import that package, so the wrapper
+that starts OpenCode has it skip the install while the directory holds nothing of the
+user's, as Kilo's wrapper does for `@kilocode/plugin`. Once the directory holds
+something, OpenCode installs the package, in any version, and our plugin is missing
+until the next server process. The plugin tells the bridge when it is loaded, so no
 message is spent on finding out. In a chat too long for the model the bridge can then
 only cut messages as described above. If that is not enough, every message fails with
 the provider's error until the owner goes back to a model that holds the chat.

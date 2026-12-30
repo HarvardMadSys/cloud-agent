@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from cloud_agent.accounts import tokens
-from cloud_agent.application.accounts import (
+from cloud_agent.application.accounts.accounts import (
     InvalidEmail,
     InvalidLoginName,
     normalize_email,

@@ -3,8 +3,8 @@
 ``opencode-summary-pieces.ts`` uses two hooks that OpenCode names experimental. Without
 them a chat too long to be summarized at once ends, as before there were pieces.
 
-Runs OpenCode with the image's own bridge, wrapper and plugin: once with a network, for
-the package that it installs for plugins, and then without. By hand: ``MCP_TEST_SANDBOX_IMAGE=<image> pytest -m external
+Runs OpenCode with the image's own bridge, wrapper and plugin in a new chat without a
+network. By hand: ``MCP_TEST_SANDBOX_IMAGE=<image> pytest -m external
 tests/external/test_opencode_summary_pieces.py``. Only the model is fake.
 """
 
@@ -59,7 +59,18 @@ def container(tmp_path) -> Iterator[str]:
     for path in (tmp_path, plugin, *plugin.iterdir()):
         path.chmod(0o755)
     volumes = ["-v", f"{_SUPPORT}:/support:ro", "-v", f"{plugin}:/owner:ro"]
-    run = ["run", "-d", "--rm", *volumes, "--entrypoint", "sleep", image, "900"]
+    run = [
+        "run",
+        "-d",
+        "--rm",
+        "--network",
+        "none",
+        *volumes,
+        "--entrypoint",
+        "sleep",
+        image,
+        "900",
+    ]
     started = _docker(*run).strip()
     try:
         yield started
@@ -78,17 +89,12 @@ def test_a_chat_too_long_to_be_summarized_at_once_is_summarized_in_pieces(contai
         session_state_dir="/tmp/state",
         activation_dir="/tmp/activation",
     )
-    env |= {"HOME": "/tmp/home"}
+    env |= {"HOME": "/tmp/home", "AGENT_PLUGIN_PATHS": '["/owner"]'}
     script = 'mkdir -p /tmp/home /tmp/work && cd /tmp/work && exec python3 /support/"$0" "$@"'
 
-    def probe(what: str, **more: str) -> str:
-        names = [text for item in {**env, **more}.items() for text in ("-e", "=".join(item))]
-        run = [container, "bash", "-c", script, "summary_pieces_probe.py", what, *argv]
-        return _docker("exec", *names, *run)
-
-    probe("install")
-    _docker("network", "disconnect", "bridge", container)
-    seen = json.loads(probe("chat", AGENT_PLUGIN_PATHS='["/owner"]'))
+    names = [text for item in env.items() for text in ("-e", "=".join(item))]
+    run = [container, "bash", "-c", script, "summary_pieces_probe.py", *argv]
+    seen = json.loads(_docker("exec", *names, *run))
 
     assert set(seen["ends"]) == {"completed"}, seen["ends"]
     first, *summaries, answer = seen["requests"]

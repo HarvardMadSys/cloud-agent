@@ -30,7 +30,7 @@ from tests.integration.servers.test_provider_sign_in_flow import (
 from tests.servers.test_model_connections_api import _Provider as Verifier
 from tests.support.local_accounts import PASSWORD, make_account
 
-from cloud_agent.application import sign_in_provider as flow
+from cloud_agent.application.accounts import sign_in_provider as flow
 from cloud_agent.application.models import model_connection_check as check, model_sign_in
 from cloud_agent.application.models.model_connections import model_connection_cipher
 from cloud_agent.domain.errors import Unavailable

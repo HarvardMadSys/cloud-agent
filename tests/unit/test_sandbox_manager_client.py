@@ -253,6 +253,7 @@ def test_initial_archive_sends_the_exact_sandbox_identity_with_a_long_timeout():
             expected_container_id="container-shared",
             preparation_id="ajob_initial",
             base_sha="b" * 40,
+            new_container=True,
         )
     finally:
         client.close()
@@ -284,7 +285,7 @@ def test_initial_archive_sends_the_exact_sandbox_identity_with_a_long_timeout():
         "token": "lease-token",
         "preparation_id": "ajob_initial",
         "base_sha": "b" * 40,
-        # Asked for; a sandbox manager without deferral ignores the field.
+        "new_container": True,
     }
     assert answer == {"enabled": True, "stored": True}
 
