@@ -11,6 +11,7 @@ import { overviewServers } from '../overview/servers';
 import { computeServers, runnerPool } from '../reads/servers';
 import { configuration } from '../reads/settings';
 import { moveInSettings } from '../settings/moveInSettings';
+import { valueOnScreen } from '../settings/valuesOnScreen';
 import { useAdminRead } from '../useAdminRead';
 import { bestFirst } from './bestFirst';
 import { pagesFound } from './pagesFound';
@@ -35,7 +36,7 @@ const stateOf = (
 function useSettingsFound(asked: string): FoundIn {
   const read = useAdminRead(useAdminView(configuration), 0, ignoreDenied);
   const { data } = read;
-  const find = useMemo(() => data && settingsIn(data), [data]);
+  const find = useMemo(() => data && settingsIn(data, valueOnScreen), [data]);
   return {
     items: useMemo(() => find && find(asked), [find, asked]),
     ...stateOf('settings', read),

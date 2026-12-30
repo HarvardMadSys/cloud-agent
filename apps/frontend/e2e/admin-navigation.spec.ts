@@ -282,6 +282,8 @@ test.describe('at 1,440px', () => {
               compute_node_id: null,
               allocation_id: null,
               retained_groups: 1,
+              running_sandboxes: 1,
+              stopped_sandboxes: 0,
               status: 'online',
               last_heartbeat_at: iso(now),
             },

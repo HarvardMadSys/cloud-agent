@@ -91,14 +91,13 @@ function kindOf(definition: SettingDefinition): SettingField['kind'] {
 
 const nameOf = ({ names }: ServerChoices, host: string) => names.get(host) ?? host;
 
-/** Any server, those that can take a sandbox now, and the saved one whatever its state. */
+/** Any server, then by name those that can take a sandbox now and the saved one in any state. */
 function serverChoices(servers: ServerChoices, saved: string) {
-  const hosts = [...(servers.available ?? [])];
-  if (saved && !hosts.includes(saved)) hosts.push(saved);
-  return [
-    { value: '', label: 'Any server' },
-    ...hosts.map((host) => ({ value: host, label: nameOf(servers, host) })),
-  ];
+  const hosts = new Set(servers.available);
+  if (saved) hosts.add(saved);
+  const choices = [...hosts].map((host) => ({ value: host, label: nameOf(servers, host) }));
+  choices.sort((a, b) => a.label.localeCompare(b.label, 'en', { numeric: true }));
+  return [{ value: '', label: 'Any server' }, ...choices];
 }
 
 function warningOf({ key, refers_to }: SettingDefinition, { available }: ServerChoices) {

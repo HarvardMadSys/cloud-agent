@@ -10,6 +10,8 @@ export interface SearchPlace {
   path: string;
   href: string;
   words: string;
+  /** The names of the settings in its form, and the document that has them. */
+  settings?: { of: string; words: string };
 }
 
 /** By the title of a subject or a group: the same in Chinese, for what the pages say in English. */
@@ -74,11 +76,12 @@ export const WORDS_OF_TITLES: Record<string, string> = {
   History: '历史',
 };
 
-const compute = (label: string, section: string, words: string): SearchPlace => ({
+const compute = (label: string, section: string, settings: string): SearchPlace => ({
   label,
   path: 'Servers',
   href: subjectHref('servers', `compute-setting-${section}`),
-  words: `${words} 服务器`,
+  words: 'settings initial duration hours lifetime 默认 服务器',
+  settings: { of: 'compute', words: settings },
 });
 
 /** What the subjects hold beside published settings. */
@@ -127,9 +130,21 @@ export const SEARCH_PLACES: SearchPlace[] = [
     href: SERVER_SETUP,
     words:
       'automatic setup manual setup prepare tunnel control plane this node ssh 部署 隧道 服务器',
+    settings: {
+      of: 'compute',
+      words: 'servers prepared for sandbox networks DNS server blocked networks SSH address port',
+    },
   },
-  compute('CloudLab defaults', 'cloudlab', 'settings initial duration hours lifetime 默认'),
-  compute('Chameleon defaults', 'chameleon', 'settings initial duration hours lifetime 默认'),
+  compute(
+    'CloudLab defaults',
+    'cloudlab',
+    'project lease preferred node types template project template name profile SSH user',
+  ),
+  compute(
+    'Chameleon defaults',
+    'chameleon',
+    'lease preferred node types image flavor network floating IP network SSH user',
+  ),
   {
     // The setting that turns it on is called Auto-scaling.
     label: 'Auto-scaling settings',
@@ -137,6 +152,10 @@ export const SEARCH_PLACES: SearchPlace[] = [
     href: subjectHref('auto-scaling'),
     words:
       'autoscaling grow shrink pool cloud servers demand CloudLab Chameleon 自动扩缩容 自动伸缩 服务器',
+    settings: {
+      of: 'autoscaling',
+      words: 'provider minimum maximum hosts scale down idle cooldown renewal expiry template',
+    },
   },
   {
     label: 'Admin tokens',

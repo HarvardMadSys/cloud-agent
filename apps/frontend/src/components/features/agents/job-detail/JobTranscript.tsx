@@ -27,10 +27,7 @@ import {
   messageBlockKey,
   type ConversationTurnDescription,
 } from '../conversation/conversationTurnNavigation';
-import {
-  type RecordedFileSelection,
-  type RecordedTurnOutputs,
-} from '../conversation/recordedTurnOutputs';
+import type { RecordedTurnOutputs } from '../conversation/recordedTurnOutputs';
 import type { TranscriptPresentation } from '../conversation/transcriptPresentation';
 import { filesSentWith } from '../conversation/SentAttachments';
 import { TurnDeliverables } from '../conversation/TurnDeliverables';
@@ -40,7 +37,7 @@ import { TurnSection, type TurnParts } from '../conversation/TurnSection';
 import { EventsRead, useArrivals } from '@/components/features/agents/useArrivals';
 import { hasEndedTranscript, isLiveTranscript } from '../conversation/transcriptStatus';
 import type { RunState } from '../runState';
-import type { AgentEvent, AgentJob } from '../types';
+import type { AgentEvent, AgentJob, RecordedFileSelection } from '../types';
 import { OutgoingArrival, outgoingTurnParts, type OutgoingMessageView } from './OutgoingMessage';
 import { QueueWaitNotice } from './QueueWaitNotice';
 import { OutcomeCard, type OutcomeSignIn } from './RunOutcome';

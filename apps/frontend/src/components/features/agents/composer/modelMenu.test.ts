@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { AgentConfigApi, ProvidedModelSourceApi } from '@/lib/api/agents/config';
 import { translate } from '@/lib/i18n/translate';
-import { formatComposerQuotaNotice } from '@/lib/subscriptionQuotaFormat';
+import { formatComposerQuotaNotice } from '@/components/features/agents/subscriptionQuotaFormat';
 import {
   agentConfig,
   providedSource,

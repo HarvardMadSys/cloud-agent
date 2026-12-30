@@ -8,7 +8,11 @@ from cloud_agent.application.compute_acquisition import registers_host_keys
 from cloud_agent.application.compute_release import recorded_evidence, release_evidence
 from cloud_agent.application.release_inventory import quiesce_and_scan
 from cloud_agent.application.superseded_removal import discard_container, superseded_refusal
-from cloud_agent.domain.compute import provider_resource_absent, retirement_cancellable
+from cloud_agent.domain.compute import (
+    NOT_SET_UP_HERE_REASON,
+    provider_resource_absent,
+    retirement_cancellable,
+)
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
 from cloud_agent.ports.external.compute_provider import ProviderError
@@ -233,10 +237,7 @@ class ComputeRetirement:
     ) -> None:
         """Prove every Host and node of this allocation empty, or refuse the release."""
         if not allocation.get("deployment_profile"):
-            raise ProviderError(
-                "inventory_unavailable",
-                "Attach a deployment profile and configured SSH connection before releasing this resource",
-            )
+            raise ProviderError(NOT_SET_UP_HERE_REASON["code"], NOT_SET_UP_HERE_REASON["message"])
         profile = DeploymentProfile.model_validate(allocation["deployment_profile"])
         for host in allocation.get("hosts", []):
             sandbox_manager = sandbox_manager_for_host(host)
