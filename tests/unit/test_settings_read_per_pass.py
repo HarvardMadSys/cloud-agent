@@ -137,10 +137,12 @@ async def test_every_autoscaling_pass_reads_the_cap_on_running_turns(monkeypatch
     monkeypatch.setattr(compute_autoscale, "integer_setting", saved.__getitem__)
     observe = AsyncMock(side_effect=ObservedError)
     autoscaler = compute_autoscale.CloudLabAutoscaler(
-        repository=SimpleNamespace(
-            get_cloudlab_autoscaling=AsyncMock(return_value={"policy": {}, "runtime": {}})
+        store=partial_storage(
+            compute_resources=SimpleNamespace(
+                get_cloudlab_autoscaling=AsyncMock(return_value={"policy": {}, "runtime": {}})
+            ),
+            host_pool=SimpleNamespace(autoscaling_observation=observe),
         ),
-        store=partial_storage(host_pool=SimpleNamespace(autoscaling_observation=observe)),
         expected_deployment_sha="deployment-sha",
     )
     for cap in (0, 2):

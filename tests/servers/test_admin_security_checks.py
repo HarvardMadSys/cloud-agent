@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
 from fastapi import FastAPI
@@ -15,10 +15,14 @@ from tests.support.services import use_services
 
 from cloud_agent import settings
 from cloud_agent.accounts.config import LOCAL_SESSION_COOKIE
+from cloud_agent.accounts.policy import signup_policy
 from cloud_agent.api import admin_security_checks
 from cloud_agent.api.deps import verify_admin_access
 from cloud_agent.app import install_admin_no_store
 from cloud_agent.domain.admin_tokens import SHARED_ADMIN_TOKEN_ACTOR
+
+if TYPE_CHECKING:
+    from cloud_agent.domain.signup_domains import SignupPolicy
 
 PATH = "/admin/agent/overview/security-checks"
 TOKEN = "test-security-checks-admin-token-0123456789"
@@ -63,15 +67,12 @@ class FakeOverview:
         return self.actions, self.latest
 
 
-class FakeAccounts(SessionAccounts):
-    """A signup domain list of a chosen length, and the sessions the admin gate reads."""
+class _Accounts(SessionAccounts):
+    """Sessions, and the sign-up policy of the settings that a test saves."""
 
-    def __init__(self) -> None:
-        super().__init__()
-        self.domains: list[str] = []
-
-    async def list_signup_domains(self) -> list[Any]:
-        return [SimpleNamespace(domain=domain, is_wildcard=False) for domain in self.domains]
+    async def read_signup_policy(self) -> SignupPolicy:
+        read = ("accounts.approval_policy", "accounts.signup_domains")
+        return signup_policy({key: settings.get_setting(key) for key in read})
 
 
 @pytest.fixture
@@ -83,7 +84,7 @@ async def checks_api(monkeypatch):
     monkeypatch.setenv("ADMIN_TOKEN", TOKEN)
     use_session_secret(monkeypatch)
     overview = FakeOverview()
-    accounts = FakeAccounts()
+    accounts = _Accounts()
     app = FastAPI()
     use_services(
         app,
@@ -201,10 +202,16 @@ async def test_open_sign_up_is_a_warning_while_new_accounts_wait(checks_api) -> 
 
 
 @pytest.mark.asyncio
-async def test_listed_domains_approved_at_once_are_a_warning(checks_api, monkeypatch) -> None:
-    client, _, accounts, _ = checks_api
-    monkeypatch.setenv("AGENT_LOCAL_SIGNUP_APPROVAL", "domains")
-    accounts.domains = ["example.edu", "example.org"]
+async def test_listed_domains_approved_at_once_are_a_warning(checks_api) -> None:
+    client, _, _, _ = checks_api
+    _save(
+        1,
+        {
+            "accounts.signup_enabled": True,
+            "accounts.approval_policy": "domains",
+            "accounts.signup_domains": "example.edu, *.example.org",
+        },
+    )
     checks = await _checks(client)
     assert checks["signup"]["status"] == "warning"
     assert (checks["signup"]["approval"], checks["signup"]["signup_domains"]) == ("domains", 2)
@@ -341,9 +348,7 @@ async def test_a_token_used_before_it_was_removed_still_counts(checks_api, monke
     monkeypatch.delenv("ADMIN_TOKEN")
     # An administrator's session, since no token is left to present.
     app = FastAPI()
-    use_services(
-        app, storage=SimpleNamespace(admin_overview=overview, local_accounts=FakeAccounts())
-    )
+    use_services(app, storage=SimpleNamespace(admin_overview=overview, local_accounts=_Accounts()))
     app.include_router(admin_security_checks.router)
     app.dependency_overrides[verify_admin_access] = lambda: "admin:u-1"
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as other:
