@@ -3,10 +3,12 @@
 A notification on ``agent_work_available`` names the one host that can take the
 work (its group lives there, or new chats are pinned to it), or, after ``:``, a
 turn any host may take. The first wakes only that host. The second is a *change*:
-it wakes one waiting host, the one whose wait ends soonest, since waking every
-idle host for one turn costs a claim each. A woken host whose claim finds nothing
-wakes the next, until a claim takes that turn or every waiting host has tried; a
-host nobody wakes still claims when its own wait times out.
+it wakes one waiting host, since waking every idle host for one turn costs a claim
+each: the one with the most room, and among equals the one whose wait ends soonest.
+A woken host whose claim finds nothing wakes the next, until a claim takes that turn
+or every waiting host has tried; a host nobody wakes still claims when its own wait
+times out. A host that lately left a turn to another comes after the rest, so one
+that is slow, paused or without storage does not hold up every new turn.
 
 A change that finds no host parked keeps its wake-up for the first host to come
 back with a token from before it, so changes that arrive together each get a host
@@ -22,6 +24,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import math
 import secrets
 import time
 
@@ -30,6 +33,9 @@ from cloud_agent.ports.change_wakes import ENVIRONMENT_RUN_PREFIX, WORK_CHANNEL
 #: How long a woken host has to answer with a claim before the next is woken.
 #: Checked lazily, whenever the signal is used.
 CLAIM_ANSWER_S = 1.0
+
+#: How long a host that was woken for a turn another host then took is woken after the rest.
+PASSED_OVER_S = 60.0
 
 #: What starts a payload that names a turn. No host name can (``HOST_NAME_PATTERN``).
 TURN_PREFIX = ":"
@@ -45,12 +51,14 @@ SPARE_KEPT_S = 30.0
 
 
 class _Wait:
-    """One parked wait: when it ends, what its host has seen, and its wake-up."""
+    """One parked wait: when it ends, its host's room and what it has seen, and its wake-up."""
 
-    __slots__ = ("deadline", "seen", "woken")
+    __slots__ = ("deadline", "room", "seen", "woken")
 
-    def __init__(self, deadline: float, seen: int) -> None:
+    def __init__(self, deadline: float, seen: int, room: float) -> None:
         self.deadline = deadline
+        #: How much room its host had when it began to wait; more is better.
+        self.room = room
         #: The newest change its host's last claim came after.
         self.seen = seen
         self.woken = asyncio.Event()
@@ -73,6 +81,10 @@ class WorkSignal:
         self._woken: dict[str, tuple[int, float]] = {}
         #: Changes whose turn no claim has taken, oldest first: the turn of each.
         self._open: dict[int, str] = {}
+        #: The hosts woken for an open change that did not take its turn.
+        self._passed_on: dict[int, set[str]] = {}
+        #: When another host last took a turn that this one was woken for.
+        self._passed_over: dict[str, float] = {}
         #: Open changes that found no parked host, oldest first, and when they came.
         self._spares: dict[int, float] = {}
         #: One wake-up for a host whose claim was in flight while changes closed
@@ -127,7 +139,9 @@ class WorkSignal:
         if candidates:
             min(candidates, key=lambda parked: parked.deadline).woken.set()
 
-    async def wait(self, since: str | None, timeout_s: float, *, host: str) -> str:
+    async def wait(
+        self, since: str | None, timeout_s: float, *, host: str, room: float = 0.0
+    ) -> str:
         """Return ``host``'s token once its wait is woken, or after ``timeout_s``.
 
         ``since`` is the token the host held *before* its last claim. One from
@@ -135,6 +149,8 @@ class WorkSignal:
         once. One behind on changes takes the oldest wake-up kept for a host like
         it and answers at once, or parks as not having claimed since. A host that
         still owes an answer for an open change claims at once and takes none.
+
+        Of the parked hosts, the one with the most ``room`` is woken first.
         """
         self._expire()
         current = self.token_for(host)
@@ -148,7 +164,7 @@ class WorkSignal:
                 self._woken[host] = (spare, time.monotonic())
                 return current
             seen = behind
-        parked = _Wait(time.monotonic() + timeout_s, seen)
+        parked = _Wait(time.monotonic() + timeout_s, seen, room)
         waits = self._waits.setdefault(host, set())
         waits.add(parked)
         try:
@@ -170,9 +186,9 @@ class WorkSignal:
         """
         if claimed is not None:
             for generation in [g for g, turn in self._open.items() if turn == claimed]:
-                self._close(generation)
+                self._taken(generation, host)
         elif (woken := self._woken.pop(host, None)) is not None:
-            self._pass_on(woken[0])
+            self._pass_on(woken[0], host)
         if not self._owes(host):
             self._woken.pop(host, None)
         self._expire()
@@ -200,6 +216,7 @@ class WorkSignal:
         self._instance = secrets.token_hex(6)
         self._woken.clear()
         self._open.clear()
+        self._passed_on.clear()
         self._spares.clear()
         self._tried = None
         for host in self._waits:
@@ -245,9 +262,16 @@ class WorkSignal:
             parked.woken.set()
 
     def _wake(self, generation: int) -> bool:
-        """Wake the host whose wait ends soonest among those that have not claimed since."""
+        """Wake the host with the most room among those that have not claimed since."""
+        passed_over_since = time.monotonic() - PASSED_OVER_S
         candidates = [
-            (parked.deadline, host, parked)
+            (
+                self._passed_over.get(host, -math.inf) > passed_over_since,
+                -parked.room,
+                parked.deadline,
+                host,
+                parked,
+            )
             for host, waits in self._waits.items()
             if host not in self._woken
             for parked in waits
@@ -255,7 +279,7 @@ class WorkSignal:
         ]
         if not candidates:
             return False
-        _, host, parked = min(candidates, key=lambda candidate: candidate[0])
+        *_, host, parked = min(candidates, key=lambda candidate: candidate[:3])
         parked.woken.set()
         self._woken[host] = (generation, time.monotonic())
         return True
@@ -263,14 +287,30 @@ class WorkSignal:
     def _close(self, generation: int) -> None:
         del self._open[generation]
         self._spares.pop(generation, None)
+        self._passed_on.pop(generation, None)
 
-    def _pass_on(self, generation: int) -> None:
-        """Hand a woken host's wake-up on, unless the change's turn has been taken.
+    def _taken(self, generation: int, host: str) -> None:
+        """Close a change whose turn ``host`` took, and note who was woken for it in vain.
+
+        Only a turn that was taken says so: an ended turn is announced too, and no host
+        finds anything for it.
+        """
+        now = time.monotonic()
+        for other in self._passed_on.get(generation, ()):
+            self._passed_over[other] = now
+        self._passed_over.pop(host, None)
+        self._close(generation)
+
+    def _pass_on(self, generation: int, host: str) -> None:
+        """Hand ``host``'s wake-up on, unless the change's turn has been taken.
 
         With every waiting host tried the change closes, leaving a wake-up for a
         host whose claim was in flight.
         """
-        if generation not in self._open or self._wake(generation):
+        if generation not in self._open:
+            return
+        self._passed_on.setdefault(generation, set()).add(host)
+        if self._wake(generation):
             return
         self._close(generation)
         now = time.monotonic()
@@ -284,4 +324,4 @@ class WorkSignal:
         for host, (generation, woken_at) in list(self._woken.items()):
             if now - woken_at >= CLAIM_ANSWER_S:
                 del self._woken[host]
-                self._pass_on(generation)
+                self._pass_on(generation, host)

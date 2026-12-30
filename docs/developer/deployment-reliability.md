@@ -148,13 +148,17 @@ Postgres reports queued, requeued or ended work for the host, or after two and a
 half to five seconds, a length drawn at random for each wait; the host then
 claims again. Work only one host can take, such as a retained chat's next turn,
 or a new chat while new chats are pinned to one host, wakes that host. Work any
-host may take, such as a new chat, wakes one waiting host, the one whose wait
-ends soonest. If that host's claim finds nothing, the next waiting host is
-woken, until a claim takes the work or every waiting host has claimed since; a
-woken host that has not claimed within a second is passed over. Changes the
-triggers cannot see, such as a moved placement pin or a finished Fork, are still
-found within five seconds. A wait that fails costs the host the same two and a
-half to five seconds before it claims again.
+host may take, such as a new chat, wakes one waiting host: the one that would have
+the most CPUs for each turn if it ran one more, and among equals the one whose wait
+ends soonest. A host that has not reported its CPUs counts as having one. If the
+woken host's claim finds nothing, the next waiting host is woken, until a claim
+takes the work or every waiting host has claimed since; a woken host that has not
+claimed within a second is passed over. A host that was woken for a turn another
+host then took is woken after the others for a minute, or until it takes such a
+turn, so a large host that is slow or paused does not hold up every new chat.
+Changes the triggers cannot see, such as a moved placement pin or a finished Fork,
+are still found within five seconds. A wait that fails costs the host the same two
+and a half to five seconds before it claims again.
 
 For reviewed `dev` commits that change the runner or sandbox image, or CI,
 since the newest release, CI runs the candidate check on the real Kata host

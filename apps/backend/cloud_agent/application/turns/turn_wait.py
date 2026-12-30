@@ -1,4 +1,4 @@
-"""Why a turn that has not begun waits, for an administrator.
+"""Why a turn that has not begun waits, for an administrator, and one cause for its owner.
 
 The cause is decided in one place, :func:`cloud_agent.domain.turn_wait.why_turn_waits`, from one
 read of the turn, its owner and the hosts that could run it. What the claim route itself asks is
@@ -67,6 +67,23 @@ async def _decide(turn: WaitingTurn, owners: Any) -> TurnWait | None:
     return why_turn_waits(turn)
 
 
+async def _waiting_turn(store: Storage, job_id: str) -> WaitingTurn | None:
+    return await store.host_pool.waiting_turn(
+        job_id=job_id,
+        expected_deployment_sha=os.environ.get("AGENT_DEPLOYMENT_SHA", ""),
+        max_running_turns_per_user=integer_setting("turns.max_running_per_user"),
+    )
+
+
+async def its_server_is_full(store: Storage, *, job_id: str, user_id: str) -> bool:
+    """Whether this owner's queued turn waits only for a free slot on the server of its sandbox."""
+    turn = await _waiting_turn(store, job_id)
+    if turn is None or turn.user_id != user_id or turn.sandbox_id is None:
+        return False
+    wait = why_turn_waits(turn)
+    return wait is not None and (wait.cause, wait.said_of) == ("server_full", "only")
+
+
 async def turn_wait(store: Storage, owners: Any, *, job_id: str, state: str) -> TurnWait | None:
     """What this turn, last seen in ``state``, waits for; ``None`` when it does not wait.
 
@@ -77,11 +94,7 @@ async def turn_wait(store: Storage, owners: Any, *, job_id: str, state: str) -> 
         return None
     try:
         async with asyncio.timeout(READ_TIMEOUT_S):
-            turn = await store.host_pool.waiting_turn(
-                job_id=job_id,
-                expected_deployment_sha=os.environ.get("AGENT_DEPLOYMENT_SHA", ""),
-                max_running_turns_per_user=integer_setting("turns.max_running_per_user"),
-            )
+            turn = await _waiting_turn(store, job_id)
             return None if turn is None else await _decide(turn, owners)
     except Exception:
         logger.warning("turn_wait_read_failed", exc_info=True)

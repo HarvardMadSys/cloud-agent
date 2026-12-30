@@ -9,6 +9,7 @@ heard, nothing was sent before it.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 from urllib.parse import quote
 
 import asyncpg
@@ -22,6 +23,7 @@ from tests.support.audit import BY_ADMIN
 from tests.support.db import db_config
 from tests.support.follow_ups import append_follow_up
 
+from cloud_agent.domain.host_pool import room_for_a_turn
 from cloud_agent.workers.notifications import listen
 from cloud_agent.workers.work_signal import WorkSignal
 
@@ -150,17 +152,20 @@ async def test_an_ended_turn_names_the_turn_its_end_releases(job_store, job_pool
         await heard.connection.close()
 
 
-async def test_a_new_chat_wakes_one_waiting_host_through_the_listener(job_store):
-    """Not all of them: one host's claim takes it, and the rest keep waiting."""
+def _dsn() -> str:
     config = db_config()
-    dsn = (
+    return (
         f"postgresql://{quote(str(config['user']), safe='')}:"
         f"{quote(str(config['password']), safe='')}@{config['host']}:{config['port']}/"
         f"{config['database']}"
     )
+
+
+async def test_a_new_chat_wakes_one_waiting_host_through_the_listener(job_store):
+    """Not all of them: one host's claim takes it, and the rest keep waiting."""
     signal = WorkSignal()
     before_listening = signal.token_for("runner-a")
-    listener = asyncio.create_task(listen(dsn, (signal,)))
+    listener = asyncio.create_task(listen(_dsn(), (signal,)))
     hosts = ["runner-a", "runner-b", "runner-c"]
     parked: dict[str, asyncio.Task[str]] = {}
     try:
@@ -184,3 +189,110 @@ async def test_a_new_chat_wakes_one_waiting_host_through_the_listener(job_store)
         listener.cancel()
         with pytest.raises(asyncio.CancelledError):
             await listener
+
+
+class HostLoop:
+    """A host as the control plane sees it: it claims, and waits after a claim that found nothing."""
+
+    def __init__(self, store, signal: WorkSignal, host: str, *, wait_s: float) -> None:
+        self.store, self.signal, self.host, self.wait_s = store, signal, host, wait_s
+        self.took: list[str] = []
+        #: Set once its wait is about to be parked.
+        self.waiting = asyncio.Event()
+
+    async def run(self) -> None:
+        token: str | None = None
+        while True:
+            claim = await _claim(
+                self.store, worker_id=self.host, lease_ttl_seconds=60, host=self.host
+            )
+            self.signal.claim_answered(self.host, claimed=claim and claim["id"])
+            if claim is not None:
+                self.took.append(claim["id"])
+                continue
+            row = await self.store.host_pool.authenticate_host(
+                host=self.host, credential_hash=f"{self.host}-credential-hash"
+            )
+            if token == self.signal.token_for(self.host):
+                self.waiting.set()
+            token = await self.signal.wait(
+                token, self.wait_s, host=self.host, room=room_for_a_turn(row)
+            )
+
+
+@contextlib.asynccontextmanager
+async def _small_and_large(store, pool, *, small_wait_s: float = 60.0):
+    """A host with 8 CPUs and one with 32, both waiting; the small one's wait ends first."""
+    signal = WorkSignal()
+    small = HostLoop(store, signal, "runner-small", wait_s=small_wait_s)
+    large = HostLoop(store, signal, "runner-large", wait_s=90.0)
+    before_listening = signal.token_for(small.host)
+    tasks = [asyncio.create_task(listen(_dsn(), (signal,)))]
+    try:
+        await asyncio.wait_for(signal.wait(before_listening, 10, host=small.host), 10)
+        for loop, cpus in ((small, 8), (large, 32)):
+            # Enrolls it.
+            assert not await _claim(store, worker_id="w", lease_ttl_seconds=60, host=loop.host)
+            async with pool.acquire() as conn:
+                await conn.execute(
+                    "UPDATE agent_runner_hosts SET capacity_snapshot = "
+                    "jsonb_build_object('cpu_logical_count', $2::int) WHERE host = $1",
+                    loop.host,
+                    cpus,
+                )
+            tasks.append(asyncio.create_task(loop.run()))
+            await asyncio.wait_for(loop.waiting.wait(), 10)
+        yield small, large
+    finally:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+
+async def _taken(*loops: HostLoop, count: int) -> None:
+    async with asyncio.timeout(10):
+        while sum(len(loop.took) for loop in loops) < count:
+            await asyncio.sleep(0.01)
+
+
+async def test_new_chats_start_on_the_large_host_while_it_has_more_room(job_store, job_pool):
+    """The fourth leaves both hosts 8 CPUs for a turn; until then the large one has more."""
+    async with _small_and_large(job_store, job_pool) as (small, large):
+        jobs = []
+        for count in range(1, 4):
+            large.waiting.clear()
+            jobs.append((await _create_job(job_store))["id"])
+            await _taken(small, large, count=count)
+            await asyncio.wait_for(large.waiting.wait(), 10)
+
+        assert large.took == jobs
+        assert small.took == []
+
+
+async def test_a_new_chat_starts_elsewhere_at_once_when_the_large_host_is_paused(
+    job_store, job_pool
+):
+    """It still waits for work, for the turns of its sandboxes, and is woken first."""
+    async with _small_and_large(job_store, job_pool) as (small, large):
+        async with job_pool.acquire() as conn:
+            await conn.execute(
+                "UPDATE agent_runner_hosts SET status = 'draining' WHERE host = $1", large.host
+            )
+        job = await _create_job(job_store)
+        # Sooner than either host's own wait ends.
+        await _taken(small, large, count=1)
+
+        assert small.took == [job["id"]]
+
+
+async def test_chats_that_arrive_together_are_each_taken_once(job_store, job_pool):
+    """The small host's own claims race the wake-ups of the large one all along."""
+    async with _small_and_large(job_store, job_pool, small_wait_s=0.01) as (small, large):
+        jobs = await asyncio.gather(
+            *(_create_job(job_store, user_id=f"user-{index}") for index in range(12))
+        )
+        await _taken(small, large, count=len(jobs))
+
+        assert sorted(small.took + large.took) == sorted(job["id"] for job in jobs)
+        async with job_pool.acquire() as conn:
+            assert await conn.fetchval("SELECT COUNT(*) FROM agent_attempts") == len(jobs)
