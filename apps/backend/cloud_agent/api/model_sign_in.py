@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any
 from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 
-from cloud_agent.api._local_auth import local_accounts
+from cloud_agent.api._local_auth import required_storage
 from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api._progress_answer import answer_with_progress
 from cloud_agent.api.deps import get_client_ip, get_storage, require_store
@@ -177,10 +177,10 @@ def _owner_link(request: Request, account_id: str) -> OwnerLink | None:
     provider = shared_provider()
     if provider is None:
         return None
-    accounts = local_accounts(request)
+    store = required_storage(request)
 
     async def linked() -> None:
-        await accounts.record_account_audit(
+        await store.local_accounts.record_account_audit(
             action="agent.local_account.link_provider",
             actor_id=f"self:{account_id}",
             admin_ip=get_client_ip(request),
@@ -188,7 +188,7 @@ def _owner_link(request: Request, account_id: str) -> OwnerLink | None:
             details={"provider": provider.identity.name, "by": "model_setup"},
         )
 
-    return OwnerLink(accounts, provider.identity, account_id, linked)
+    return OwnerLink(store, provider.identity, account_id, linked)
 
 
 async def _account_made(

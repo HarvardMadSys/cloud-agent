@@ -7,6 +7,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
+from tests.support.storage import partial_storage
 
 from cloud_agent.application import running_turn_exceptions as exceptions
 from cloud_agent.domain.accounts import MAX_RUNNING_TURNS
@@ -28,17 +29,17 @@ def _accounts(*answers):
 async def test_until_the_first_read_an_exception_may_exist():
     assert exceptions.running_turn_exceptions_may_exist() is True
     accounts = _accounts(False, True)
-    await exceptions.refresh_running_turn_exceptions(accounts)
+    await exceptions.refresh_running_turn_exceptions(partial_storage(local_accounts=accounts))
     assert exceptions.running_turn_exceptions_may_exist() is False
-    await exceptions.refresh_running_turn_exceptions(accounts)
+    await exceptions.refresh_running_turn_exceptions(partial_storage(local_accounts=accounts))
     assert exceptions.running_turn_exceptions_may_exist() is True
 
 
 async def test_a_failed_read_keeps_the_last_answer():
     accounts = _accounts(False, OSError("down"))
-    await exceptions.refresh_running_turn_exceptions(accounts)
+    await exceptions.refresh_running_turn_exceptions(partial_storage(local_accounts=accounts))
     with pytest.raises(OSError, match="down"):
-        await exceptions.refresh_running_turn_exceptions(accounts)
+        await exceptions.refresh_running_turn_exceptions(partial_storage(local_accounts=accounts))
     assert exceptions.running_turn_exceptions_may_exist() is False
 
 
@@ -48,7 +49,7 @@ async def test_a_read_begun_before_an_exception_was_saved_does_not_hide_it():
         return False
 
     await exceptions.refresh_running_turn_exceptions(
-        SimpleNamespace(running_turn_exceptions_exist=exist)
+        partial_storage(local_accounts=SimpleNamespace(running_turn_exceptions_exist=exist))
     )
     assert exceptions.running_turn_exceptions_may_exist() is True
 
