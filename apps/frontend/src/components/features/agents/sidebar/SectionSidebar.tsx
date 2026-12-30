@@ -91,17 +91,7 @@ function PageList({
           data-more-below
           className={`${FADE} bottom-0 flex items-end justify-center bg-gradient-to-t`}
         >
-          <svg
-            className="h-4 w-4 text-accent"
-            viewBox="0 0 16 16"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth={1.2}
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          >
-            <path d="m4 6 4 4 4-4" />
-          </svg>
+          <BackIcon className="-rotate-90 text-accent" />
         </div>
       ) : null}
     </div>
