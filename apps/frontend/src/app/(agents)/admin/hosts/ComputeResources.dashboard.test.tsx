@@ -78,7 +78,7 @@ beforeEach(() => {
   vi.mocked(api.getComputeConnections).mockResolvedValue({ connections });
   vi.mocked(api.getComputeServers).mockResolvedValue({
     allocations: [allocation()],
-    hosts: [serverHost('old-host', 'draining', { retained_groups: 3 })],
+    hosts: [serverHost('old-host', 'draining', { retained_groups: 3, running_sandboxes: 3 })],
     active_host: 'host-a',
     observed_at: '2026-10-04T08:00:00Z',
   });
@@ -156,7 +156,7 @@ describe('resource dashboard', () => {
     });
     render(<ComputeResources onHostsChanged={vi.fn()} />);
     const oldServer = await screen.findByRole('row', { name: /old-host/ });
-    expect(within(oldServer).getByRole('cell', { name: '3' })).toBeInTheDocument();
+    expect(within(oldServer).getByRole('cell', { name: '3 running' })).toBeInTheDocument();
     // A drain nobody owns on this page reads as paused, never as `draining`.
     expect(within(oldServer).getByText('Paused')).toBeInTheDocument();
     fireEvent.click(await screen.findByRole('button', { name: 'Operations' }));
@@ -293,11 +293,14 @@ describe('resource dashboard', () => {
       allocations: [allocation()],
       hosts: [
         serverHost('host-a', 'online', {
+          // One of them never started, and no page lists it.
           retained_groups: 5,
+          running_sandboxes: 2,
+          stopped_sandboxes: 2,
           allocation_id: 'resource-a',
           compute_node_id: 'node-a',
         }),
-        serverHost('old-host', 'online', { retained_groups: 3 }),
+        serverHost('old-host', 'online', { retained_groups: 3, running_sandboxes: 3 }),
       ],
       active_host: 'host-a',
       observed_at: '2026-10-04T08:00:00Z',
@@ -307,14 +310,18 @@ describe('resource dashboard', () => {
     expect(within(table).getAllByRole('rowheader')).toHaveLength(2);
     const cloudRow = screen.getByRole('row', { name: /CloudLab experiment/ });
     const oldRow = screen.getByRole('row', { name: /old-host/ });
-    expect(within(cloudRow).getByRole('cell', { name: '5' })).toBeInTheDocument();
+    expect(
+      within(cloudRow).getByRole('cell', { name: '2 running · 2 stopped' }),
+    ).toBeInTheDocument();
     expect(within(cloudRow).getByText('Current target')).toBeInTheDocument();
-    expect(within(oldRow).getByRole('cell', { name: '3' })).toBeInTheDocument();
+    expect(within(oldRow).getByRole('cell', { name: '3 running' })).toBeInTheDocument();
     rerender(<ComputeResources onHostsChanged={vi.fn()} activeHost="old-host" />);
     expect(within(oldRow).getByText('Current target')).toBeInTheDocument();
     expect(within(cloudRow).queryByText('Current target')).not.toBeInTheDocument();
-    expect(within(cloudRow).getByRole('cell', { name: '5' })).toBeInTheDocument();
-    expect(within(oldRow).getByRole('cell', { name: '3' })).toBeInTheDocument();
+    expect(
+      within(cloudRow).getByRole('cell', { name: '2 running · 2 stopped' }),
+    ).toBeInTheDocument();
+    expect(within(oldRow).getByRole('cell', { name: '3 running' })).toBeInTheDocument();
   });
 
   it('hides released resources without letting their old host bindings conceal live inventory', async () => {
@@ -349,7 +356,7 @@ describe('resource dashboard', () => {
           nodes: [],
         }),
       ],
-      hosts: [serverHost('old-host', 'online', { retained_groups: 3 })],
+      hosts: [serverHost('old-host', 'online', { retained_groups: 3, running_sandboxes: 3 })],
       active_host: null,
       observed_at: '2026-10-04T08:00:00Z',
     });
@@ -409,8 +416,8 @@ describe('resource dashboard', () => {
     vi.mocked(api.getComputeServers).mockResolvedValue({
       allocations: [],
       hosts: [
-        serverHost('old-host', 'draining', { retained_groups: 3 }),
-        serverHost('kata-host', 'online', { retained_groups: 4 }),
+        serverHost('old-host', 'draining', { retained_groups: 3, running_sandboxes: 3 }),
+        serverHost('kata-host', 'online', { retained_groups: 4, stopped_sandboxes: 4 }),
       ],
       active_host: 'kata-host',
       observed_at: '2026-10-04T08:00:00Z',
@@ -430,7 +437,7 @@ describe('resource dashboard', () => {
     const table = await screen.findByRole('table', { name: 'Server inventory' });
     expect(within(table).getAllByRole('rowheader')).toHaveLength(1);
     const row = screen.getByRole('row', { name: /Team server/ });
-    expect(within(row).getByRole('cell', { name: '7' })).toBeInTheDocument();
+    expect(within(row).getByRole('cell', { name: '3 running · 4 stopped' })).toBeInTheDocument();
     expect(within(row).getByText('Current target')).toBeInTheDocument();
     expect(within(row).getByText('Online')).toBeInTheDocument();
     expect(within(row).getByRole('link', { name: 'Team server' })).toHaveAttribute(

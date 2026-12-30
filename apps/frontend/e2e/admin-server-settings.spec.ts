@@ -119,7 +119,8 @@ for (const width of [1440, 390])
     await page.setViewportSize({ width, height: 844 });
     const saved = await routeServer(page);
     const asked = new Set<string>();
-    const lease = { document: 'lease', allocation_id: 'alloc-0', host: 'compute-000' };
+    const key = 'renew_before_seconds';
+    const lease = { document: 'lease', key, allocation_id: 'alloc-0', host: 'compute-000' };
     const whole = { secret: false, final: null, value_final: null };
     const cut = { value_cut: null, previous_cut: null };
     const record = { ...lease, ...whole, ...cut, by: ADA, note: null, origin: 'save' };
@@ -146,7 +147,7 @@ for (const width of [1440, 390])
     await expect(control(page, 'Ask before the end')).toHaveValue('5');
     await expect(control(page, 'Ask before the end')).toBeFocused();
     await expect(bar(page)).toContainText('1 unsaved change');
-    expect([...asked]).toEqual(['document=lease&key=renew_before_seconds&allocation_id=alloc-0']);
+    expect([...asked]).toEqual([`document=lease&key=${key}&allocation_id=alloc-0`]);
     expect(saved).toEqual([]);
   });
 

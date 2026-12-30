@@ -145,6 +145,7 @@ export function toField(
     appliesTo: given(definition.applies_to),
     consequence: consequenceOf(definition),
     costs: given(definition.costs),
+    given: given(state?.deployment),
     readOnly: given(state?.read_only),
     warn: warningOf(definition, servers),
   };

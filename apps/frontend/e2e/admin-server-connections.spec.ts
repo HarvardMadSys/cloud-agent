@@ -104,13 +104,13 @@ const blocked = {
   defaults: null,
 };
 
-async function open(page: Page, name: string, setup: object = status) {
+async function open(page: Page, name: string, setup: object = status, prepared = setups) {
   const reads = await heldAdministrator(page, 'few', {
     connections: { connections },
     providers,
   });
   await page.route(`${ADMIN}/compute-deployment-profiles`, (route) =>
-    route.fulfill({ json: { setups } }),
+    route.fulfill({ json: { setups: prepared } }),
   );
   await page.route(`${ADMIN}/compute-automatic-setup`, (route) => route.fulfill({ json: setup }));
   await watchShifts(page);
@@ -157,6 +157,22 @@ for (const [size, viewport] of [
       await expect(page.getByText('Prepared 5', { exact: true })).toBeVisible();
       await step(page, 'end');
       expect(await page.evaluate(() => window.layoutShifts)).toEqual([]);
+    });
+
+    test('what stands beside the title stays there, with nothing prepared too', async ({
+      page,
+    }) => {
+      const reads = await open(page, 'setup', status, []);
+      const link = page.getByRole('link', { name: 'Add by hand' });
+      const prepare = page.getByRole('button', { name: /Prepare/ });
+      const places = async () => [await link.boundingBox(), await prepare.boundingBox()];
+      await expect(prepare).toBeDisabled();
+      const before = await places();
+      for (const read of [...PAGES.setup.reads, 'settings', 'queue'] as Read[])
+        await reads.answer(read);
+      await expect(page.getByText('Not prepared', { exact: true })).toBeVisible();
+      await expect(prepare).toBeEnabled();
+      expect(await places()).toEqual(before);
     });
 
     test('what is needed first pushes the form of a new server nowhere', async ({ page }) => {

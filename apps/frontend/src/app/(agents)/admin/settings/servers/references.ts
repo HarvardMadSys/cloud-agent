@@ -1,7 +1,9 @@
 // The cloud accounts, SSH keys and server setups that a setting can name, each with why it cannot
 // be chosen, so that a row says so before the server refuses it.
-import type { ListChoice } from '@/components/ui/ChoiceListField';
+import type { SettingField } from '@/components/features/admin/values/types';
 import type { ComputeConnection, ComputeSetup } from '@/lib/api/compute';
+
+type Choices = NonNullable<SettingField['choices']>;
 
 const SSH = 'existing_ssh';
 
@@ -35,14 +37,14 @@ export function tokensNeeded(accounts: readonly ComputeConnection[]): string | n
     : `${names.length} accounts need their tokens again: ${names.join(', ')}.`;
 }
 
-const withReason = (value: string, name: string, reason: string | undefined): ListChoice =>
-  reason ? { value, label: `${name} (${reason})`, disabled: true } : { value, label: name };
+const withReason = (value: string, name: string, reason?: string): Choices[number] =>
+  reason ? { value, label: `${name} (${reason})`, name, disabled: true } : { value, label: name };
 
 function connectionChoices(
   connections: readonly ComputeConnection[] | null,
   saved: string,
   { of, gone }: { of: (connection: ComputeConnection) => boolean; gone: string },
-): ListChoice[] {
+): Choices {
   const choices = (connections ?? [])
     .filter(of)
     .map((one) => withReason(one.id, one.name, unchecked(one)));
@@ -86,7 +88,7 @@ export function unfitSetup({
 export function setupChoices(
   setups: readonly ComputeSetup[] | null,
   chosen: readonly string[],
-): ListChoice[] {
+): Choices {
   if (!setups) return chosen.map((value) => ({ value, label: value }));
   const known = new Set(setups.map(({ id }) => id));
   return [

@@ -153,9 +153,9 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-async function open(button = 'Prepare') {
+async function open() {
   render(<ServerSetupPage />);
-  const prepare = await screen.findByRole('button', { name: button });
+  const prepare = await screen.findByRole('button', { name: 'Prepare' });
   await waitFor(() => expect(prepare).toBeEnabled());
   fireEvent.click(prepare);
   return screen.getByRole('dialog');
@@ -249,7 +249,7 @@ describe('Server setup', () => {
 
   it('starts from what the last run had, and says what servers in use keep', async () => {
     answer({ status: { ...available, defaults: parameters }, setups: [setup('one')] });
-    const dialog = await open('Prepare again');
+    const dialog = await open();
     expect(dialog).toHaveTextContent('Servers in use keep what they have.');
     expect(screen.getByLabelText('Blocked networks')).toHaveValue(
       parameters.protected_cidrs.join('\n'),
@@ -300,6 +300,21 @@ describe('Server setup', () => {
       'href',
       '/admin/settings/servers/setup/new',
     );
+  });
+
+  it('has both ways to a setup from the start, and prepares nothing before it is read', async () => {
+    const reading = held<never>();
+    vi.mocked(api.getComputeAutomaticSetup).mockReturnValue(reading.promise);
+    render(<ServerSetupPage />);
+    const link = screen.getByRole('link', { name: 'Add by hand' });
+    expect(link).toHaveAttribute('href', '/admin/settings/servers/setup/new');
+    const prepare = screen.getByRole('button', { name: 'Prepare' });
+    expect(prepare).toBeDisabled();
+    await reading.answer(available as never);
+    await screen.findByText('No setups yet. A new server needs one.');
+    expect(screen.getByRole('link', { name: 'Add by hand' })).toBe(link);
+    expect(screen.getByRole('button', { name: 'Prepare' })).toBe(prepare);
+    expect(prepare).toBeEnabled();
   });
 
   describe('without any key', () => {
@@ -473,13 +488,13 @@ describe('Server setup', () => {
     window.history.replaceState(null, '', '/admin/servers/add');
     render(<ServerSetupPage />);
     expect(await screen.findByText('Not finished')).toBeVisible();
-    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Prepare' }));
     expect(screen.getByLabelText('SSH address')).toHaveValue('control.example.org');
     send('Try again');
     await waitFor(() => expect(sent()).toHaveLength(2));
     expect(sent()[1]).toEqual(sent()[0]);
     // Once it has finished there is nothing left to go on with.
-    expect(await screen.findByRole('button', { name: 'Prepare' })).toBeVisible();
+    await waitFor(() => expect(screen.queryByText('Not finished')).not.toBeInTheDocument());
   });
 
   describe('once the settings changed since the run a browser lost', () => {
@@ -622,7 +637,7 @@ describe('Server setup', () => {
       await lose();
       for (const defaults of [parameters, { ...parameters, dns_server: '1.1.1.1' }]) {
         answer({ status: { ...available, defaults } });
-        const dialog = await open('Try again');
+        const dialog = await open();
         expect(dialog).toHaveTextContent('The last run did not finish.');
         expect(screen.getByLabelText('DNS server')).toHaveValue('1.1.1.1');
         cleanup();
@@ -645,13 +660,13 @@ describe('Server setup', () => {
 
     // They were saved in Settings meanwhile, or the page that kept the run knew of none.
     answer({ status: { ...available, machine_defaults: values } });
-    expect(await open('Try again')).toHaveTextContent('The last run did not finish.');
+    expect(await open()).toHaveTextContent('The last run did not finish.');
     cleanup();
     const [key] = Object.keys(sessionStorage);
     const kept = JSON.parse(sessionStorage.getItem(key) ?? '');
     sessionStorage.setItem(key, JSON.stringify({ ...kept, made_from: null }));
     answer({ status });
-    expect(await open('Try again')).toHaveTextContent('The last run did not finish.');
+    expect(await open()).toHaveTextContent('The last run did not finish.');
     cleanup();
 
     answer({ status: { ...available, machine_defaults: { ...values, slots: 5 } } });
@@ -677,7 +692,7 @@ describe('Server setup', () => {
       slots,
     ];
     sessionStorage.setItem(key, JSON.stringify({ ...kept, made_from: JSON.stringify(former) }));
-    expect(await open('Try again')).toHaveTextContent('The last run did not finish.');
+    expect(await open()).toHaveTextContent('The last run did not finish.');
     cleanup();
     answer({ status: { ...available, defaults: { ...parameters, slots: 5 } } });
     expect(await open()).toHaveTextContent('The settings changed since the last run');
@@ -886,7 +901,7 @@ describe('Server setup', () => {
       await screen.findByRole('alert');
       cleanup();
       // It was made from what the question showed, and that is still what is saved.
-      expect(await open('Try again')).toHaveTextContent('The last run did not finish.');
+      expect(await open()).toHaveTextContent('The last run did not finish.');
       expect(screen.getByLabelText('Servers prepared for')).toHaveValue(3);
     });
   });
@@ -907,7 +922,7 @@ describe('Server setup', () => {
     cleanup();
 
     signedIn.id = 'grace';
-    await open('Try again');
+    await open();
     expect(screen.getByLabelText('SSH user')).toHaveValue('operator');
   });
 
@@ -929,7 +944,7 @@ describe('Server setup', () => {
 
   it('goes on with the key a run began with, even after new servers got another', async () => {
     answer({ status: unfinished, key: 'other-key' });
-    const dialog = await open('Try again');
+    const dialog = await open();
     expect(dialog).toHaveTextContent('It signs in with the SSH key servers.');
     send('Try again');
     await waitFor(() => expect(sent()).toHaveLength(1));
@@ -939,7 +954,7 @@ describe('Server setup', () => {
 
   it('starts over as another request, with the key that new servers have now', async () => {
     answer({ status: unfinished, key: 'other-key' });
-    const dialog = await open('Try again');
+    const dialog = await open();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Start over' }));
     expect(dialog).toHaveTextContent('It signs in with the SSH key Other key.');
     send();

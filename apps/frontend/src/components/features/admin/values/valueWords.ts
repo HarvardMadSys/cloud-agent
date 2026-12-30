@@ -120,6 +120,8 @@ export interface ValueWords {
   undoLeavesOut: (saved: string, names: string) => string;
   changedBack: string;
   notChangedBack: (why: string) => string;
+  /** Of an Undo whose answer was lost, with what is known of it. */
+  undoLost: (why: string) => string;
   changedAgain: (names: string) => string;
 
   settings: SettingWords;
@@ -185,6 +187,7 @@ export const ENGLISH_VALUE_WORDS: ValueWords = {
   undoLeavesOut: (saved, names) => `${saved}. Undo leaves out ${names}.`,
   changedBack: 'Changed back',
   notChangedBack: (why) => `Not changed back. ${why}`,
+  undoLost: (why) => `Undo: ${why}`,
   changedAgain: (names) => `${names} changed again since.`,
 
   settings: {

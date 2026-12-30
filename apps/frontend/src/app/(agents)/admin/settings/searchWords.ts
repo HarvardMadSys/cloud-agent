@@ -8,6 +8,8 @@ export interface SearchPlace {
   path: string;
   href: string;
   words: string;
+  /** The names of the settings in its form, and the document that has them. */
+  settings?: { of: string; words: string };
 }
 
 /** By the title of a subject or a group: the same in Chinese, and other words for what is in it. */
@@ -123,6 +125,10 @@ export const SEARCH_PLACES: SearchPlace[] = [
     href: SERVER_SETUP,
     words:
       'automatic setup manual setup prepare tunnel control plane this node ssh 部署 隧道 服务器',
+    settings: {
+      of: 'compute',
+      words: 'servers prepared for sandbox networks DNS server blocked networks SSH address port',
+    },
   },
   {
     label: 'Admin tokens',

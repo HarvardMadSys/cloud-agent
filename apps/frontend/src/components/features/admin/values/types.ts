@@ -96,10 +96,11 @@ export type SaveOutcome =
   | { refused: Refusal[] }
   | { conflicts: Conflict[] }
   /**
-   * `look` where the save may have been made all the same, since its answer was lost: what it
-   * saved, if the settings that the page has read by now hold all of its changes.
+   * `lost` where the answer was: `failed` then says all that is known of the save. `look` where it
+   * may have been made all the same: what it saved, if the settings that the page has read by now
+   * hold all of its changes.
    */
-  | { failed: string; look?: () => Promise<SavedDocument[] | null> };
+  | { failed: string; lost?: boolean; look?: () => Promise<SavedDocument[] | null> };
 
 /**
  * Saves all of `changes` or none. It answers once the editor has the values that are saved now, its
@@ -148,14 +149,25 @@ export interface SettingField extends ValueRef {
    * Its default is `''` then, and so is its value while it has none.
    */
   unset?: string;
+  /**
+   * What the deployment has for it, which is used while nothing is saved: the value, or of a secret
+   * where it is, and a sentence that says where that is set and how to use another one.
+   */
+  given?: { value: string; source: string };
   description?: string;
   /** Its guide, as `page.md#section` under `docs/developer`. */
   guide?: string;
   /**
-   * One that is `disabled` says in its label why it cannot be chosen. `consequence` is what follows
-   * from choosing it.
+   * One that is `disabled` says in its label why it cannot be chosen, and `name` is the label
+   * without that. `consequence` is what follows from choosing it.
    */
-  choices?: { value: string; label: string; disabled?: boolean; consequence?: string | null }[];
+  choices?: {
+    value: string;
+    label: string;
+    name?: string;
+    disabled?: boolean;
+    consequence?: string | null;
+  }[];
   /** The most entries of a list whose entries are chosen. */
   most?: number;
   /** The unit a number is stored in (`lib/amounts.ts`). */

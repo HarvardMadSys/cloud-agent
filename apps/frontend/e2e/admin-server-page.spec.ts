@@ -70,6 +70,8 @@ async function routeBoxes(page: Page, boxes: ReturnType<typeof host>[]) {
           host: box.host,
           physical_host: box.labels.physical_host,
           retained_groups: 0,
+          running_sandboxes: 0,
+          stopped_sandboxes: 0,
           status: box.status,
           ...heard,
         })),

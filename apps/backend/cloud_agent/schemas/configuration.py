@@ -176,6 +176,13 @@ class ServersUsing(BaseModel):
     )
 
 
+class DeploymentValue(BaseModel):
+    """What the deployment itself has for a setting, outside of the saved settings."""
+
+    value: str = Field(..., description="The value, or of a secret where it is.")
+    source: str = Field(..., description="Where it is set, and how to use another one.")
+
+
 class SettingState(BaseModel):
     """What a setting is now."""
 
@@ -187,6 +194,9 @@ class SettingState(BaseModel):
         default=None,
         description="Of a setting with default_from: it has no value of its own, so value is the "
         "default of now and changes with it.",
+    )
+    deployment: DeploymentValue | None = Field(
+        default=None, description="What is used while nothing is saved, where that is not value."
     )
     read_only: str | None = Field(default=None, description="Why it cannot be changed now.")
     problem: str | None = Field(

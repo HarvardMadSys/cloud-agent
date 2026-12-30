@@ -81,7 +81,8 @@ function OldAndNew({ unsaved: { field, saved, change, after } }: { unsaved: Unsa
   const before = `${inWords(change.from)}${followed ? words.shared.after : ''}`;
   const entered = `${inWords(after)}${follows ? words.shared.after : ''}`;
   const { newValue, removed } = says.settings;
-  const next = !secret ? entered : change.to !== null ? newValue : removed;
+  const without = field.given?.value ?? removed;
+  const next = !secret ? entered : change.to !== null ? newValue : without;
   useLayoutEffect(() => {
     if (open) return;
     const parts = [...(values.current?.querySelectorAll('[data-value]') ?? [])];
@@ -283,8 +284,8 @@ function ConflictQuestion({
   );
 }
 
-/** What follows from a change, as far as it is known before it is saved. */
-function Consequences({
+/** What a change brings with it that its two values do not say, as far as it is known before. */
+function Warnings({
   unsaved,
   editor,
   counts,
@@ -296,7 +297,7 @@ function Consequences({
   onCounted: (unsaved: Unsaved) => void;
 }) {
   const { field, change, after } = unsaved;
-  const { removedWarning } = useReviewWords().settings;
+  const { settings } = useReviewWords();
   const follows = hasConsequence(field, change, after) ? field.consequence : undefined;
   const Count = follows?.count ? counts[follows.count] : undefined;
   const chosen = field.choices?.find(({ value }) => value === after)?.consequence;
@@ -311,7 +312,9 @@ function Consequences({
       ) : null}
       {follows?.text ? <Warned>{follows.text}</Warned> : null}
       {chosen && !sameValue(change.from, after) ? <Warned>{chosen}</Warned> : null}
-      {field.kind === 'secret' && change.to === null ? <Warned>{removedWarning}</Warned> : null}
+      {field.kind === 'secret' && change.to === null && !field.given ? (
+        <Warned>{settings.removedWarning}</Warned>
+      ) : null}
       {warning ? <Warned>{warning}</Warned> : null}
     </>
   );
@@ -358,7 +361,7 @@ function ReviewedChange({
       <OldAndNew unsaved={unsaved} />
       <Destinations of={unsaved.destinations} />
       <KeptDefaults of={unsaved.keeps} />
-      <Consequences unsaved={unsaved} editor={editor} counts={counts} onCounted={onCounted} />
+      <Warnings unsaved={unsaved} editor={editor} counts={counts} onCounted={onCounted} />
       {refusal ? (
         <ErrorText role="alert" className="mt-1 break-words text-[13px]">
           {refusal}

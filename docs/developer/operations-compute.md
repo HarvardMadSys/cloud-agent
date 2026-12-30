@@ -155,6 +155,19 @@ If setup stops after a server is added, the server's **Overview** shows why,
 with the same commands, and **Retry setup**. The setup operation in the
 server's **History** has the same retry.
 
+As long as no Host of the server takes sandboxes, the server's status says how its
+creation ended, and **Servers** says why:
+
+- **Setup stopped**: the provider made no machine, or a check on the machine
+  failed. Deal with the reason and retry the setup, or remove the server.
+- **Setup unconfirmed**: the provider did not confirm the create, so a machine
+  may exist. **Show the operation** on the server's **Overview** leads to where you
+  connect that machine by its ID. For a server that auto-scaling did not add, you can
+  press **Nothing was created** there once you have checked at the provider. A retry
+  looks for the machine before it asks for another.
+- **Import stopped**: the server was not read so far. The next read that finds it
+  ready ends this.
+
 ### Preferred CloudLab node types
 
 New CloudLab allocations try these types in order. The first six are
@@ -318,8 +331,8 @@ until the next boot or `sudo systemctl restart cloud-agent-tunnels-firewall`.
 packets it dropped.
 
 Keys and configuration are encrypted in Postgres before remote authorization starts. A setup becomes
-selectable once all its slots finish. If a request fails or the browser closes, reopen Server setup
-and choose **Try again**; it reuses its credentials and routes. **Start over** keeps the
+selectable once all its slots finish. If a request fails or the browser closes, choose **Prepare** in
+Server setup and then **Try again**, which reuses its credentials and routes. **Start over** keeps the
 infrastructure inputs and creates a new request, leaving an unfinished setup unavailable. When the
 settings changed since a request that never reached the control plane, the form starts from the saved
 settings, and **Use that run's values** takes the values of that request instead. When somebody
@@ -374,7 +387,7 @@ release pulls that release's image. A pulled image is recorded by its digest, so
 restore the node's chats from their checkpoints ([Restoring a removed host's
 sandboxes](operations.md#restoring-a-removed-hosts-sandboxes)); a built image keeps chats on their
 Host. The profile's `automatic_setup.sandbox_image` says which (`published` or `built`). Stored
-setups keep the environment they were created with: choose **Prepare again** to get setups that use
+setups keep the environment they were created with: choose **Prepare** to get new setups that use
 the published image. A setup that pulls fails on a later release whose image was never published or
 attested.
 
@@ -508,7 +521,7 @@ policy names it, even when paused: remove the server, or choose another account
 for autoscaling, first. It is also refused (`setup_connection_in_use`) while
 Server setup's saved request names it as the control-plane machine's key. That
 request stays after a setup finishes: a setup still being prepared resumes from
-it, and the next run starts from it. Choose another key and **Prepare again**
+it, and the next run starts from it. Choose another key and **Prepare**
 first. It is refused (`defaults_connection_in_use`) as well while it is [the SSH
 key every machine signs in with](#the-ssh-key-every-machine-signs-in-with):
 choose another under **SSH key** first. Both removals are audited by ID.
@@ -1088,6 +1101,10 @@ end.
 | `Forget` | Under **Removed**, over the list of servers, which says why, when and by whom each was taken out of use: deletes the record. A Host's record goes only when nothing depends on it. A `cold` sandbox, waiting in its checkpoint for any Host, does not block it, and neither does one that never had a container. |
 | `Release server` | Releases the whole allocation (for CloudLab, the experiment) and cancels any acquisition or queued upgrade still waiting on it. An autoscaled server's profile returns to the pool once the release is confirmed. Existing SSH has no cloud-destruction capability. |
 | `Remove server`, once no Host is at work | Deletes the server's records once its resource is released, was never created, or (attached without release) its Hosts are disabled; it calls no provider. An operation still running, confirming a provider call or `unknown` keeps them ([Removing a server](operations.md#removing-a-server)). Ticking **The machine is gone** in the dialog, [where it is offered](operations.md#removing-a-server), ends the server on the administrator's word, releasing nothing, then removes its records. A server whose lease has run out is removed on its own once its provider confirms it gone; one released before its lease end, an hour after that. |
+
+**Servers** and a server's own page count its sandboxes as **Sandboxes** lists them:
+those running there and those stopped there. A sandbox that waits in its checkpoint
+is on no server.
 
 A Host held by a deployment drain shows `updating`; one paused here or through
 the `/drain` API shows `paused` and offers `Resume`.

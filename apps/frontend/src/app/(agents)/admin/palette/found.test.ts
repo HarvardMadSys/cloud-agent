@@ -84,6 +84,14 @@ describe('the settings that the console’s search finds', () => {
     expect(rows(region, provider)[0].href).toBe(`/admin/settings/messages#${region}`);
   });
 
+  it('go by what the settings on screen have, which may not be saved', () => {
+    const region = 'accounts.tencent_ses_region';
+    const chosen = ({ key }: { key: string }) =>
+      key === 'accounts.email_provider' ? 'tencent_ses' : undefined;
+    const [found] = settingsIn(configurationOf(), chosen)(region);
+    expect(found.href).toBe(`/admin/settings/messages#${region}`);
+  });
+
   it('name the page of what has left the settings', () => {
     expect(rows('Codex agent version')).toContainEqual({
       label: 'Codex',

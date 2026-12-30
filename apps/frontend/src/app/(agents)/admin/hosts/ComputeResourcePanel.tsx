@@ -9,6 +9,7 @@ import { Time } from '../shared';
 import { neverCreated, Reasons, WARNING_TEXT } from './compute-ui';
 import { addressOf, everyInterval } from './format';
 import { leaseOutlook, tokenNeededAt } from './lease';
+import { needsAttention } from './serverStatus';
 
 /** What its account's missing token means for the server, and where to enter it. */
 function TokenNeeded({ allocation }: { allocation: ComputeAllocation }) {
@@ -25,6 +26,13 @@ function TokenNeeded({ allocation }: { allocation: ComputeAllocation }) {
   );
 }
 
+/** Whether it waits for its agent. The page says itself why a creation stopped. */
+function needsDeployment(allocation: ComputeAllocation): boolean {
+  const { creation, management_mode: management } = allocation;
+  if (management !== 'observe' || (creation && needsAttention(creation))) return false;
+  return !allocation.nodes.some((node) => node.hosts.length);
+}
+
 /** The resource that a server runs on, as its provider reports it. */
 export default function ComputeResourcePanel({
   allocation,
@@ -34,9 +42,6 @@ export default function ComputeResourcePanel({
   /** Its provider's name; without one, the provider's ID. */
   source?: string;
 }) {
-  const needsDeployment =
-    allocation.management_mode === 'observe' && !allocation.nodes.some((node) => node.hosts.length);
-
   return (
     <Section
       title="Resource"
@@ -47,7 +52,7 @@ export default function ComputeResourcePanel({
     >
       <Reasons reasons={allocation.blocked_reasons} />
       <TokenNeeded allocation={allocation} />
-      {needsDeployment && (
+      {needsDeployment(allocation) && (
         <p className={`mt-3 ${WARNING_TEXT}`}>
           Agent not installed. Use Add server → Connect existing with this resource ID to deploy.
         </p>

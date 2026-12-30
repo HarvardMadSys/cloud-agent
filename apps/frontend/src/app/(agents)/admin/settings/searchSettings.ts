@@ -10,7 +10,7 @@ export interface FoundSetting {
   /** Its former name, where that is what the search named. */
   former?: string;
 }
-export type Place = Omit<SearchPlace, 'words'>;
+export type Place = Pick<SearchPlace, 'label' | 'path' | 'href'>;
 export type Found = FoundSetting | { place: Place };
 
 /** The words of `text`, for one search to compare with another. */
@@ -87,8 +87,12 @@ export function findSettings(
       add(idOf(field), rank, { field: shown, former: formerIn(field, rank, asked) });
     } else add(idOf(shown), 3, { field: shown });
   }
-  for (const place of SEARCH_PLACES) {
-    const rank = rankIn([place.label], [place.path, place.words], asked);
+  // COMPAT(remove-after=2027-01-31): a control plane of before 2026-12-30 does not publish the
+  // settings that have a form. Their names then find the form.
+  const documents = new Set(fields.map(({ document }) => document));
+  for (const { words, settings, ...place } of SEARCH_PLACES) {
+    const inForm = settings && !documents.has(settings.of) ? settings.words : '';
+    const rank = rankIn([place.label], [place.path, words, inForm], asked);
     if (rank !== null) add(place.href, rank, { place });
   }
   return [...found.values()].sort((a, b) => a.rank - b.rank).map(({ hit }) => hit);

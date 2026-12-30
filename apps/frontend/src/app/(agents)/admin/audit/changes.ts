@@ -5,7 +5,7 @@
 import { isRecord } from '@/lib/record';
 
 import { formatSettingValue } from '../hosts/settings';
-import type { RecordNames } from './recordNames';
+import { holdsConnection, textValue, type RecordNames } from './recordNames';
 
 type Details = Record<string, unknown>;
 
@@ -121,9 +121,6 @@ export function auditChanges(details: Details | null): AuditChange[] {
   );
 }
 
-/** Whether a field holds the ID of a cloud account (`connection_id`) or of an SSH key. */
-export const holdsConnection = (field: string) => field.endsWith('connection_id');
-
 /** The name the setting has now, with its key where another setting has the same name. */
 export function changeField(field: string, definitions: NamedSetting[]): string {
   const label = definitions.find((item) => item.key === field)?.label;
@@ -142,13 +139,6 @@ function settingValue(value: unknown, setting: NamedSetting): string | undefined
   }
   if (value === '' && setting.refers_to === 'server') return 'Any server';
   return setting.choices?.find((choice) => choice.value === value)?.label;
-}
-
-/** A recorded text, which may be the ID of something that has a name. */
-function textValue(value: string, field: string, names?: RecordNames): string {
-  const name = names?.known.get(value)?.name;
-  if (name !== undefined) return name;
-  return holdsConnection(field) && names?.gone.has(value) ? `${value} (removed)` : value;
 }
 
 export function changeValue(

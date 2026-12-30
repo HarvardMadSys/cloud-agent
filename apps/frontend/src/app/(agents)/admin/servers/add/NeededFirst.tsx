@@ -152,10 +152,13 @@ function Setup({
 const hasKey = ({ catalog, connections }: ServerChoices) =>
   connections.some(({ id }) => id === catalog.ssh_connection_id);
 
-/** The state of Server setup, which is only read while there is no setup and one can be made. */
-export function useMissingSetup(data: ServerChoices, onDenied: () => void) {
+/**
+ * The state of Server setup, which is only read while the server needs a setup, there is none and
+ * one can be made.
+ */
+export function useMissingSetup(data: ServerChoices, observeOnly: boolean, onDenied: () => void) {
   const { secret_store_configured: storesSecrets, deployment_profiles: setups } = data.catalog;
-  const wanted = setups.length === 0 && storesSecrets && hasKey(data);
+  const wanted = !observeOnly && setups.length === 0 && storesSecrets && hasKey(data);
   const read = useAdminRead(useAdminView(serverSetup), 0, onDenied, wanted);
   return { ...read, known: !wanted || read.answered };
 }

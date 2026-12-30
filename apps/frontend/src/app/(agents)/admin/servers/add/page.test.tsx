@@ -22,6 +22,7 @@ import { ADMIN_READ_LIMIT_MS } from '../../adminReads';
 import ServerSetupPage from '../../settings/servers/setup/page';
 import { createEncryptionKey } from './createEncryptionKey';
 import AddServerPage from './page';
+import { NEW_DRAFT } from './serverDraft';
 
 const push = vi.hoisted(() => vi.fn());
 const signedIn = vi.hoisted(() => ({ id: 'ada' }));
@@ -334,6 +335,21 @@ describe('what a server needs first', () => {
     fireEvent.click(screen.getByRole('checkbox', { name: 'Only list it' }));
     expect(screen.queryByText('Needed first')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Add to the list' })).toBeEnabled();
+  });
+
+  it('reads no setup, and waits for none, where only a server to list was typed', async () => {
+    has = { ...has, setup: false };
+    serverDrafts.set('ada', { ...NEW_DRAFT, mode: 'attach', observeOnly: true, moreOpen: true });
+    const state = held<Awaited<ReturnType<typeof api.getComputeAutomaticSetup>>>();
+    vi.mocked(api.getComputeAutomaticSetup).mockReturnValue(state.promise);
+    render(<AddServerPage />);
+    expect(await screen.findByRole('button', { name: 'Add to the list' })).toBeVisible();
+    expect(api.getComputeAutomaticSetup).not.toHaveBeenCalled();
+    // Any other server needs one, and the form stays while its state is read.
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Only list it' }));
+    expect(lines()).toEqual([expect.stringContaining('Server setup')]);
+    await waitFor(() => expect(api.getComputeAutomaticSetup).toHaveBeenCalledOnce());
+    expect(screen.getByRole('checkbox', { name: 'Only list it' })).toBeVisible();
   });
 
   it('uses the one key that is there once it passes, and says why it is refused', async () => {

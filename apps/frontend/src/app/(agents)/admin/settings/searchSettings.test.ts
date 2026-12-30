@@ -87,6 +87,15 @@ describe('Find a setting', () => {
     expect(hits.map(name)).toEqual(['accounts.email_provider']);
   });
 
+  it('finds a form by the names of its settings where the server does not publish them', () => {
+    const { subjects, fields } = catalogue;
+    const older = { subjects, fields: fields.filter(({ document }) => document !== 'compute') };
+    const labels = (query: string) => findSettings(older, query, (field) => field).map(name);
+    expect(labels('blocked networks')).toEqual(['Server setup']);
+    // With them published, each is found itself and the form is not.
+    expect(keys('blocked networks')).toEqual(['server_setup.protected_cidrs']);
+  });
+
   it('finds nothing for nothing', () => {
     expect(keys('  -- ')).toEqual([]);
     expect(keys('no such setting')).toEqual([]);

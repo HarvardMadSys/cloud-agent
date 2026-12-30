@@ -17,6 +17,7 @@ from cloud_agent.domain.configuration import NAMED_BY, names
 from cloud_agent.schemas.audit import AdminAuditActor
 from cloud_agent.schemas.configuration import (
     CutText,
+    DeploymentValue,
     DocumentState,
     RecordedSetting,
     ServersUsing,
@@ -37,6 +38,8 @@ if TYPE_CHECKING:
         RecordedSave,
         ServerReport,
     )
+
+_CONTROL_ADDRESS = "server_setup.control.address"
 
 
 def document_states(
@@ -60,6 +63,20 @@ def setup_state(documents: Sequence[CurrentDocument]) -> SetupState:
     return SetupState.model_validate(settings.setup_status(values))
 
 
+def _of_the_deployment(setting: Setting) -> DeploymentValue | None:
+    """What is used while nothing is saved, where the deployment itself has it."""
+    another = "Change it there, or save another one here."
+    if settings.has_mounted_secret(setting):
+        return DeploymentValue(
+            value="From a file", source=f"Set by this deployment's key file. {another}"
+        )
+    if setting.key == _CONTROL_ADDRESS and (address := settings.named_ssh_address()):
+        return DeploymentValue(
+            value=address, source=f"Set by this deployment's environment. {another}"
+        )
+    return None
+
+
 def _state(
     current: CurrentDocument,
     servers: Sequence[ServerReport],
@@ -78,6 +95,7 @@ def _state(
         if isinstance(setting, Setting) and setting.secret:
             states[key] = SettingState(
                 configured=bool(current.values.get(key)),
+                deployment=_of_the_deployment(setting),
                 read_only=reason,
                 problem=problems.get(key),
             )
@@ -88,6 +106,7 @@ def _state(
         states[key] = SettingState(
             value=value,
             follows_default=True if inherits and key not in values else None,
+            deployment=_of_the_deployment(setting) if isinstance(setting, Setting) else None,
             read_only=reason,
             problem=problems.get(key),
             servers=using,

@@ -4,10 +4,20 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { Toaster } from 'react-hot-toast';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
-import { nodeAddress } from '@/test/compute';
+import { getComputeServers } from '@/lib/api/compute';
+import { nodeAddress, serverHost } from '@/test/compute';
 import { answerConfirmations } from '@/test/dialogs';
 
-import { answerPool, capacity, host, managed, mocked, pool, resetCalls } from '../poolTestFixtures';
+import {
+  answerPool,
+  capacity,
+  host,
+  managed,
+  mocked,
+  pool,
+  resetCalls,
+  snapshot,
+} from '../poolTestFixtures';
 import { chooseAction, openServer, serverShown } from './serverPageTestFixtures';
 
 const router = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn() }));
@@ -261,6 +271,30 @@ describe('what a server runs and how full it is', () => {
         .closest('div')!
         .querySelector('span[aria-hidden] > span'),
     ).toHaveStyle({ width: `${100 * (335 / 985)}%` });
+  });
+
+  it('counts the sandboxes as the Sandboxes page does, beside the containers it reports', async () => {
+    const own = host({ capacity: capacity() });
+    answerPool(pool([own]));
+    vi.mocked(getComputeServers).mockResolvedValue(
+      snapshot({
+        hosts: [
+          // Three never started, so that no page lists them.
+          serverHost(own.host, 'online', {
+            last_heartbeat_at: own.last_heartbeat_at,
+            retained_groups: 8,
+            running_sandboxes: 1,
+            stopped_sandboxes: 4,
+          }),
+        ],
+      }),
+    );
+    openServer();
+    await serverShown();
+    const fact = (name: string) =>
+      within(screen.getByLabelText('Work')).getByText(name).nextElementSibling;
+    expect(fact('Sandboxes')).toHaveTextContent(/^1 running · 4 stopped$/);
+    expect(fact('Containers')).toHaveTextContent(/^3 running · 7 stopped$/);
   });
 
   it('shows a number of turns that was asked for as applying until the host confirms', async () => {

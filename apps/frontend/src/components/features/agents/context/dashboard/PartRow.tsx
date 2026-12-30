@@ -90,7 +90,7 @@ export function PartRow({
           {cells}
         </div>
       )}
-      {action ? <div className="-mt-1 pb-1.5 pl-12 text-[12px]">{action}</div> : null}
+      {action ? <div className="pb-1.5 pl-12 text-[12px]">{action}</div> : null}
       <span aria-hidden="true" className="mx-2 block h-px overflow-hidden bg-border">
         <span
           className={`block h-full origin-left transition-transform duration-smooth ease-spring-smooth ${bg ?? ''}`}

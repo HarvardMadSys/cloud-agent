@@ -75,6 +75,13 @@ describe('LiveAgentStatus', () => {
     },
   );
 
+  it('goes on in hours, with the seconds that no other place says yet', () => {
+    render(<LiveAgentStatus job={job()} />);
+    act(() => vi.setSystemTime('2026-10-10T13:48:09Z'));
+    act(() => vi.advanceTimersByTime(1000));
+    expect(screen.getByRole('timer')).toHaveTextContent(/^1h 48m 10s$/);
+  });
+
   it('keeps elapsed time across ordinary job updates and a remount', () => {
     const current = job();
     const { rerender, unmount } = render(<LiveAgentStatus job={current} />);

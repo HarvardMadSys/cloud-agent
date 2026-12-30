@@ -9,13 +9,7 @@ import type {
   SettingValue,
   ValueRef,
 } from '@/components/features/admin/values/types';
-import {
-  ANSWER_LOST,
-  ANSWER_LOST_UNREAD,
-  idOf,
-  refOf,
-  sameValue,
-} from '@/components/features/admin/values/words';
+import { ANSWER_LOST, idOf, refOf, sameValue } from '@/components/features/admin/values/words';
 import {
   CONFIGURATION_CHANGED,
   SAVED_NOT_LOADED,
@@ -28,6 +22,7 @@ import {
   type SettingChange,
   type SettingDefinition,
 } from '@/lib/api/adminConfiguration';
+import { isUnanswered } from '@/lib/api/serverReach';
 import { APIError, getErrorMessage } from '@/lib/utils/errors';
 
 import { valueFrom, valueToSend } from './catalogue';
@@ -186,11 +181,27 @@ function refusalOf(cause: unknown, definitions: Definitions): SaveOutcome {
   return { failed: getErrorMessage(cause) };
 }
 
-/** Whether the save may have been made: no answer came, only a part of one, or that of a proxy. */
+/** Whether the save may have been made: the server failed at it, or `isAnswerLost`. */
 const isLost = (cause: unknown) =>
   cause instanceof APIError
     ? (cause.statusCode ?? 500) >= 500
     : cause instanceof TypeError || cause instanceof SyntaxError;
+
+/** Whether no answer of the server came, but none, a part of one, or that of a proxy. */
+const isAnswerLost = (cause: unknown) => isUnanswered(cause) || !(cause instanceof APIError);
+
+/** What is known of changes whose answer was lost. `now` is null where nothing could be read. */
+function lostInWords(changes: Change[], now: Configuration | null) {
+  if (!now) {
+    return 'The answer was lost, and the settings cannot be read. The changes may have been saved.';
+  }
+  const definitions = definitionsIn(now);
+  // `now` does not have the values of one server or its lease.
+  const known = changes.filter(({ document }) => document in now.documents);
+  return known.every((change) => isIn(now, definitions, change))
+    ? ANSWER_LOST
+    : 'The answer was lost. The settings do not have all of these changes now.';
+}
 
 /** Whether `now` has `change`. Of a secret it says only whether there is one. */
 function isIn(now: Configuration, definitions: Definitions, { document, key, to }: Change) {
@@ -256,10 +267,9 @@ export function configurationSave(store: ConfigurationStore): Save {
         const now = await readAgain().catch(() => null);
         const made = now && (await look(now).catch(() => null));
         if (made) return { saved: made };
-        // Without a record only the reader can tell.
-        const lost = now ? ANSWER_LOST : ANSWER_LOST_UNREAD;
-        const failed = recorded ? outcome.failed : lost;
-        return { failed, look: async () => look(await current()) };
+        const lost = isAnswerLost(cause);
+        const failed = lost ? lostInWords(changes, now) : outcome.failed;
+        return { failed, lost, look: async () => look(await current()) };
       }
       if ('conflicts' in outcome) {
         try {

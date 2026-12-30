@@ -9,6 +9,12 @@ import { ToastProvider } from '@/components/providers/ToastProvider';
 import { chooseOption } from '@/components/ui/__tests__/select';
 import * as api from '@/lib/api/adminConfiguration';
 import { getAgentAdminSettings } from '@/lib/api/adminSettings';
+import {
+  getComputeConnections,
+  getComputeServers,
+  type ComputeServerSnapshot,
+} from '@/lib/api/compute';
+import { getAgentRunnerHosts } from '@/lib/api/admin';
 import { appQueryClient } from '@/lib/query/appQueryClient';
 import { runnerHost } from '@/test/runnerHost';
 import { runnerPool } from '@/test/runnerPool';
@@ -275,6 +281,79 @@ describe('All settings', () => {
     ]);
     expect(rows[0]).toHaveTextContent('The number from its installation→ to 6');
     expect(rows[1]).toHaveTextContent('Off→ to On');
+  });
+
+  describe('names an SSH key as the audit log does', () => {
+    const connections = vi.mocked(getComputeConnections);
+    type Answer = Awaited<ReturnType<typeof getComputeConnections>>;
+    const named = (...ids: string[]) =>
+      ({
+        connections: ids.map((id) => ({ id, name: `Key ${id}`, provider_id: 'existing_ssh' })),
+      }) as Answer;
+    const openChanged = async () => {
+      const server = settingsServer({ 'compute/ssh_connection_id': { value: 'old' } });
+      const changes = { ssh_connection_id: 'new' };
+      server.save({ documents: [{ document: 'compute', reviewed_revision: 0, changes }] });
+      await open('/admin/settings', server);
+      return (await recentSaves(1))[0];
+    };
+    beforeEach(() => connections.mockReset());
+
+    it('and says of one that was removed that it was', async () => {
+      connections.mockResolvedValue(named('new'));
+      const change = await openChanged();
+      await waitFor(() => expect(change).toHaveTextContent('old (removed)→ to Key new'));
+      // For the settings that name one, for the list, and once more for the one without a name,
+      // which could be newer than the answer before.
+      expect(connections).toHaveBeenCalledTimes(3);
+    });
+
+    it('and keeps a place for the names until they are read', async () => {
+      let answer = (_: Answer) => {};
+      connections.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+      const change = await openChanged();
+      expect(within(change).getByText('old to new')).toHaveClass('sr-only');
+      await act(async () => answer(named('old', 'new')));
+      expect(change).toHaveTextContent('Key old→ to Key new');
+    });
+
+    it('and says why where they cannot be read', async () => {
+      connections.mockRejectedValue(new Error('No answer'));
+      const change = await openChanged();
+      const said = 'Could not read the names of cloud accounts and SSH keys: No answer';
+      expect(await screen.findByText(said)).toBeVisible();
+      expect(change).toHaveTextContent('old→ to new');
+      connections.mockResolvedValue(named('old', 'new'));
+      fireEvent.click(screen.getByRole('button', { name: 'Retry the names' }));
+      await waitFor(() => expect(change).toHaveTextContent('Key old→ to Key new'));
+    });
+
+    it('and reads no names for the list where no change has one', async () => {
+      connections.mockResolvedValue(named());
+      const server = settingsServer();
+      const changes = { 'site.app_name': 'Lab' };
+      server.save({ documents: [{ document: 'application', reviewed_revision: 0, changes }] });
+      await open('/admin/settings', server);
+      await recentSaves(1);
+      // The settings that name one have read them.
+      expect(connections).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it('names a server that cannot take a sandbox now', async () => {
+    const hosts = [runnerHost({ host: 'runner-a', status: 'offline' })];
+    vi.mocked(getAgentRunnerHosts).mockResolvedValue(runnerPool({ hosts }));
+    const inventory = {
+      allocations: [{ id: 'a-1', name: 'hazel', nodes: [] }],
+      hosts: [{ host: 'runner-a', allocation_id: 'a-1' }],
+    };
+    vi.mocked(getComputeServers).mockResolvedValue(inventory as unknown as ComputeServerSnapshot);
+    const server = settingsServer({ 'servers/active_host': { value: 'runner-a' } });
+    const changes = { active_host: '' };
+    server.save({ documents: [{ document: 'servers', reviewed_revision: 0, changes }] });
+    await open('/admin/settings', server);
+    const [change] = await recentSaves(1);
+    await waitFor(() => expect(change).toHaveTextContent('hazel→ to Any server'));
   });
 
   it.each([
