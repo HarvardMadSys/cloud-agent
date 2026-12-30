@@ -143,7 +143,8 @@ async function open(address: string, server = settingsServer()) {
     </>,
   );
   await waitFor(() => expect(api.getConfiguration).toHaveBeenCalled());
-  await act(async () => {});
+  // What stands beside these settings comes with them.
+  await act(() => vi.dynamicImportSettled());
   return view;
 }
 

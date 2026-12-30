@@ -19,9 +19,11 @@ import { About } from '@/components/ui/About';
 import { BackLink } from '@/components/ui/BackLink';
 import { useEscape } from '@/components/ui/escapeLayers';
 import { PageHeader } from '@/components/ui/PageHeader';
+import { PartWaiting } from '@/components/ui/PartWaiting';
 import { RefreshButton } from '@/components/ui/RefreshButton';
 import { RetryNotice } from '@/components/ui/RetryNotice';
 import { SearchField } from '@/components/ui/SearchField';
+import { onDemand, useLoadWhen } from '@/lib/onDemand';
 import { APIError } from '@/lib/utils/errors';
 
 import { AtFoot } from '../AdminNoticePlace';
@@ -50,7 +52,8 @@ import type { Found } from './searchSettings';
 import { setupLeft, type SetupLeft } from './setupLeft';
 import { provideSettingsMove } from './moveInSettings';
 import { missingIn } from './SetupRequired';
-import { autoScalingParts, serversParts, type ComputeParts } from './servers/parts';
+import type { ComputeGroupsProps } from './servers/ComputeGroups';
+import type { ComputeParts } from './servers/parts';
 import { SubjectGroups, SubjectOutline, type GroupParts } from './SubjectGroups';
 import { EXPECTED_SUBJECTS, settingIn, SETTINGS, subjectAt, subjectHref } from './subjects';
 import { useTests } from './TestButtons';
@@ -59,6 +62,14 @@ import { useFindShortcut, useSearch } from './useSearch';
 import { unreadInWords, useServerChoices, type Unread } from './useServerChoices';
 
 type Listed = (typeof EXPECTED_SUBJECTS)[number];
+
+const ComputeGroups = onDemand<ComputeGroupsProps>(
+  () => import('./servers/ComputeGroups').then((module) => module.ComputeGroups),
+  (_, waiting) => (waiting.failed || waiting.retry ? <PartWaiting {...waiting} /> : OUTLINE),
+);
+const OUTLINE = <SubjectOutline />;
+/** The subjects that it draws. */
+const COMPUTE = ['servers', 'auto-scaling'];
 
 /** Where the things are that the settings of a subject are about. */
 const RELATED: Record<string, { href: string; label: string }> = {
@@ -386,8 +397,10 @@ function SubjectBody({
         ),
       },
     },
-    servers: serversParts(settings, compute),
-    'auto-scaling': autoScalingParts(settings, servers, compute),
+  };
+  const groups = {
+    ...{ subject, settings, missing: missingIn(setup) },
+    address: `${window.location.origin}${subjectHref(subject.key)}`,
   };
   return (
     <>
@@ -395,14 +408,11 @@ function SubjectBody({
       {subject.key === 'servers' ? null : (
         <Unnamed fields={fieldsOf(subject)} settings={settings} unread={compute.unread} />
       )}
-      <SubjectGroups
-        key={subject.key}
-        subject={subject}
-        settings={settings}
-        missing={missingIn(setup)}
-        address={`${window.location.origin}${subjectHref(subject.key)}`}
-        parts={parts[subject.key]}
-      />
+      {COMPUTE.includes(subject.key) ? (
+        <ComputeGroups key={subject.key} {...groups} servers={servers} compute={compute} />
+      ) : (
+        <SubjectGroups key={subject.key} {...groups} parts={parts[subject.key]} />
+      )}
     </>
   );
 }
@@ -439,7 +449,7 @@ function SubjectContent({
           name="admin:settings"
           loading={!configuration}
           label="Loading settings…"
-          outline={<SubjectOutline />}
+          outline={OUTLINE}
         >
           {subject ? (
             <SubjectBody subject={subject} settings={settings} servers={servers} {...compute} />
@@ -645,6 +655,7 @@ function SettingsView({ onDenied }: { onDenied: (unsaved: string[]) => void }) {
       if (key !== subjectAt(window.location.pathname)) go(subjectHref(key));
     },
   });
+  useLoadWhen(true, ComputeGroups);
   useAddressedSetting(address, settings);
   const heading = useHeadingFocus(address, search.searching);
   const { configuration, catalogue, editor, failed } = settings;

@@ -1,4 +1,5 @@
 import type { Page, Route } from '@playwright/test';
+import { holdParts } from './buildParts';
 import {
   answerTo,
   heldAdministrator,
@@ -120,8 +121,38 @@ for (const [name, viewport] of [
         await openInTurn(page, `/admin/settings/${subject}`, order, 'few');
         await expectSteady(page);
       });
+
+    for (const [subject, shown] of [
+      ['servers', 'New servers'],
+      ['auto-scaling', 'Pool'],
+    ] as const)
+      test(`the ${subject} settings stay where they are as their code comes last`, async ({
+        page,
+      }) => {
+        const parts = await holdParts(page, ['ComputeGroups']);
+        const address = `/admin/settings/${subject}` as const;
+        await openInTurn(page, address, readsOf(address), 'few');
+        const group = page.getByRole('heading', { name: shown, exact: true });
+        await expect(group).toHaveCount(0);
+        parts.release();
+        await expect(group).toBeVisible();
+        await expectSteady(page);
+      });
   });
 }
+
+test('settings whose code cannot be read say so, and are there after Retry', async ({ page }) => {
+  const parts = await holdParts(page, ['ComputeGroups']);
+  parts.refuse(true);
+  await openInTurn(page, '/admin/settings/servers', readsOf('/admin/settings/servers'), 'few');
+  const alert = page.getByRole('alert').filter({ hasText: 'could not be loaded' });
+  await expect(alert).toBeVisible();
+  parts.refuse(false);
+  parts.release();
+  await page.getByRole('button', { name: 'Retry' }).click();
+  await expect(page.getByRole('heading', { name: 'New servers' })).toBeVisible();
+  await expect(alert).toHaveCount(0);
+});
 
 const usersViews = (page: Page) => page.getByRole('group', { name: 'Show' });
 
