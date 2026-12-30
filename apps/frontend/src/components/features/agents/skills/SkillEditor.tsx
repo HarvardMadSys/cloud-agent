@@ -14,6 +14,16 @@ import { SkillDialog, SkillErrorMessage } from './SkillDialog';
 import { SkillDefault } from './SkillDefault';
 import '@/lib/i18n/dictionaries/skillLibrary';
 
+/** What the fields hold when the editor opens. */
+function opening(skill?: SkillApi) {
+  return {
+    name: skill?.name ?? '',
+    description: skill?.description ?? '',
+    instructions: skill?.instructions ?? '',
+    defaultEnabled: skill?.default_enabled ?? false,
+  };
+}
+
 export function SkillEditor({
   skill,
   onClose,
@@ -28,17 +38,18 @@ export function SkillEditor({
   const limits = useSkillLimits();
   const largest = limits && formatFileSize(limits.max_skill_bytes);
   const formId = useId();
-  const [name, setName] = useState(skill?.name ?? '');
-  const [description, setDescription] = useState(skill?.description ?? '');
-  const [instructions, setInstructions] = useState(skill?.instructions ?? '');
-  const [defaultEnabled, setDefaultEnabled] = useState(skill?.default_enabled ?? false);
+  const [opened] = useState(() => opening(skill));
+  const [name, setName] = useState(opened.name);
+  const [description, setDescription] = useState(opened.description);
+  const [instructions, setInstructions] = useState(opened.instructions);
+  const [defaultEnabled, setDefaultEnabled] = useState(opened.defaultEnabled);
   const { busy, error, run } = useAction();
   const { confirm, confirmation } = useConfirm({ cancelLabel: t('skillLibrary.keepEditing') });
   const changed =
-    name !== (skill?.name ?? '') ||
-    description !== (skill?.description ?? '') ||
-    instructions !== (skill?.instructions ?? '') ||
-    defaultEnabled !== (skill?.default_enabled ?? false);
+    name !== opened.name ||
+    description !== opened.description ||
+    instructions !== opened.instructions ||
+    defaultEnabled !== opened.defaultEnabled;
 
   async function requestClose() {
     const leaves =
