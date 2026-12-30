@@ -196,13 +196,10 @@ describe('the list of connections', () => {
       );
       render(<AdminModelsPage />);
       const alert = within(await connection()).getByText(
-        'The provider has refused the stored API key since Nov 11, 2026, 3:30:00 AM EST. Requests on this connection fail until a working key is saved.',
+        'The provider has refused the stored API key since 11 Nov 2026, 03:30. Requests on this connection fail until a working key is saved.',
       );
       expect(alert).toHaveAttribute('role', 'alert');
-      expect(alert).toHaveAttribute(
-        'title',
-        expect.stringMatching(/\nNov 11, 2026, 8:30:00\sAM UTC$/),
-      );
+      expect(alert).toHaveAttribute('title', expect.stringMatching(/\n11 Nov 2026, 08:30:00 UTC$/));
     });
   });
 

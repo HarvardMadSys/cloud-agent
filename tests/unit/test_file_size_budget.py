@@ -25,11 +25,11 @@ TEST_LIMIT = 2000
 #: they can only move downward.
 TEST_BASELINE = {
     "tests/integration/storage/test_agent_job_store.py": 4636,
-    "tests/integration/storage/test_compute_resources.py": 3649,
-    "tests/integration/storage/test_host_pool_store.py": 2436,
+    "tests/integration/storage/test_compute_resources.py": 3568,
+    "tests/integration/storage/test_host_pool_store.py": 2428,
     "tests/unit/test_agent_sandbox_manager.py": 2599,
     "tests/unit/test_chat_sandbox.py": 2522,
-    "tests/unit/test_host_pool_api.py": 2322,
+    "tests/unit/test_host_pool_api.py": 2321,
     "tests/unit/test_shared_session_supervisor.py": 4201,
 }
 

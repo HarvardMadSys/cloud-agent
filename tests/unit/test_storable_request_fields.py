@@ -31,7 +31,6 @@ _UNBOUNDED = {
     "UploadArchivePart.content_length": "signed into a request to S3, never stored",
     "HostHeartbeatRequest.settings_applied": "reported_values drops one out of range",
     "HostHeartbeatRequest.settings_local": "reported_values drops one out of range",
-    "SetHostSettingsRequest.settings": "validate_admin_change holds each to its setting's range",
     "SandboxIncident.details": "kept as jsonb, which holds a number of any size",
     **dict.fromkeys(
         (

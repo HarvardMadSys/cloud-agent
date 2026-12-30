@@ -7,7 +7,7 @@ import { PageHeader } from '@/components/ui/PageHeader';
 import { RetryNotice } from '@/components/ui/RetryNotice';
 import { TabStrip, type TabLink } from '@/components/ui/TabStrip';
 import { LIST_AREA } from './listFolds';
-import { clockTime } from './listTime';
+import { clockTime } from '../dates';
 import { useListWords } from './listWords';
 
 /** The top of a list's page: its title, its actions, and the tabs of the lists it has. */

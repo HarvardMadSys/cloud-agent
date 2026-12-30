@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useRef, useState, type RefObject } from 'react';
 
+import { clockTime } from '@/components/features/admin/dates';
 import { About } from '@/components/ui/About';
 import { buttonClass } from '@/components/ui/Button';
 import { Drawer } from '@/components/ui/Drawer';
@@ -152,7 +153,7 @@ function Pool({
           {runtime.queue_pressure === 0 ? 'None' : `${number(runtime.queue_pressure)} waiting`}
           {since && (
             <>
-              , since <Time value={since} form="short" />
+              , since <Time value={since}>{clockTime(since)}</Time>
             </>
           )}
         </Fact>
@@ -176,7 +177,7 @@ function Cooldown({ until }: { until: string | null }) {
   if (until === null || !waits) return <>None</>;
   return (
     <>
-      Until <Time value={until} form="short" />
+      Until <Time value={until}>{clockTime(until)}</Time>
     </>
   );
 }
@@ -185,7 +186,7 @@ function Cooldown({ until }: { until: string | null }) {
 function Under({ value }: { value: string }) {
   return (
     <span className="block text-xs leading-5 text-muted">
-      <Time value={value} form="short" />
+      <Time value={value}>{clockTime(value)}</Time>
     </span>
   );
 }

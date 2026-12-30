@@ -809,7 +809,7 @@ describe('scheduling', () => {
     fireEvent.click(button(name));
     expect(
       within(await question()).getByText(
-        /^Send this message to 2 people on Jan 1, 2999, 10:00:00\sAM .+\?$/,
+        /^Send this message to 2 people on 1 Jan 2999, 10:00 \S+\?$/,
       ),
     ).toBeInTheDocument();
     inDialog(name);

@@ -28,7 +28,6 @@ import {
 } from './accountStates';
 import { decidedBefore, DecidedBy } from './AccountHistory';
 import { whyFewer } from './decisions';
-import { ListedDay, ListedTime } from './ListedTime';
 import { signInLabel } from './naming';
 import { SameNameNotice } from './SameNameNotice';
 
@@ -168,13 +167,13 @@ function Teams({ teams }: { teams: AccountTeam[] }) {
 }
 
 function When({ value, never }: { value: string | null | undefined; never: TranslationKey }) {
-  const t = useT();
+  const { locale, t } = useLocale();
   if (!value) return <span className={EMPTY_VALUE}>{t(never)}</span>;
-  return <ListedTime value={value} />;
+  return <Time value={value} locale={locale} />;
 }
 
 export function AccountFacts({ account }: { account: AccountEntry }) {
-  const t = useT();
+  const { locale, t } = useLocale();
   const { identity } = account;
   const known = (
     [
@@ -198,7 +197,7 @@ export function AccountFacts({ account }: { account: AccountEntry }) {
           <Teams teams={account.teams ?? []} />
         </Fact>
         <Fact label={t('adminAccounts.column.joined')}>
-          <ListedDay value={account.created_at} />
+          <Time value={account.created_at} locale={locale} />
         </Fact>
         <Fact label={t('adminAccounts.column.lastSignIn')}>
           <When value={account.last_login_at} never="adminAccounts.never" />

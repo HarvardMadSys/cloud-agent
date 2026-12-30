@@ -109,10 +109,10 @@ describe('one announcement', () => {
     expect(await screen.findByRole('heading', { name: 'Upgrade' })).toBeInTheDocument();
     expect(screen.getByText('Scheduled')).toBeInTheDocument();
     const facts = document.querySelector('dl')!;
-    expect(facts).toHaveTextContent(/Goes outDec 10, 2026, 7:00:00\sAM EST/);
+    expect(facts).toHaveTextContent(/Goes out10 Dec 2026, 07:00/);
     expect(facts).toHaveTextContent('ToApproved users, 4');
     expect(facts).toHaveTextContent(/By.*lead/);
-    expect(facts).toHaveTextContent(/WrittenDec 9, 2026, 7:00:00\sAM EST/);
+    expect(facts).toHaveTextContent(/Written9 Dec 2026, 07:00/);
   });
 
   it('names what became of it at each address, with the reason of a failure', async () => {

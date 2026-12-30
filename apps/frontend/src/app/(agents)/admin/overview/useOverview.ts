@@ -3,6 +3,7 @@
 import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import { useCallback, useMemo, useState } from 'react';
 
+import { clockTime } from '@/components/features/admin/dates';
 import { useSignedInAccount } from '@/components/providers/AuthProvider';
 import type { AdminAuditLogEntry } from '@/lib/api/admin';
 import { appQueryClient } from '@/lib/query/appQueryClient';
@@ -27,7 +28,7 @@ import { usePartRead, type PartRead } from '../useAdminRead';
 import { useFailure } from '../useFailure';
 import { windowFor } from '../usage/present';
 import type { AttentionReads } from './attention';
-import { dayTime, USAGE_DAYS } from './present';
+import { USAGE_DAYS } from './present';
 import { overviewServers } from './servers';
 
 export type UsageRead = Awaited<ReturnType<typeof usage.read>>;
@@ -92,7 +93,7 @@ function problemOf(sources: Record<keyof OverviewReads, Source<unknown>>, setupU
       old.filter((part) => part !== 'connections').length === Object.keys(sources).length - 1;
     lines.push(`Could not refresh${all ? '' : ` ${listed(old.map((part) => NAMES[part]))}`}.`);
     const read = Date.now() - Math.max(...old.map((part) => sources[part].age()));
-    if (Number.isFinite(read)) lines.push(`Showing ${dayTime(read)}.`);
+    if (Number.isFinite(read)) lines.push(`Showing ${clockTime(read)}.`);
   }
   return {
     message: lines.join(' '),

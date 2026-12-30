@@ -12,6 +12,7 @@ import {
   type RefObject,
 } from 'react';
 
+import { clockTime } from '@/components/features/admin/dates';
 import { ListArea, ListHead } from '@/components/features/admin/list/ListHead';
 import { ListTable } from '@/components/features/admin/list/ListTable';
 import { ListToolbar, type ListAction } from '@/components/features/admin/list/ListToolbar';
@@ -180,7 +181,7 @@ function ListCount({
         {children ? <> · {children}</> : null}
       </span>
       <span>
-        Read <Time value={snapshot.observedAt} />
+        Read <Time value={snapshot.observedAt}>{clockTime(snapshot.observedAt)}</Time>
       </span>
     </p>
   );
