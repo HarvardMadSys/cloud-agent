@@ -548,6 +548,30 @@ describe('Settings, Auto-scaling', () => {
     if (address === POOL) expect(screen.getByText('1 unsaved change')).toBeInTheDocument();
   });
 
+  it.each([
+    ['CloudLab defaults', SERVERS, 'cloudlab.project', 'Project'],
+    ['Chameleon defaults', SERVERS, 'chameleon.image', 'Image'],
+    ['Auto-scaling', POOL, 'autoscaling.max_hosts', 'Most servers'],
+  ])('asks before a change of %s is left behind', async (_, address, key, name) => {
+    await open(address);
+    const reloads = () => window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
+    expect(reloads()).toBe(true);
+    fireEvent.change(control(key), { target: { value: '3' } });
+    expect(reloads()).toBe(false);
+    // The pages under Servers hold none of these settings.
+    const link = document.createElement('a');
+    document.body.append(link);
+    for (const href of ['/admin/users', `${SERVERS}/setup`]) {
+      link.href = href;
+      fireEvent.click(link);
+      const question = await screen.findByRole('dialog', { name: 'Leave without saving?' });
+      expect(question).toHaveTextContent(`1 change is not saved: ${name}.`);
+      fireEvent.click(within(question).getByRole('button', { name: 'Stay' }));
+    }
+    link.remove();
+    expect(control(key)).toHaveValue('3');
+  });
+
   it('says how many setups are chosen and needed, and which are in use', async () => {
     const used = { autoscaling: true, servers: [{ id: '1', name: 'elm' }] };
     answer({ setups: [setup('one', used), setup('two')] });

@@ -2,7 +2,7 @@
 import '@testing-library/jest-dom/vitest';
 
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import {
   deleteAdminSandbox,
@@ -22,6 +22,8 @@ import {
   SANDBOX_OBSERVED_AT as observedAt,
 } from '@/test/adminSandboxes';
 import { setBrowserNumberLocale } from '@/test/browserNumberLocale';
+import { getComputeServers } from '@/lib/api/compute';
+import { serverHost, serversNamed } from '@/test/compute';
 import { deferred } from '@/test/deferred';
 import { setPageHidden } from '@/test/pageVisibility';
 import { fakePollTimers } from '@/test/pollTimers';
@@ -345,6 +347,20 @@ describe('the page of a sandbox', () => {
       );
       expect(screen.getByRole('heading', { name: 'Fix login', level: 1 })).toBeInTheDocument();
     });
+  });
+
+  it('names a server that was added by hand by what its machine reported', async () => {
+    vi.mocked(getComputeServers).mockResolvedValue({
+      ...serversNamed({}),
+      hosts: [serverHost('host-one', 'online', { physical_host: 'box' })],
+    });
+    onTestFinished(() => void vi.mocked(getComputeServers).mockReset());
+    serve({ host: 'host-one' });
+    await open();
+    expect(screen.getByRole('link', { name: 'box' })).toHaveAttribute(
+      'href',
+      '/admin/servers/host-one',
+    );
   });
 
   it('says its ID once where its first task has no title', async () => {

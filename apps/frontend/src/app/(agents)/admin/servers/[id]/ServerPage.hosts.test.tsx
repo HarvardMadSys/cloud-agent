@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { Toaster } from 'react-hot-toast';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
+import { chooseOption } from '@/components/ui/__tests__/select';
 import { getComputeServers } from '@/lib/api/compute';
 import { nodeAddress, serverHost } from '@/test/compute';
 import { answerConfirmations } from '@/test/dialogs';
@@ -142,6 +143,25 @@ describe('what can be done with a server', () => {
     // Under the tabs, beside the name of the machine.
     expect(screen.getByRole('banner')).not.toContainElement(pause);
     expect(screen.getAllByLabelText('Node')[0]).toHaveTextContent('machine-1');
+  });
+
+  it('says of each machine of a group what the list says of it', async () => {
+    const machine = (name: string, more = {}) =>
+      host({ host: name, labels: { physical_host: `${name}-box` }, ...more });
+    const [node] = managed().nodes;
+    answerPool(
+      pool([machine('runner-a', { new_sandbox_error: 'no memory left' }), machine('runner-b')]),
+      [managed({ nodes: [node, { ...node, id: 'node-b', name: 'node 2', hosts: ['runner-b'] }] })],
+    );
+    openServer('resource-a');
+    await serverShown('CloudLab experiment');
+    const node1 = screen.getAllByLabelText('Node')[0];
+    expect(node1).toHaveTextContent('runner-a-box');
+    expect(screen.getByText('Not accepting new sandboxes')).toBeInTheDocument();
+    expect(screen.queryByText('Online')).not.toBeInTheDocument();
+    chooseOption(node1, 'runner-b-box');
+    expect(screen.getByText('Online')).toBeInTheDocument();
+    expect(screen.queryByText('Not accepting new sandboxes')).not.toBeInTheDocument();
   });
 
   it('starts new sandboxes on a server, and puts back what was chosen before', async () => {

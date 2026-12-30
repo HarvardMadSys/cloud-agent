@@ -18,6 +18,7 @@ import { useLoadWhen } from '@/lib/onDemand';
 import { AdminPage } from '../../AdminPage';
 import { auditHref } from '../../audit/filters';
 import { DETAIL_LINK, DetailLines, Notice } from '../../console';
+import { withPool } from '../../hosts/hostState';
 import { StaleReadNote } from '../../hosts/StaleReadNote';
 import InventoryUnread from '../../hosts/InventoryUnread';
 import { useHostActions, type HostActions } from '../../hosts/useHostActions';
@@ -36,7 +37,7 @@ import { AdminRequired } from '../../shared';
 import { DeferredValueTabs } from './DeferredValueTabs';
 import { HistoryTab } from './HistoryTab';
 import { NodeBar } from './NodeBar';
-import { hasLease, isGroup, serverNodes, type OneServer } from './oneServer';
+import { hasLease, isGroup, nodeStatus, serverNodes, type OneServer } from './oneServer';
 import { OverviewTab } from './OverviewTab';
 import { ServerDialogs, type ServerDialog } from './ServerDialogs';
 import { ServerHead } from './ServerHead';
@@ -225,10 +226,12 @@ function FoundServer({
     inventory.keepOperation(operation);
     setDialog({ operation: operation.id });
   };
+  const servers = inventory.inventory && withPool(inventory.inventory, hosts);
   const nodeBar = isGroup(server, nodes) && node && (
     <NodeBar
       nodes={nodes}
       node={node}
+      status={nodeStatus(node, servers)}
       onPick={setPicked}
       onRemove={(name) => setDialog({ node: name })}
       pool={pool}

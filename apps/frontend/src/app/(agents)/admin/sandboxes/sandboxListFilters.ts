@@ -1,5 +1,5 @@
 import { choiceFilter, type ListFilter } from '@/components/features/admin/list/listFilters';
-import type { ServerName } from '@/lib/api/serverNames';
+import type { HostServer } from '@/lib/api/serverNames';
 
 import {
   DEFAULT_SANDBOX_FILTERS,
@@ -15,7 +15,11 @@ import { ACTIVITIES, type SandboxActivityFilter } from './sandboxKinds';
  * The Server filter's choices: each host by its server's name, sorted by what it
  * shows, with the host id added where two hosts share a server's name.
  */
-export function hostOptions(hosts: string[], servers: Map<string, ServerName>, chosen = '') {
+export function hostOptions(
+  hosts: string[],
+  servers: ReadonlyMap<string, HostServer>,
+  chosen = '',
+) {
   // A host chosen earlier that the list no longer holds stays choosable.
   const all = chosen && !hosts.includes(chosen) ? [chosen, ...hosts] : hosts;
   const named = all.map((host) => ({ value: host, name: servers.get(host)?.name ?? host }));
