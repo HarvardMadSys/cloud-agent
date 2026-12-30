@@ -10,7 +10,7 @@ from tests.support.sandbox_manager_stand_ins import QuestionlessTurn
 
 from cloud_agent_host import question_change_signals
 from cloud_agent_host.claimed_job import LeaseLost
-from cloud_agent_host.harness_event import HarnessEvent
+from cloud_agent_host.cli_events.harness_event import HarnessEvent
 from cloud_agent_host.manager_api.turns import _TurnStream
 
 

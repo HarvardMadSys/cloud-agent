@@ -22,9 +22,9 @@ from tests.unit.test_live_stream_deltas import (
     _turn_completed,
 )
 
+from cloud_agent_host.cli_events.harness_event import LINE
+from cloud_agent_host.cli_events.normalized_event import NormalizedEvent
 from cloud_agent_host.drivers import DeltaBatcher, TurnInput
-from cloud_agent_host.harness_event import LINE
-from cloud_agent_host.normalized_event import NormalizedEvent
 from cloud_agent_host.runtimes import KiloRuntime, OpencodeRuntime
 from cloud_agent_host.runtimes.live import driver_for
 from cloud_agent_host.turn.turn_stream import _relayed_payload

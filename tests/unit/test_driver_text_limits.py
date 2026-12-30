@@ -27,8 +27,7 @@ from tests.unit.test_live_sessions import (
 from tests.unit.test_runtime_context_events import _bridge_turn, _event
 from tests.unit.test_secret_redaction import STRADDLED, held_pieces
 
-from cloud_agent_host.drivers import DriverError, TurnInput
-from cloud_agent_host.normalized_event import (
+from cloud_agent_host.cli_events.normalized_event import (
     RAW_TEXT_CHARS,
     TEXT_LIMITS,
     cut_by_runner,
@@ -36,6 +35,7 @@ from cloud_agent_host.normalized_event import (
     raw_payload,
     sent_whole_chars,
 )
+from cloud_agent_host.drivers import DriverError, TurnInput
 from cloud_agent_host.runtimes import ClaudeCodeRuntime, OpencodeRuntime
 from cloud_agent_host.runtimes.codex.session import _raw_row as _codex_raw_row
 from cloud_agent_host.runtimes.http_bridge.session import _raw_row as _bridge_raw_row

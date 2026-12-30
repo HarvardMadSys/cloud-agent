@@ -21,6 +21,7 @@ from tests.unit.test_secret_redaction import held_pieces
 
 import cloud_agent_host.launch
 from cloud_agent_host.cli_connection import EMPTY_RUNTIME_MCP_CONFIG
+from cloud_agent_host.cli_events.normalized_event import NormalizedEvent
 from cloud_agent_host.drivers import (
     STDERR_DIAGNOSTIC_CHARS,
     DriverError,
@@ -32,7 +33,6 @@ from cloud_agent_host.launch.facets import ResidentLaunch, launch_secrets
 from cloud_agent_host.launch.github_relay import GitHubRelayFacet
 from cloud_agent_host.launch.inference import InferenceFacet
 from cloud_agent_host.launch.mcp_relay import McpRelayFacet
-from cloud_agent_host.normalized_event import NormalizedEvent
 from cloud_agent_host.resident.resident_transport import ResidentTransport
 from cloud_agent_host.runtimes import CodexRuntime
 from cloud_agent_host.runtimes.live import driver_for
