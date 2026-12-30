@@ -1,4 +1,5 @@
 import type { Page } from '@playwright/test';
+import type { ComputeSetup } from '../src/lib/api/compute';
 import { heldAdministrator, step, watchShifts, type Read } from './adminPages';
 import { expect, test } from './network-change';
 
@@ -30,20 +31,23 @@ const providers = {
   ssh_connection_id: connections[0].id,
 };
 
-const setups = Array.from({ length: 6 }, (_, index) => ({
-  id: `automatic-${index}`,
-  label: `Prepared ${index}`,
-  revision: 1,
-  automatic: true,
-  ready: true,
-  pending: false,
-  created_at: '2026-12-20T00:00:00Z',
-  deployment_sha: 'c'.repeat(40),
-  servers: index === 0 ? [{ id: 'server-0', name: 'atlas' }] : [],
-  autoscaling: false,
-  removable: index !== 0,
-  control_plane: null,
-}));
+const setups = Array.from(
+  { length: 6 },
+  (_, index): ComputeSetup => ({
+    id: `automatic-${index}`,
+    label: `Prepared ${index}`,
+    revision: 1,
+    automatic: true,
+    ready: true,
+    pending: false,
+    created_at: '2026-12-20T00:00:00Z',
+    deployment_sha: 'c'.repeat(40),
+    servers: index === 0 ? [{ id: 'server-0', name: 'atlas' }] : [],
+    autoscaling: false,
+    removable: index !== 0,
+    control_plane: null,
+  }),
+);
 
 const status = {
   available: true,
@@ -65,8 +69,11 @@ const status = {
 };
 
 const PAGES: Record<string, { reads: Read[]; row: string }> = {
-  'cloud-accounts': { reads: ['connections', 'providers', 'servers'], row: 'account 3' },
-  'ssh-keys': { reads: ['servers', 'connections', 'providers'], row: 'key 3' },
+  'cloud-accounts': {
+    reads: ['connections', 'providers', 'autoScaling', 'servers'],
+    row: 'account 3',
+  },
+  'ssh-keys': { reads: ['servers', 'connections', 'autoScaling', 'providers'], row: 'key 3' },
   setup: { reads: ['providers', 'connections', 'audit'], row: 'Prepared 5' },
 };
 

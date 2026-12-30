@@ -106,6 +106,11 @@ any other shows when it was made one, from the Audit log. An account at an addre
 of that setting becomes an administrator when it signs in; until then the page
 lists it with what is missing, and counts the addresses no account has.
 
+**Sign-in records**, at the end of the page, deletes the records of every
+account that are older than a number of days. The question names how many there
+are and the day they are older than, and the deletion goes by that day. The
+Audit log keeps the day and how many were deleted.
+
 `GET /admin/agent/overview/security-checks` returns each check's id, status and
 the facts it is worded from. The checks and when each fails are listed once, in
 `cloud_agent/api/admin_security_checks.py`:
@@ -4187,7 +4192,9 @@ creation time alone: images with the same time may be of different releases.
 
 **Admin → Servers** lists every enrolled execution environment with
 authenticated heartbeats, grouped by the physical server it reported. Each server
-has a page of its own, with its load, settings, lease and history. The list draws
+has a page of its own, with its load, settings, lease and history. Over the list are
+the servers online, the turns running and the sandboxes of all servers together, and
+what auto-scaling does. The list draws
 a server as a dial: around it a segment for each turn it runs at once, lit where one
 runs (one unbroken arc from 37 turns), and inside it an arc for CPU and one for memory, amber from 80%. A server of several
 machines adds up their turns and shows the highest CPU and memory among them, with each

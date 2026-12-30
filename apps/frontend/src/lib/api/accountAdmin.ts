@@ -31,13 +31,17 @@ export type LoginEvent = ApiSchemas['LoginEventEntry'];
 
 export const listLoginEvents = (accountId: string) =>
   getJson<ApiSchemas['LoginEventsResponse']>(accountPath(accountId, '/login-events'));
-export const purgeLoginEvents = (target: { olderThanDays: number } | { accountId: string }) =>
+export type LoginEventsBefore = ApiSchemas['LoginEventsBeforeResponse'];
+
+/** What `purgeLoginEvents` deletes for the same moment. */
+export const countLoginEvents = (before: string) =>
+  getJson<LoginEventsBefore>(withQuery(`${ACCOUNTS}/login-events`, { before }));
+/** Everyone's records from before a moment, or all of one account. */
+export const purgeLoginEvents = (target: { before: string } | { accountId: string }) =>
   requestJson<ApiSchemas['PurgedResponse']>(
     withQuery(
       `${ACCOUNTS}/login-events`,
-      'olderThanDays' in target
-        ? { older_than_days: target.olderThanDays }
-        : { account_id: target.accountId },
+      'before' in target ? { before: target.before } : { account_id: target.accountId },
     ),
     { method: 'DELETE' },
   );

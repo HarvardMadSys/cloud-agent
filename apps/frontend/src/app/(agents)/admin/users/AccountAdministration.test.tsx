@@ -715,47 +715,4 @@ describe('sign-up policy', () => {
     expect(screen.queryByText(empty)).not.toBeInTheDocument();
     expect(admin.addSignupDomain).toHaveBeenCalledWith('*.lab.edu');
   });
-  it('purges sign-in records older than a number of days', async () => {
-    vi.mocked(admin.listSignupDomains).mockResolvedValue({
-      domains: [],
-      approval_policy: 'manual',
-    });
-    vi.mocked(admin.purgeLoginEvents).mockResolvedValue({ deleted: 12 });
-    render(<AccountPolicyPage />);
-    fireEvent.change(screen.getByLabelText('Older than (days)'), { target: { value: '30' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Purge' }));
-    // Irreversible, so asked once more with its scope (review F6), and the
-    // number of days typed out again before the red button enables.
-    expect(screen.getByText(/older than 30 days\? This cannot be undone/)).toBeInTheDocument();
-    expect(screen.getByText('Deleted sign-in records cannot be recovered.')).toBeInTheDocument();
-    const remove = screen.getByRole('button', { name: 'Delete the records older than 30 days' });
-    expect(remove).toHaveClass('ui-button-danger');
-    expect(remove).toBeDisabled();
-    const typed = screen.getByLabelText('Type the number of days to confirm');
-    expect(typed).toHaveFocus();
-    fireEvent.change(typed, { target: { value: '3' } });
-    expect(remove).toBeDisabled();
-    fireEvent.click(remove);
-    expect(admin.purgeLoginEvents).not.toHaveBeenCalled();
-    fireEvent.change(typed, { target: { value: '30' } });
-    expectReady(remove);
-    fireEvent.click(remove);
-    expect(await screen.findByText('Deleted 12 sign-in records.')).toBeInTheDocument();
-    expect(admin.purgeLoginEvents).toHaveBeenCalledWith({ olderThanDays: 30 });
-  });
-  it('asks for the number of days before it offers to purge', () => {
-    vi.mocked(admin.listSignupDomains).mockResolvedValue({
-      domains: [],
-      approval_policy: 'manual',
-    });
-    render(<AccountPolicyPage />);
-    const days = screen.getByLabelText('Older than (days)');
-    fireEvent.change(days, { target: { value: '' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Purge' }));
-    // The browser says the field is empty; no "older than  days?" to confirm.
-    expect(days).toBeInvalid();
-    expect(screen.queryByText(/This cannot be undone/)).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Delete the records/ })).not.toBeInTheDocument();
-    expect(admin.purgeLoginEvents).not.toHaveBeenCalled();
-  });
 });

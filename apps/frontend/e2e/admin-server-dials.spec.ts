@@ -4,6 +4,7 @@ import { routeAdmin } from './adminTabFixtures';
 import { expect, test } from './network-change';
 
 const NAME = 'cloudlab-node-0';
+const LAST = 'cloudlab-node-7';
 
 const dials = (page: Page) => page.getByRole('list', { name: 'Server inventory' });
 const table = (page: Page) => page.getByRole('table', { name: 'Server inventory' });
@@ -82,6 +83,57 @@ test('a group shows the machine under the pointer, and its row opens that machin
   // Its page names a machine as the machine reports itself.
   await expect(page.getByRole('combobox', { name: 'Node' }).first()).toHaveText('compute-001');
 });
+
+for (const [name, viewport] of [
+  ['desktop', { width: 1280, height: 640 }],
+  ['phone', { width: 390, height: 844 }],
+] as const)
+  test.describe(name, () => {
+    test.use({ viewport, hasTouch: name === 'phone' });
+
+    for (const shown of ['Dials', 'Table'])
+      test(`back from a server is at its place among the ${shown.toLowerCase()}`, async ({
+        page,
+      }) => {
+        await routeAdmin(page);
+        await routeGroup(page);
+        await page.goto('/admin/servers');
+        await view(page, shown).click();
+        const list = shown === 'Dials' ? dials(page) : table(page);
+        for (const opened of [
+          list.getByRole('link', { name: 'machine-1', exact: true }),
+          list.getByRole('link', { name: LAST, exact: true }),
+        ]) {
+          await opened.scrollIntoViewIfNeeded();
+          const top = async () => (await opened.boundingBox())!.y;
+          const before = await top();
+          const entry = () =>
+            page.evaluate(
+              () =>
+                (window as unknown as { navigation: { currentEntry: { index: number } } })
+                  .navigation.currentEntry.index,
+            );
+          const at = await entry();
+          for (const back of [
+            () => page.goBack(),
+            async () => {
+              // A server's tabs are pages of their own.
+              await page.getByRole('link', { name: 'History', exact: true }).click();
+              await expect(page).toHaveURL(/\/history$/);
+              await page.getByRole('link', { name: 'Servers', exact: true }).first().click();
+            },
+          ]) {
+            await opened.click();
+            await expect(page).toHaveURL(/\/admin\/servers\/./);
+            await back();
+            await expect(page).toHaveURL('/admin/servers');
+            await expect(opened).toBeFocused();
+            expect(Math.abs((await top()) - before)).toBeLessThan(2);
+            expect(await entry()).toBe(at);
+          }
+        }
+      });
+  });
 
 test('the cards fit a phone', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 760 });

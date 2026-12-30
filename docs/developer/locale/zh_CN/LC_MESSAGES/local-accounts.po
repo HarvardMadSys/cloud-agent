@@ -2093,16 +2093,34 @@ msgstr ""
 #, python-brace-format
 msgid ""
 "`GET`/`POST /v1/admin/accounts/signup-domains`, `DELETE "
-"/v1/admin/accounts/signup-domains/{domain}`, `DELETE /v1/admin/accounts"
-"/login-events`"
+"/v1/admin/accounts/signup-domains/{domain}`"
 msgstr ""
 "`GET`/`POST /v1/admin/accounts/signup-domains`, `DELETE "
-"/v1/admin/accounts/signup-domains/{domain}`, `DELETE /v1/admin/accounts"
+"/v1/admin/accounts/signup-domains/{domain}`"
+
+#: ../developer/local-accounts.md
+msgid "The signup domain list"
+msgstr "注册域名列表"
+
+#: ../developer/local-accounts.md
+msgid ""
+"`GET /v1/admin/accounts/login-events?before=`, `DELETE /v1/admin/accounts"
+"/login-events`"
+msgstr ""
+"`GET /v1/admin/accounts/login-events?before=`, `DELETE /v1/admin/accounts"
 "/login-events`"
 
 #: ../developer/local-accounts.md
-msgid "The signup domain list; purging sign-in events"
-msgstr "注册域名列表；清理登录事件"
+msgid ""
+"How many sign-in events are older than a moment, and when the oldest of "
+"all was; deleting them. The deletion takes exactly one of `before`, "
+"`older_than_days`, which counts back from now, and `account_id`, for all "
+"of one account; 400 `invalid_purge` otherwise, and for a `before` within "
+"the last day"
+msgstr ""
+"早于某一时刻的登录事件数量，以及全部事件中最早一条的时间；删除这些事件。删除时只能给出以下三项之一：`before`、从现在往回算的 "
+"`older_than_days`，或表示某个账号全部事件的 `account_id`；否则返回 400 `invalid_purge`，`before` "
+"在最近一天之内时也是如此"
 
 #: ../developer/local-accounts.md
 msgid ""

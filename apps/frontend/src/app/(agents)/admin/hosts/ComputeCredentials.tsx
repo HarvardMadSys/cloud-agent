@@ -35,6 +35,8 @@ export function initialCredential(provider: ComputeProvider | undefined): Creden
 
 /** Settings' Compute tab. */
 export const CREDENTIALS_SETUP = '/admin/settings?tab=compute';
+/** The pool that adds and removes servers by itself, in the Compute tab. */
+export const AUTOSCALING_SETTINGS = `${CREDENTIALS_SETUP}#compute-setting-autoscaling`;
 /** The one SSH key every server and Server setup's machine sign in with. */
 export const SSH_KEY_SECTION = 'compute-setting-ssh-key';
 /** A provider's saved defaults in the Compute tab, such as CloudLab's. */

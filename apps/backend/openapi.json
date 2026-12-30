@@ -24550,6 +24550,41 @@
         "title": "LoginEventEntry",
         "type": "object"
       },
+      "LoginEventsBeforeResponse": {
+        "description": "What a purge of everyone's sign-in events up to one moment would delete.",
+        "properties": {
+          "before": {
+            "description": "The moment asked about: events older than it count.",
+            "format": "date-time",
+            "title": "Before",
+            "type": "string"
+          },
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "oldest_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The oldest sign-in event of all, whether or not it is among the counted.",
+            "title": "Oldest At"
+          }
+        },
+        "required": [
+          "before",
+          "count",
+          "oldest_at"
+        ],
+        "title": "LoginEventsBeforeResponse",
+        "type": "object"
+      },
       "LoginEventsResponse": {
         "description": "An account's most recent sign-in attempts.",
         "properties": {
@@ -49195,10 +49230,28 @@
     },
     "/v1/admin/accounts/login-events": {
       "delete": {
-        "description": "Purge sign-in events by age (retention) or for one account; exactly one of the two.",
+        "description": "Purge everyone's sign-in events by age, or all of one account; exactly one of the three.",
         "operationId": "purge_login_events_v1_admin_accounts_login_events_delete",
         "parameters": [
           {
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Before"
+            }
+          },
+          {
+            "description": "Counted back from now. ``before`` names the moment.",
             "in": "query",
             "name": "older_than_days",
             "required": false,
@@ -49213,6 +49266,7 @@
                   "type": "null"
                 }
               ],
+              "description": "Counted back from now. ``before`` names the moment.",
               "title": "Older Than Days"
             }
           },
@@ -49274,6 +49328,64 @@
           }
         },
         "summary": "Purge Login Events",
+        "tags": [
+          "admin-accounts"
+        ]
+      },
+      "get": {
+        "description": "How many sign-in events a purge with the same ``before`` deletes, unless some go earlier.",
+        "operationId": "count_login_events_v1_admin_accounts_login_events_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "before",
+            "required": true,
+            "schema": {
+              "format": "date-time",
+              "title": "Before",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginEventsBeforeResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Count Login Events",
         "tags": [
           "admin-accounts"
         ]

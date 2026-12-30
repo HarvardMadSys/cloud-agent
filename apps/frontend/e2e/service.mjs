@@ -21,6 +21,7 @@ const connection = {
 const READ_AHEAD = new Set([
   '/admin/agent/admin-tokens',
   '/admin/agent/audit-log',
+  '/admin/agent/compute-autoscaling/cloudlab',
   '/admin/agent/compute-connections',
   '/admin/agent/compute-operations',
   '/admin/agent/compute-providers',

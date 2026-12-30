@@ -34,16 +34,19 @@ export interface OpenedRow {
 const topOf = (row: Element) =>
   row.getBoundingClientRect().top - (row.closest('main')?.getBoundingClientRect().top ?? 0);
 
-/** As a press on a row's link leaves the list in this tab. */
+/**
+ * As a press on a row's link leaves the list in this tab. The rows have their keys as `data-row`,
+ * and the handler is on what holds all of them.
+ */
 export function rememberRow(
-  { target, button, ...keys }: MouseEvent<HTMLElement>,
+  { target, currentTarget, button, ...keys }: MouseEvent<HTMLElement>,
   { list, later }: Pick<OpenedRow, 'list' | 'later'>,
 ) {
   if (button !== 0 || keys.metaKey || keys.ctrlKey || keys.shiftKey || keys.altKey) return;
-  const row =
-    target instanceof Element && target.closest(`a[${ROW_OPENER}]`)?.closest<HTMLElement>('tr');
-  if (!row || row.dataset.row === undefined) return;
-  const rows = [...(row.parentElement?.querySelectorAll<HTMLElement>('[data-row]') ?? [])];
+  if (!(target instanceof Element)) return;
+  const row = target.closest(`a[${ROW_OPENER}]`)?.closest<HTMLElement>('[data-row]');
+  if (!row?.dataset.row) return;
+  const rows = [...currentTarget.querySelectorAll<HTMLElement>('[data-row]')];
   const at = rows.indexOf(row);
   const opened: OpenedRow = {
     list,
@@ -123,12 +126,13 @@ const READER = ['pointerdown', 'keydown', 'click', 'wheel'];
  * As the rows are drawn, puts the one to return to where the opened one was on the screen, with the
  * focus on its name. While that row is not among them, the page is as far down as it was, or as it
  * goes, with the focus on the list, until more rows bring it or the reader goes on from there.
- * `table` is what stands in the list's place where it has no rows left.
+ * `place` is what holds the rows, or what stands in their place where there are none left; `end`,
+ * whether the list was read to its end.
  */
 export function useReturnToRow(
-  table: RefObject<HTMLElement>,
+  place: RefObject<HTMLElement>,
   opened: OpenedRow | null,
-  returned: number,
+  end: boolean,
 ) {
   const over = useRef(opened === null);
   useEffect(() => {
@@ -142,7 +146,7 @@ export function useReturnToRow(
     return () => READER.forEach((event) => window.removeEventListener(event, goesOn, true));
   }, []);
   useLayoutEffect(() => {
-    const list = table.current;
+    const list = place.current;
     if (over.current || !opened || !list) return;
     const scroller = list.closest('main');
     const focused = document.activeElement ?? document.body;
@@ -150,7 +154,9 @@ export function useReturnToRow(
       over.current = true;
       return;
     }
-    const row = list.querySelectorAll<HTMLElement>('[data-row]')[returned];
+    const rows = [...list.querySelectorAll<HTMLElement>('[data-row]')];
+    const keys = rows.map((row) => row.dataset.row ?? '');
+    const row = rows[rowToReturnTo(keys, opened, end)];
     if (row) {
       over.current = true;
       if (scroller) scroller.scrollTop += topOf(row) - opened.top;
@@ -161,4 +167,17 @@ export function useReturnToRow(
     list.tabIndex = -1;
     list.focus({ preventScroll: true });
   });
+}
+
+/**
+ * All of this for a list of one page that is not a `ListTable`. Give the answer to the element that
+ * holds the rows, or what stands in their place, in a component that is mounted with them.
+ */
+export function useListPlace(list: string) {
+  const ref = useRef<HTMLDivElement>(null);
+  useReturnToRow(ref, useOpenedRow(list), true);
+  return {
+    ref,
+    onClickCapture: (event: MouseEvent<HTMLElement>) => rememberRow(event, { list, later: 0 }),
+  };
 }
