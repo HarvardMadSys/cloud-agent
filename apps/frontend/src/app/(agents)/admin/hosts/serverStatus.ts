@@ -57,23 +57,46 @@ const STOPPED_CREATION: Partial<Record<ComputeOperation['state'], string>> = {
 export const hasStopped = ({ state }: Pick<ComputeOperation, 'state'>) =>
   STOPPED_CREATION[state] !== undefined;
 
-/** The creation of a server with no host, once it goes on no more without an administrator. */
+type Creation = NonNullable<ComputeAllocation['creation']>;
+
+/**
+ * The creation of a server that nothing has reported from, once it goes on no more without an
+ * administrator. Its host is listed from before the agent is installed there.
+ */
 export function stoppedCreation(
   { creation }: ComputeAllocation,
   hosts: InventoryHost[],
-): ComputeAllocation['creation'] {
-  return creation && hosts.length === 0 && hasStopped(creation) ? creation : null;
+): Creation | null {
+  if (!creation || !hasStopped(creation)) return null;
+  return hosts.some((host) => host.last_heartbeat_at) ? null : creation;
 }
 
 /** What it did, of which its status, what is wrong with it and what can be done speak. */
 export const creationName = ({ kind }: { kind: string }) =>
   kind === 'import' ? 'Import' : 'Setup';
 
-/** Still being created: the provider has not reported it ready yet. */
+/** As a status and as the start of a sentence: “Setup stopped”. */
+export const creationStatus = (creation: Creation) =>
+  `${creationName(creation)} ${STOPPED_CREATION[creation.state]}`;
+
+/** What an administrator can do about a creation that stopped. */
+export function creationAdvice(creation: Creation): string {
+  const { kind, state, can_retry: canRetry, blocked_reasons: reasons } = creation;
+  if (state === 'unknown' && kind !== 'import')
+    return 'A machine may exist at the provider: look at the operation before you remove the server.';
+  if (!canRetry) return 'Remove the server.';
+  const retry = `etry the ${creationName(creation).toLowerCase()}`;
+  return reasons.length ? `Fix the server, then r${retry}.` : `R${retry}, or remove the server.`;
+}
+
+/** The provider has not reported it ready so far. */
+const isUnread = ({ state, observed_at }: ComputeAllocation) =>
+  state === 'pending' || (state === 'unknown' && !observed_at);
+
+/** Still being created. */
 export function isBeingCreated(allocation: ComputeAllocation, hosts: InventoryHost[]): boolean {
-  const { state, observed_at } = allocation;
-  if (stoppedCreation(allocation, hosts)) return false;
-  return state === 'pending' || (state === 'unknown' && !observed_at);
+  if (allocation.desired_state === 'absent' || stoppedCreation(allocation, hosts)) return false;
+  return isUnread(allocation);
 }
 
 /** What an administrator should know of a server beside its status, and what can be done. */
@@ -83,11 +106,9 @@ export function serverWarning(
 ): string | undefined {
   const creation = stoppedCreation(allocation, hosts);
   if (!creation) return allocation.blocked_reasons[0]?.message;
-  const why = creation.message.trim().replace(/([^.!?])$/, '$1.');
-  const next = creation.can_retry
-    ? `Retry the ${creationName(creation).toLowerCase()}, or remove the server.`
-    : 'Remove the server.';
-  return `${why} ${next}`.trim();
+  const [reason] = creation.blocked_reasons;
+  const why = (reason ?? creation).message.trim().replace(/([^.!?])$/, '$1.');
+  return `${why} ${creationAdvice(creation)}`.trim();
 }
 
 /** Whether a host is up and takes new sandboxes. */
@@ -101,7 +122,8 @@ export function serverStatus(allocation: ComputeAllocation, hosts: InventoryHost
     return neverCreated(allocation) ? 'Not created' : 'Disconnected';
   if (allocation.state === 'terminated') return 'Released';
   const stopped = stoppedCreation(allocation, hosts);
-  if (stopped) return `${creationName(stopped)} ${STOPPED_CREATION[stopped.state]}`;
+  if (stopped) return creationStatus(stopped);
+  if (allocation.desired_state === 'absent' && isUnread(allocation)) return 'Releasing';
   if (isBeingCreated(allocation, hosts))
     return allocation.created_at
       ? `Creating · started ${elapsedSince(allocation.created_at)} ago`

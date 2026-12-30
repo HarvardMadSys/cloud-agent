@@ -52,6 +52,7 @@ async def test_a_server_says_how_its_creation_stands(compute_api, state, can_ret
         "kind": "acquire",
         "state": state,
         "message": NO_NODES,
+        "blocked_reasons": [],
         "can_retry": can_retry,
     }
 
@@ -64,13 +65,43 @@ async def test_a_server_says_how_its_creation_stands(compute_api, state, can_ret
         {"observed_state": "terminated"},
         {"observed_state": "absent"},
         {"release_committed_at": datetime(2026, 12, 21, tzinfo=UTC)},
+        # Its release is asked for, and waits.
+        {"desired_state": "absent"},
     ],
 )
-async def test_a_server_without_one_or_that_has_ended_says_nothing_of_it(compute_api, change):
+async def test_a_server_without_one_or_that_goes_says_nothing_of_it(compute_api, change):
     client, repo, _ = compute_api
     row = await creating(client, repo, state="failed")
     row.update(change)
     assert (await listed(client))["creation"] is None
+
+
+@pytest.mark.asyncio
+async def test_what_the_pool_has_let_go_cannot_be_retried(compute_api):
+    """The provider has not confirmed its end yet, so the server is still listed."""
+    client, repo, _ = compute_api
+    row = await creating(client, repo, state="failed")
+    row.update(autoscaling_owned=True, autoscaling_member_state="released")
+    creation = (await listed(client))["creation"]
+    assert (creation["state"], creation["can_retry"]) == ("failed", False)
+
+
+@pytest.mark.asyncio
+async def test_a_stopped_creation_says_what_to_fix(compute_api):
+    client, repo, _ = compute_api
+    reasons = [{"code": "kvm", "message": "KVM is required for sandbox isolation."}]
+    await creating(client, repo, state="blocked", result={"blocked_reasons": reasons})
+    assert (await listed(client))["creation"]["blocked_reasons"] == reasons
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("kind", "said"), [("import", False), ("acquire", True)])
+async def test_an_import_is_over_once_the_server_was_read(compute_api, kind, said):
+    """An import only reads the server; one that is set up here is ready before its agent is."""
+    client, repo, _ = compute_api
+    row = await creating(client, repo, kind=kind, state="blocked")
+    row.update(observed_state="ready", external_id="experiment-a")
+    assert ((await listed(client))["creation"] is not None) is said
 
 
 @pytest.mark.asyncio

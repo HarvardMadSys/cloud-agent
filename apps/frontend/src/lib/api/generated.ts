@@ -2688,8 +2688,9 @@ export interface ApiSchemas {
   ComputeConnectionResponse: {
     connection: ApiSchemas['ComputeConnection'];
   };
-  /** The operation that adds a server, which has not succeeded so far. */
+  /** The operation that adds a server, until it succeeds or the server's release is asked for. */
   ComputeCreation: {
+    blocked_reasons: ApiSchemas['ComputeBlockedReason'][];
     can_retry: boolean;
     id: string;
     kind: 'acquire' | 'import';

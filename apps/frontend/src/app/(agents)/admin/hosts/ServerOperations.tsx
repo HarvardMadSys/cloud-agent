@@ -1,7 +1,5 @@
 'use client';
 
-import type { ReactNode } from 'react';
-
 import { StatusText } from '@/components/ui/StatusText';
 import {
   actOnComputeOperation,
@@ -18,144 +16,97 @@ import { buttonClass, operationTone, WARNING_TEXT } from './compute-ui';
 import { OperationTime } from './OperationBody';
 import { operationState, operationTitle } from './operationWords';
 import { ServerFixes } from './ServerCheckNotice';
-import {
-  creationName,
-  hasStopped,
-  serverWarning,
-  stoppedCreation,
-  type InventoryHost,
-} from './serverStatus';
+import { creationAdvice, creationName, creationStatus, hasStopped } from './serverStatus';
 import type { ServerInventory } from './useServerInventory';
 
-// The server's newest setup, when it stopped on reasons a retry can get past.
-function stoppedSetup(
-  allocationId: string,
-  operations: ComputeOperation[],
-): ComputeOperation | null {
-  const [setup] = operations
-    .filter((operation) => operation.allocation_id === allocationId && operation.kind === 'acquire')
-    .sort((a, b) => b.created_at.localeCompare(a.created_at));
-  if (!setup || !['blocked', 'failed'].includes(setup.state)) return null;
-  return setup.allowed_actions.includes('retry') ? setup : null;
-}
-
-interface SetupProps {
-  allocation: ComputeAllocation;
-  /** The hosts that run it. */
-  hosts: InventoryHost[];
-  operations: ComputeOperation[];
-  onOperation: (operation: ComputeOperation) => void;
-  onShowOperation: (id: string) => void;
-}
-
-// A server whose setup stopped says why, with the retry, on its Overview: that
-// is where an administrator looks when a new server does not come up. The
-// operation's own dialog, under History, keeps the same retry. A setup that is
-// too old for the list of operations is told of by the server itself.
+// A server whose creation stopped says why, with the retry, on its Overview: that is where an
+// administrator looks when a new server does not come up. The operation's own dialog, under
+// History, keeps the same retry. All of it comes with the server itself, so that nothing here
+// moves the facts below as the operations are read.
 export function SetupNeedsAttention({
   allocation,
-  hosts,
   operations,
   onOperation,
   onShowOperation,
-}: SetupProps) {
-  const setup = stoppedSetup(allocation.id, operations);
-  // Keyed by the operation, so a retry still running or refused for one
-  // server never shows on the next server opened.
-  if (setup)
-    return (
-      <Stopped
-        key={setup.id}
-        id={setup.id}
-        what="Setup"
-        warning={
-          setup.blocked_reasons.length
-            ? 'Setup stopped. Fix the server, then retry setup.'
-            : 'Setup stopped. Retry the setup, or remove the server.'
-        }
-        retry
-        onOperation={onOperation}
-        onShow={onShowOperation}
-      >
-        {setup.blocked_reasons.length ? (
-          <ServerFixes
-            reasons={setup.blocked_reasons}
-            user={allocation.nodes.find((node) => node.username)?.username ?? '<user>'}
-            path={allocation.sandbox_storage_path ?? '<path>'}
-            address={allocation.nodes.find((node) => node.address)?.address}
-          />
-        ) : (
-          <p>{setup.message}</p>
-        )}
-      </Stopped>
-    );
-  const creation = stoppedCreation(allocation, hosts);
+}: {
+  allocation: ComputeAllocation;
+  operations: ComputeOperation[];
+  onOperation: (operation: ComputeOperation) => void;
+  onShowOperation: (id: string) => void;
+}) {
+  const { creation } = allocation;
   const listed = operations.find(({ id }) => id === creation?.id);
   // After a retry the operation is known to go on before the servers are read again.
-  if (!creation || (listed && !hasStopped(listed))) return null;
+  if (!creation || !hasStopped(listed ?? creation)) return null;
+  // Keyed by the operation, so a retry still running or refused for one
+  // server never shows on the next server opened.
   return (
     <Stopped
       key={creation.id}
-      id={creation.id}
-      what={creationName(creation)}
-      warning={serverWarning(allocation, hosts)}
-      retry={creation.can_retry}
+      allocation={allocation}
+      creation={creation}
       onOperation={onOperation}
-      onShow={listed && onShowOperation}
+      onShow={listed && (() => onShowOperation(listed.id))}
     />
   );
 }
 
 /** Why the creation of a server stopped, and what can be done about it. */
 function Stopped({
-  id,
-  what,
-  warning,
-  retry,
+  allocation,
+  creation,
   onOperation,
   onShow,
-  children,
-}: Pick<SetupProps, 'onOperation'> & {
-  id: string;
-  what: string;
-  warning: ReactNode;
-  retry: boolean;
-  /** Opens the operation; none for one that the page has not read. */
-  onShow?: (id: string) => void;
-  children?: ReactNode;
+}: {
+  allocation: ComputeAllocation;
+  creation: NonNullable<ComputeAllocation['creation']>;
+  onOperation: (operation: ComputeOperation) => void;
+  /** Opens the operation, once that is read. */
+  onShow?: () => void;
 }) {
   const { busy, error, run } = useAction();
-  const again = async () => onOperation((await actOnComputeOperation(id, 'retry')).operation);
+  const again = async () =>
+    onOperation((await actOnComputeOperation(creation.id, 'retry')).operation);
+  const what = creationName(creation);
+  const { blocked_reasons: reasons, message } = creation;
   const verb = busy ? 'Retrying' : 'Retry';
 
   return (
     <Section title={what} label={`${what} needs attention`}>
       <div className="space-y-3 pt-2 text-sm leading-6 text-foreground">
-        <p className={`${WARNING_TEXT} font-medium`}>{warning}</p>
-        {children}
-        {(retry || onShow) && (
-          <div className="flex flex-wrap items-center gap-3">
-            {retry && (
-              <button
-                type="button"
-                className={`${buttonClass} ui-button-held`}
-                aria-disabled={busy}
-                onClick={() => void run(again)}
-              >
-                {`${verb} ${what.toLowerCase()}${busy ? '…' : ''}`}
-              </button>
-            )}
-            {onShow && (
-              <button
-                type="button"
-                className="ui-focus-ring rounded underline underline-offset-2"
-                onClick={() => onShow(id)}
-              >
-                Show the operation
-              </button>
-            )}
-          </div>
+        <p className={`${WARNING_TEXT} font-medium`}>
+          {`${creationStatus(creation)}. ${creationAdvice(creation)}`}
+        </p>
+        {reasons.length ? (
+          <ServerFixes
+            reasons={reasons}
+            user={allocation.nodes.find((node) => node.username)?.username ?? '<user>'}
+            path={allocation.sandbox_storage_path ?? '<path>'}
+            address={allocation.nodes.find((node) => node.address)?.address}
+          />
+        ) : (
+          <p>{message}</p>
         )}
+        <div className="flex flex-wrap items-center gap-3">
+          {creation.can_retry && (
+            <button
+              type="button"
+              className={`${buttonClass} ui-button-held`}
+              aria-disabled={busy}
+              onClick={() => void run(again)}
+            >
+              {`${verb} ${what.toLowerCase()}${busy ? '…' : ''}`}
+            </button>
+          )}
+          <button
+            type="button"
+            className={`ui-focus-ring rounded underline underline-offset-2 ${onShow ? '' : 'invisible'}`}
+            disabled={!onShow}
+            onClick={onShow}
+          >
+            Show the operation
+          </button>
+        </div>
         <Notice error className="my-3">
           {error}
         </Notice>

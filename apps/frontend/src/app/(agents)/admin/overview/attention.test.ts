@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { AdminQueueStatus } from '@/lib/api/queueStatus';
 import type { AgentAdminSettings } from '@/lib/api/adminSettings';
-import type { ComputeAllocation, ComputeServerSnapshot } from '@/lib/api/compute';
+import type { ComputeAllocation, ComputeOperation, ComputeServerSnapshot } from '@/lib/api/compute';
 import {
   allocation,
   OVERVIEW_NOW as NOW,
@@ -41,9 +41,10 @@ type Host = Partial<ComputeServerSnapshot['hosts'][number]> | null;
 
 /** Servers with one host each, online unless said otherwise; null for one without a host. */
 function servers(...items: [ComputeAllocation, Host?][]) {
-  const hosts = items.flatMap(([{ id }, over = {}]) =>
-    over === null ? [] : [serverHost(`${id}-host`, 'online', { allocation_id: id, ...over })],
-  );
+  const hosts = items.flatMap(([{ id }, over = {}]) => {
+    const own = { allocation_id: id, last_heartbeat_at: iso(NOW), ...over };
+    return over === null ? [] : [serverHost(`${id}-host`, 'online', own)];
+  });
   const inventory: ComputeServerSnapshot = {
     allocations: items.map(([item]) => item),
     hosts,
@@ -280,7 +281,10 @@ describe('server operations that need attention', () => {
   it('says once why a server has not come up, and once that it is offline', () => {
     expect(
       said({
-        servers: servers([allocation('ash'), null], [allocation('elm'), { status: 'offline' }]),
+        servers: servers(
+          [allocation('ash'), null],
+          [allocation('elm'), { status: 'offline', last_heartbeat_at: null }],
+        ),
         operations: [
           serverOperation('ash', 'acquire', { state: 'blocked', message: 'Docker is missing.' }),
           serverOperation('elm', 'inspect', { state: 'failed', message: 'Timed out.' }),
@@ -295,6 +299,7 @@ describe('server operations that need attention', () => {
       kind: 'acquire',
       state: 'failed',
       message: 'No free node.',
+      blocked_reasons: [] as ComputeOperation['blocked_reasons'],
       can_retry: true,
     } as const;
     const ash = allocation('ash', { state: 'pending', nodes: [], creation });

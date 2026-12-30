@@ -82,7 +82,7 @@ function operationItem(
   return { ...lineOf(operation, server), text };
 }
 
-/** The lines of a server's operations, and of a creation too old for their list to have it. */
+/** The lines of a server's operations. Its stopped creation has one before they are read too. */
 function operationItems(
   server: OverviewServer,
   operations: ComputeOperation[],
@@ -97,7 +97,7 @@ function operationItems(
 }
 
 /** Not a fault: an administrator asked for it, or it is on its way. */
-const EXPECTED = /^(online|paused|updating|removing|enrolling|creating)( · .*)?$/i;
+const EXPECTED = /^(online|paused|updating|removing|releasing|enrolling|creating)( · .*)?$/i;
 
 const STATE_WORDS: Record<string, { text: string; error?: boolean }> = {
   offline: { text: 'is offline', error: true },

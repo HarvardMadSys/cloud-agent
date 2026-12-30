@@ -4,8 +4,8 @@ import '@testing-library/jest-dom/vitest';
 import { cleanup, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import type { ComputeAllocation } from '@/lib/api/compute';
-import { allocationFields, hostFields, nodeAddress } from '@/test/compute';
+import type { ComputeAllocation, ComputeServerSnapshot } from '@/lib/api/compute';
+import { allocationFields, hostFields, nodeAddress, serverHost } from '@/test/compute';
 
 import ComputeServerList from './ComputeServerList';
 import { State } from './serverCells';
@@ -52,13 +52,13 @@ function creating(over: Partial<ComputeAllocation> = {}): ComputeAllocation {
   };
 }
 
-function status(allocation: ComputeAllocation) {
+function status(allocation: ComputeAllocation, hosts: ComputeServerSnapshot['hosts'] = []) {
   render(
     <ComputeServerList
       allocations={[allocation]}
       inventory={{
         allocations: [allocation],
-        hosts: [],
+        hosts,
         active_host: null,
         observed_at: '2026-12-20T05:10:00Z',
       }}
@@ -83,6 +83,36 @@ describe('a server being created', () => {
   it('keeps the state of a server that was read once', () => {
     const lost = creating({ state: 'unknown', observed_at: '2026-12-20T05:00:00Z' });
     expect(status(lost).getByText('Unknown')).toBeInTheDocument();
+  });
+
+  it('says why its setup stopped while its host, written down before the install, is silent', () => {
+    const stopped = creating({
+      state: 'ready',
+      external_id: 'experiment-a',
+      observed_at: '2026-12-20T05:00:00Z',
+      nodes: [{ ...nodeAddress, id: 'node-1', name: 'node 1', hosts: ['host-a'] }],
+      creation: {
+        id: 'op-1',
+        kind: 'acquire',
+        state: 'blocked',
+        message: 'Host deployment needs attention.',
+        blocked_reasons: [{ code: 'kvm', message: 'KVM is required for sandbox isolation.' }],
+        can_retry: true,
+      },
+    });
+    const silent = serverHost('host-a', 'enrolling', {
+      allocation_id: 'resource-a',
+      compute_node_id: 'node-1',
+      last_heartbeat_at: null,
+    });
+    const table = status(stopped, [silent]);
+    expect(table.getByText('Setup stopped')).toBeInTheDocument();
+    expect(
+      table.getByText(
+        'KVM is required for sandbox isolation. Fix the server, then retry the setup.',
+      ),
+    ).toBeInTheDocument();
+    expect(table.queryByText(/enrolling/i)).toBeNull();
   });
 });
 

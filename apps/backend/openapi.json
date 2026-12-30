@@ -15817,8 +15817,15 @@
         "type": "object"
       },
       "ComputeCreation": {
-        "description": "The operation that adds a server, which has not succeeded so far.",
+        "description": "The operation that adds a server, until it succeeds or the server's release is asked for.",
         "properties": {
+          "blocked_reasons": {
+            "items": {
+              "$ref": "#/components/schemas/ComputeBlockedReason"
+            },
+            "title": "Blocked Reasons",
+            "type": "array"
+          },
           "can_retry": {
             "title": "Can Retry",
             "type": "boolean"
@@ -15859,6 +15866,7 @@
           "kind",
           "state",
           "message",
+          "blocked_reasons",
           "can_retry"
         ],
         "title": "ComputeCreation",

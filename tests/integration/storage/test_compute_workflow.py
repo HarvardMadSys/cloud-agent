@@ -18,7 +18,9 @@ from cloud_agent.domain.compute_values import RenewalPolicy
 from cloud_agent.ports.external.compute_provider import (
     ProviderReceipt,
 )
+from cloud_agent.ports.external.host_bootstrap import BootstrapResult
 from cloud_agent.schemas.compute import RetireComputeRequest
+from cloud_agent.schemas.compute_views import ComputeServerSnapshot
 from cloud_agent.storage._sql.compute_admission import host_compute_admission
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
@@ -68,6 +70,39 @@ async def test_acquisition_to_global_placement_then_release_requires_empty_sandb
     assert (await r.repo.get_allocation(allocation["id"]))["release_committed_at"]
     assert not (await hosts.get_host(host=host))["enrolled"]
     r.provider.release.assert_awaited_once()
+
+
+async def test_a_setup_that_stops_while_the_host_is_installed_says_so_until_it_reports(
+    host_pool_store, hosts, monkeypatch
+):
+    """Its host is written down before the install, and has never reported."""
+    r = await rig(host_pool_store, hosts, monkeypatch)
+    install = r.bootstrap.deploy.side_effect
+    r.bootstrap.deploy.side_effect = lambda _node, profile, intent, _token: BootstrapResult(
+        ready=False,
+        host=intent.host,
+        deployment_sha=profile.deployment_sha,
+        blocked_reasons=("kvm",),
+    )
+    stopped = await run_next(r)
+    assert stopped["state"] == "blocked", stopped
+
+    listed = ComputeServerSnapshot.model_validate(await r.commands.queries.servers())
+    [server], [host] = listed.allocations, listed.hosts
+    assert (host.allocation_id, host.status) == (server.id, "enrolling")
+    assert host.last_heartbeat_at is None
+    assert server.state == "ready"
+    assert server.creation is not None
+    assert (server.creation.id, server.creation.state) == (stopped["id"], "blocked")
+    assert server.creation.can_retry
+    assert [reason.code for reason in server.creation.blocked_reasons] == ["kvm"]
+
+    r.bootstrap.deploy.side_effect = install
+    await r.repo.retry_operation(stopped["id"])
+    assert (await run_next(r))["state"] == "succeeded"
+    listed = ComputeServerSnapshot.model_validate(await r.commands.queries.servers())
+    assert listed.allocations[0].creation is None
+    assert listed.hosts[0].last_heartbeat_at is not None
 
 
 async def test_receipt_survives_failed_observation_and_retry_never_creates_twice(

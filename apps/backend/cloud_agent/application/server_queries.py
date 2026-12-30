@@ -110,13 +110,19 @@ def operation_projection(row: dict[str, Any], allocation: dict[str, Any] | None)
 
 
 def _creation_view(row: dict[str, Any], *, terminal: bool) -> dict[str, Any] | None:
-    """How the server's creation stands, until it has succeeded or the server has ended."""
+    """How the server's creation stands, for as long as somebody may still have to act on it."""
     creation: dict[str, Any] | None = row.get("creation")
     if creation is None or terminal or creation["state"] == "succeeded":
         return None
+    if row.get("desired_state") == "absent":
+        # Its release is asked for, and nothing is created meanwhile.
+        return None
+    if creation["kind"] == "import" and row.get("observed_state") == "ready":
+        # An import only reads the server, and a later read has done it.
+        return None
     shown = operation_projection(creation, row)
     return {
-        **{key: shown[key] for key in ("id", "kind", "state", "message")},
+        **{key: shown[key] for key in ("id", "kind", "state", "message", "blocked_reasons")},
         "can_retry": "retry" in shown["allowed_actions"],
     }
 

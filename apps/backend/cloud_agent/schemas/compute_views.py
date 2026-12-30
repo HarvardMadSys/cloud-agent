@@ -305,12 +305,13 @@ class ComputeRotation(BaseModel):
 
 
 class ComputeCreation(BaseModel):
-    """The operation that adds a server, which has not succeeded so far."""
+    """The operation that adds a server, until it succeeds or the server's release is asked for."""
 
     id: str
     kind: Literal["acquire", "import"]
     state: ComputeOperationState
     message: str
+    blocked_reasons: list[ComputeBlockedReason]
     can_retry: bool
 
 

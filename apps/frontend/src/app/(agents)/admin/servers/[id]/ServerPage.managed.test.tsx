@@ -116,6 +116,7 @@ describe('a managed server', () => {
           kind: 'acquire',
           state: 'failed',
           message: 'The provider has no free machine of this kind.',
+          blocked_reasons: [],
           can_retry: true,
         },
       }),
@@ -123,8 +124,31 @@ describe('a managed server', () => {
     openServer('resource-a');
     await serverShown('Stopped server');
     const setup = screen.getByRole('region', { name: 'Setup needs attention' });
-    expect(setup).toHaveTextContent('no free machine of this kind. Retry the setup, or remove');
+    expect(setup).toHaveTextContent('Setup stopped. Retry the setup, or remove the server.');
+    expect(setup).toHaveTextContent('The provider has no free machine of this kind.');
     expect(screen.queryByText(/Agent not installed/)).toBeNull();
+  });
+
+  it('says so at its head too while the host written down for it has never reported', async () => {
+    answerPool(pool([host({ status: 'enrolling', enrolled: false, last_heartbeat_at: null })]), [
+      managed({
+        creation: {
+          id: 'op-0',
+          kind: 'acquire',
+          state: 'blocked',
+          message: 'Host deployment needs attention.',
+          blocked_reasons: [{ code: 'kvm', message: 'KVM is required for sandbox isolation.' }],
+          can_retry: true,
+        },
+      }),
+    ]);
+    openServer('resource-a');
+    await serverShown(NAME);
+    expect(screen.getByRole('region', { name: 'Setup needs attention' })).toHaveTextContent(
+      'Setup stopped. Fix the server, then retry the setup.KVM is required for sandbox isolation.',
+    );
+    expect(screen.getByText('Setup stopped')).toBeInTheDocument();
+    expect(screen.queryByText(/enrolling/i)).toBeNull();
   });
 
   it('confirms permanent cleanup of a pending server, then leaves for the list', async () => {

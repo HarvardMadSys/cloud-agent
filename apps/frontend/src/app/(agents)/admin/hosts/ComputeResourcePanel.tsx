@@ -28,12 +28,13 @@ import {
   WARNING_TEXT,
 } from './compute-ui';
 import { everyInterval } from './format';
-import { stoppedCreation } from './serverStatus';
+import { hasStopped } from './serverStatus';
 import { useComputeIntent } from './useComputeIntent';
 
 /** Whether it waits for its agent. The page says itself why a creation stopped. */
 function needsDeployment(allocation: ComputeAllocation): boolean {
-  if (allocation.management_mode !== 'observe' || stoppedCreation(allocation, [])) return false;
+  const { creation, management_mode: management } = allocation;
+  if (management !== 'observe' || (creation && hasStopped(creation))) return false;
   return !allocation.nodes.some((node) => node.hosts.length);
 }
 

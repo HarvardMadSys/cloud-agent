@@ -18,6 +18,7 @@ const TONES: Record<string, StatusTone> = {
   'import stopped': 'error',
   disconnected: 'neutral',
   'not created': 'neutral',
+  releasing: 'neutral',
   released: 'neutral',
   disabled: 'neutral',
 };

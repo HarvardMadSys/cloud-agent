@@ -54,27 +54,43 @@ function setup(overrides: Partial<ComputeOperation> = {}): ComputeOperation {
   };
 }
 
-function renderNotice(operations: ComputeOperation[], allocation: ComputeAllocation = server) {
+/** A server as it comes with the operation that sets it up. */
+function settingUp(
+  operation: ComputeOperation,
+  overrides: Partial<ComputeAllocation> = {},
+): ComputeAllocation {
+  const { id, kind, state, message, allowed_actions, blocked_reasons } = operation;
+  const can_retry = allowed_actions.includes('retry');
+  return {
+    ...server,
+    creation: { id, kind: kind as 'acquire', state, message, blocked_reasons, can_retry },
+    ...overrides,
+  };
+}
+
+/** The notice of a server, beside the operations that were read, which has its own by default. */
+function renderNotice(
+  operation: ComputeOperation,
+  overrides: Partial<ComputeAllocation> = {},
+  operations: ComputeOperation[] = [operation],
+) {
   const onOperation = vi.fn();
   const onShowOperation = vi.fn();
   const element = (shown: ComputeAllocation, current: ComputeOperation[]) => (
     <SetupNeedsAttention
       allocation={shown}
-      hosts={[]}
       operations={current}
       onOperation={onOperation}
       onShowOperation={onShowOperation}
     />
   );
-  const { rerender } = render(element(allocation, operations));
+  const { rerender, unmount } = render(element(settingUp(operation, overrides), operations));
   // ComputeResources renders the notice in one place for whichever server is open.
-  const openOther = () =>
-    rerender(
-      element({ ...server, id: 'other', name: 'other' }, [
-        setup({ id: 'setup-2', allocation_id: 'other' }),
-      ]),
-    );
-  return { onOperation, onShowOperation, openOther };
+  const openOther = () => {
+    const other = setup({ id: 'setup-2', allocation_id: 'other' });
+    rerender(element(settingUp(other, { id: 'other', name: 'other' }), [other]));
+  };
+  return { onOperation, onShowOperation, openOther, unmount };
 }
 
 const notice = () => screen.queryByRole('region', { name: 'Setup needs attention' });
@@ -88,7 +104,7 @@ describe('SetupNeedsAttention', () => {
   it('shows why setup stopped with the commands, and retries it from the Overview', async () => {
     const retried = setup({ state: 'pending', allowed_actions: [], blocked_reasons: [] });
     vi.mocked(api.actOnComputeOperation).mockResolvedValue({ operation: retried });
-    const { onOperation } = renderNotice([setup()]);
+    const { onOperation } = renderNotice(setup());
     expect(notice()).toHaveTextContent(dataPresent.message);
     // They stop Docker, so they act only where this server's storage is mounted.
     expect(notice()).toHaveTextContent(
@@ -117,11 +133,11 @@ describe('SetupNeedsAttention', () => {
   });
 
   it('fills in the storage path of this server for a folder that is not a mount', () => {
-    renderNotice([
+    renderNotice(
       setup({
         blocked_reasons: [{ code: 'data_mount_unavailable', message: 'Not a mount.' }],
       }),
-    ]);
+    );
     expect(notice()).toHaveTextContent(
       "echo '/home/agent/cloud-agent /home/agent/cloud-agent none bind 0 0' | sudo tee -a /etc/fstab",
     );
@@ -135,7 +151,7 @@ describe('SetupNeedsAttention', () => {
     ],
     ['the server, before it has a node', [], 'the server'],
   ])('names %s as the machine to run the commands on', (_, nodes, machine) => {
-    renderNotice([setup()], { ...server, nodes });
+    renderNotice(setup(), { nodes });
     expect(notice()).toHaveTextContent(
       `Run on ${machine}, as an account that can already use sudo. The commands stop Docker and containerd there:`,
     );
@@ -146,13 +162,13 @@ describe('SetupNeedsAttention', () => {
   });
 
   it('shows a placeholder for a server without a storage path of its own', () => {
-    renderNotice([setup()], { ...server, sandbox_storage_path: null });
+    renderNotice(setup(), { sandbox_storage_path: null });
     expect(notice()).toHaveTextContent('/var/lib/containerd <path>/docker <path>/containerd; do');
   });
 
   it('does not carry a retry still running for one server over to the next', () => {
     vi.mocked(api.actOnComputeOperation).mockReturnValue(new Promise<never>(() => {}));
-    const { openOther } = renderNotice([setup()]);
+    const { openOther } = renderNotice(setup());
     press(screen.getByRole('button', { name: 'Retry setup' }));
     expectWaiting(screen.getByRole('button', { name: 'Retrying setup…' }));
     openOther();
@@ -170,42 +186,44 @@ describe('SetupNeedsAttention', () => {
     ],
     ['a placeholder before the server has a node', [], '<user>'],
   ])('fills in %s for sudo', (_, nodes, user) => {
-    renderNotice(
-      [setup({ blocked_reasons: [{ code: 'privileged_deploy', message: 'No sudo.' }] })],
-      { ...server, nodes },
-    );
+    renderNotice(setup({ blocked_reasons: [{ code: 'privileged_deploy', message: 'No sudo.' }] }), {
+      nodes,
+    });
     expect(notice()).toHaveTextContent(`echo '${user} ALL=(ALL) NOPASSWD:ALL' > "$rule"`);
   });
 
-  it('says nothing once the newest setup has moved on', () => {
-    renderNotice([
-      setup({ id: 'old', created_at: '2026-12-09T01:00:00Z' }),
-      setup({
-        id: 'new',
-        state: 'succeeded',
-        allowed_actions: [],
-        blocked_reasons: [],
-        created_at: '2026-12-09T03:00:00Z',
-      }),
-    ]);
+  it('says nothing once a retry goes on, which the operations tell first', () => {
+    const goesOn = setup({ state: 'pending', allowed_actions: [], blocked_reasons: [] });
+    renderNotice(setup(), {}, [goesOn]);
     expect(notice()).not.toBeInTheDocument();
   });
 
-  it.each<[string, Partial<ComputeOperation>]>([
-    ['another server', { allocation_id: 'other' }],
-    ['a setup that cannot be retried', { allowed_actions: [] }],
-    ['a result that is still unknown', { state: 'unknown' }],
-    ['another kind of operation', { kind: 'upgrade' }],
+  it.each<[string, Partial<ComputeAllocation>]>([
+    ['a server that has been set up', { creation: null }],
+    ['one that still is', settingUp(setup({ state: 'running' }))],
   ])('says nothing for %s', (_, overrides) => {
-    renderNotice([setup(overrides)]);
+    renderNotice(setup(), overrides, []);
     expect(notice()).not.toBeInTheDocument();
+  });
+
+  it('says it all before the operations are read, and only links to its own after that', () => {
+    const { unmount } = renderNotice(setup(), {}, []);
+    const before = notice()!.textContent;
+    expect(before).toContain('Setup stopped. Fix the server, then retry the setup.');
+    expect(before).toContain(dataPresent.message);
+    expect(screen.getByRole('button', { name: 'Show the operation' })).toHaveClass('invisible');
+    unmount();
+    renderNotice(setup());
+    // The link had its place, so that nothing below the notice moves.
+    expect(notice()!.textContent).toBe(before);
+    expect(screen.getByRole('button', { name: 'Show the operation' })).not.toHaveClass('invisible');
   });
 
   it('keeps the notice and says why when the retry is refused, without carrying it over to the next server', async () => {
     vi.mocked(api.actOnComputeOperation).mockRejectedValue(
       new Error('All configured server setups are in use.'),
     );
-    const { onOperation, openOther } = renderNotice([setup()]);
+    const { onOperation, openOther } = renderNotice(setup());
     fireEvent.click(screen.getByRole('button', { name: 'Retry setup' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'All configured server setups are in use.',
@@ -216,55 +234,41 @@ describe('SetupNeedsAttention', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
-  const creation = { id: 'setup-0', kind: 'acquire', state: 'failed', can_retry: true } as const;
-  const REASON = 'The provider has no free machine of this kind';
+  const noServer: Partial<ComputeOperation> = { state: 'failed', blocked_reasons: [] };
 
-  it('tells of a setup that the list of operations has no more, and retries it', async () => {
-    const retried = setup({ id: 'setup-0', state: 'pending', allowed_actions: [] });
+  it('says why, and what can be done, where there is no server to fix', async () => {
+    const retried = setup({ state: 'pending', allowed_actions: [] });
     vi.mocked(api.actOnComputeOperation).mockResolvedValue({ operation: retried });
-    const { onOperation } = renderNotice([], {
-      ...server,
-      creation: { ...creation, message: REASON },
-    });
-    expect(notice()).toHaveTextContent(`${REASON}. Retry the setup, or remove the server.`);
-    expect(screen.queryByRole('button', { name: 'Show the operation' })).toBeNull();
+    const message = 'The provider has no free machine of this kind.';
+    const { onOperation } = renderNotice(setup({ ...noServer, message }), {}, []);
+    expect(notice()).toHaveTextContent('Setup stopped. Retry the setup, or remove the server.');
+    expect(notice()).toHaveTextContent(message);
     fireEvent.click(screen.getByRole('button', { name: 'Retry setup' }));
     await waitFor(() => expect(onOperation).toHaveBeenCalledWith(retried));
-    expect(api.actOnComputeOperation).toHaveBeenCalledWith('setup-0', 'retry');
+    expect(api.actOnComputeOperation).toHaveBeenCalledWith('setup-1', 'retry');
   });
 
-  it('says that a setup is unconfirmed, with nothing to retry, and how to see it', () => {
-    const { onShowOperation } = renderNotice([setup({ id: 'setup-0', state: 'unknown' })], {
-      ...server,
-      creation: { ...creation, state: 'unknown', can_retry: false, message: 'No answer came.' },
-    });
-    expect(notice()).toHaveTextContent('No answer came. Remove the server.');
-    expect(screen.queryByRole('button', { name: 'Retry setup' })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Show the operation' }));
-    expect(onShowOperation).toHaveBeenCalledWith('setup-0');
-  });
-
-  it('is quiet once a retry goes on, while the servers are still from before', () => {
-    renderNotice([setup({ id: 'setup-0', state: 'pending', allowed_actions: [] })], {
-      ...server,
-      creation: { ...creation, message: REASON },
-    });
-    expect(notice()).toBeNull();
-  });
-
-  it('opens the operation for its details', () => {
-    const { onShowOperation } = renderNotice([setup()]);
+  it('leads to the operation where a machine may be rented already', () => {
+    const { onShowOperation } = renderNotice(setup({ ...noServer, state: 'unknown' }));
+    expect(notice()).toHaveTextContent(
+      'Setup unconfirmed. A machine may exist at the provider: look at the operation before you remove the server.',
+    );
+    // It looks for that machine before it asks for another.
+    expect(screen.getByRole('button', { name: 'Retry setup' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Show the operation' }));
     expect(onShowOperation).toHaveBeenCalledWith('setup-1');
   });
 
-  it('shows the operation message when setup stopped without a reason of ours', () => {
-    renderNotice([
-      setup({ state: 'failed', blocked_reasons: [], message: 'Server setup failed.' }),
-    ]);
-    expect(notice()).toHaveTextContent('Server setup failed.');
-    // There may be no server to fix.
-    expect(notice()).toHaveTextContent('Retry the setup, or remove the server.');
+  it('offers no retry where the control plane refuses one', () => {
+    renderNotice(setup({ ...noServer, allowed_actions: [] }));
+    expect(notice()).toHaveTextContent('Setup stopped. Remove the server.');
+    expect(screen.queryByRole('button', { name: 'Retry setup' })).toBeNull();
+  });
+
+  it('opens the operation for its details', () => {
+    const { onShowOperation } = renderNotice(setup());
+    fireEvent.click(screen.getByRole('button', { name: 'Show the operation' }));
+    expect(onShowOperation).toHaveBeenCalledWith('setup-1');
   });
 });
 
