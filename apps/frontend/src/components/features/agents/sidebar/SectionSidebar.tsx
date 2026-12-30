@@ -130,7 +130,7 @@ export function SectionSidebar({
   navLang?: string;
   resizeLabel: string;
   current: string | null;
-  /** Kept over the list, under the way back. */
+  /** Kept over the list, under the way back. A low window has it beside that. */
   top?: ReactNode;
   /** A page kept under the list, which does not scroll with it. */
   foot?: ReactNode;
@@ -150,10 +150,12 @@ export function SectionSidebar({
       >
         <ActiveRowSlide on={current} list={sidebar} />
         <SidebarBrand action={headerAction} />
-        <div className={`px-2 pb-px ${headerAction ? '' : 'pt-2'}`}>
+        <div
+          className={`px-2 pb-px low:flex low:items-center low:gap-1 ${headerAction ? '' : 'pt-2'}`}
+        >
           <Link
             href={backHref}
-            className="ui-focus-ring flex min-h-9 items-center gap-2.5 rounded-md px-2 text-[13.5px] leading-5 text-secondary transition-colors hover:bg-surface-hover hover:text-foreground phone:text-[16px] [@media(pointer:coarse)]:min-h-11"
+            className="ui-focus-ring flex min-h-9 min-w-0 flex-1 items-center gap-2.5 rounded-md px-2 text-[13.5px] leading-5 text-secondary transition-colors hover:bg-surface-hover hover:text-foreground phone:text-[16px] [@media(pointer:coarse)]:min-h-11"
           >
             <BackIcon />
             <span className="truncate">{t('settings.backToChats')}</span>
