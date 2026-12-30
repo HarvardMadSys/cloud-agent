@@ -1,6 +1,7 @@
 // Which settings a search finds. It reads what is published about them and never a value.
 import type { SettingField } from '@/components/features/admin/values/types';
 import { idOf } from '@/components/features/admin/values/words';
+import { amountSizes } from '@/lib/amounts';
 
 import { hrefIn, type Catalogue, type Subject } from './catalogue';
 import { SEARCH_PLACES, WORDS_OF_TITLES, type SearchPlace } from './searchWords';
@@ -65,10 +66,38 @@ const wordsOfTitle = (title: string) => `${title} ${WORDS_OF_TITLES[title] ?? ''
 
 const namesOf = ({ label, former }: SettingField) => (former ? [label, former] : [label]);
 
+/** What people write for a unit, by a name that `amountSizes` has for it: a word, or `4GB`. */
+const UNITS = Object.entries({ GiB: '[KMGT]i?B', cores: 'cores?|v?CPUs?' }).map(
+  ([name, written]) => ({
+    name,
+    pattern: new RegExp(
+      `(?:^|[^\\p{L}\\p{N}_])(?:[\\d.,]+\\s*)?(?:${written})(?![\\p{L}\\p{N}_])`,
+      'iu',
+    ),
+  }),
+);
+
 function wordsOf(field: SettingField, around: string[] = []): string[] {
   const { key, description = '', searchWords = '', document } = field;
   const everywhere = document === 'servers' ? 'every server all servers' : '';
   return [key, description, searchWords, everywhere, ...around];
+}
+
+/**
+ * How well `query` finds `field`. One that names a unit, such as "4 GB memory", finds what has that
+ * unit or says it, whatever the value is. A unit inside a word is none: "MB" is not in "number".
+ */
+function rankOf(field: SettingField, words: string[], query: string): number | null {
+  const names = namesOf(field);
+  const unit = UNITS.find(({ pattern }) => pattern.test(query));
+  if (!unit) return rankIn(names, words, normal(query));
+  const named = rankIn(names, [], normal(query));
+  if (named !== null && named < RANK.inside) return named;
+  const said = [...names, ...words];
+  const has =
+    amountSizes(field.unit).some(({ name }) => name === unit.name) ||
+    unit.pattern.test(said.join(' '));
+  return has ? rankIn([], said, normal(query.replace(unit.pattern, ' '))) : null;
 }
 
 /** The former name of `field`, if the search names that and not the present one. */
@@ -96,7 +125,7 @@ export function findSettings(
   const rows = new Set(fields);
   for (const field of published) {
     const words = around.get(idOf(field)) ?? field.path.map(wordsOfTitle);
-    const rank = rankIn(namesOf(field), wordsOf(field, words), asked);
+    const rank = rankOf(field, wordsOf(field, words), query);
     const shown = rank === null ? null : insteadOf(field);
     if (rank === null || !shown) continue;
     const own = shown === field;
