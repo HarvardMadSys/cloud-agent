@@ -70,9 +70,12 @@ async def mint_repository_clone_tokens(
     if app_credentials is None:
         return {str(entry["repo"]): None for entry in entries}
     slots = asyncio.Semaphore(_MINT_CONCURRENCY)
+    failures: list[Exception] = []
 
     async def mint(repo: str) -> str | None:
         async with slots:
+            if failures:
+                return None
             try:
                 return await app_credentials.token_for(repo, permissions=_CLONE_SCOPE)
             except AppNotInstalled:
@@ -80,17 +83,17 @@ async def mint_repository_clone_tokens(
                     "agent_job_clone_token_unavailable",
                     extra={"event": "agent_job_clone_token_unavailable", "job_id": claim["id"]},
                 )
-                return None
+            except Exception as exc:
+                # Kept, not raised: Python 3.12's group loses the caller's deadline if that passes
+                # while the group cancels its other tasks for a failure.
+                failures.append(exc)
+            return None
 
-    failures: tuple[Exception, ...] = ()
-    try:
-        async with asyncio.TaskGroup() as group:
-            mints = {
-                repo: group.create_task(mint(repo))
-                for repo in (str(entry["repo"]) for entry in entries)
-            }
-    except ExceptionGroup as failed:
-        failures = failed.exceptions
+    async with asyncio.TaskGroup() as group:
+        mints = {
+            repo: group.create_task(mint(repo))
+            for repo in (str(entry["repo"]) for entry in entries)
+        }
     # Settled once, after every mint has ended. A refusal comes first: a retry would only
     # meet it again.
     for failure in failures:

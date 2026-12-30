@@ -198,3 +198,37 @@ async def test_many_passing_errors_hand_the_claim_back_once():
     assert isinstance(unavailable.value.__cause__, TimeoutError)
     assert github.failed > 1
     assert commands.released == [{"job_id": _JOB, "attempt_id": _ATTEMPT, "lease_generation": 1}]
+
+
+async def test_a_deadline_that_passes_after_a_failed_mint_is_kept():
+    """Python 3.12's task group forgets one while it cancels, and the hand-back had no limit."""
+    asked: list[str] = []
+    failed = asyncio.Event()
+
+    class GitHub:
+        async def token_for(self, repo: str, **_kwargs: Any) -> str:
+            asked.append(repo)
+            if repo == _REPOSITORIES[0]:
+                await asyncio.sleep(0)  # The others begin.
+                failed.set()
+                raise TimeoutError("api.github.com timed out")
+            try:
+                await asyncio.Event().wait()
+            finally:
+                # Its connection takes a moment to close.
+                await asyncio.sleep(0.01)
+            raise AssertionError("it never ends by itself")
+
+    commands = _HandBacks()
+    claim = asyncio.create_task(
+        mint_repository_clone_tokens(commands, _PROJECT_CLAIM, app_credentials=GitHub())
+    )
+    await failed.wait()
+    for _ in range(5):
+        await asyncio.sleep(0)
+    claim.cancel()
+
+    with pytest.raises(asyncio.CancelledError):
+        await claim
+    assert commands.released == [], "whoever set the deadline hands the claim back"
+    assert len(asked) == 5, "no mint starts after a failed one"
