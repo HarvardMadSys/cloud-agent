@@ -157,9 +157,18 @@ class Shell:
             time.sleep(0.01)
         return False
 
-    def is_frozen(self) -> bool:
-        """Whether its processes are stopped, and nothing is written."""
-        return process_state(self.pid) == "T" and not self.runs(within_s=0.3)
+    def is_frozen(self, *, within_s: float = 10.0) -> bool:
+        """Whether its processes are stopped, and nothing is written.
+
+        A signal is acted on when the process is next run, which a busy machine can put off, so the
+        stop is waited for. A shell that nothing has stopped does not come to it.
+        """
+        ends_at = time.monotonic() + within_s
+        while process_state(self.pid) != "T":
+            if time.monotonic() >= ends_at:
+                return False
+            time.sleep(0.01)
+        return not self.runs(within_s=0.3)
 
 
 class TerminalHost:
