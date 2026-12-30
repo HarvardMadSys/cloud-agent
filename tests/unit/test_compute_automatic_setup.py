@@ -16,6 +16,7 @@ import pytest
 from dotenv import dotenv_values
 from pydantic import ValidationError
 from tests.support.audit import BY_ADMIN
+from tests.support.storage import partial_storage
 
 from cloud_agent import settings
 from cloud_agent.application import compute_setup
@@ -220,7 +221,7 @@ class Harness:
 
     def restart(self) -> AutomaticComputeSetup:
         return AutomaticComputeSetup(
-            repository=self.repository,
+            store=partial_storage(compute_resources=self.repository),
             secrets=self.secrets,
             resolver=self.resolver,
             tunnels=self.tunnels,
@@ -230,7 +231,7 @@ class Harness:
 
     def commands(self) -> ComputeCommands:
         return ComputeCommands(
-            repository=self.repository,
+            store=partial_storage(compute_resources=self.repository),
             registry=ComputeProviderRegistry([]),
             secrets=self.secrets,
             automatic_setup=self.restart(),
