@@ -9,12 +9,12 @@ import { Tooltip } from '@/components/ui/Tooltip';
 import { useT } from '@/components/providers';
 import { Button } from '@/components/ui/Button';
 import { announce } from '@/lib/announce';
-import { SentText } from '../SentText';
 import type { AttachedFile } from '../types';
 import { RewindIcon } from '@/components/features/agents/messageIcons';
 import { ForkActionButton } from '../fork/ForkActionButton';
 import { ReplyActions } from './replyActions';
 import { SentAttachments } from './SentAttachments';
+import { SentText } from './SentText';
 import { useTextReveal } from './useTextReveal';
 import { IconButton } from '@/components/ui/IconButton';
 

@@ -45,7 +45,7 @@ import type { TrajectoryStep } from './trajectorySteps';
 import { stepLabel } from './trajectoryStepText';
 import type { StepFilter } from './trajectoryNavigation';
 import type { AgentJob } from '../types';
-import { SentText } from '../SentText';
+import { Markdown } from '@/components/ui/Markdown';
 import { Fact, Facts } from '@/components/ui/Facts';
 import { PaneHeader } from '@/components/ui/PaneHeader';
 import { Button } from '@/components/ui/Button';
@@ -133,7 +133,7 @@ function EventStepDetails({
         <p className="text-[12px] text-secondary">{t('stepDetails.initWithoutHarness')}</p>
       ) : null}
       {step.kind === 'user' ? (
-        <SentText text={step.inputText ?? ''} />
+        <Markdown text={step.inputText ?? ''} />
       ) : span ? (
         <EventContent span={span} />
       ) : null}
