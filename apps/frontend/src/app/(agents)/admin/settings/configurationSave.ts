@@ -157,7 +157,7 @@ const isLost = (cause: unknown) =>
 /** Whether no answer of the server came, but none, a part of one, or that of a proxy. */
 const isAnswerLost = (cause: unknown) => isUnanswered(cause) || !(cause instanceof APIError);
 
-/** What is known of the changes whose answer was lost. `now` is null where nothing could be read. */
+/** What is known of changes whose answer was lost. `now` is null where nothing could be read. */
 function lostInWords(changes: Change[], now: Configuration | null) {
   if (!now) {
     return 'The answer was lost, and the settings cannot be read. The changes may have been saved.';

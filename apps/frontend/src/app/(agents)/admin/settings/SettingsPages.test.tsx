@@ -17,6 +17,7 @@ import { runnerHost } from '@/test/runnerHost';
 import { runnerPool } from '@/test/runnerPool';
 import { SETTINGS_PAGES, settingsServer } from '@/test/settings';
 
+import { openAbout } from '../aboutTestFixtures';
 import { ConfigurationSetup } from './ConfigurationSetup';
 import { SettingsPages } from './SettingsPages';
 
@@ -130,6 +131,23 @@ describe('the settings pages', () => {
       const inRows = published.filter((id) => !/^(compute|autoscaling)\//.test(id));
       expect([...seen].sort()).toEqual(inRows.sort());
     });
+
+  it('says where a key is that the deployment mounts, and that it stays without the saved one', async () => {
+    const source = "Set by this deployment's key file. Change it there, or save another one here.";
+    const deployment = { value: 'From a file', source };
+    const key = 'application/github_app_private_key';
+    const server = settingsServer({ [key]: { configured: true, deployment } });
+    await open('/admin/settings/integrations', server);
+    expect(row(key)).toHaveTextContent(/SetReplace$/);
+    fireEvent.click(within(openAbout('Private key')).getByRole('button', { name: 'Remove' }));
+    const dialog = await openReview();
+    expect(dialog).toHaveTextContent(/Private keyFromSettoFrom a file/);
+    expect(dialog).not.toHaveTextContent('may stop working');
+    cleanup();
+    appQueryClient.clear();
+    await open('/admin/settings/integrations', settingsServer({ [key]: { deployment } }));
+    expect(row(key)).toHaveTextContent(`${source}From a fileReplace`);
+  });
 
   it('moves between subjects without losing a change or asking again', async () => {
     await open('/admin/settings/general');
