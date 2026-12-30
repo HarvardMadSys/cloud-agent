@@ -9,10 +9,9 @@ from __future__ import annotations
 import ast
 import inspect
 import re
-from collections.abc import Callable
 from datetime import timedelta
 from pathlib import Path
-from types import ModuleType
+from typing import TYPE_CHECKING
 
 import pytest
 
@@ -21,6 +20,10 @@ from cloud_agent.domain import slot_limit
 from cloud_agent.ports.errors import ConflictCode
 from cloud_agent.storage.repositories.compute import autoscaling
 from cloud_agent.storage.repositories.compute.autoscaling import AutoscalingMixin
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+    from types import ModuleType
 
 REPO = Path(__file__).resolve().parents[2]
 BACKEND = REPO / "apps/backend"
