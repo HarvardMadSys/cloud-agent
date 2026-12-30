@@ -18,7 +18,7 @@ from tests.unit.test_turn_wait import ITS_OWN, LATER_TURN
 
 from cloud_agent.api import queue_status
 from cloud_agent.api.deps import get_owner_directory, get_storage, verify_admin_access
-from cloud_agent.application import turn_wait
+from cloud_agent.application.turns import turn_wait
 from cloud_agent.deployment import operational_health as health
 from cloud_agent.domain.agent_access import AgentAccess
 from cloud_agent.domain.turn_endings import Tries, wait_before_retry

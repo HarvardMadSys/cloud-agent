@@ -46,13 +46,8 @@ function stallOf(status: OwnerQueueStatus): QueueStall | null {
   if (status.stalled) return status.stalled;
   if (status.waits_for_sandbox_storage) return 'storage_low';
   if (status.sandbox_restore_failed) return 'restore_failed';
-  return status.waits_for_disk_space ? 'disk_full' : null;
-}
-
-/** What the turn waits for when nothing is wrong: a turn to end, or its place in the queue. */
-function waitingText(status: OwnerQueueStatus) {
-  if (status.at_running_turn_cap) return 'jobPage.waitingForOwnTasks';
-  return status.waits_for_server_slot ? 'jobPage.waitingForServerSlot' : 'jobPage.waitingToStart';
+  if (status.waits_for_disk_space) return 'disk_full';
+  return status.waits_for_server_slot ? 'server_full' : null;
 }
 
 /**
@@ -67,5 +62,9 @@ export function QueueWaitNotice({ jobId, waiting }: { jobId: string; waiting: bo
   // A new task would wait too while nothing starts, and while the owner is at their own limit.
   const elsewhere = !status.stalled && !status.at_running_turn_cap;
   if (stall) return <DeferredQueueStallNotice stall={stall} elsewhere={elsewhere} />;
-  return <WaitingLine>{t(waitingText(status))}</WaitingLine>;
+  return (
+    <WaitingLine>
+      {t(status.at_running_turn_cap ? 'jobPage.waitingForOwnTasks' : 'jobPage.waitingToStart')}
+    </WaitingLine>
+  );
 }

@@ -64,7 +64,6 @@ export const composerZhCN: Record<keyof typeof composerEn, string> = {
   'jobPage.closeWorkspace': '关闭工作区',
   'jobPage.waitingToStart': '等待开始',
   'jobPage.waitingForOwnTasks': '正在等待你的某个其他任务结束',
-  'jobPage.waitingForServerSlot': '正在等待此任务所在的服务器空出位置',
   'jobPage.terminal': '终端',
   'jobPage.files': '文件',
   'jobPage.loading': '正在加载任务…',

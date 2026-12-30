@@ -25,7 +25,7 @@ from tests.support.sandbox_restores import (
     settled_stopped_group,
 )
 
-from cloud_agent.application.turn_wait import its_server_is_full
+from cloud_agent.application.turns.turn_wait import its_server_is_full
 from cloud_agent.domain.turn_wait import why_turn_waits
 from cloud_agent_shared.sandbox_restore import RESTORE_FAILED_RELEASE_REASON
 from cloud_agent_shared.shared_protocol import (

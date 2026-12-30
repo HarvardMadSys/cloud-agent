@@ -20,7 +20,7 @@ from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api._sensitive_routes import never_cached
 from cloud_agent.api.deps import get_storage, verify_admin_access
 from cloud_agent.application.running_turn_exceptions import running_turn_exceptions_may_exist
-from cloud_agent.application.turn_wait import its_server_is_full
+from cloud_agent.application.turns.turn_wait import its_server_is_full
 from cloud_agent.deployment.operational_health import (
     OWNER_VISIBLE_ALARMS,
     QueueStatusReader,

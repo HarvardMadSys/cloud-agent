@@ -67,7 +67,6 @@ export const composerEn = {
   'jobPage.closeWorkspace': 'Close workspace',
   'jobPage.waitingToStart': 'Waiting to start',
   'jobPage.waitingForOwnTasks': 'Waiting for one of your other tasks to finish',
-  'jobPage.waitingForServerSlot': 'Waiting for a free place on this task’s server',
   'jobPage.terminal': 'Terminal',
   'jobPage.files': 'Files',
   'jobPage.loading': 'Loading task…',
