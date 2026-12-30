@@ -189,7 +189,7 @@ function Harness({
   );
   if (!jobs) return dashboard;
   return (
-    <ConversationMetricsProvider jobs={jobs} trajectory={NO_TRAJECTORY} getSteps={() => []}>
+    <ConversationMetricsProvider jobs={jobs} trajectory={NO_TRAJECTORY}>
       {dashboard}
     </ConversationMetricsProvider>
   );
