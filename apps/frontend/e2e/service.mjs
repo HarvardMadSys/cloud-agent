@@ -400,6 +400,19 @@ export function createFixture() {
       });
     else if (api === '/v1/auth/account/locale' && req.method === 'PUT')
       json(res, { locale: null, chosen_at: null });
+    // Read again after a save of its names and links: they are as the server was started with.
+    else if (api === '/v1/agent/site-config')
+      json(res, {
+        branding: {
+          appName: 'Browser Regression Fixture',
+          orgName: '',
+          orgUrl: '',
+          statusUrl: '',
+          docsUrl: '',
+          contactUrl: '',
+        },
+        content: { sourceUrl: '', team: [] },
+      });
     else if (api === '/v1/agent/branches')
       json(res, { branches: ['main'], default_branch: 'main' });
     else if (api === '/v1/agent/profile')
