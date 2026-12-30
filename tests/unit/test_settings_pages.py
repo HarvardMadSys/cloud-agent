@@ -77,9 +77,10 @@ FREE_TEXTS = {
 
 #: Web modules that name a setting by its key, other than for a link to it (``settingHref('key')``).
 #: What a page shows of a setting is declared with it, so this list only shrinks, but for the line
-#: that All settings says of each page.
+#: that All settings says of each page and a form that saves one setting by itself.
 WEB_MODULES_NAMING_SETTINGS = {
     "app/(agents)/admin/overview/security.ts",
+    "app/(agents)/admin/servers/add/createEncryptionKey.ts",
     "app/(agents)/admin/settings/GitHubAppRow.tsx",
     "app/(agents)/admin/settings/github-app/page.tsx",
     "app/(agents)/admin/settings/settingsInForms.ts",

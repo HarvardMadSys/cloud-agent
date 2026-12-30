@@ -54,6 +54,26 @@ describe('Find a setting', () => {
     expect(keys('agent versions')).toEqual(expect.arrayContaining(['Claude Code', 'Antigravity']));
   });
 
+  it('finds the settings of an amount by its unit, with a number or without', () => {
+    const having = (units: RegExp) =>
+      catalogue.fields.filter(({ unit }) => units.test(unit ?? '')).map(({ key }) => key);
+    const sizes = having(/^([KM]iB|bytes)$/);
+    expect(sizes).not.toHaveLength(0);
+    for (const asked of ['GB', 'gib', 'MB', '4 GB', '4GiB', '0.5 tb', '1,024 KiB'])
+      expect(keys(asked).toSorted(), asked).toEqual(sizes.toSorted());
+    for (const asked of ['cores', 'core', 'vCPU', 'CPU', '2 cores', '0.5 core', '2vcpus', '2 CPUs'])
+      expect(keys(asked), asked).toEqual(expect.arrayContaining(having(/^millicores$/)));
+    expect(keys('CPU')[0]).toBe('sandbox_cpu_millicores');
+    expect(keys('memory 4 GB')).toEqual(['sandbox_memory_mib']);
+  });
+
+  it('takes a unit for one only as a whole word', () => {
+    expect(keys('gi')).not.toContain('sandbox_memory_mib');
+    expect(keys('4 gi')).toEqual([]);
+    expect(keys('4 gibbons')).toEqual([]);
+    expect(keys('2 corets')).toEqual([]);
+  });
+
   it('answers with what has to be changed first for a setting that does not apply', () => {
     const provider = catalogue.fields.find(({ key }) => key === 'accounts.email_provider')!;
     const hits = findSettings(catalogue, 'smtp host', (field) =>
