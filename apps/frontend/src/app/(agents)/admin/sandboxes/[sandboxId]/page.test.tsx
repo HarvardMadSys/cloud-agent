@@ -29,6 +29,7 @@ import { inTimeZone } from '@/test/timeZone';
 
 import { ADMIN_UNANSWERED_CHANGE_MS } from '../../adminKept';
 import { changeUnderWay } from '../../changeUnderWay';
+import { sandboxInventory } from '../../reads/sandboxes';
 import AdminSandboxPage from './page';
 
 vi.mock('@/lib/api/adminConfiguration', () => ({
@@ -250,6 +251,44 @@ describe('the page of a sandbox', () => {
     await open();
     await waitFor(() => expect(fact('Checkpoint')).toHaveTextContent('None'));
     expect(fact('Stops when idle')).toHaveTextContent('No time set');
+  });
+
+  it('has the place of its state and its menu until it is read, and none once it cannot be', async () => {
+    const readings = deferred<AdminSandboxDetail>();
+    const past = deferred<AdminSandboxHistory>();
+    vi.mocked(getAdminSandbox).mockReturnValue(readings.promise);
+    vi.mocked(getAdminSandboxHistory).mockReturnValue(past.promise);
+    render(<AdminSandboxPage />);
+    const head = screen.getByRole('heading', { level: 1 }).closest('header')!;
+    expect(screen.getByRole('button', { name: 'More actions' })).toBeDisabled();
+    expect(head.querySelectorAll('[aria-hidden] > .bg-surface-hover')).toHaveLength(1);
+    await act(async () => {
+      readings.reject(new Error('No readings'));
+      past.reject(new Error('No history'));
+    });
+    expect(screen.queryByRole('button', { name: 'More actions' })).not.toBeInTheDocument();
+    expect(head.querySelectorAll('[aria-hidden] > .bg-surface-hover')).toHaveLength(0);
+  });
+
+  it('has its whole head at once where a list has just shown it', async () => {
+    sandboxInventory.keep(
+      'admin-1',
+      {
+        sandboxes: [{ sandbox: sandbox({ state: 'running' }), observedAtMs: performance.now() }],
+        observedAt,
+        appliedAtMs: performance.now(),
+      },
+      'running',
+      false,
+    );
+    vi.mocked(getAdminSandbox).mockReturnValue(deferred<AdminSandboxDetail>().promise);
+    vi.mocked(getAdminSandboxHistory).mockReturnValue(deferred<AdminSandboxHistory>().promise);
+    render(<AdminSandboxPage />);
+    expect(screen.getByRole('heading', { name: 'Fix login', level: 1 })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Stop' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'More actions' })).toBeEnabled();
+    expect(screen.getByText('Loading the sandbox…')).toBeInTheDocument();
+    sandboxInventory.empty();
   });
 
   it('says its ID once where its first task has no title', async () => {

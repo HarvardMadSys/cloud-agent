@@ -34,6 +34,7 @@
       "files": [
         "scripts/check-runtime-site-config.mjs",
         "src/app/(agents)/admin/measurements/present.ts",
+        "src/app/(agents)/admin/sandboxes/\\[sandboxId\\]/page.tsx",
         "src/components/features/agents/environment/EnvironmentDialog.tsx",
         "src/components/features/agents/environment/EnvironmentPicker.tsx",
         "src/lib/api/client.ts",
@@ -54,7 +55,6 @@
     {
       "files": [
         "src/app/(agents)/admin/hosts/CapacityPanel.tsx",
-        "src/app/(agents)/admin/sandboxes/\\[sandboxId\\]/page.tsx",
         "src/components/features/agents/AgentNotifications.tsx",
         "src/components/features/agents/sidebar/AccountMenu.tsx"
       ],

@@ -1,4 +1,4 @@
-import { type Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { answerTo } from './adminPages';
 import { routeAdmin } from './adminTabFixtures';
 import { settled } from './motion';
@@ -91,6 +91,64 @@ async function serve(page: Page, fleet: { rows: Row[] }) {
 const three = () => ({ rows: ['a', 'b', 'c'].map((id) => row(id)) });
 const refresh = (page: Page) =>
   page.getByRole('button', { name: 'Refresh', exact: true }).dispatchEvent('click');
+
+test.describe('the head of a sandbox', () => {
+  // As long as a real one, so that it is on two lines of a phone where Copy stands beside it.
+  const ID = `asbx_${'0123456789abcdef'.repeat(2)}`;
+  const LONG = 'Find out why the nightly export of the results leaves out the last day';
+  const place = async (page: Page) => {
+    const box = async (part: Locator) => (await part.boundingBox())!.y;
+    return {
+      id: await box(page.getByText(ID, { exact: true })),
+      refresh: await box(page.getByRole('button', { name: 'Refresh', exact: true })),
+    };
+  };
+  /** The reads of the sandbox's own page wait until this is called. */
+  async function hold(page: Page) {
+    let answer = () => {};
+    const open = new Promise<void>((resolve) => (answer = resolve));
+    await page.route(
+      new RegExp(`/api/admin/agent/sandboxes/${ID}(/history.*)?$`),
+      async (route) => {
+        await open;
+        return route.fallback();
+      },
+    );
+    return answer;
+  }
+
+  for (const [where, options] of [
+    ['on a wide screen', { viewport: { width: 1440, height: 900 } }],
+    ['on a phone', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }],
+  ] as const) {
+    test.describe(where, () => {
+      test.use(options);
+
+      test('stays where it is as the sandbox is read', async ({ page }) => {
+        await serve(page, { rows: [row(ID, { title: 'Port the notebook' })] });
+        const answer = await hold(page);
+        await page.goto(`/admin/sandboxes/${ID}`);
+        await expect(page.getByRole('heading', { name: 'Sandbox', level: 1 })).toBeVisible();
+        const before = await place(page);
+        answer();
+        await expect(page.getByRole('region', { name: 'History' })).toBeVisible();
+        expect(await place(page)).toEqual(before);
+      });
+
+      test('is whole at once for one opened from the list', async ({ page }) => {
+        await serve(page, { rows: [row(ID, { title: LONG })] });
+        const answer = await hold(page);
+        await page.goto('/admin/sandboxes');
+        await page.getByRole('link', { name: LONG }).click();
+        await expect(page.getByRole('heading', { name: LONG, level: 1 })).toBeVisible();
+        const before = await place(page);
+        answer();
+        await expect(page.getByRole('region', { name: 'History' })).toBeVisible();
+        expect(await place(page)).toEqual(before);
+      });
+    });
+  }
+});
 
 test.describe('at the width an administrator reads it', () => {
   test.use({ viewport: { width: 1280, height: 800 } });

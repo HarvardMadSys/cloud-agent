@@ -1,13 +1,17 @@
 'use client';
 
 import { useParams } from 'next/navigation';
-import { Suspense, useCallback, useMemo, useState } from 'react';
+import { Suspense, useCallback, useMemo, useState, type ReactNode } from 'react';
 
 import { clockTime } from '@/components/features/admin/list/listTime';
 import { useAuth } from '@/components/providers';
+import { useSignedInAccount } from '@/components/providers/AuthProvider';
 import { BackLink } from '@/components/ui/BackLink';
+import { Bone } from '@/components/ui/Bone';
 import { Button } from '@/components/ui/Button';
 import { EmptyState } from '@/components/ui/EmptyState';
+import { IconButton } from '@/components/ui/IconButton';
+import { MoreIcon } from '@/components/ui/icons';
 import { LoadingLine } from '@/components/ui/LoadingLine';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { RefreshButton } from '@/components/ui/RefreshButton';
@@ -20,7 +24,7 @@ import { useAdminView } from '../../adminKept';
 import { AdminPage } from '../../AdminPage';
 import { DETAIL_COLUMN, DetailLines } from '../../console';
 import { ReadNotice } from '../../ReadNotice';
-import { sandboxDetail } from '../../reads/sandboxes';
+import { listedSandbox, sandboxDetail } from '../../reads/sandboxes';
 import { useServerNames } from '../../serverNames';
 import { AdminRequired, Time } from '../../shared';
 import { UNTITLED } from '../../taskTitle';
@@ -115,11 +119,14 @@ function HeadState({ observation }: { observation: SandboxObservation }) {
 
 function HeadActions({
   sandbox,
+  failed,
   busy,
   onAsk,
   onRefresh,
 }: {
+  /** Not there until it is read, nor where that `failed`. */
   sandbox: AdminSandbox | undefined;
+  failed: boolean;
   busy: boolean;
   onAsk: (ask: SandboxAsk) => void;
   onRefresh: () => void;
@@ -142,8 +149,43 @@ function HeadActions({
           items={sandboxMenu(sandbox, onAsk, { withStop: false })}
           width={208}
         />
-      ) : null}
+      ) : failed ? null : (
+        // There from the start: on a phone it brings the actions under the title.
+        <IconButton label="More actions" disabled className="ui-ghost-end">
+          <MoreIcon />
+        </IconButton>
+      )}
     </>
+  );
+}
+
+/** The sandbox's name, state and ID. Until it is read each has the place that it will have. */
+function SandboxHead({
+  sandboxId,
+  observation,
+  failed,
+  ...actions
+}: {
+  sandboxId: string;
+  observation: SandboxObservation | null;
+} & Omit<Parameters<typeof HeadActions>[0], 'sandbox'>) {
+  const sandbox = observation?.sandbox;
+  let states: ReactNode = null;
+  if (observation) states = <HeadState observation={observation} />;
+  else if (!failed)
+    states = (
+      <span aria-hidden="true" className="flex h-5 items-center">
+        <Bone className="h-2.5 w-20" />
+      </span>
+    );
+  return (
+    <PageHeader
+      back={<BackLink href="/admin/sandboxes">Sandboxes</BackLink>}
+      title={sandbox ? (sandbox.title ?? UNTITLED) : 'Sandbox'}
+      actions={<HeadActions {...{ sandbox, failed }} {...actions} />}
+    >
+      <DetailLines states={states} id={sandbox?.id ?? sandboxId} idName="sandbox ID" />
+    </PageHeader>
   );
 }
 
@@ -242,9 +284,12 @@ function SandboxView({ sandboxId }: { sandboxId: string }) {
   const now = useSandboxNow(sandboxId, onDenied);
   const servers = useServerNames();
   const [ask, setAsk] = useState<SandboxAsk | null>(null);
-  const observation = useMemo(() => newest(history, now.data), [history, now.data]);
-  const sandbox = observation?.sandbox;
-  const deletionPending = isDeletionPending(sandbox);
+  const account = useSignedInAccount();
+  // The head is whole from the start for a sandbox that a list has just shown.
+  const [listed] = useState(() => listedSandbox(account, sandboxId));
+  const read = useMemo(() => newest(history, now.data), [history, now.data]);
+  const observation = read ?? listed;
+  const deletionPending = isDeletionPending(read?.sandbox);
   useDeletionPoll(sandboxId, deletionPending, page);
 
   if (denied) return <AdminRequired />;
@@ -253,27 +298,17 @@ function SandboxView({ sandboxId }: { sandboxId: string }) {
   const checkpoint = history?.latest_checkpoint ?? null;
   return (
     <AdminPage section="sandboxes">
-      <PageHeader
-        back={<BackLink href="/admin/sandboxes">Sandboxes</BackLink>}
-        title={sandbox ? (sandbox.title ?? UNTITLED) : 'Sandbox'}
-        actions={
-          <HeadActions
-            sandbox={sandbox}
-            busy={loading || now.loading}
-            onAsk={setAsk}
-            onRefresh={() => {
-              setRevision((value) => value + 1);
-              now.retry();
-            }}
-          />
-        }
-      >
-        <DetailLines
-          states={observation && <HeadState observation={observation} />}
-          id={sandbox?.id ?? sandboxId}
-          idName="sandbox ID"
-        />
-      </PageHeader>
+      <SandboxHead
+        sandboxId={sandboxId}
+        observation={observation}
+        failed={loadError !== null || now.error !== null}
+        busy={loading || now.loading}
+        onAsk={setAsk}
+        onRefresh={() => {
+          setRevision((value) => value + 1);
+          now.retry();
+        }}
+      />
 
       <div className="flex flex-col gap-3 empty:hidden">
         <ReadNotice
