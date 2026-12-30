@@ -2,7 +2,7 @@
 
 import type { Translator } from '@/lib/i18n/translate';
 import { asRecord } from '@/lib/record';
-import { parseJsonText } from '../../trajectory/payload';
+import { parseJsonText } from '@/lib/payload';
 import { withoutErrorTag } from '../../trajectory/taskStepText';
 import type { ToolUseEvent } from '../../types';
 import { latestOutputLines } from '../latestOutputLines';
