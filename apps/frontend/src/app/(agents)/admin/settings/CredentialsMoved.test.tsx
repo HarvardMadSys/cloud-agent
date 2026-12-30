@@ -4,7 +4,7 @@ import '@testing-library/jest-dom/vitest';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { getGitHubTokenUsers } from '@/lib/api/accountAdmin';
+import { getGitHubTokens } from '@/lib/api/accountAdmin';
 import { getComputeConnections } from '@/lib/api/compute';
 import { deferred } from '@/test/deferred';
 
@@ -12,7 +12,7 @@ import { emptyAdminAnswers } from '../adminKept';
 import { connections } from '../hosts/computeTestFixtures';
 import { CloudLabAccountsMoved, GitHubTokensMoved } from './CredentialsMoved';
 
-vi.mock('@/lib/api/accountAdmin', () => ({ getGitHubTokenUsers: vi.fn() }));
+vi.mock('@/lib/api/accountAdmin', () => ({ getGitHubTokens: vi.fn() }));
 vi.mock('@/lib/api/compute', async (original) => ({
   ...(await original<typeof import('@/lib/api/compute')>()),
   getComputeConnections: vi.fn(),
@@ -76,12 +76,12 @@ describe('CredentialsMoved', () => {
 
   it('holds Save until the users with a GitHub token are counted', async () => {
     const onCounted = vi.fn();
-    const answer = deferred<number>();
-    vi.mocked(getGitHubTokenUsers).mockReturnValue(answer.promise);
+    const answer = deferred<{ users: number }>();
+    vi.mocked(getGitHubTokens).mockReturnValue(answer.promise);
     render(<GitHubTokensMoved {...props} onCounted={onCounted} />);
-    expect(said()).toHaveTextContent('Counting the users who have to connect GitHub again');
+    expect(said()).toHaveTextContent('Counting users');
     expect(onCounted).not.toHaveBeenCalled();
-    answer.resolve(12);
+    answer.resolve({ users: 12 });
     await waitFor(() =>
       expect(said()).toHaveTextContent(
         '12 users have to connect GitHub again, unless they connected at this address before.',
@@ -92,13 +92,42 @@ describe('CredentialsMoved', () => {
 
   it('says that it could not count, and lets the change be saved', async () => {
     const onCounted = vi.fn();
-    vi.mocked(getGitHubTokenUsers).mockRejectedValue(new Error('no answer'));
+    vi.mocked(getGitHubTokens).mockRejectedValue(new Error('no answer'));
     render(<GitHubTokensMoved {...props} onCounted={onCounted} />);
     await waitFor(() =>
-      expect(said()).toHaveTextContent(
-        'Could not count the users who have to connect GitHub again: no answer',
-      ),
+      expect(said()).toHaveTextContent('Could not count the users who connected GitHub: no answer'),
     );
     expect(onCounted).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    [1, '1 user has to connect GitHub again, unless they connected at this address before.'],
+    [0, 'No user has connected GitHub, so nobody has to connect again.'],
+  ])('says of %s users with a token what a new address asks of them', async (users, sentence) => {
+    vi.mocked(getGitHubTokens).mockResolvedValue({ users });
+    render(<GitHubTokensMoved {...props} onCounted={vi.fn()} />);
+    expect(await screen.findByText(sentence)).toBeInTheDocument();
+  });
+
+  it('counts nobody where the same address is written another way', async () => {
+    const onCounted = vi.fn();
+    const same = { ...change, from: 'https://api.github.com' };
+    const after = 'https://API.github.com:443/';
+    render(<GitHubTokensMoved change={same} after={after} onCounted={onCounted} />);
+    expect(said()).toHaveTextContent('The address stays the same');
+    expect(onCounted).toHaveBeenCalledOnce();
+    expect(getGitHubTokens).not.toHaveBeenCalled();
+  });
+
+  it('counts again once the address was changed by somebody else during the review', async () => {
+    const onCounted = vi.fn();
+    vi.mocked(getGitHubTokens).mockResolvedValue({ users: 12 });
+    const { rerender } = render(<GitHubTokensMoved {...props} onCounted={onCounted} />);
+    await waitFor(() => expect(onCounted).toHaveBeenCalledOnce());
+    const later = { ...change, from: 'https://proxy.example.edu' };
+    rerender(<GitHubTokensMoved change={later} after={change.to} onCounted={onCounted} />);
+    expect(said()).toHaveTextContent('Counting users');
+    await waitFor(() => expect(onCounted).toHaveBeenCalledTimes(2));
+    expect(said()).toHaveTextContent('12 users have to connect GitHub again');
   });
 });

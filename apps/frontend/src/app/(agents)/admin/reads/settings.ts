@@ -1,4 +1,4 @@
-import { getGitHubTokenUsers } from '@/lib/api/accountAdmin';
+import { getGitHubTokens } from '@/lib/api/accountAdmin';
 import type { SettingPlace } from '@/lib/api/admin';
 import {
   getConfiguration,
@@ -24,10 +24,6 @@ export const recentSaves = adminKept(
   (signal, limit: number, document: string | null) =>
     getRecentSaves(limit, document ?? undefined, signal),
 );
-/** How many users have a GitHub token saved. */
-export const gitHubTokenUsers = adminKept('github-token-users', (signal) =>
-  getGitHubTokenUsers(signal),
-);
 /** A page of the values that one setting has had, newest first. */
 export const settingHistory = adminKept(
   'setting-history',
@@ -37,3 +33,6 @@ export const settingHistory = adminKept(
     return { changes, next_cursor: next_before };
   },
 );
+
+/** How many users have a GitHub token saved. */
+export const gitHubTokens = adminKept('github-tokens', (signal) => getGitHubTokens(signal));

@@ -77,7 +77,9 @@ from cloud_agent.source_control.github_relay_policy import (
     links_by_name,
 )
 from cloud_agent.source_control.github_user_token import (
+    ADDRESS_CHANGED,
     UserTokenUnavailable,
+    address_changed,
     forget_revoked_token,
     user_access_token,
 )
@@ -497,6 +499,10 @@ async def _owner_token(
             "does not help, an administrator must check the deployment's encryption key.",
         )
     if token is None:
+        if await address_changed(
+            str(caller["user_id"]), store=store.source_control, app_credentials=app_credentials
+        ):
+            return refusal(host, 403, ADDRESS_CHANGED)
         return refusal(
             host,
             403,

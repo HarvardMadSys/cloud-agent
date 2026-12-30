@@ -58,9 +58,9 @@ export type ProviderLinks = ApiSchemas['ProviderLinksResponse'];
 export const getProviderLinks = (issuer: string, signal?: AbortSignal) =>
   getJson<ProviderLinks>(withQuery(`${ACCOUNTS}/provider-links`, { issuer }), signal);
 
-/** How many users have a GitHub token saved, which goes to the GitHub API address. */
-export const getGitHubTokenUsers = async (signal?: AbortSignal) =>
-  (await getJson<ApiSchemas['GitHubTokensResponse']>(`${ACCOUNTS}/github-tokens`, signal)).users;
+/** How many users have a GitHub token saved, which a new address of GitHub's API leaves unused. */
+export const getGitHubTokens = (signal?: AbortSignal) =>
+  getJson<ApiSchemas['GitHubTokensResponse']>(`${ACCOUNTS}/github-tokens`, signal);
 
 export type ErasureResult = ApiSchemas['EraseAccountResponse'];
 
