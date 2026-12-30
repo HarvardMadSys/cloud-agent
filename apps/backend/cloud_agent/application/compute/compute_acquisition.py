@@ -258,7 +258,7 @@ class ComputeAcquisition:
             operation,
             "succeeded",
             "ready",
-            "Server is ready. It can now be selected as the global sandbox location.",
+            "Server is ready. New sandboxes can start on it.",
             result={"nodes_ready": 1, "external_pending": False, "blocked_reasons": []},
         )
 

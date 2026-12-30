@@ -77,6 +77,11 @@ const turns = {
   })),
 };
 
+const oldTurns = {
+  ...turns,
+  runs: turns.runs.map((run) => ({ ...run, created_at: run.created_at.replace('2026', '2020') })),
+};
+
 const OPERATIONS = ['attempt.startup', 'terminal.open', 'files.list', 'files.open'];
 const summary = {
   groups: OPERATIONS.map((operation) => ({
@@ -234,6 +239,8 @@ for (const { level, path, width } of [
   { level: 'Tasks', path: '/admin/activity', width: 1440 },
   { level: 'Tasks', path: '/admin/activity', width: 1084 },
   { level: 'Turns', path: '/admin/activity?level=turns', width: 1084 },
+  // Each with a day that takes two lines.
+  { level: 'Old turns', path: '/admin/activity?level=turns', width: 1084 },
 ]) {
   test(`${level} at ${width}px draws a screenful first, in a table of its final height`, async ({
     page,
@@ -242,7 +249,7 @@ for (const { level, path, width } of [
     await watch(page, row);
     await asAdministrator(page, {
       '**/api/admin/agent/conversations?*': sessions,
-      '**/api/admin/agent/runs?*': turns,
+      '**/api/admin/agent/runs?*': level === 'Old turns' ? oldTurns : turns,
     });
     await page.goto(path);
     await expect(page.locator(row)).toHaveCount(ROWS);

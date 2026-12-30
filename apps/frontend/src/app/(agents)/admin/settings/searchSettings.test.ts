@@ -4,7 +4,7 @@ import { idOf } from '@/components/features/admin/values/words';
 import { configurationOf } from '@/test/settings';
 
 import { catalogueOf } from './catalogue';
-import { findSettings, type Found } from './searchSettings';
+import { findSettings, rankIn, type Found } from './searchSettings';
 import { SEARCH_PLACES, WORDS_OF_TITLES } from './searchWords';
 
 const catalogue = catalogueOf(configurationOf(), { names: new Map(), available: null });
@@ -78,6 +78,18 @@ describe('Find a setting', () => {
     expect(keys('自动扩缩容')).toContain('enabled');
     expect(keys('Codex')).toContain('Codex');
     expect(keys('agent versions')).toEqual(expect.arrayContaining(['Claude Code', 'Antigravity']));
+  });
+
+  it('puts words that stand together before the same words apart', () => {
+    // The id of the first has them. They are apart in the former name and description of the other.
+    expect(keys('renew before').slice(0, 2)).toEqual([
+      'renewal_policy.renew_before_seconds',
+      'lease_ttl_s',
+    ]);
+    // A name with every word comes before all that only say them.
+    expect(rankIn(['Refuse turns before the end'], [], 'turns end')).toBeLessThan(
+      rankIn(['Silence'], ['before the turns end'], 'turns end')!,
+    );
   });
 
   it('finds the settings of an amount by its unit, with a number or without', () => {

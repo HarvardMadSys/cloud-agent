@@ -51,7 +51,8 @@ export function Drawer({
         </div>
         <DialogCloseButton label="Close" data-close="" onClick={modal.onClose} />
       </div>
-      <div className={`min-h-0 flex-auto px-6 pb-6 ${SCROLL_AREA}`}>{children}</div>
+      {/* From a little higher, so that it does not cut the focus ring of what is first in it. */}
+      <div className={`-mt-1 min-h-0 flex-auto px-6 pb-6 pt-1 ${SCROLL_AREA}`}>{children}</div>
       {footer ? (
         <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-border px-6 py-4">
           {footer}

@@ -353,7 +353,8 @@ function ReviewedChange({
           onClick={() => {
             if (!editor.saving) onLeaveOut();
           }}
-          className="-mr-1.5 self-center"
+          // In the middle of the dialog's own close button, which is larger.
+          className="mr-0.5 self-center [@media(pointer:coarse)]:mr-0"
         >
           <CloseIcon size={12} />
         </IconButton>

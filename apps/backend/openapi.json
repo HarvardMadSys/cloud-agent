@@ -32940,6 +32940,18 @@
             "title": "Multiline",
             "type": "boolean"
           },
+          "not_above": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Of an amount, the setting of the same page that it may not exceed.",
+            "title": "Not Above"
+          },
           "ordered": {
             "default": false,
             "description": "Of such a text: the first entry is tried first.",

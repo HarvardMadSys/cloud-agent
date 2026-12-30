@@ -120,7 +120,9 @@ function ServerRow({ server, menuOf }: { server: ServerEntry; menuOf?: MenuOf })
             {name}
           </Link>
           <span className="text-xs text-secondary">{source}</span>
-          {selected && <span className="text-xs font-medium text-accent">Current target</span>}
+          {selected && (
+            <span className="text-xs font-medium text-accent">New sandboxes start here</span>
+          )}
         </div>
         {warning && (
           <p className="mt-1 text-xs text-status-warning">

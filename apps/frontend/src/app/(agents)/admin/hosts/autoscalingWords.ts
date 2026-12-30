@@ -90,7 +90,7 @@ export const REFUSED: Record<string, [string, string]> = {
   ],
   autoscaling_placement_pinned: [
     'One server is chosen',
-    'It cannot add or remove a server while new sandboxes go to one chosen server. Set New sandbox location to Any server.',
+    'It cannot add or remove a server while new sandboxes start on one chosen server. Let them start on any server.',
   ],
   autoscaling_profile_unavailable: [
     'No free server setup',
@@ -199,6 +199,13 @@ export function poolReasons(pool: CloudLabAutoscalingSnapshot): string[] {
     ? 'The controller should look at the servers at least every 5 minutes. It has stopped, or fails each time. The rest here is from its last look.'
     : 'The controller should look at the servers at least every 5 minutes, and has not done so yet.';
   return [looks(pool) ? '' : away, controllerReason(pool)].filter(Boolean);
+}
+
+/** What there is to say beside its state. */
+export function poolSays(pool: CloudLabAutoscalingSnapshot): string[] {
+  const reasons = poolReasons(pool);
+  const { why } = poolState(pool);
+  return reasons.length || !why ? reasons : [why];
 }
 
 const DECIDED: Record<string, string> = {

@@ -24,7 +24,7 @@ export default function InventoryUnread({
           .
         </>
       }
-      label="Refresh resource state"
+      label="Try again"
       onRetry={() => void refresh()}
     />
   );

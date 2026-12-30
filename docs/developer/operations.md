@@ -4323,7 +4323,7 @@ and says how long it has been silent. One that is up and refuses new sandboxes, 
 short of storage or memory, is **Not accepting new sandboxes**, and its own page says why. The menu of a server
 pauses it or puts it back to work, sends new sandboxes to it, releases it or removes it, as
 its own page does. The
-**New sandbox location** selector over the list, which is **Start on** in **Admin →
+**New sandboxes start on** selector over the list, which is **Start on** in **Admin →
 Settings → Sandboxes**, picks where a chat with no sandbox is
 created; the default, **Any server**, offers it first to the waiting server with
 the most CPUs for each turn it would run, and then to the others

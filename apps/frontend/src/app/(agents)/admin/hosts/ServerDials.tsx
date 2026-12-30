@@ -302,7 +302,9 @@ function ServerCard({ server, menuOf }: { server: ServerEntry; menuOf?: MenuOf }
       </div>
       <div className="mt-1 flex flex-wrap items-baseline justify-between gap-x-3 text-[13px] leading-5">
         <LiveState read={server.status} />
-        {server.selected && <span className="text-xs font-medium text-accent">Current target</span>}
+        {server.selected && (
+          <span className="text-xs font-medium text-accent">New sandboxes start here</span>
+        )}
       </div>
       <div className={`mt-4 ${nodes ? styles.parts : ''}`}>
         <Reading server={server} node={node} part={part} />

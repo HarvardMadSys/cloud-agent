@@ -174,6 +174,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => toast.remove());
   cleanup();
+  vi.useRealTimers();
 });
 
 describe('Settings, Servers', () => {
@@ -756,8 +757,39 @@ describe('Settings, Auto-scaling', () => {
     expect(await within(group('Pool')).findByText(/3 servers failed in a row/)).toBeVisible();
     vi.mocked(compute.getCloudLabAutoscaling).mockResolvedValue(autoscalingPool());
     vi.mocked(compute.retryAutoscaling).mockResolvedValue(autoscalingPool());
-    fireEvent.click(within(group('Pool')).getByRole('button', { name: 'Try again' }));
+    const button = within(group('Pool')).getByRole('button', { name: 'Try again' });
+    button.focus();
+    fireEvent.click(button);
     await waitFor(() => expect(group('Pool')).not.toHaveTextContent('Stopped'));
+    // What it does now stands in the place of the notice, and has the focus.
+    const now = within(group('Pool')).getByText('On');
+    expect(now.closest('[role="status"]')).not.toBeNull();
+    expect(document.activeElement).toContainElement(now);
+    expect(await screen.findByText('Auto-scaling can add servers again')).toBeVisible();
+  });
+
+  it('says so too if a read finds the pool running while Try again is on its way', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const stopped = autoscalingPool(
+      {},
+      { blocker_code: 'failed_servers', blocker_message: '3 servers failed in a row.' },
+    );
+    vi.mocked(compute.getCloudLabAutoscaling).mockResolvedValue(stopped);
+    await open(POOL, settingsServer(ON));
+    let answer = (_: Awaited<ReturnType<typeof compute.retryAutoscaling>>) => {};
+    vi.mocked(compute.retryAutoscaling).mockReturnValue(
+      new Promise((resolve) => (answer = resolve)),
+    );
+    const button = await within(group('Pool')).findByRole('button', { name: 'Try again' });
+    button.focus();
+    fireEvent.click(button);
+    vi.mocked(compute.getCloudLabAutoscaling).mockResolvedValue(autoscalingPool());
+    await act(async () => void (await vi.advanceTimersByTimeAsync(30_000)));
+    await waitFor(() => expect(button).not.toBeInTheDocument());
+    const now = within(group('Pool')).getByText('On');
+    expect(document.activeElement).toContainElement(now);
+    await act(async () => answer(autoscalingPool()));
+    expect(now).toBeInTheDocument();
     expect(await screen.findByText('Auto-scaling can add servers again')).toBeVisible();
   });
 

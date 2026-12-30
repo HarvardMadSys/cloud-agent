@@ -119,7 +119,7 @@ describe.each([['table'], ['dials']])('the menu of a server among the %s', (show
     await waitFor(() => expect(mocked.pin).toHaveBeenCalledWith('runner-a'));
     const role = shown === 'table' ? 'row' : 'listitem';
     await waitFor(() =>
-      expect(screen.getByRole(role, { name: NAME })).toHaveTextContent('Current target'),
+      expect(screen.getByRole(role, { name: NAME })).toHaveTextContent('New sandboxes start here'),
     );
     expect(told.mock.lastCall![0]).toMatchObject({
       message: `New sandboxes start on ${NAME}`,

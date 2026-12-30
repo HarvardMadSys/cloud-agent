@@ -72,6 +72,21 @@ describe('the Audit log of one setting', () => {
       'Renew automatically on hazel',
     ],
     [
+      'that two providers have',
+      { document: 'compute', key: 'cloudlab.duration' },
+      'CloudLab lease length',
+    ],
+    [
+      'that auto-scaling has a value of its own for',
+      { document: 'autoscaling', key: 'cloudlab.duration' },
+      'CloudLab lease length of auto-scaling',
+    ],
+    [
+      'whose name others have in another document',
+      { document: 'sandbox-archive', key: 'region' },
+      'Archive region',
+    ],
+    [
       'of a lease that is gone',
       { document: 'lease', key: 'enabled', allocation_id: 'allocation-9' },
       'Renew automatically on allocation-9',

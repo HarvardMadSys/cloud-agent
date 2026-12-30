@@ -115,7 +115,7 @@ describe("a server's card", () => {
       'href',
       '/admin/servers/alloc-1',
     );
-    const words = ['Online', 'CloudLab', 'Current target', '3 of 8', '41%', '86%'];
+    const words = ['Online', 'CloudLab', 'New sandboxes start here', '3 of 8', '41%', '86%'];
     for (const text of [...words, 'Renewal was refused.', '1 sandbox running', 'No lease'])
       expect(shown.getByText(text)).toBeInTheDocument();
   });

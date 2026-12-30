@@ -84,7 +84,7 @@ describe('admin queue outage notice', () => {
     [
       'queued_for_removed_host',
       { queued: 0, unavailable: 0, host_removed: 1, running: 2 },
-      '1 turn waiting for a chat’s server that was removed',
+      '1 turn waiting for a task’s server that was removed',
     ],
     ['queue_health_unavailable', {}, 'could not be read'],
   ])('says what %s means and links Servers', (alarm, queue, text) => {
@@ -111,7 +111,7 @@ describe('admin queue outage notice', () => {
     const text = (names: string[]) =>
       queueNoticeText(status('queued_for_removed_host', waiting, [], names))?.text;
     expect(text(['runner-a', 'runner-b'])).toContain(
-      '3 turns waiting for a chat’s server that was removed: runner-a, runner-b. Such a turn',
+      '3 turns waiting for a task’s server that was removed: runner-a, runner-b. Such a turn',
     );
     // Their names could not be read.
     expect(text([])).toContain('server that was removed. Such a turn');

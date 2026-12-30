@@ -151,7 +151,7 @@ export function useEntries({
       }}
       onDragOver={take}
       onDrop={take}
-      className="ui-input ui-input-around flex w-full min-w-0 cursor-text flex-wrap items-center gap-1 !p-[3px]"
+      className="ui-input ui-input-around flex w-full min-w-0 cursor-text flex-wrap items-center gap-1 !p-[3px] [@media(pointer:coarse)]:gap-2"
     >
       <ul ref={list} aria-label={label} className="contents">
         {entries.map((entry, index) => (
@@ -168,7 +168,7 @@ export function useEntries({
               aria-keyshortcuts={ordered ? 'Alt+ArrowLeft Alt+ArrowRight' : undefined}
               onClick={() => remove(index, index)}
               onKeyDown={(event) => onEntry(event, index)}
-              className="ui-focus-ring grid h-[18px] w-[18px] shrink-0 place-items-center rounded text-muted hover:bg-surface-hover hover:text-foreground [@media(pointer:coarse)]:h-9 [@media(pointer:coarse)]:w-9"
+              className="ui-focus-ring grid h-[18px] w-[18px] shrink-0 place-items-center rounded text-muted hover:bg-surface-hover hover:text-foreground [@media(pointer:coarse)]:relative [@media(pointer:coarse)]:h-9 [@media(pointer:coarse)]:w-9 [@media(pointer:coarse)]:after:absolute [@media(pointer:coarse)]:after:-inset-1"
             >
               <CloseIcon size={10} />
             </button>

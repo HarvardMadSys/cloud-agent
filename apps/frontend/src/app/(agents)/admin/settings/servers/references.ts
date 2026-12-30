@@ -6,6 +6,7 @@ import type { ComputeConnection, ComputeSetup } from '@/lib/api/compute';
 import { unchecked } from './connectionStates';
 
 type Choices = NonNullable<SettingField['choices']>;
+type NamedSetup = Pick<ComputeSetup, 'id' | 'label'>;
 
 const SSH = 'existing_ssh';
 
@@ -44,7 +45,7 @@ export const sshKeyChoices = (connections: readonly ComputeConnection[] | null, 
   });
 
 /** A setup's name, with its ID where others have the name too: each prepare run numbers from 1. */
-export const setupName = ({ id, label }: ComputeSetup, setups: readonly ComputeSetup[]) =>
+export const setupName = ({ id, label }: NamedSetup, setups: readonly NamedSetup[]) =>
   setups.some((other) => other.label === label && other.id !== id) ? `${label} · ${id}` : label;
 
 /** Why auto-scaling cannot take a setup. */
@@ -73,18 +74,17 @@ export function setupChoices(
   ];
 }
 
-/** How many setups are chosen and needed, while they are enough, and those that servers use. */
-export function setupsInWords(
-  chosen: readonly string[],
-  servers: number,
-  setups: readonly ComputeSetup[] | null,
-): string | null {
-  const enough = servers > chosen.length ? '' : `${chosen.length} chosen, ${servers} needed.`;
+/** How many setups are chosen and needed. */
+export const setupsInWords = (chosen: readonly string[], servers: number) =>
+  `${chosen.length} chosen, ${servers} needed.`;
+
+/** Those that servers of the pool use. */
+export function setupsInUse(setups: readonly ComputeSetup[] | null): string | null {
   const all = setups ?? [];
   const inUse = all
     .filter((one) => one.autoscaling && one.servers.length)
     .map((one) => `${setupName(one, all)} (${one.servers.map(({ name }) => name).join(', ')})`);
-  return [enough, inUse.length ? `In use now: ${inUse.join(', ')}.` : ''].filter(Boolean).join(' ');
+  return inUse.length ? `In use now: ${inUse.join(', ')}.` : null;
 }
 
 /** What to know about a list with fewer setups than the servers that the pool may have. */

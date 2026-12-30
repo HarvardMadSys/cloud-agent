@@ -28,7 +28,7 @@ import {
   memberState,
   memberTurns,
   mostOf,
-  poolReasons,
+  poolSays,
   poolServers,
   poolState,
   poolTokenAt,
@@ -39,6 +39,7 @@ import {
 } from './autoscalingWords';
 import { AUTOSCALING_SETTINGS } from './ComputeCredentials';
 import { TryAutoscalingAgain } from './TryAutoscalingAgain';
+import { useAfterStop } from './useAfterStop';
 
 /** How the controller sizes a server: `desired_slots_v1`. */
 const TURNS_AT_ONCE =
@@ -108,19 +109,22 @@ function Pool({
   onAnswered: () => void;
 }) {
   const { policy, runtime } = pool;
-  const { tone, state, why } = poolState(pool);
-  const reasons = poolReasons(pool);
-  if (reasons.length === 0 && why) reasons.push(why);
+  const { tone, state } = poolState(pool);
+  const { box, said, open, change } = useAfterStop(pool);
   const account = poolTokenAt(pool);
   const servers = poolServers(pool);
   const { pressure_since: since, last_decision_at: decided } = runtime;
   return (
     <>
-      <div>
-        <p className="text-[15px] font-medium leading-6">
+      <div ref={box}>
+        <p
+          ref={said}
+          tabIndex={-1}
+          className="ui-focus-ring w-fit rounded-sm text-[15px] font-medium leading-6"
+        >
           <StatusText tone={tone}>{state}</StatusText>
         </p>
-        {reasons.map((reason) => (
+        {poolSays(pool).map((reason) => (
           <p
             key={reason}
             className="mt-1 text-pretty text-sm leading-5 text-secondary [overflow-wrap:anywhere]"
@@ -135,8 +139,9 @@ function Pool({
             </Link>
           </p>
         )}
-        <TryAutoscalingAgain pool={pool} onPool={onPool} onAnswered={onAnswered} />
+        <TryAutoscalingAgain pool={pool} open={open} onPool={onPool} onAnswered={onAnswered} />
       </div>
+      {change}
       <Facts look="drawer" label="Now">
         <Fact label="Servers">{serversByState(servers)}</Fact>
         <Fact label="Servers allowed">{`${number(policy.min_hosts)} to ${number(mostOf(pool))}`}</Fact>

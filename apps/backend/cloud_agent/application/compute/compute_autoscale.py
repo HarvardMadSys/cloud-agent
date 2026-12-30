@@ -95,7 +95,7 @@ def _autoscale_gate(
         return None, None, {"action": "disabled"}, in_flight
     if active_host is not None:
         code = "placement_pinned"
-        message = "Set New sandbox location on Servers to Any server before enabling autoscaling."
+        message = "New sandboxes start on one chosen server. Let them start on any server first."
     elif account is not None:
         code = ACCOUNT_NEEDS_TOKEN
         message = (
@@ -307,7 +307,7 @@ def _plan_under_load(
     if not has_template and live - len(silent) >= max(minimum, 1):
         return _hold(
             "no_server_admits",
-            "Turns wait, but no server of the pool can take new chats yet.",
+            "Turns wait, but no server of the pool can take new tasks yet.",
         )
     if cooling_down:
         return _hold(

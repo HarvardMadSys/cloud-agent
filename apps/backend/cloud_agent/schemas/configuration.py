@@ -27,6 +27,8 @@ from cloud_agent_shared.storable_fields import NO_NUL_PATTERN, DbBigint, Storabl
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
+    from cloud_agent.setting_definition import Ordered
+
 
 class SettingChoice(BaseModel):
     """One text a setting takes, and its name on the admin pages."""
@@ -107,6 +109,9 @@ class SettingDefinition(BaseModel):
     choices: list[SettingChoice] | None = Field(None, description="The only texts it takes.")
     refers_to: Literal["server", "ssh-key", "account", "server-setup"] | None = Field(
         None, description="What a text names; empty is any of them."
+    )
+    not_above: str | None = Field(
+        None, description="Of an amount, the setting of the same page that it may not exceed."
     )
     comma_separated: bool = Field(False, description="A text of entries separated by commas.")
     ordered: bool = Field(False, description="Of such a text: the first entry is tried first.")
@@ -613,7 +618,9 @@ def default_now(
 
 
 def _definition(
-    setting: Setting | HostSetting, documents: Mapping[DocumentName, DocumentState]
+    setting: Setting | HostSetting,
+    documents: Mapping[DocumentName, DocumentState],
+    ordered: Iterable[Ordered],
 ) -> SettingDefinition:
     unset = setting.unset or None if isinstance(setting, Setting) else None
     return SettingDefinition(
@@ -632,6 +639,7 @@ def _definition(
         maximum=setting.maximum,
         unit=None if setting.unit == "count" else setting.unit,
         zero=setting.zero or None,
+        not_above=next((pair.larger for pair in ordered if pair.smaller == setting.key), None),
         applies_to=setting.applies_to,
         consequence=_consequence(setting.consequence),
         **(_application_rules(setting) if isinstance(setting, Setting) else {}),
@@ -639,14 +647,16 @@ def _definition(
 
 
 def _groups(
-    groups: Iterable[SettingGroup], documents: Mapping[DocumentName, DocumentState]
+    groups: Iterable[SettingGroup],
+    documents: Mapping[DocumentName, DocumentState],
+    ordered: tuple[Ordered, ...] = (),
 ) -> list[SettingGroupView]:
     return [
         SettingGroupView(
             title=group.title,
             advanced=group.advanced,
             when=[dict(alternative) for alternative in group.when],
-            settings=[_definition(setting, documents) for setting in group.settings],
+            settings=[_definition(setting, documents, ordered) for setting in group.settings],
         )
         for group in groups
     ]
@@ -674,7 +684,7 @@ def settings_pages(
             key=page.key,
             title=page.title,
             section=page.section,
-            groups=_groups(page.groups, documents or {}),
+            groups=_groups(page.groups, documents or {}, page.ordered),
         )
         for page in SETTINGS_PAGES
     ]

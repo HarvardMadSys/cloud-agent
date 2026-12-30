@@ -466,6 +466,41 @@ test.describe('at the width an administrator reads it', () => {
     expect(await places()).toEqual(before);
   });
 
+  for (const width of [1024, 390])
+    test(`a long name of a setting ends in its column at ${width}px, and is whole on hover and in the drawer`, async ({
+      page,
+    }) => {
+      const label = 'Domains that need no approval';
+      const { pages } = configurationOf();
+      const settings = pages.flatMap(({ groups }) => groups.flatMap((group) => group.settings));
+      const { key } = settings.find((one) => one.label === label)!;
+      const changes = { [key]: { previous: [], value: ['example.test'] } };
+      const saved = entry(2, {
+        action: 'agent.settings.update',
+        category: 'settings',
+        target_type: 'setting',
+        target_id: 'application',
+        details: { changes },
+      });
+      await page.setViewportSize({ width, height: 844 });
+      await asAdministrator(page, [], [saved, entry(1)]);
+      await page.goto('/admin/audit');
+      const name = page.getByRole('button', { name: `Changed ${label}`, exact: true });
+      await expect(name).toBeVisible();
+      const over = await name.evaluate((button) => {
+        const cell = button.closest('td, th')!;
+        const end =
+          cell.getBoundingClientRect().right - parseFloat(getComputedStyle(cell).paddingRight);
+        return button.getBoundingClientRect().right - end;
+      });
+      expect(over).toBeLessThanOrEqual(0);
+      await expect(name.locator('[title]')).toHaveAttribute('title', `Changed ${label}`);
+      await name.click();
+      const drawer = page.getByRole('dialog', { name: `Changed ${label}` });
+      const heading = drawer.getByRole('heading', { name: `Changed ${label}` });
+      expect(await heading.evaluate((one) => one.scrollWidth - one.clientWidth)).toBe(0);
+    });
+
   for (const late of ['audit-log', 'compute-connections'] as const) {
     test(`nothing in the drawer of a link moves as its ${late} arrives`, async ({ page }) => {
       const made = (key: string) => ({

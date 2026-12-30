@@ -39,6 +39,16 @@ const FIELDS: Record<string, NamedSetting[] | undefined> = {
   runtime: [{ key: 'version', label: 'Version', unset: 'Default' }],
 };
 
+/** What earlier releases stored and none does now. */
+const FORMER: NamedSetting[] = ['cloudlab', 'chameleon'].map((provider) => ({
+  key: `${provider}.host_key_source`,
+  label: 'SSH host-key checking',
+  choices: choices({
+    registration: 'Registered by the node at first boot',
+    known_hosts: 'Verified keys saved on the SSH key',
+  }),
+}));
+
 /** The documents that only the page of a server has. */
 const OF_ONE_SERVER = ['server', 'lease'];
 
@@ -50,9 +60,10 @@ export function fieldsOf(entry: AdminAuditLogEntry, definitions: NamedSetting[])
   const own = FIELDS[entry.target_type];
   if (own) return own;
   const documents = documentsOf(entry);
-  return definitions.filter(
+  const theirs = definitions.filter(
     ({ document }) =>
       document === undefined ||
       (documents ? documents.includes(document) : !OF_ONE_SERVER.includes(document)),
   );
+  return [...theirs, ...FORMER];
 }

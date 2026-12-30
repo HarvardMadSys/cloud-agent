@@ -8,7 +8,7 @@ import { lookupAccounts } from '@/lib/api/accountLookup';
 import { listAdminAuditLog } from '@/lib/api/admin';
 import type { AdminAuditLogEntry } from '@/lib/api/admin';
 import { getConfiguration } from '@/lib/api/adminConfiguration';
-import { getComputeConnections, getComputeServers } from '@/lib/api/compute';
+import { getComputeConnections, getComputeServers, getComputeSetups } from '@/lib/api/compute';
 import { appQueryClient } from '@/lib/query/appQueryClient';
 import { saveFile } from '@/lib/saveFile';
 import { APIError } from '@/lib/utils/errors';
@@ -31,6 +31,7 @@ vi.mock('@/lib/api/admin', () => ({ listAdminAuditLog: vi.fn() }));
 vi.mock('@/lib/api/compute', () => ({
   getComputeServers: vi.fn(),
   getComputeConnections: vi.fn(),
+  getComputeSetups: vi.fn(),
 }));
 vi.mock('@/lib/api/adminConfiguration', () => ({ getConfiguration: vi.fn() }));
 vi.mock('@/lib/saveFile', () => ({ saveFile: vi.fn() }));
@@ -38,6 +39,7 @@ vi.mock('@/lib/saveFile', () => ({ saveFile: vi.fn() }));
 const list = vi.mocked(listAdminAuditLog);
 const connections = vi.mocked(getComputeConnections);
 const servers = vi.mocked(getComputeServers);
+const setups = vi.mocked(getComputeSetups);
 type Connections = Awaited<ReturnType<typeof getComputeConnections>>;
 
 const named = (...ids: string[]) =>
@@ -516,6 +518,33 @@ describe('the names of settings in the Audit log', () => {
     expect(
       await screen.findByText('SMTP port: Automatic → 587, SMTP security: STARTTLS → None'),
     ).toBeVisible();
+  });
+
+  it('come with those of the server setups in a list of them, which are read for that', async () => {
+    holds(
+      auditEntry(2, {
+        action: 'agent.compute.cloudlab_autoscaling.set',
+        target_type: 'setting',
+        target_id: 'cloudlab_autoscaling',
+        target_label: null,
+        details: {
+          changes: { deployment_profiles: { previous: [], value: ['setup-1', 'setup-9'] } },
+        },
+      }),
+    );
+    setups.mockResolvedValue({
+      setups: [{ id: 'setup-1', label: 'Setup 1' }],
+    } as Awaited<ReturnType<typeof getComputeSetups>>);
+    await open();
+    expect(await screen.findByText('Server setups: Not set → Setup 1, setup-9')).toBeVisible();
+
+    setups.mockClear();
+    cleanup();
+    appQueryClient.clear();
+    holds(smtp);
+    await open();
+    expect(await screen.findByText(/^SMTP port: Automatic → 587/)).toBeVisible();
+    expect(setups).not.toHaveBeenCalled();
   });
 
   it('that a row begins with leave it one line, with the whole under the pointer', async () => {

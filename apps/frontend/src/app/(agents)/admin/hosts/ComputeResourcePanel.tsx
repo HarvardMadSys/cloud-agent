@@ -54,7 +54,7 @@ export default function ComputeResourcePanel({
       <TokenNeeded allocation={allocation} />
       {needsDeployment(allocation) && (
         <p className={`mt-3 ${WARNING_TEXT}`}>
-          Agent not installed. Use Add server → Connect existing with this resource ID to deploy.
+          Agent not installed. Use Add server, then One I have, with this resource ID.
         </p>
       )}
       <Facts look="columns">

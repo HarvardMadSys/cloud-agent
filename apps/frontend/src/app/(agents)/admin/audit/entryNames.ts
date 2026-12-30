@@ -2,7 +2,7 @@ import type { AdminAuditLogEntry } from '@/lib/api/admin';
 import { asRecord } from '@/lib/record';
 
 import { auditChanges, SETTING_SAVES } from './changes';
-import { holdsConnection, unnamed, type RecordNames } from './recordNames';
+import { holdsConnection, SETUPS, unnamed, type RecordNames } from './recordNames';
 import { documentsOf } from './savedSettings';
 
 /** Whether an entry is about a cloud account or an SSH key itself. */
@@ -43,6 +43,10 @@ function serversOf(entry: AdminAuditLogEntry): string[] {
   );
 }
 
+/** Whether an entry has the IDs of server setups. */
+export const listsSetups = ({ details }: AdminAuditLogEntry) =>
+  auditChanges(details).some(({ field }) => field === SETUPS);
+
 const savesSettings = ({ action, target_type: type }: AdminAuditLogEntry) =>
   type === 'setting' || action in SETTING_SAVES;
 
@@ -50,7 +54,8 @@ const savesSettings = ({ action, target_type: type }: AdminAuditLogEntry) =>
 export const waitsForName = (entry: AdminAuditLogEntry, names: RecordNames) =>
   (names.reading && unnamedIn([entry], names).length > 0) ||
   (names.readingServers && serversOf(entry).length > 0) ||
-  (names.readingSettings && savesSettings(entry));
+  (names.readingSettings && savesSettings(entry)) ||
+  (names.readingSetups === true && listsSetups(entry));
 
 /**
  * Whether what an entry says was done has a name in it, and not its values alone. A list has it in

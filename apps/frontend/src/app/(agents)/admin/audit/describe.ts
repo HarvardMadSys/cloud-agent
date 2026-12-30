@@ -60,7 +60,7 @@ const FIXED: Record<string, string> = {
   'agent.source_control.github_app_created': 'Created the GitHub App',
   'agent.compute.profile.create': 'Added a server setup',
   'agent.compute.profile.remove': 'Removed a server setup',
-  'agent.compute.cloudlab_autoscaling.set': 'Changed autoscaling',
+  'agent.compute.cloudlab_autoscaling.set': 'Changed auto-scaling',
   'agent.compute.server.remove': 'Removed a server from the inventory',
   'agent.compute.server.force_remove':
     'Forced a server’s removal without the provider’s confirmation that its machine is gone',
@@ -406,8 +406,8 @@ const SENTENCES: Record<string, Sentence> = {
     const next = count(change ? change.after : details.new_slots);
     const previous = count(change ? change.before : details.old_slots);
     return next === null
-      ? `Put ${host} back on its own number of turns at once`
-      : `Set ${host} to ${countOf(next, 'turn', 'turns')} at once (was ${previous ?? 'its own'})`;
+      ? `Put ${host} back on the number of turns at once from its installation`
+      : `Set ${host} to ${countOf(next, 'turn', 'turns')} at once (was ${previous ?? 'the number from its installation'})`;
   },
   'agent.runner_host.drain': ({ host }) => `Paused new work on ${host}`,
   'agent.runner_host.undrain': ({ host }) => `Resumed new work on ${host}`,
@@ -451,8 +451,8 @@ export function describeAuditEntry(
 }
 
 /** A setting's name, or the key of one that has none, read as words. */
-function fieldName(field: string, definitions: NamedSetting[]): string {
-  const name = changeField(field, definitions);
+function fieldName(field: string, fields: NamedSetting[], definitions: NamedSetting[]): string {
+  const name = changeField(field, fields, definitions);
   return name === field ? field.replace(/[._]/g, ' ') : name;
 }
 
@@ -477,7 +477,7 @@ export function recordedChanges(
     value === null && save?.cleared ? save.cleared : changeValue(value, field, fields, names);
   return auditChanges(entry.details).map(({ field, before, after: value, moved }) => ({
     key: field,
-    field: fieldName(field, fields),
+    field: fieldName(field, fields, definitions),
     before: show(before, field),
     after: show(value, field),
     moved,

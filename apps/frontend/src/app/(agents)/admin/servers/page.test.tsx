@@ -77,7 +77,7 @@ describe('AdminServersPage', () => {
     renderPage();
     const server = await screen.findByRole('row', { name: 'runner-a' });
     const servers = screen.getByRole('region', { name: 'Servers' });
-    const location = within(servers).getByLabelText('New sandbox location');
+    const location = within(servers).getByLabelText('New sandboxes start on');
     expect(screen.queryByRole('heading', { name: 'Global settings' })).not.toBeInTheDocument();
     const actions = screen.getByRole('group', { name: 'Server inventory actions' });
     expect(within(actions).getByRole('link', { name: 'Settings' })).toHaveAttribute(
@@ -193,7 +193,7 @@ describe('AdminServersPage', () => {
     expect(screen.queryByText('pinned')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Any host' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Pin' })).not.toBeInTheDocument();
-    expect(screen.getByLabelText('New sandbox location')).toBeInTheDocument();
+    expect(screen.getByLabelText('New sandboxes start on')).toBeInTheDocument();
     expect(within(row).getByRole('button')).toHaveAccessibleName('Actions for gpu-box');
   });
 
@@ -202,11 +202,11 @@ describe('AdminServersPage', () => {
     answerPool(pool(rows, 'runner-a'));
     mocked.pin.mockResolvedValue(pool([host(), host({ host: 'runner-b' })]));
     renderPage();
-    const select = await screen.findByLabelText('New sandbox location');
+    const select = await screen.findByLabelText('New sandboxes start on');
     expect(select).toHaveTextContent('runner-a');
     chooseOption(select, 'Any server');
     await waitFor(() => expect(mocked.pin).toHaveBeenCalledWith(null));
-    expect(screen.getByLabelText('New sandbox location')).toHaveTextContent('Any server');
+    expect(screen.getByLabelText('New sandboxes start on')).toHaveTextContent('Any server');
     expect(await screen.findByRole('status')).toHaveTextContent(
       'New sandboxes start on any server. Existing ones stay on their server.',
     );
@@ -220,7 +220,7 @@ describe('AdminServersPage', () => {
     answerPool(pool(rows));
     mocked.pin.mockResolvedValue(pool(rows, 'gpu-kata-b'));
     renderPage();
-    const select = await screen.findByLabelText('New sandbox location');
+    const select = await screen.findByLabelText('New sandboxes start on');
     await waitFor(() => expect(optionNames(select)).toHaveLength(3));
     chooseOption(select, 'gpu-box / gpu-kata-b');
     await waitFor(() => expect(mocked.pin).toHaveBeenCalledWith('gpu-kata-b'));
@@ -237,7 +237,7 @@ describe('AdminServersPage', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Clear unavailable selection' }));
     await waitFor(() => expect(mocked.pin).toHaveBeenCalledWith(null));
     await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
-    expect(screen.getByLabelText('New sandbox location')).toBeInTheDocument();
+    expect(screen.getByLabelText('New sandboxes start on')).toBeInTheDocument();
   });
 
   it('keeps a fixed server visible if it becomes unavailable', async () => {
@@ -252,7 +252,7 @@ describe('AdminServersPage', () => {
       ),
     );
     renderPage();
-    const select = await screen.findByLabelText('New sandbox location');
+    const select = await screen.findByLabelText('New sandboxes start on');
     expect(select).toHaveTextContent('Selected server unavailable');
     const option = within(openSelect(select)).getByRole('option', { name: /unavailable/ });
     expect(option).toHaveAttribute('aria-disabled', 'true');
@@ -267,7 +267,7 @@ describe('AdminServersPage', () => {
       ]),
     );
     renderPage();
-    const select = await screen.findByLabelText('New sandbox location');
+    const select = await screen.findByLabelText('New sandboxes start on');
     expect(optionNames(select)).toEqual(['Any server', 'runner-a', 'runner-b']);
   });
 
@@ -303,8 +303,8 @@ describe('AdminServersPage', () => {
     answerPool(pool([host({ active: true, seconds_since_seen: 3600 })], 'runner-a'));
     renderPage();
 
-    expect(await screen.findByText(/may be unavailable/)).toHaveTextContent(
-      /^runner-a last reported 1h ago\. New chats may be unavailable\.$/,
+    expect(await screen.findByText(/may not start/)).toHaveTextContent(
+      /^runner-a last reported 1h ago\. New tasks may not start\.$/,
     );
   });
 
@@ -333,7 +333,7 @@ describe('AdminServersPage', () => {
     renderPage();
 
     await screen.findByRole('row', { name: 'runner-a' });
-    expect(screen.queryByText(/may be unavailable/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/may not start/)).not.toBeInTheDocument();
   });
 
   it('clears everything and refuses the page when access is revoked mid-session', async () => {

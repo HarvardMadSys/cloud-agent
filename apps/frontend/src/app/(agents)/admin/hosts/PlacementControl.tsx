@@ -42,12 +42,9 @@ export default function PlacementControl({
 }: PlacementControlProps) {
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
-      <HeadingAbout
-        name="New sandbox location"
-        about="Every new sandbox goes there. Existing sandboxes stay on their server."
-      >
+      <HeadingAbout name="New sandboxes start on" about="Existing sandboxes stay on their server.">
         <label htmlFor="server-placement" className={FIELD_LABEL}>
-          New sandbox location
+          New sandboxes start on
         </label>
       </HeadingAbout>
       <Select
@@ -67,7 +64,7 @@ export default function PlacementControl({
       />
       {selectionUnavailable && (
         <div role="alert" className="basis-full text-sm text-status-warning">
-          The selected server cannot accept new chats.
+          The chosen server cannot take new tasks.
           <button
             type="button"
             aria-disabled={busy}

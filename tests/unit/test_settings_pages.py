@@ -461,6 +461,9 @@ def test_the_published_pages_say_all_that_is_declared(client: TestClient) -> Non
         "when": "set",
         "count": "cloudlab_accounts",
     }
+    assert {
+        (key, setting["not_above"]) for key, setting in published.items() if "not_above" in setting
+    } == {(pair.smaller, pair.larger) for page in SETTINGS_PAGES for pair in page.ordered}
     assert published["cloudlab.node_types"]["ordered"]
     assert not published["server_setup.protected_cidrs"]["ordered"]
     # The two terminal limits that close what is open.

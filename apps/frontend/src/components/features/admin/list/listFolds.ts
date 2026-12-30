@@ -18,9 +18,14 @@ export const FOLDS: Record<ListFold, string> = {
 export const WHOLE_IN_NARROW =
   'truncate list-narrow:whitespace-normal list-narrow:[overflow-wrap:anywhere]';
 
-/** Of a row's time. One with its year may be too wide for a line, so its clock may stand below. */
+/**
+ * Of a row's time. One with its year may be too wide for one line, so it may take two, which are
+ * together as high as `RowRoom`.
+ */
 export const timeWrap = (value: string) =>
-  saysYear(new Date(value)) ? 'break-keep [overflow-wrap:normal]' : 'whitespace-nowrap';
+  saysYear(new Date(value))
+    ? 'inline-block break-keep align-top leading-[1.1875rem] [overflow-wrap:normal]'
+    : 'whitespace-nowrap';
 
 /** A line under a row's name, for a value whose column is gone on a phone. */
 export const PHONE_LINE = 'hidden list-phone:block';

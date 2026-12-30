@@ -90,8 +90,7 @@ for (const width of [1440, 1280, 1180, 1024])
     const before = (await name.boundingBox())!;
     await refused.getByRole('textbox').fill('9999');
     await expect(refused.getByRole('alert')).toHaveText(
-      'Extend by must be longer than Ask before the end, that longer than Refuse sandboxes ' +
-        'before the end, and that not shorter than Refuse turns before the end.',
+      'Must be shorter than Ask before the end, which is 1 hour.',
     );
     const { width: now, height } = (await name.boundingBox())!;
     expect({ width: now, height }).toEqual({ width: before.width, height: before.height });

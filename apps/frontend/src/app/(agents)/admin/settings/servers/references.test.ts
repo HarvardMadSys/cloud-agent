@@ -7,7 +7,7 @@ import { tokensNeeded } from './connectionStates';
 import {
   accountChoices,
   setupChoices,
-  setupsInWords,
+  setupsInUse,
   setupsMissing,
   sshKeyChoices,
 } from './references';
@@ -137,9 +137,7 @@ it('tells setups with the same name apart by their IDs, and leaves the others al
     'Server 1 · auto-3c',
     'Server 1 · auto-4d (not ready)',
   ]);
-  expect(setupsInWords(['auto-1a'], 1, setups)).toBe(
-    '1 chosen, 1 needed. In use now: Server 1 · auto-1a (willow).',
-  );
+  expect(setupsInUse(setups)).toBe('In use now: Server 1 · auto-1a (willow).');
 });
 
 describe('setupsMissing', () => {

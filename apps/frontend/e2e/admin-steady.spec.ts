@@ -168,6 +168,24 @@ test('settings whose code cannot be read say so, and are there after Retry', asy
   await expect(alert).toHaveCount(0);
 });
 
+test('auto-scaling found by a search says what it needs before the code of its groups is there', async ({
+  page,
+}) => {
+  await holdParts(page, ['ComputeGroups']);
+  await openInTurn(page, '/admin/settings/general', readsOf('/admin/settings/general'), 'few');
+  await page.getByRole('searchbox', { name: 'Find a setting' }).fill('autoscaling.enabled');
+  const row = page.locator('[data-setting="autoscaling//enabled"]');
+  const missing = 'Server setups: Up to 1 server needs 1 setup, and the list has none.';
+  await expect(row).toContainText(missing);
+  await row.getByRole('switch').click();
+  await expect(row.getByRole('switch')).toBeChecked();
+  await expect(row).toContainText(missing);
+  await page.getByRole('button', { name: 'Review', exact: true }).click();
+  const review = page.getByRole('dialog', { name: 'Review 1 change' });
+  await expect(review).toContainText(missing);
+  await expect(review.getByRole('button', { name: 'Save' })).toBeDisabled();
+});
+
 const usersViews = (page: Page) => page.getByRole('group', { name: 'Show' });
 
 /** Where each view of the list starts, and the room between its last word and the next one's. */
