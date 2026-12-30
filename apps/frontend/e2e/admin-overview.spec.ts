@@ -283,6 +283,31 @@ test.describe('beside the task list at 1,100px', () => {
     expect(await actions.boundingBox()).toEqual(before);
   });
 
+  test('no change moves as the name of who made it arrives', async ({ page }) => {
+    // Where a long name leaves the words beside it the least room.
+    await page.setViewportSize({ width: 390, height: 760 });
+    const accounts = [0, 1].map((index) => {
+      const user = overviewUser(index);
+      const user_name = 'Ada Augusta Marsh of the Imaging Laboratory';
+      return { ...user, identity: { ...user.identity, user_name } };
+    });
+    const answer = await hold(page, '**/api/v1/admin/accounts/lookup*', { accounts });
+    await page.goto('/admin');
+    const changes = part(page, 'Recent changes');
+    await expect(changes.getByRole('listitem')).toHaveCount(6);
+    const places = () =>
+      changes.locator('li, li > *').evaluateAll((all) =>
+        all.map((element) => {
+          const { x, y, width, height } = element.getBoundingClientRect();
+          return [x, y, width, height].map(Math.round);
+        }),
+      );
+    const before = await places();
+    answer();
+    await expect(changes).toContainText('Ada Augusta Marsh');
+    expect(await places()).toEqual(before);
+  });
+
   test('a bar is as tall as its day had turns, and opens them', async ({ page }) => {
     await page.goto('/admin');
     const days = part(page, 'Turns per day').getByRole('listitem').getByRole('link');

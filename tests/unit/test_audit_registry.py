@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import ast
 import json
+import re
 from pathlib import Path
 from typing import get_args
 
@@ -29,9 +30,8 @@ from cloud_agent.storage._sql.documents import DOCUMENTS
 
 ROOT = Path(__file__).resolve().parents[2]
 BACKEND = ROOT / "apps" / "backend" / "cloud_agent"
-PAGE_ACTIONS = (
-    ROOT / "apps" / "frontend" / "src" / "app" / "(agents)" / "admin" / "audit" / "actions.json"
-)
+PAGE = ROOT / "apps" / "frontend" / "src" / "app" / "(agents)" / "admin" / "audit"
+PAGE_ACTIONS = PAGE / "actions.json"
 
 #: The calls that write a row, and where the action is when passed positionally.
 _WRITERS = {
@@ -181,6 +181,18 @@ def test_the_audit_page_knows_every_declared_action() -> None:
 def write_page_list() -> None:
     """Rewrite the page's list from the registry."""
     PAGE_ACTIONS.write_text(json.dumps(_page_list(), indent=2) + "\n")
+
+
+def test_the_page_names_every_kind_of_object() -> None:
+    """The page says ``Server cedar`` for ``host cedar``, and leads there."""
+
+    def missing(names: set[str], module: str) -> list[str]:
+        source = (PAGE / module).read_text()
+        return sorted(name for name in names if not re.search(rf"^  {name}:", source, re.M))
+
+    assert missing({action.target_type for action in ACTIONS.values()}, "objects.ts") == []
+    stored = {a.fixed_target for a in ACTIONS.values() if a.target_type == "setting"}
+    assert missing({name for name in stored if name}, "savedSettings.ts") == []
 
 
 def test_every_category_shows_something() -> None:

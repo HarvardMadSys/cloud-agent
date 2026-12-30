@@ -12,6 +12,8 @@ type Details = Record<string, unknown>;
 /** What the audit log says about a setting. The definitions that the server publishes have it. */
 export interface NamedSetting {
   document?: string;
+  /** The key of the page of Settings that has it. */
+  page?: string;
   key: string;
   label: string;
   unit?: string | null;
@@ -20,36 +22,24 @@ export interface NamedSetting {
   choices?: { value: string; label: string }[] | null;
   /** What a text is the ID of. Without one it is any of them. */
   refers_to?: string | null;
+  /** What it is where nobody saved another value. An empty one is none. */
+  default?: unknown;
+  /** What it is while it has no value, in words. */
+  unset?: string | null;
 }
 
-/** Saves of settings, which are named by what they changed: what a cleared value is, and where. */
-export const SETTING_SAVES: Record<string, { cleared: string; where: (host: string) => string }> = {
-  'agent.settings.update': { cleared: 'Not set', where: () => '' },
-  'agent.host_settings.set': { cleared: 'Default', where: () => ' for all servers' },
-  'agent.runner_host.set_settings': {
-    cleared: 'Settings value',
-    where: (host) => ` on ${host}`,
-  },
+/**
+ * Saves of settings, which are named by what they changed: where that was, and what a cleared value
+ * is if the setting itself does not say.
+ */
+export const SETTING_SAVES: Record<
+  string,
+  { cleared?: string; on: (host: string) => string | null }
+> = {
+  'agent.settings.update': { on: () => null },
+  'agent.host_settings.set': { cleared: 'Default', on: () => 'All servers' },
+  'agent.runner_host.set_settings': { cleared: 'As every server', on: (host) => host },
 };
-
-/** The documents that an action changes, where a key alone would name a setting of another one. */
-const DOCUMENTS: Record<string, string[]> = {
-  'agent.compute.allocation.policy': ['lease'],
-  'agent.compute.cloudlab_autoscaling.set': ['autoscaling'],
-  'agent.runner_host.set_settings': ['server', 'servers'],
-  'agent.runner_host.set_slots': ['server'],
-};
-/** What only a server's own page sets. */
-const OF_ONE_SERVER = ['server', 'lease'];
-
-/** The definitions to read the changes of `action` with. */
-export function definitionsFor(action: string, definitions: NamedSetting[]): NamedSetting[] {
-  const own = DOCUMENTS[action];
-  return definitions.filter(
-    ({ document }) =>
-      document === undefined || (own ? own.includes(document) : !OF_ONE_SERVER.includes(document)),
-  );
-}
 
 export interface AuditChange {
   field: string;
@@ -138,7 +128,7 @@ function settingValue(value: unknown, setting: NamedSetting): string | undefined
     return formatSettingValue({ unit: setting.unit ?? undefined }, value);
   }
   if (value === '' && setting.refers_to === 'server') return 'Any server';
-  return setting.choices?.find((choice) => choice.value === value)?.label;
+  return setting.choices?.find((choice) => choice.value === String(value))?.label;
 }
 
 export function changeValue(
@@ -148,11 +138,12 @@ export function changeValue(
   names?: RecordNames,
 ): string {
   if (value === undefined) return 'Not recorded';
-  if (value === null) return 'Not set';
   const definition = definitions.find((item) => item.key === field);
+  if (value === null)
+    return definition?.unset ?? ((definition?.default ?? '') === '' ? 'Not set' : 'Default');
   const said = definition && settingValue(value, definition);
   if (said !== undefined) return said;
-  if (typeof value === 'string') return value === '' ? 'Empty' : textValue(value, field, names);
+  if (typeof value === 'string') return value === '' ? 'Not set' : textValue(value, field, names);
   if (typeof value === 'boolean') return value ? 'On' : 'Off';
   if (typeof value === 'number') return String(value);
   return JSON.stringify(value);
