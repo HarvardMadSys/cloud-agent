@@ -1402,11 +1402,97 @@ def test_opencode_installs_its_plugin_package_without_npms_audit(tmp_path):
     config_dir, env = _run_opencode_wrapper(tmp_path)
 
     assert (config_dir / ".npmrc").read_text() == "audit=false\n"
-    # The CLI installs only where there is no `node_modules` or its lock is out of date.
-    assert [path.name for path in config_dir.iterdir()] == [".npmrc"]
+    assert {path.name for path in config_dir.iterdir()} == {
+        ".npmrc",
+        "node_modules",
+        "package-lock.json",
+    }
     # An `npm install` the agent runs still audits, and no other directory is made or changed.
     assert not [name for name in env if name.lower().startswith("npm_config_")]
     assert not list((tmp_path / "home-OPENCODE").iterdir())
+
+
+_PLUGIN_PACKAGES = {"opencode": "@opencode-ai/plugin", "kilo": "@kilocode/plugin"}
+
+
+def _start_wrapper(tmp_path, name, wrapper, prefix, model_var) -> Path:
+    """Run a wrapper with private XDG roots, returning the CLI's config directory."""
+    config_home = tmp_path / "config"
+    result, _ = _run_mcp_wrapper(
+        tmp_path, wrapper, prefix, model_var, ["serve"], XDG_CONFIG_HOME=str(config_home)
+    )
+    assert result.returncode == 0, result.stderr
+    return config_home / name
+
+
+def _cli_installs(name: str, directory: Path) -> bool:
+    """Whether the pinned CLI installs its plugin package here, as its ``Npm.install`` decides."""
+    if not (directory / "node_modules").exists():
+        return True
+
+    def named(file: str, *keys: str) -> set[str]:
+        try:
+            value = json.loads((directory / file).read_text())
+        except (OSError, ValueError):
+            return set()
+        for key in keys:
+            value = value.get(key, {})
+        return set(value.get("dependencies", {}))
+
+    wanted = named("package.json") | {_PLUGIN_PACKAGES[name]}
+    return not wanted <= named("package-lock.json", "packages", "")
+
+
+@pytest.mark.parametrize("name,wrapper,prefix,model_var,config_var", _MCP_WRAPPERS)
+def test_a_new_chat_does_not_wait_for_a_package_that_nothing_imports(
+    tmp_path, name, wrapper, prefix, model_var, config_var
+):
+    """The CLI installed it from npm in each new chat, while it prepared the first request (#3276)."""
+    config_dir = _start_wrapper(tmp_path, name, wrapper, prefix, model_var)
+    assert not _cli_installs(name, config_dir)
+
+    # The CLI's own file, and a `node_modules` that someone removed, change nothing.
+    (config_dir / ".gitignore").write_text("node_modules\n")
+    (config_dir / "node_modules").rmdir()
+    _start_wrapper(tmp_path, name, wrapper, prefix, model_var)
+    assert not _cli_installs(name, config_dir)
+
+
+@pytest.mark.parametrize("theirs", ["tools/mine.ts", "plugins/mine.ts", "package.json"])
+@pytest.mark.parametrize("started_before", [False, True])
+@pytest.mark.parametrize("name,wrapper,prefix,model_var,config_var", _MCP_WRAPPERS)
+def test_the_cli_installs_its_package_for_what_the_user_adds(
+    tmp_path, name, wrapper, prefix, model_var, config_var, started_before, theirs
+):
+    config_dir = tmp_path / "config" / name
+    if started_before:
+        _start_wrapper(tmp_path, name, wrapper, prefix, model_var)
+    (config_dir / theirs).parent.mkdir(parents=True, exist_ok=True)
+    (config_dir / theirs).write_text("{}")
+
+    _start_wrapper(tmp_path, name, wrapper, prefix, model_var)
+
+    assert _cli_installs(name, config_dir)
+
+
+@pytest.mark.parametrize("name,wrapper,prefix,model_var,config_var", _MCP_WRAPPERS)
+def test_the_wrapper_leaves_an_installed_package_alone(
+    tmp_path, name, wrapper, prefix, model_var, config_var
+):
+    config_dir = tmp_path / "config" / name
+    package = config_dir / "node_modules" / _PLUGIN_PACKAGES[name] / "package.json"
+    package.parent.mkdir(parents=True)
+    package.write_text("{}")
+    manifest = {"dependencies": {_PLUGIN_PACKAGES[name]: "1.0.0"}}
+    (config_dir / "package.json").write_text(json.dumps(manifest))
+    lock = config_dir / "package-lock.json"
+    lock.write_text(json.dumps({"packages": {"": manifest}}))
+    before = lock.read_bytes()
+
+    _start_wrapper(tmp_path, name, wrapper, prefix, model_var)
+
+    assert package.exists()
+    assert lock.read_bytes() == before
 
 
 def test_opencode_skips_the_audit_in_the_users_own_config_directory_too(tmp_path):

@@ -440,7 +440,7 @@ async def test_a_failed_unlock_retires_the_connection_instead_of_pooling_the_loc
 
 
 async def test_passes_for_many_accounts_cannot_exhaust_a_small_pool():
-    from cloud_agent.application.owner_termination import terminate_owner_access
+    from cloud_agent.application.accounts.owner_termination import terminate_owner_access
 
     small = await asyncpg.create_pool(**db_config(), min_size=1, max_size=4)
     try:

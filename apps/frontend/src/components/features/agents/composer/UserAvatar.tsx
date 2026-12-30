@@ -1,20 +1,32 @@
 'use client';
 
-import type { ComponentProps } from 'react';
+import type { ComponentProps, ReactNode } from 'react';
 import { useAuth } from '@/components/providers';
 import { useUserProfile } from '@/components/features/profile/useUserProfile';
 import type { WorkInsights } from '@/lib/api/insights';
 import type { UserProfile } from '@/lib/api/userProfile';
 import { onDemand } from '@/lib/onDemand';
-import { AvatarTile } from './AvatarTile';
+import { AvatarTile, COMPANION_LINE } from './AvatarTile';
 
 type ChoiceProps = ComponentProps<typeof import('./CompanionButton').CompanionButton>;
 
 /** The picture is there at once, and can be pressed when this has come. */
 const Choice = onDemand<ChoiceProps>(
   () => import('./CompanionButton').then((module) => module.CompanionButton),
-  (props) => props.tile,
+  ({ tile, firstVisit }) => (firstVisit ? <OverItsLine tile={tile} /> : tile),
 );
+
+/** The picture before its line has come, whose room is kept: the task box would jump. */
+function OverItsLine({ tile }: { tile: ReactNode }) {
+  return (
+    <div className="flex flex-col items-center">
+      {tile}
+      <span aria-hidden="true" className={COMPANION_LINE}>
+        &nbsp;
+      </span>
+    </div>
+  );
+}
 
 /**
  * The companion in the habitat of the owner's work. One picked before or since that was drawn, or
@@ -57,6 +69,6 @@ export function UserAvatar({
   const tile = (
     <AvatarTile companionDataUrl={loading ? undefined : companionPicture(profile, view, failed)} />
   );
-  if (!userId || !profile) return tile;
+  if (!userId || !profile) return firstVisit ? <OverItsLine tile={tile} /> : tile;
   return <Choice userId={userId} profile={profile} firstVisit={firstVisit} tile={tile} />;
 }

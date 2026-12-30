@@ -5,7 +5,7 @@ from __future__ import annotations
 from functools import partial
 from typing import TYPE_CHECKING
 
-from cloud_agent.application.owner_termination import (
+from cloud_agent.application.accounts.owner_termination import (
     ENFORCEMENT_DEADLINE_S,
     ENFORCEMENT_INTERVAL_S,
     enforce_ended_access,

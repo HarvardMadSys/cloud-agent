@@ -16,7 +16,7 @@ from cloud_agent.api.deps import (
     require_store,
     verify_admin_access,
 )
-from cloud_agent.application.turn_wait import turn_wait
+from cloud_agent.application.turns.turn_wait import turn_wait
 from cloud_agent.domain.attempt_totals import session_statistics, sum_tokens
 from cloud_agent.domain.cursors import cursor_scope, decode_cursor
 from cloud_agent.logging_utils import get_logger

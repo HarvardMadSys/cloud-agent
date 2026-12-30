@@ -32,7 +32,7 @@ from tests.integration.servers.test_pending_message_queue import api as api
 from tests.support.agent_jobs import give_back
 from tests.support.copying_manager import CopyingManager
 
-from cloud_agent.application import session_fork
+from cloud_agent.application.turns import session_fork
 from cloud_agent.sandbox_manager import sandbox_manager_routing
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerClient
 from cloud_agent.storage._sql.hosts import COVERED_GROUP_SQL
