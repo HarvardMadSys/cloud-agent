@@ -2,7 +2,7 @@
 
 - **Date**: 2026-12-29.
 - **Status**: In progress. The owner chose a full redesign over a read model on top of the present storage.
-- **Builds on**: the timeline and the model request records ([timeline](2026-12-29-trajectory-timeline.md)).
+- **Builds on**: the timeline and the model request records ([the request meter](../../developer/operations.md#the-request-meter)).
 
 ## Summary
 
@@ -291,7 +291,7 @@ Each step is one or a few pull requests, and leaves the product working. Until s
 3. **From events to records**, as described above. New turns have both. The resource reports become notes and spans of processes, and a worker converts finished turns, one attempt at a time.
 4. **Readers move**, one at a time: resources and the admin pages, statistics and usage, then the page and the stream with the web app, then context, commands and files, which link to the page's steps. Each pull request compares old and new answers over the recorded turns and lists every figure that changes, with the reason.
 5. **Hosts write records**, one runtime at a time. What the control plane acts on gets its own requests. Runners that still send events are drained first.
-6. **The old tables and the converter go.** Before that, every attempt is checked: the number of tool calls, the tokens, the texts' fingerprints, and no event left without a place in the log.
+6. **The old tables and the converter go.** The migration first copies the release reasons that are still only in an attempt's `attempt_aborted` event (`release_reason_sql`). Before that, every attempt is checked: the number of tool calls, the tokens, the texts' fingerprints, and no event left without a place in the log.
 
 ## Decisions
 
