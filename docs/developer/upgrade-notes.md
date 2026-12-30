@@ -1338,7 +1338,7 @@ answers the claim of an updated host with 422, so that host runs no turn until t
 control plane is updated. If you take the control plane back, take the hosts back
 first.
 
-`0209_host_records` adds `agent_attempts.uploads`, and `source_attempt_id` and
+`0210_host_records` adds `agent_attempts.uploads`, and `source_attempt_id` and
 `source_span` with an index to `agent_thread_messages`. It rewrites no row and
 waits at most five seconds for the lock of each table. The index is built
 `CONCURRENTLY`, so that messages can be added meanwhile. If the build is

@@ -1001,8 +1001,8 @@ msgid "`agent_attempts`"
 msgstr ""
 
 #: ../developer/database-schema.md
-msgid "One run of a turn on one host: the worker holding its lease, `lease_generation` and `lease_expires_at`, the context it ran with, the control plane's release when the attempt was claimed (`deployment_sha`), and how it ended: `finished`, `superseded` once its lease lapsed, or `aborted` before the agent started, with the reason in `release_reason`. An attempt aborted before `0193_release_reason.py`, or by an older control plane after it, has it only in its `attempt_aborted` event. `log_version` says which version of the event reader made its log in `agent_records`; the worker makes an older one again. `uploads` (added in `0209_host_records.py`) counts what a host uploaded of the log it writes itself. It is empty where the log is made from events, and the worker makes only those logs again."
-msgstr "一轮在一台主机上的一次运行：持有租约的 worker、`lease_generation` 和 `lease_expires_at`、运行时的上下文、该 attempt 被认领时控制平面的版本（`deployment_sha`），以及结束方式：正常结束为 `finished`；租约失效后为 `superseded`；agent 启动之前就中止的为 `aborted`，原因记在 `release_reason` 中。在 `0193_release_reason.py` 之前中止的 attempt，以及在它之后由旧版控制平面中止的 attempt，原因只在各自的 `attempt_aborted` 事件里。`log_version` 说明 `agent_records` 中的日志由事件读取器的哪个版本生成，版本较旧的会由后台任务重新生成。`uploads`（在 `0209_host_records.py` 中加入）是主机上传它自己所写日志的次数。日志由事件生成的 attempt，这一列为空；后台任务只重新生成这类日志。"
+msgid "One run of a turn on one host: the worker holding its lease, `lease_generation` and `lease_expires_at`, the context it ran with, the control plane's release when the attempt was claimed (`deployment_sha`), and how it ended: `finished`, `superseded` once its lease lapsed, or `aborted` before the agent started, with the reason in `release_reason`. An attempt aborted before `0193_release_reason.py`, or by an older control plane after it, has it only in its `attempt_aborted` event. `log_version` says which version of the event reader made its log in `agent_records`; the worker makes an older one again. `uploads` (added in `0210_host_records.py`) counts what a host uploaded of the log it writes itself. It is empty where the log is made from events, and the worker makes only those logs again."
+msgstr "一轮在一台主机上的一次运行：持有租约的 worker、`lease_generation` 和 `lease_expires_at`、运行时的上下文、该 attempt 被认领时控制平面的版本（`deployment_sha`），以及结束方式：正常结束为 `finished`；租约失效后为 `superseded`；agent 启动之前就中止的为 `aborted`，原因记在 `release_reason` 中。在 `0193_release_reason.py` 之前中止的 attempt，以及在它之后由旧版控制平面中止的 attempt，原因只在各自的 `attempt_aborted` 事件里。`log_version` 说明 `agent_records` 中的日志由事件读取器的哪个版本生成，版本较旧的会由后台任务重新生成。`uploads`（在 `0210_host_records.py` 中加入）是主机上传它自己所写日志的次数。日志由事件生成的 attempt，这一列为空；后台任务只重新生成这类日志。"
 
 #: ../developer/database-schema.md
 msgid "`agent_job_events`"
@@ -1026,8 +1026,8 @@ msgid "`agent_thread_messages`"
 msgstr ""
 
 #: ../developer/database-schema.md
-msgid "One message of the transcript: a turn's prompt, an assistant answer copied from the turn's log, or a message sent into a running turn (`mid_turn`). `source_attempt_id` and `source_span` (added in `0209_host_records.py`) name the span an answer was copied from, and `source_event_id` the event where a host uploaded events. Append-only."
-msgstr "对话记录中的一条消息：一轮的提示词、从轮次的日志复制来的助手回答，或者发进正在运行的轮次的消息（`mid_turn`）。`source_attempt_id` 和 `source_span`（在 `0209_host_records.py` 中加入）指出回答复制自哪个 span；主机上传的是事件时，由 `source_event_id` 指出事件。只允许追加。"
+msgid "One message of the transcript: a turn's prompt, an assistant answer copied from the turn's log, or a message sent into a running turn (`mid_turn`). `source_attempt_id` and `source_span` (added in `0210_host_records.py`) name the span an answer was copied from, and `source_event_id` the event where a host uploaded events. Append-only."
+msgstr "对话记录中的一条消息：一轮的提示词、从轮次的日志复制来的助手回答，或者发进正在运行的轮次的消息（`mid_turn`）。`source_attempt_id` 和 `source_span`（在 `0210_host_records.py` 中加入）指出回答复制自哪个 span；主机上传的是事件时，由 `source_event_id` 指出事件。只允许追加。"
 
 #: ../developer/database-schema.md
 msgid ""
