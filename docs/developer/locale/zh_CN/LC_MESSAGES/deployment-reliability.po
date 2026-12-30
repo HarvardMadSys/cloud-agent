@@ -1154,11 +1154,12 @@ msgstr ""
 #: ../developer/deployment-reliability.md
 msgid ""
 "Queued turns that wait for a Host. A turn behind an unfinished one of its"
-" own chat is not counted. Of a user with a limit on [running "
+" own chat is not counted, nor is one that only a removed host could run "
+"(`queued_for_removed_host`). Of a user with a limit on [running "
 "turns](operations.md#running-turns-per-user), only as many turns count as"
 " the limit lets start."
 msgstr ""
-"排队等待主机的轮次。排在同一对话中未完成轮次后面的不计入。如果用户有[同时运行的轮次](operations.md#running-turns-"
+"排队等待主机的轮次。排在同一对话中未完成轮次后面的不计入，只有已移除的主机才能运行的轮次（`queued_for_removed_host`）也不计入。如果用户有[同时运行的轮次](operations.md#running-turns-"
 "per-user)上限，则只计入上限允许开始的那几个轮次。"
 
 #: ../developer/deployment-reliability.md

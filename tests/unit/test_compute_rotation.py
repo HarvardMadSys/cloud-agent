@@ -10,16 +10,15 @@ import pytest
 from tests.support.compute_snapshot import snapshot_repository
 from tests.support.storage import partial_storage
 
-from cloud_agent.application.compute_reconcile import ComputeReconciler
-from cloud_agent.application.compute_rotation import (
+from cloud_agent.application.compute.compute_reconcile import ComputeReconciler
+from cloud_agent.application.compute.compute_rotation import (
     ComputeRotation,
-    candidate_configuration,
     classify_candidate_failure,
     next_node_type,
 )
-from cloud_agent.application.compute_steps import OperationSteps
+from cloud_agent.application.compute.compute_steps import OperationSteps
 from cloud_agent.domain.compute import refused_for_capacity
-from cloud_agent.domain.compute_values import RenewalPolicy
+from cloud_agent.domain.compute_values import RenewalPolicy, candidate_configuration
 from cloud_agent.ports.external.host_bootstrap import DeploymentProfile
 
 NOW = datetime.now(UTC)
@@ -310,16 +309,18 @@ def move(state: str, **result) -> dict:
 
 
 @pytest.mark.parametrize(
-    ("expires", "extended"),
+    ("minutes_left", "extended"),
     [
         # The drain deadline (a turn, the switch and a margin before expiry)
         # is still ahead: the move is on time and replaces the extension.
-        (NOW + timedelta(minutes=170), False),
+        (170, False),
         # Past it, the replacement is late; the old node must outlive the move.
-        (NOW + timedelta(minutes=90), True),
+        (90, True),
     ],
 )
-async def test_an_old_node_is_extended_once_its_move_runs_late(expires, extended):
+async def test_an_old_node_is_extended_once_its_move_runs_late(minutes_left, extended):
+    # Not from NOW, which a slow run leaves long behind.
+    expires = datetime.now(UTC) + timedelta(minutes=minutes_left)
     reconciler, commands = old_node_scheduler([move("waiting", hold_set=True)], expires=expires)
     await reconciler.schedule()
     assert commands.extend.await_count == (1 if extended else 0)
@@ -358,7 +359,7 @@ async def test_an_unfinished_move_alerts_once_in_the_final_hour(monkeypatch):
     async def deliver(event, details):
         delivered.append((event, details))
 
-    monkeypatch.setattr("cloud_agent.application.compute_steps.deliver_event", deliver)
+    monkeypatch.setattr("cloud_agent.application.compute.compute_steps.deliver_event", deliver)
     active = {"id": "rotate-1", "kind": "rotate", "state": "waiting", "step": "draining"}
     mover = rotation()
     late = NOW + timedelta(minutes=50)
@@ -417,6 +418,7 @@ async def test_a_draining_move_waits_for_what_it_would_cut_off(turns, others, la
 async def test_replacement_profile_keeps_the_source_release_and_bundle():
     mover = rotation()
     mover.repository.list_allocations = AsyncMock(return_value=[])
+    mover.repository.list_reserved_deployment_profiles = AsyncMock(return_value=[])
     compatible = SimpleNamespace(id="same", deployment_sha="a", source_sha256="b")
     profiles = {
         "different-release": SimpleNamespace(
@@ -441,6 +443,7 @@ async def test_replacement_profile_keeps_the_source_release_and_bundle():
 async def test_replacement_profile_preserves_the_hosts_explicit_storage_path():
     mover = rotation()
     mover.repository.list_allocations = AsyncMock(return_value=[])
+    mover.repository.list_reserved_deployment_profiles = AsyncMock(return_value=[])
     spare = DeploymentProfile(
         id="spare",
         label="Spare host setup",

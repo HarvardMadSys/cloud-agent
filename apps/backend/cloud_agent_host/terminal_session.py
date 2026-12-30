@@ -42,6 +42,9 @@ MAX_TERMINAL_STREAMS_PER_SESSION = _DEFAULT_SETTINGS["terminal_max_streams_per_s
 CLOSE_WAIT_S = 5.0
 #: How long a pause waits for a close, which may give the program its grace and then kill it.
 CLOSING_WAIT_S = 20.0
+#: How long a close waits for the rest of the output. A program that outlives its terminal can
+#: hold it open for good.
+LAST_OUTPUT_WAIT_S = 5.0
 
 
 @dataclass(frozen=True)
@@ -341,7 +344,7 @@ class _TerminalSession:
                 self._wake_async_waiters_locked()
             self._process_ended()
             if threading.current_thread() is not self._pump_thread:
-                self._pump_thread.join(timeout=5)
+                self._pump_thread.join(timeout=LAST_OUTPUT_WAIT_S)
             return self.descriptor()
         finally:
             self._close_lock.release()

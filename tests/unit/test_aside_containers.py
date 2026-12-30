@@ -19,7 +19,7 @@ from tests.unit.test_compute_host_bootstrap import _host_archives, _run_inventor
 from tests.unit.test_sandbox_deletion_backup import _Manager, _upload
 from tests.unit.test_unreadable_container import SPECS, _Host
 
-from cloud_agent.application.superseded_removal import discard_container
+from cloud_agent.application.compute.superseded_removal import discard_container
 from cloud_agent.providers.compute.keep_scripts import _LIST_ASIDE, _PUT_BACK, _SET_ASIDE, KEPT
 from cloud_agent.sandbox_manager.sandbox_commands import held_sandboxes
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerClient

@@ -27,9 +27,10 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import NameOID
 
-from cloud_agent.application import model_connection_check, model_sign_in
+from cloud_agent.accounts import captcha
+from cloud_agent.application import github_app_manifest, model_connection_check, model_sign_in
+from cloud_agent.application.compute.runtime_upgrades import RegistryClient
 from cloud_agent.application.model_sign_in import NoAnswer
-from cloud_agent.application.runtime_upgrades import RegistryClient
 from cloud_agent.domain.errors import Unavailable
 from cloud_agent.environments import environment_source
 from cloud_agent.mcp.package_pins import Releases
@@ -42,7 +43,9 @@ from cloud_agent.outbound import clients
 from cloud_agent.outbound.addresses import EgressPolicy
 from cloud_agent.outbound.pinned_dial import _PinnedNetworkBackend
 from cloud_agent.outbound.tls import shared_tls_context
-from cloud_agent.providers import alert_webhook
+from cloud_agent.providers import alert_webhook, weather
+from cloud_agent.providers.compute import sandbox_image
+from cloud_agent.providers.compute.sandbox_provenance import ProvenanceRefused, SandboxProvenance
 from cloud_agent.sandbox_manager import sandbox_manager_client
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerClient
 from cloud_agent.source_control.source_control import (
@@ -355,6 +358,28 @@ async def _reads_a_repository() -> None:
     await environment_source._get("owner/name", "", None)
 
 
+async def _checks_a_captcha() -> None:
+    # It answers no rather than failing.
+    if not await captcha.verify_captcha("token", None):
+        raise NoAnswer
+
+
+async def _reads_the_weather() -> None:
+    await weather.current_weather((1.0, 2.0))
+
+
+async def _asks_a_registry_for_an_image() -> None:
+    await sandbox_image._registry_digest("ghcr.io/owner/image", "latest", None)
+
+
+async def _reads_an_images_provenance() -> None:
+    await SandboxProvenance()._bundles("sha256:" + "0" * 64)
+
+
+async def _creates_a_github_app() -> None:
+    await github_app_manifest.convert_code("code")
+
+
 @pytest.mark.parametrize(
     ("call", "pinned"),
     [
@@ -365,6 +390,11 @@ async def _reads_a_repository() -> None:
         (_asks_npm_for_a_runtime, False),
         (_asks_npm_for_a_program, False),
         (_reads_a_repository, False),
+        (_checks_a_captcha, False),
+        (_reads_the_weather, False),
+        (_asks_a_registry_for_an_image, False),
+        (_reads_an_images_provenance, False),
+        (_creates_a_github_app, False),
     ],
 )
 async def test_the_clients_built_per_request_share_it_and_a_pinned_one_stays_pinned(
@@ -379,10 +409,19 @@ async def test_the_clients_built_per_request_share_it_and_a_pinned_one_stays_pin
 
     monkeypatch.setenv(alert_webhook.ENV_ALERT_WEBHOOK, "https://alerts.example.org/hook")
     monkeypatch.setattr(alert_webhook, "guard_webhook", checked)
+    monkeypatch.setattr(captcha, "_secret_key", lambda: "secret")
     monkeypatch.setattr(httpx.AsyncClient, "send", unreachable)
     pools = _record_pools(monkeypatch)
 
-    with pytest.raises((httpx.ConnectError, NoAnswer, SourceControlError, Unavailable)):
+    failures = (
+        httpx.ConnectError,
+        NoAnswer,
+        ProvenanceRefused,
+        SourceControlError,
+        Unavailable,
+        weather.WeatherUnavailable,
+    )
+    with pytest.raises(failures):
         await call()
 
     assert pools

@@ -4,6 +4,7 @@ import '@testing-library/jest-dom/vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { saveConfiguration } from '@/lib/api/adminConfiguration';
 import * as api from '@/lib/api/compute';
 import type {
   CloudLabAutoscalingSnapshot,
@@ -25,8 +26,10 @@ vi.mock('next/navigation', () => ({
 }));
 const toast = vi.hoisted(() => ({ success: vi.fn() }));
 vi.mock('react-hot-toast', () => ({ default: toast }));
-vi.mock('@/lib/api/adminConfiguration', () => ({
+vi.mock('@/lib/api/adminConfiguration', async (original) => ({
+  ...(await original<typeof import('@/lib/api/adminConfiguration')>()),
   getConfiguration: () => new Promise(() => {}),
+  saveConfiguration: vi.fn(),
 }));
 vi.mock('@/lib/api/compute', async (original) => ({
   ...(await original<typeof import('@/lib/api/compute')>()),
@@ -38,7 +41,6 @@ vi.mock('@/lib/api/compute', async (original) => ({
   getComputeAutomaticSetup: vi.fn(),
   removeComputeConnection: vi.fn(),
   saveComputeConnection: vi.fn(),
-  setComputeSshKey: vi.fn(),
   validateComputeConnection: vi.fn(),
 }));
 
@@ -337,7 +339,7 @@ describe('Cloud accounts', () => {
       secret: 'credential-secret',
     });
     // Only an SSH key becomes the one that new servers accept.
-    expect(api.setComputeSshKey).not.toHaveBeenCalled();
+    expect(saveConfiguration).not.toHaveBeenCalled();
   });
 
   it('opens the form a link names, and any provider where it names an unknown one', async () => {
@@ -433,6 +435,18 @@ describe('SSH keys', () => {
     expect(screen.queryByText('lab account')).not.toBeInTheDocument();
   });
 
+  it('says behind the (i) of each list what chooses from it', async () => {
+    await openAccounts();
+    expect(openAbout('Cloud accounts')).toHaveTextContent(
+      'Add server and auto-scaling choose from these accounts.',
+    );
+    cleanup();
+    await openKeys();
+    expect(openAbout('SSH keys')).toHaveTextContent(
+      /^New servers and Server setup use the one that is chosen in Settings › Servers\./,
+    );
+  });
+
   it('opens a key: its public half, the machines it may sign in to, and what uses it', async () => {
     const publicKey = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKeptBesideItsPrivateKey';
     vi.mocked(api.getComputeConnections).mockResolvedValue({
@@ -465,6 +479,7 @@ describe('SSH keys', () => {
       within(drawer).getByRole('button', { name: 'Copy the public key of spare key' }),
     ).toBeVisible();
     expect(drawer).toHaveTextContent('Used byNothing');
+    expect(drawer).toHaveTextContent('FingerprintED25519 SHA256:publicHalf');
     fireEvent.click(within(drawer).getByRole('button', { name: 'Close' }));
 
     fireEvent.click(screen.getByRole('button', { name: 'web key' }));
@@ -499,7 +514,7 @@ describe('SSH keys', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Create' }));
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith('servers works'));
     expect(api.generateComputeSshKey).toHaveBeenCalledWith('servers');
-    expect(api.setComputeSshKey).not.toHaveBeenCalled();
+    expect(saveConfiguration).not.toHaveBeenCalled();
   });
 
   it('chooses no key when one that is there is checked', async () => {
@@ -507,7 +522,7 @@ describe('SSH keys', () => {
     await openKeys();
     choose('spare key', 'Check');
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith('spare key works'));
-    expect(api.setComputeSshKey).not.toHaveBeenCalled();
+    expect(saveConfiguration).not.toHaveBeenCalled();
   });
 
   it('says why the check of a key refuses it', async () => {

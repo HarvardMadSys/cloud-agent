@@ -8,7 +8,7 @@ import { useAuth } from '@/components/providers';
 import { useSignedInAccount } from '@/components/providers/AuthProvider';
 import { Section } from '@/components/ui/Section';
 import type { AdminAuditLogEntry, HostSettingDefinition } from '@/lib/api/admin';
-import { serverNames } from '@/lib/api/serverNames';
+import { serverNames, serversIn } from '@/lib/api/serverNames';
 
 import { useAdminView } from '../../adminKept';
 import { auditColumns } from '../../audit/auditColumns';
@@ -27,7 +27,7 @@ import {
 import { useCursorPages, type CursorPages } from '../../useCursorPages';
 import type { OneServer } from './oneServer';
 
-const UNREAD = recordNames(new Map(), []);
+const UNREAD = { names: recordNames(new Map(), []), servers: new Map<string, string>() };
 
 const merge = (previous: ServerHistoryPage, next: ServerHistoryPage): ServerHistoryPage => ({
   ...next,
@@ -60,8 +60,11 @@ export function HistoryTab({
 }) {
   const account = useSignedInAccount();
   const snapshot = inventory.inventory;
-  const names = useMemo(
-    () => (snapshot ? recordNames(serverNames(snapshot), []) : UNREAD),
+  const known = useMemo(
+    () =>
+      snapshot
+        ? { names: recordNames(serverNames(snapshot), []), servers: serversIn(snapshot) }
+        : UNREAD,
     [snapshot],
   );
   const targets = targetsOf(server);
@@ -85,7 +88,7 @@ export function HistoryTab({
         </Section>
       )}
       <Section title="Changes">
-        <Changes list={list} definitions={definitions} names={names} />
+        <Changes list={list} definitions={definitions} {...known} />
       </Section>
     </div>
   );
@@ -98,10 +101,12 @@ function Changes({
   list,
   definitions,
   names,
+  servers,
 }: {
   list: CursorPages<ServerHistoryPage>;
   definitions: HostSettingDefinition[];
   names: RecordNames;
+  servers: ReadonlyMap<string, string>;
 }) {
   const userId = useAuth().state.user?.id ?? null;
   const [open, setOpen] = useState<AdminAuditLogEntry | null>(null);
@@ -144,6 +149,7 @@ function Changes({
           entry={listed ?? open}
           definitions={definitions}
           names={names}
+          servers={servers}
           onClose={() => setOpen(null)}
         />
       )}

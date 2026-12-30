@@ -13,10 +13,13 @@ import { type Resource } from '@/design/colors/charts';
 import { EMPTY_VALUE } from '../../console';
 import { SILENT_AFTER_MS } from '../../hosts/hostState';
 import { formatAge, Time } from '../../shared';
-import { cpuLimit, serverNow } from '../liveReadings';
+import { serverNow } from '../liveReadings';
 import {
+  cpuLimit,
   formatBytes,
+  formatCpuLimit,
   formatDiskLimit,
+  formatMemoryLimit,
   formatRate,
   sampleFreshness,
   type SandboxObservation,
@@ -49,6 +52,18 @@ function Value({ children }: { children: ReactNode }) {
   );
 }
 
+export const Code = ({ children }: { children: ReactNode }) => (
+  <span className="break-all font-mono text-[13px]">{children}</span>
+);
+
+/** `2 cores, 4 GiB memory, 10 GiB disk`. */
+export const limitsSet = ({
+  cpu_limit: cpu,
+  memory_limit: memory,
+  disk_limit_mib: disk,
+}: SandboxObservation['sandbox']) =>
+  `${formatCpuLimit(cpu)}, ${formatMemoryLimit(memory)} memory, ${formatDiskLimit(disk)}`;
+
 /** Everything the server measured or said about the sandbox that the strip has no room for. */
 function Readings({ observation }: { observation: SandboxObservation }) {
   const nowMs = useLiveClock();
@@ -79,10 +94,7 @@ function Readings({ observation }: { observation: SandboxObservation }) {
     ['Sampled', <Time key="sampled" value={usage?.sampled_at} />],
     ['Received', <Time key="received" value={usage?.received_at} />],
     ['Memory limit reported', formatBytes(usage?.memory_limit_bytes)],
-    [
-      'Limits set',
-      `${sandbox.cpu_limit} CPU, ${sandbox.memory_limit} memory, ${formatDiskLimit(sandbox.disk_limit_mib)}`,
-    ],
+    ['Limits set', limitsSet(sandbox)],
     ['Sandbox’s age', lengthOf((now - created) / 1000)],
     ['Container name', <Code key="name">{sandbox.container_name}</Code>],
     [
@@ -100,10 +112,6 @@ function Readings({ observation }: { observation: SandboxObservation }) {
     </Facts>
   );
 }
-
-const Code = ({ children }: { children: ReactNode }) => (
-  <span className="break-all font-mono text-[13px]">{children}</span>
-);
 
 /** `8s ago`, in the words over the strip, live. */
 function ReadAt({ observation }: { observation: SandboxObservation }) {
@@ -147,7 +155,7 @@ function Share({
 
 /** `2.48 of 4 cores`; the two numbers that a percentage is of. */
 function cpuAmount(cores: number | null, limit: string): string {
-  return cores === null ? 'No reading' : `${cores.toFixed(2)} of ${limit} cores`;
+  return cores === null ? 'No reading' : `${cores.toFixed(2)} of ${formatCpuLimit(limit)}`;
 }
 
 /** What the sandbox uses, as its server last measured it. */
@@ -178,7 +186,7 @@ export function SandboxNow({ observation }: { observation: SandboxObservation })
             amount={
               memory === null
                 ? 'No reading'
-                : `${formatBytes(memory)} of ${allowed === null ? sandbox.memory_limit : formatBytes(allowed)}`
+                : `${formatBytes(memory)} of ${allowed === null ? formatMemoryLimit(sandbox.memory_limit) : formatBytes(allowed)}`
             }
           />
           <Share

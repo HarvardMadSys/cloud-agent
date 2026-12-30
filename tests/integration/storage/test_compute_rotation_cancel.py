@@ -10,7 +10,7 @@ from tests.integration.storage.test_compute_rotation_host_removed import SILENT,
 from tests.support.admin_sandboxes import seed
 from tests.support.compute_rotation import ready_slot, rig, rotation_of, run_all
 
-from cloud_agent.application import compute_rotation_ended
+from cloud_agent.application.compute import compute_rotation_ended
 from cloud_agent.domain.compute import public_operation
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
 

@@ -17,8 +17,9 @@ const NAMES = {
   ]),
 };
 
+const OF_SERVICE = { target_type: 'setting', target_id: 'application', target_user_id: null };
 const said = (over: Partial<AdminAuditLogEntry>) => {
-  const { text, detail } = recentChange(auditEntry(1, over), NAMES);
+  const { text, detail } = recentChange(auditEntry(1, { ...OF_SERVICE, ...over }), NAMES);
   return [text, detail];
 };
 
@@ -46,6 +47,24 @@ describe('a recent change', () => {
     ).toEqual(['Changed 2 settings', 'Most servers: 4 → 6 and 1 more']);
   });
 
+  it('says which sign-up domains were added and removed', () => {
+    expect(
+      said({
+        action: 'agent.settings.update',
+        details: {
+          changes: {
+            'accounts.signup_domains': {
+              previous: 'a.edu',
+              value: 'a.edu, lab.edu',
+              added: ['lab.edu'],
+              removed: [],
+            },
+          },
+        },
+      })[1],
+    ).toBe('Added lab.edu');
+  });
+
   it('says the unit of an amount, and which setting where two have one name', () => {
     const definitions = [
       { key: 'email.region', label: 'Region' },
@@ -55,6 +74,7 @@ describe('a recent change', () => {
     const changed = (key: string, previous: unknown, value: unknown) =>
       recentChange(
         auditEntry(1, {
+          ...OF_SERVICE,
           action: 'agent.settings.update',
           details: { changes: { [key]: { previous, value } } },
         }),
@@ -71,16 +91,17 @@ describe('a recent change', () => {
       changes: { sandbox_memory_mib: 8192 },
       old_values: { sandbox_memory_mib: 4096 },
     };
-    expect(said({ action: 'agent.host_settings.set', details })).toEqual([
-      'Changed Memory',
-      '4 GiB → 8 GiB',
-    ]);
+    expect(
+      said({ action: 'agent.host_settings.set', target_id: 'host_defaults', details }),
+    ).toEqual(['Changed Memory', 'All servers · 4 GiB → 8 GiB']);
     expect(
       said({
         action: 'agent.runner_host.set_settings',
+        target_type: 'host',
+        target_id: 'compute-1',
         details: { ...details, host: 'compute-1' },
       }),
-    ).toEqual(['Changed Memory on hazel', '4 GiB → 8 GiB']);
+    ).toEqual(['Changed Memory', 'hazel · 4 GiB → 8 GiB']);
   });
 
   it('says what was done and to what where no value was recorded', () => {

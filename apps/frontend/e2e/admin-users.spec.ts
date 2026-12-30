@@ -1,4 +1,5 @@
 import type { Locator, Page } from '@playwright/test';
+import { expectStill, step, watchShifts } from './adminPages';
 import { settled } from './motion';
 import { expect, test } from './network-change';
 import { SettingsServer } from './settingsServer';
@@ -86,7 +87,10 @@ async function asAdministrator(page: Page, listed: URL[]) {
       },
     }),
   );
-  await new SettingsServer().route(page);
+  await new SettingsServer({
+    'application/accounts.approval_policy': { value: 'domains' },
+    'application/accounts.signup_domains': { value: 'example.test' },
+  }).route(page);
   await page.route('**/api/v1/admin/accounts?*', (route) => {
     const url = new URL(route.request().url());
     listed.push(url);
@@ -102,14 +106,6 @@ async function asAdministrator(page: Page, listed: URL[]) {
   await page.route('**/api/v1/admin/accounts/01LEAD', (route) => route.fulfill({ json: lead }));
   await page.route('**/api/v1/admin/accounts/01LEAD/credentials', (route) =>
     route.fulfill({ json: { credentials: leadCredentials } }),
-  );
-  await page.route('**/api/v1/admin/accounts/signup-domains', (route) =>
-    route.fulfill({
-      json: {
-        approval_policy: 'domains',
-        domains: [{ domain: 'example.test', is_wildcard: false }],
-      },
-    }),
   );
   await page.route('**/api/admin/agent/usage?*', (route) =>
     route.fulfill({
@@ -491,7 +487,12 @@ test.describe('at 1,024px', () => {
       const accounts = [
         { ...applicant, waitlist: withdrawn },
         { ...applicant, id: 'paused', status: 'suspended', waitlist: withdrawn },
-        { ...lead, teams: [{ id: 'team-1', name: 'Compilers', role: 'member' }] },
+        {
+          ...lead,
+          teams: [{ id: 'team-1', name: 'Compilers', role: 'member' }],
+          // The widest time: one of another year names it.
+          last_active_at: '2025-11-19T12:00:00Z',
+        },
       ];
       return route.fulfill({ json: { accounts, total: 3, counts: { all: 3 } } });
     });
@@ -679,13 +680,13 @@ test.describe('on a phone', () => {
     await deciding(page, 2);
     await page.goto('/admin/users/u001?from=status%3Dpending');
     await expect(page.getByText('1 of 2 waiting')).toBeVisible();
-    const inHead = page.getByRole('main').locator('header').first();
+    const main = page.getByRole('main');
     const controls = [
-      inHead.getByRole('link', { name: 'Previous person waiting' }),
-      inHead.getByRole('link', { name: 'Next person waiting' }),
-      inHead.getByRole('button', { name: 'Decline' }),
-      inHead.getByRole('button', { name: 'Approve access' }),
-      inHead.getByRole('button', { name: /^More actions for/ }),
+      main.getByRole('link', { name: 'Previous person waiting' }),
+      main.getByRole('link', { name: 'Next person waiting' }),
+      main.getByRole('button', { name: 'Decline' }),
+      main.getByRole('button', { name: 'Approve access' }),
+      main.getByRole('button', { name: /^More actions for/ }),
     ];
     for (const control of controls) {
       const box = (await control.boundingBox())!;
@@ -698,11 +699,31 @@ test.describe('on a phone', () => {
       [controls[2], controls[3]].map((one) => one.boundingBox()),
     );
     expect(decline!.y).toBe(approve!.y);
+    // Over everything there is to read about the person.
+    const application = await main.getByRole('heading', { name: 'Application' }).boundingBox();
+    expect(approve!.y + approve!.height).toBeLessThanOrEqual(application!.y);
     expect(
       await page.evaluate(
         () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
       ),
     ).toBeLessThanOrEqual(0);
+  });
+
+  test('a reason that is typed stays as the phone is turned', async ({ page }) => {
+    await deciding(page, 2);
+    await page.goto('/admin/users/u001');
+    await page.getByRole('button', { name: 'Decline' }).click();
+    const question = page.getByRole('dialog');
+    await question.getByRole('textbox').fill('No place this term');
+    for (const [width, height] of [
+      [844, 390],
+      [390, 844],
+    ]) {
+      await page.setViewportSize({ width, height });
+      // Where the buttons stand follows the width a frame later.
+      await page.evaluate(() => new Promise((next) => setTimeout(next, 200)));
+      await expect(question.getByRole('textbox')).toHaveValue('No place this term');
+    }
   });
 
   test('every link and Copy on the page of one user are touch-sized', async ({ page }) => {
@@ -903,6 +924,41 @@ async function deciding(page: Page, count: number) {
   }
   return sent;
 }
+
+// The buttons of a decision stand under the name up to some width, which the sidebar takes from.
+for (const [who, address, widths] of [
+  ['somebody who is in', '/admin/users/01LEAD', [390, 1440]],
+  ['somebody who waits', '/admin/users/u001', [390, 600, 800, 1440]],
+  ['the next who waits', '/admin/users/u001?from=status%3Dpending', [390, 600, 800, 1440]],
+] as const)
+  for (const width of widths)
+    test(`the page of ${who} stays where it is as its reads answer, ${width} px`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 844 });
+      await watchShifts(page);
+      await deciding(page, 3);
+      const release = new Map<string, () => void>();
+      // The list of those who wait may answer after the account.
+      const reads = [`accounts/${address.split(/[/?]/)[3]}`, 'accounts?*'];
+      for (const read of reads) {
+        const answered = new Promise<void>((resolve) => release.set(read, resolve));
+        await page.route(`**/api/v1/admin/${read}`, async (route) => {
+          await answered;
+          await route.fallback();
+        });
+      }
+      await page.goto(address);
+      await expect(page.getByRole('heading', { level: 1, name: 'User' })).toBeVisible();
+      for (const read of reads) {
+        await step(page, read);
+        release.get(read)!();
+        await expect(page.getByRole('region', { name: 'Connected credentials' })).toBeVisible();
+      }
+      if (address.includes('u001')) await expect(page.getByText('1 of 3 waiting')).toBeVisible();
+      await step(page, 'end');
+      await expectStill(page);
+    });
 
 test('people who wait are gone through and decided one after another', async ({ page }) => {
   const sent = await deciding(page, 3);

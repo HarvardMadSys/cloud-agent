@@ -1,6 +1,6 @@
 // The reads behind Admin's tables, answered with none, a few or many rows, and held until a spec
 // lets each one go; and the layout shifts that follow.
-import type { Page } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 import { capacity, GIB, host } from '../src/app/(agents)/admin/hosts/capacityTestFixtures';
 import type { AgentHostCapacityHistory } from '../src/lib/api/admin';
 import type { Configuration } from '../src/lib/api/adminConfiguration';
@@ -444,6 +444,25 @@ const modelUsage = () => ({
   truncated: false,
 });
 
+const setups = (size: Size) => ({
+  setups: rows(size, 1, 6, (index) => ({
+    id: `setup-${index}`,
+    label: `Server ${index}`,
+    ready: true,
+    pending: false,
+    automatic: true,
+    servers: [],
+  })),
+});
+
+const setupStatus = () => ({
+  available: true,
+  blocked_reasons: [],
+  deployment_sha: 'c'.repeat(40),
+  revision: 1,
+  values_changed: false,
+});
+
 const operations = (size: Size) => ({
   operations: rows(size, 1, 20, (index) => ({
     id: `op-${index}`,
@@ -656,6 +675,8 @@ const READS = {
   modelUsage: [`${ADMIN}/operator-model-connections/*/usage?*`, modelUsage],
   providers: [`${ADMIN}/compute-providers`, () => providers],
   connections: [`${ADMIN}/compute-connections`, () => ({ connections: [] })],
+  setups: [`${ADMIN}/compute-deployment-profiles`, setups],
+  setupStatus: [`${ADMIN}/compute-automatic-setup`, setupStatus],
   operations: [`${ADMIN}/compute-operations`, operations],
   autoScaling: [`${ADMIN}/compute-autoscaling/cloudlab`, autoScaling],
   sandboxes: [`${ADMIN}/sandboxes?*`, sandboxes],
@@ -717,6 +738,25 @@ export const PAGES = {
   '/admin/database': ['tables', 'pgAdmin', 'backup'],
   '/admin/settings': ['hosts', 'servers', 'configuration', 'recentSaves', 'autoScaling'],
   '/admin/settings/general': ['hosts', 'servers', 'configuration'],
+  '/admin/settings/servers': [
+    'hosts',
+    'servers',
+    'configuration',
+    'providers',
+    'connections',
+    'setups',
+    'setupStatus',
+    'audit',
+  ],
+  '/admin/settings/auto-scaling': [
+    'hosts',
+    'servers',
+    'configuration',
+    'providers',
+    'connections',
+    'setups',
+    'autoScaling',
+  ],
 } satisfies Record<string, Read[]>;
 
 export type AdminPath = keyof typeof PAGES;
@@ -773,35 +813,6 @@ export async function heldAdministrator(
   };
 }
 
-const COMPUTE_DEFAULTS = {
-  cloudlab: {
-    project: 'example-lab',
-    duration: 24,
-    node_types: ['xl170'],
-    profile_project: 'example-lab',
-    profile_name: 'agent-server',
-    node_type_binding: 'phystype',
-    ssh_username: 'operator',
-  },
-  chameleon: {
-    duration: 72,
-    node_types: ['compute_zen3'],
-    image: 'CC-Ubuntu24.04',
-    flavor: 'baremetal',
-    network: 'sharednet1',
-    public_network: 'public',
-    ssh_username: 'cc',
-  },
-};
-
-/** Answers what new servers start from, after `heldAdministrator`, which refuses to say it. */
-export async function computeDefaults(page: Page) {
-  for (const [provider, defaults] of Object.entries(COMPUTE_DEFAULTS))
-    await page.route(`${ADMIN}/compute-defaults/${provider}`, (route) =>
-      route.fulfill({ json: { defaults } }),
-    );
-}
-
 export interface Shift {
   value: number;
   /** What the spec had last let happen. */
@@ -838,6 +849,13 @@ export async function watchShifts(page: Page) {
         });
     }).observe({ type: 'layout-shift', buffered: true });
   });
+}
+
+/** Nothing has moved since then, with what did in the message. */
+export async function expectStill(page: Page) {
+  const shifts = await page.evaluate(() => window.layoutShifts);
+  const total = shifts.reduce((sum, { value }) => sum + value, 0);
+  expect(total, JSON.stringify(shifts, null, 1)).toBeLessThan(0.01);
 }
 
 /** Names the step the shifts after it are filed under, once what came before is painted. */

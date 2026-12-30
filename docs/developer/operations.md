@@ -148,7 +148,7 @@ settings differ from their defaults. **Changed** lists those, and **To set up**
 the settings that a part of the service waits for. **Recently changed** has the
 newest saves with who made them; **Audit log** has all of them.
 
-Change an application setting where it stands. A bar at the foot of the page
+Change a setting where it stands. A bar at the foot of the page
 counts what is not saved, across all the pages of Settings. **Discard** takes all
 of it back and offers **Undo**. **Review** (Ctrl+S, or ⌘S on a Mac) lists each
 change with the saved and the new value; the cross beside a change leaves it
@@ -181,12 +181,14 @@ a credential, none. A missing key under **Security** can be made there with
 **Create**. **Send a test** beside **Email** and beside **Alerts** sends one with
 the saved values.
 
-Each section of **CloudLab defaults**, **Chameleon defaults** and
-**Auto-scaling** is read-only until you choose **Edit**. Change its fields, select **Review changes**, check the current
-and proposed values, then choose **Apply changes**. A row that holds one choice
-has no **Edit**: choose the **SSH key** every server signs in with, then
-**Review change**. When the server refuses a save, the review stays open and
-says why; **Back to editing** keeps the drafts. **Admin → Agents** holds each
+While auto-scaling is off, each of its settings without a value of its own shows
+the one under **Servers** that it follows. Turning it on, or saving any change
+while it is on, stores these values, so the review lists them under the change.
+If one of them was changed meanwhile, the review asks again. What auto-scaling still
+needs before it can be on, such as an account or a server setup, stands under its
+switch, each with the way to it.
+
+**Admin → Agents** holds each
 agent's version for new tasks: a choice in its menu, **Update**, **Install**,
 **Retry** and **Go back** each ask first, and say in that dialog why the server
 refused. Cloud accounts, SSH keys, **Server setup**, provided models and the
@@ -224,7 +226,7 @@ goes with the SMTP host, port and security, the GitHub App's **Private key** and
 sign-in **Application secret** with the **Base URL**: while one is saved, a
 change to where it goes must replace it, or remove it, in the same save. The
 editor asks for it at the credential's field before the review, and the API
-refuses such an update with `422 invalid_setting` naming the credential.
+refuses such an update with `422 settings_refused` naming the credential.
 Entering the same value again is enough. A private key that the deployment
 mounts as a file is used while none is saved, and belongs to the address the
 deployment gives: `AGENT_GITHUB_API`, or the default. To change the address,
@@ -232,13 +234,14 @@ enter a key in the same save. That key can be removed once the address is the
 deployment's again. A deployment that already uses its mounted key at another
 address goes on until the address is changed.
 
-The API is `GET /admin/agent/settings` and `PUT /admin/agent/settings` with a
-partial body such as `{"settings": {"max_attempts": 3}}`. Add
-`"expected_revision"` with the `revision` you read to have the write refused with
-409 if someone changed one of the same settings in the meantime. The editor always
-sends it. After a 409 it reads the settings again and, unless one of your own
-changes was made elsewhere too, saves at the new revision. `null` returns a setting
-to its default and removes the saved value. Writes appear in the Audit log.
+The API is `GET` and `PUT` `/admin/agent/configuration`. Most settings are in its
+document `application`. A save names the settings that it changes and the
+`revision` of the document that you read, such as
+`{"documents": [{"document": "application", "reviewed_revision": 12, "changes":
+{"max_attempts": 3}}]}`. `null` returns a setting to its default and removes the
+saved value. Writes appear in the Audit log. `GET` and `PUT /admin/agent/settings`,
+which have only the settings of `application`, still answer. They go in a later
+release, so a script should use the configuration.
 
 `PUT /admin/agent/configuration` saves changes to several documents together, or
 none of them: `application`, `servers` (the settings of every server and the
@@ -355,8 +358,8 @@ length stays in use until you replace it. A GitHub API address that is not HTTPS
 or carries a user name, password, query or fragment, is kept instead of the
 default, which would send GitHub credentials somewhere you never chose: GitHub
 stays unavailable until you replace it. Save another
-valid value to clear the warning, or send `null` for the setting to
-`PUT /admin/agent/settings` to store the default. Stored credentials that cannot be
+valid value to clear the warning, or save `null` for the setting with
+`PUT /admin/agent/configuration` to store the default. Stored credentials that cannot be
 decrypted, or are not encrypted, still stop the listener.
 
 ### A new installation
@@ -438,9 +441,11 @@ closes an idle one after 4 seconds, before uvicorn and the web app's Node
 server would at 5. It gzips JSON answers of 1 KiB or more, except pgAdmin's
 pages, and buffers API answers in memory. The event streams (`/api/v1/agent/changes`,
 `/api/v1/agent/jobs/<job>/trajectory/stream`,
-`/api/v1/agent/jobs/<job>/terminals/open` and
-`/api/v1/agent/jobs/<job>/terminals/<terminal>/stream`) and the workspace
-archive pass through unbuffered and uncompressed, because buffering and
+`/api/v1/agent/jobs/<job>/terminals/open`,
+`/api/v1/agent/jobs/<job>/terminals/<terminal>/stream` and
+`/api/v1/agent/subscription-logins/<runtime>/sign-in/<session>/stream`), the
+workspace archive and the database backup
+(`/api/admin/agent/database-backup`) pass through unbuffered and uncompressed, because buffering and
 compression can hold a stream's events back. A proxy that takes the edge's place
 must treat those paths the same way. Every event stream also sends
 `X-Accel-Buffering: no`, which nginx obeys on any path.
@@ -706,8 +711,8 @@ version. Convert it to SQL with the control plane's, then load the SQL with any
 `psql`, into an isolated database first:
 
 ```bash
-docker compose -p "${COMPOSE_PROJECT:?}" --env-file .env -f "${COMPOSE_FILE:?}" \
-  exec -T control-plane pg_restore --no-owner --file=- < backup.dump > backup.sql
+docker compose -p "${COMPOSE_PROJECT:?}" $([ -f .env ] && echo --env-file .env) \
+  -f "${COMPOSE_FILE:?}" exec -T control-plane pg_restore --no-owner --file=- < backup.dump > backup.sql
 ```
 
 On a PostgreSQL 16 server, `psql` reports `unrecognized configuration parameter
@@ -734,7 +739,8 @@ On an existing stack, this starts the service and applies the new control-plane
 environment (for an artifact deployment, use the release-generated Compose file):
 
 ```bash
-docker compose --env-file .env -f <selected-compose-file> up -d pgadmin control-plane
+AGENT_DEPLOYMENT_SHA="$(cat .deployed-sha)" docker compose -p <project> --env-file .env \
+  -f <selected-compose-file> up -d pgadmin control-plane
 ```
 
 Then open **Admin → Database**, choose an administrator email and a password of
@@ -950,6 +956,21 @@ the App are separate steps: if the App is not installed on the user's own
 account, the connect flow offers GitHub's installation page (the user can choose
 **Not now**), and **Configure repositories** and
 **Configure repository access** open the same page.
+
+An account keeps the **GitHub API address** that was set when its user connected
+(`connected_to`). After a change of the address the user's token is not used until
+they connect GitHub again. **Settings → Integrations** says so, and the composer
+asks for the connection. In every chat `git` and `gh` are refused with that
+reason. In a chat whose repository is checked as the user, the next message is
+refused with it as well, and a goal pauses with it. Once the former address is set
+again, the connections made at it are good again. Someone who disconnects
+meanwhile has to end the authorization on GitHub, since the platform does not ask
+GitHub to.
+
+The address is another way to github.com's API, such as a proxy, for the requests
+of the control plane. Another GitHub server does not work: users sign in at
+`github.com`, and repositories are cloned from there. `git` and `gh` in a chat
+always use `github.com` and `api.github.com`, whatever the address is.
 
 **Deployment allowlist.** `AGENT_REPO_ALLOWLIST` (comma-separated `owner/name` or
 `owner/*`) is for single-tenant use. It is not per user: every admitted user may
@@ -1291,11 +1312,11 @@ shows:
 - **Window.** The last 24 hours, or the last 7, 30 or 90 days, up to now. **Dates…**
   takes whole UTC days instead, 90 at most; today's part ends now.
 - **Account status.** A ranked user whose account can no longer run agents
-  carries the status People shows for it: Suspended, Closed, Access withdrawn,
-  Waiting for review or Declined (the response's `accounts`). A user is named
-  as every admin page names an account ([Local accounts](local-accounts.md)).
-  The name opens the account's page, and the rest of the row narrows the page
-  to that user.
+  carries the status the account's page shows for it: Suspended, Closed, Access
+  withdrawn, Waiting for approval or Declined (the response's `accounts`). A
+  user is named as every admin page names an account
+  ([Local accounts](local-accounts.md)). The name opens the account's page, and
+  the rest of the row narrows the page to that user.
 - **One user or model.** Held to one user or one model and nothing else, the
   page also reads all turns of the same window. Each day then shows the
   selection's part of all turns, and the ranking it was chosen from keeps every
@@ -2873,7 +2894,7 @@ Set a host's concurrency on its server's **Settings** tab (**Turns at once**), o
 with `PUT /admin/agent/runner-hosts/<host>/slots` and `{"slots": N}`. An empty
 field, or `null`, returns it to the host's `AGENT_HOST_SLOTS` default (3). The range is 2 (a side chat
 runs beside its parent) to 128. The limit is how many turns the host runs at
-once; the rest wait in the queue. A sandbox gets 2 vCPU and 4 GiB by default, so
+once; the rest wait in the queue. A sandbox gets 2 cores and 4 GiB by default, so
 budget roughly that per slot. Environment runs and [sign-ins made before a
 task](#bring-your-own-subscription) hold slots too. The host reads a new limit from its next heartbeat
 answer, so nothing restarts.
@@ -3052,7 +3073,7 @@ lifetime closes terminals already past it at the next sweep. The repository size
 limit holds for each new import: by a chat's first turn, an environment test or a
 prebuild.
 
-Container size applies to each new group (default 2 vCPU, 4 GiB, disk 0, meaning
+Container size applies to each new group (default 2 cores, 4 GiB, disk 0, meaning
 no quota) and stays with it through follow-ups, restarts, snapshots and Fork. An
 environment test or a prebuild gets a container of the size set when it starts.
 The CPU and memory also size an agent-version download's containers and its
@@ -4072,9 +4093,10 @@ in the bundled Postgres container against its `POSTGRES_DB`, the database
    ```bash
    export AGENT_DEPLOYMENT_SHA="$(git rev-parse HEAD)"
    # `keys` builds the control-plane image that `migrate` runs.
-   docker compose -p cloudagent --env-file .env -f deploy/control-plane/docker-compose.yml build keys
-   docker compose -p cloudagent --env-file .env -f deploy/control-plane/docker-compose.yml \
-     run --rm --no-deps migrate
+   docker compose -p cloudagent $([ -f .env ] && echo --env-file .env) \
+     -f deploy/control-plane/docker-compose.yml build keys
+   docker compose -p cloudagent $([ -f .env ] && echo --env-file .env) \
+     -f deploy/control-plane/docker-compose.yml run --rm --no-deps migrate
    ```
 
 4. Undrain each host drained in step 1, then deploy the target commit as usual.
@@ -4084,8 +4106,8 @@ in the bundled Postgres container against its `POSTGRES_DB`, the database
    may claim:
 
    ```bash
-   docker compose -p cloudagent --env-file .env -f deploy/control-plane/docker-compose.yml \
-     run --rm --no-deps -T control-plane \
+   docker compose -p cloudagent $([ -f .env ] && echo --env-file .env) \
+     -f deploy/control-plane/docker-compose.yml run --rm --no-deps -T control-plane \
      python -m cloud_agent.deployment.host_fence undrain <host> < release.json
    deploy/control-plane/deploy.sh "${AGENT_DEPLOYMENT_SHA}"
    ```
@@ -4321,7 +4343,8 @@ reported for 90 seconds is **Offline**; one that is paused, updated or being rem
 and says how long it has been silent. The menu of a server
 pauses it or puts it back to work, sends new sandboxes to it, releases it or removes it, as
 its own page does. The
-**New sandbox location** selector over the list picks where a chat with no sandbox is
+**New sandbox location** selector over the list, which is **Start on** in **Admin →
+Settings → Sandboxes**, picks where a chat with no sandbox is
 created; the default, **Any server**, lets whichever host polls first take it.
 Once a group exists, only its owning host can claim its turns. Runners pull work,
 so placement is enforced when a runner claims a job:

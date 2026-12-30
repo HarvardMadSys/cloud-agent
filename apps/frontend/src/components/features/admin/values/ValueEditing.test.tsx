@@ -13,7 +13,7 @@ import {
 import toast from 'react-hot-toast';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { ToastProvider } from '@/components/providers/ToastProvider';
+import { ToastProvider } from '@/components/ui/ToastProvider';
 import { UI_DURATION_EXIT_MS } from '@/lib/motion';
 import { deferred } from '@/test/deferred';
 
@@ -46,7 +46,9 @@ const editor = (props: Partial<Parameters<typeof Editor>[0]> = {}) => {
 const type = (name: string, value: string) =>
   fireEvent.change(screen.getByRole('textbox', { name }), { target: { value } });
 
-afterEach(() => {
+afterEach(async () => {
+  // A message that is leaving is taken away by its id, which one of the next test may have.
+  await waitFor(() => expect(document.querySelector('[data-state="leaving"]')).toBeNull());
   act(() => toast.remove());
   cleanup();
 });
@@ -112,6 +114,19 @@ describe('unsaved changes', () => {
     expect(server.sent[0].changes).toEqual([
       { document: 'settings', key: 'password', from: true, to: 'mine', revision: 1 },
     ]);
+  });
+
+  it('do not come back after Discard where they were saved meanwhile', async () => {
+    editor();
+    type('Running turns', '12');
+    fireEvent.click(within(saveBar()).getByRole('button', { name: 'Discard' }));
+    fireEvent.click(screen.getByText('Somebody else saves'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+    expect(screen.getByRole('textbox', { name: 'Running turns' })).toHaveValue('12');
+    expect(saveBar()).toHaveAttribute('inert');
+    // What I enter next, I enter over theirs.
+    type('Running turns', '9');
+    expect(await openReview()).toHaveTextContent('From12to9');
   });
 
   it('are not offered back once their editor is gone', async () => {
@@ -258,6 +273,24 @@ describe('the review', () => {
     cleanup();
     editor({ fields: [key], initial: { signing: false } });
     expect(await enter('Add Server signing key')).not.toHaveTextContent('Running turns end');
+  });
+
+  it('says of a change what it does together with the others', async () => {
+    const provider = field('provider', 'text', {
+      label: 'Provider',
+      warn: () => 'Said under the row.',
+      warnInReview: (valueOf) =>
+        valueOf({ document: 'settings', key: 'on' }) ? 'The old settings do not carry over.' : null,
+    });
+    const on = field('on', 'boolean', { label: 'Pool' });
+    render(<Editor fields={[provider, on]} initial={{ on: true }} server={saver()} />);
+    fireEvent.change(document.getElementById('control-provider')!, { target: { value: 'b' } });
+    const dialog = await openReview();
+    expect(dialog).toHaveTextContent('The old settings do not carry over.');
+    expect(dialog).not.toHaveTextContent('Said under the row.');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close review' }));
+    fireEvent.click(document.getElementById('control-on')!);
+    expect(await openReview()).toHaveTextContent('Said under the row.');
   });
 
   it('leaves one out, and closes with the last', async () => {

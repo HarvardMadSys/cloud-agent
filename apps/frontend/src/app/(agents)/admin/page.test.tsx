@@ -18,6 +18,7 @@ import {
   quietOverview,
   securityChecks,
 } from '@/test/adminOverview';
+import { accountIdentity } from '@/test/accounts';
 import { autoscalingPool } from '@/test/autoscaling';
 import { renewalPolicy, serverHost } from '@/test/compute';
 import { runnerHost } from '@/test/runnerHost';
@@ -67,6 +68,7 @@ import { configurationOf, SETTINGS_PAGES } from '@/test/settings';
 
 import { adminQueueQuery } from './adminReads';
 import AdminOverviewPage from './page';
+import { dateTime } from './shared';
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -292,6 +294,22 @@ describe('the admin Overview', () => {
     expect(within(attention).queryByText('Nothing needs attention')).toBeNull();
   });
 
+  it('says when the first applied over the line, and with the focus on its button', async () => {
+    const applied = iso(NOW - 3 * DAY);
+    vi.mocked(getAdminOverview).mockResolvedValue(
+      quietOverview({ pending_applications: { count: 2, oldest_submitted_at: applied } }),
+    );
+    render(<AdminOverviewPage />);
+    const attention = await part('Needs attention');
+    const hint = `The first applied ${dateTime(applied)}`;
+    expect(within(attention).getByText(/^2 people are waiting/)).toHaveAttribute(
+      'title',
+      expect.stringMatching(new RegExp(`^${hint}`)),
+    );
+    const review = within(attention).getByRole('link', { name: /^Review: 2 people/ });
+    expect(review).toHaveAccessibleDescription(new RegExp(`^${hint}`));
+  });
+
   it('gives each button a name of its own, by the server or the sandbox it opens', async () => {
     const servers = ['elm', 'maple', 'oak'];
     answerServers({
@@ -463,10 +481,31 @@ describe('the admin Overview', () => {
     // Access that belongs to no account is the shared ADMIN_TOKEN.
     expect(rows[0]).toMatch(/^Changed Public sign-upOff → OnShared recovery tokenDec 19, \d\d:00$/);
     expect(rows[1]).toMatch(/^RefusedSuspended probe@example\.com \(…robe-1\)Ada/);
-    expect(within(changes).getAllByText('Ada')[0]).toHaveAttribute('title', 'u-ada');
+    expect(within(changes).getAllByText('Ada')[0]).toHaveAttribute('title', 'Ada (u-ada)');
     expect(within(changes).getByRole('link', { name: 'Changed Public sign-up' })).toHaveAttribute(
       'href',
       '/admin/audit?target_type=setting&target_id=application',
+    );
+  });
+
+  it('calls who made a change as the Audit log does', async () => {
+    vi.mocked(lookupAccounts).mockResolvedValue({
+      accounts: [
+        {
+          id: 'u-ada',
+          status: 'active',
+          identity: accountIdentity({ user_name: 'Ada Marsh', label: 'ada@example.edu' }),
+        } as AccountEntry,
+      ],
+    });
+    vi.mocked(getAdminOverview).mockResolvedValue(
+      quietOverview({ sensitive_events: [auditEntry(1)] }),
+    );
+    render(<AdminOverviewPage />);
+    const changes = await part('Recent changes');
+    expect(await within(changes).findByText('Ada Marsh')).toHaveAttribute(
+      'title',
+      'Ada Marsh, ada@example.edu (u-ada)',
     );
   });
 
@@ -498,6 +537,24 @@ describe('the admin Overview', () => {
     expect(
       await within(changes).findByRole('link', { name: 'Added the SSH key Lab key' }),
     ).toBeInTheDocument();
+    expect(changes.querySelector('[class*="animate-pulse"]')).toBeNull();
+  });
+
+  it('has an outline for the name of a server while it is read', async () => {
+    let answer = () => {};
+    vi.mocked(getComputeServers).mockReturnValue(
+      new Promise((_, reject) => (answer = () => reject(new Error('Connection lost')))),
+    );
+    const host = 'elm-host';
+    const paused = { action: 'agent.runner_host.drain', target_type: 'host', target_id: host };
+    vi.mocked(getAdminOverview).mockResolvedValue(
+      quietOverview({ sensitive_events: [auditEntry(12, { ...paused, details: { host } })] }),
+    );
+    render(<AdminOverviewPage />);
+    const changes = await part('Recent changes');
+    const change = await within(changes).findByRole('link', { name: `Paused new work on ${host}` });
+    expect(change.querySelector('[class*="animate-pulse"]')).not.toBeNull();
+    await act(async () => answer());
     expect(changes.querySelector('[class*="animate-pulse"]')).toBeNull();
   });
 

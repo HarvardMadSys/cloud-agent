@@ -11,7 +11,7 @@ from tests.support.configuration import save_settings
 from tests.support.host_pool import enrol
 from tests.support.storage import partial_storage
 
-from cloud_agent.application.host_pool_view import pool_snapshot
+from cloud_agent.application.compute.host_pool_view import pool_snapshot
 from cloud_agent.domain.host_pool import hash_secret
 from cloud_agent_shared.host_settings import default_values
 

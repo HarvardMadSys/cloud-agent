@@ -19,9 +19,12 @@ from tests.support.audit import BY_ADMIN
 from tests.support.storage import partial_storage
 
 from cloud_agent import settings
-from cloud_agent.application import compute_setup
-from cloud_agent.application.compute_resources import ComputeCommands
-from cloud_agent.application.compute_setup import AutomaticComputeSetup, validate_host_bundle
+from cloud_agent.application.compute import compute_setup
+from cloud_agent.application.compute.compute_resources import ComputeCommands
+from cloud_agent.application.compute.compute_setup import (
+    AutomaticComputeSetup,
+    validate_host_bundle,
+)
 from cloud_agent.domain.compute import ComputeRefusal
 from cloud_agent.domain.compute_values import AutomaticDeploymentSetup
 from cloud_agent.domain.configuration import ConfigurationChanged

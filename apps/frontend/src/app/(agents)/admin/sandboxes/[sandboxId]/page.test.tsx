@@ -30,6 +30,7 @@ import { inTimeZone } from '@/test/timeZone';
 import { ADMIN_UNANSWERED_CHANGE_MS } from '../../adminKept';
 import { changeUnderWay } from '../../changeUnderWay';
 import { sandboxInventory } from '../../reads/sandboxes';
+import { dateTime } from '../../shared';
 import AdminSandboxPage from './page';
 
 vi.mock('@/lib/api/adminConfiguration', () => ({
@@ -377,7 +378,7 @@ describe('the page of a sandbox', () => {
     expect(fact('Terminals')).toHaveTextContent('0, 3m ago');
     expect(fact('CPU measured over')).toHaveTextContent('30 s');
     expect(fact('Sampled')).toHaveTextContent('Oct 10, 2026, 5:59:55 AM EDT');
-    expect(fact('Limits set')).toHaveTextContent('2 CPU, 4g memory, 20 GiB disk');
+    expect(fact('Limits set')).toHaveTextContent('2 cores, 4 GiB memory, 20 GiB disk');
     expect(fact('Sandbox’s age')).toHaveTextContent(/^2d 3h 4m \ds$/);
     expect(fact('Container ID')).toHaveTextContent('container-sandbox/one');
   });
@@ -390,7 +391,7 @@ describe('the page of a sandbox', () => {
     await open();
     // The state is the last one known, which the server has not confirmed since 5:18 in New York.
     const states = screen.getByText('Idle').parentElement!;
-    expect(states).toHaveTextContent(/^IdleServer silent since \D*\d* ?\w*, 05:18$/);
+    expect(states).toHaveTextContent(/^IdleServer silent since (.+, )?05:18$/);
     expect(
       screen.getByText(
         'host-one has not answered for 42 minutes. The last checkpoint is 3 hours old.',
@@ -458,6 +459,17 @@ describe('the page of a sandbox', () => {
     expect(getAdminSandbox).toHaveBeenCalledTimes(2);
     await later(10);
     expect(screen.getByRole('region', { name: 'Now' })).toHaveTextContent('0.25 of 2 cores');
+  });
+
+  it('says that readings which fail to be read again are the previous ones', async () => {
+    fakePollTimers();
+    serve({ state: 'running' });
+    await open();
+    vi.mocked(getAdminSandbox).mockRejectedValue(new Error('Not reachable'));
+    await act(async () => vi.advanceTimersByTimeAsync(30_000));
+    expect(
+      screen.getByText('Not reachable. The readings below are from the previous read.'),
+    ).toBeInTheDocument();
   });
 
   it('keeps its history and facts when only the readings cannot be read', async () => {
@@ -578,6 +590,35 @@ describe('its history', () => {
     expect(said[7]).toContain('checkpoint only → running');
     fireEvent.click(screen.getByRole('button', { name: 'List entry changed' }));
     expect(await screen.findByRole('dialog')).toHaveTextContent('#8, inventory_visibility_changed');
+  });
+
+  it('tells each change of a deletion once, and still opens the record that repeats it', async () => {
+    const at = (minute: number) => `2026-10-10T09:0${minute}:00Z`;
+    const step = (id: number, type: string, minute: number, from_state: string, to_state: string) =>
+      event(id, type, at(minute), { from_state, to_state });
+    serve(DELETED, {
+      events: [
+        step(8, 'deletion_state_changed', 5, 'pending', 'deleted'),
+        step(7, 'inventory_visibility_changed', 5, 'visible', 'archived'),
+        step(6, 'state_changed', 5, 'stopped', 'lost'),
+        step(5, 'deletion_completed', 5, 'pending', 'deleted'),
+        step(4, 'deletion_state_changed', 3, 'none', 'pending'),
+        step(3, 'admin_delete_requested', 3, 'none', 'pending'),
+        // A change that nothing else tells.
+        step(2, 'state_changed', 2, 'running', 'stopped'),
+      ],
+    });
+    window.history.replaceState(null, '', `${window.location.pathname}?event=8`);
+    await open();
+    expect(await screen.findByRole('dialog')).toHaveTextContent('#8, deletion_state_changed');
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    expect(events()).toEqual([
+      'List entry changed',
+      'State changed',
+      'Deletion completed',
+      'Deletion requested',
+      'State changed',
+    ]);
   });
 
   it.each([
@@ -766,6 +807,7 @@ describe('its deletion', () => {
     await open();
     expect(screen.getByText(archive)).toHaveProperty('tagName', 'CODE');
     expect(screen.getByText(/Archive size: 12,345 bytes/)).toBeInTheDocument();
+    expect(screen.getByText(/^SHA-256:/)).toHaveTextContent(`SHA-256: ${DELETED.deletion_sha256}`);
     for (const link of screen.getAllByRole('link'))
       expect(link).not.toHaveAttribute('href', archive);
   });
@@ -791,6 +833,16 @@ describe('its deletion', () => {
     await open();
     expect(screen.getByText(/^Sandbox deleted without an S3 archive\./)).toBeInTheDocument();
     expect(screen.queryByText(/S3 archive:/)).not.toBeInTheDocument();
+  });
+
+  it('leaves no readings, and keeps what is known of the container among the facts', async () => {
+    serve({ ...DELETED, container_id: 'c0ffee' });
+    await open();
+    expect(screen.queryByRole('region', { name: 'Now' })).not.toBeInTheDocument();
+    expect(screen.queryByText('No reading')).not.toBeInTheDocument();
+    expect(fact('Limits set')).toHaveTextContent('2 cores, 4 GiB memory');
+    expect(fact('Container name')).toHaveTextContent('name-sandbox/one');
+    expect(fact('Container ID')).toHaveTextContent('c0ffee');
   });
 
   it('keeps nothing of its tasks, whatever was last recorded of them', async () => {
@@ -893,8 +945,13 @@ describe('its deletion', () => {
     const attempts = screen.getByRole('region', { name: 'Deletion attempts' });
     expect(attempts).toHaveTextContent('Attempt 2 · retrying · archive upload');
     expect(attempts).toHaveTextContent('corr-001');
-    expect(attempts).toHaveTextContent('Sandbox manager HTTP 503');
-    expect(attempts).toHaveTextContent('Retry scheduled: yes · Cleanup: acknowledged');
+    expect(within(attempts).getByText(dateTime(observedAt))).toBeInTheDocument();
+    expect(attempts).toHaveTextContent(
+      'Failure: sandbox_manager_unavailable · Sandbox manager HTTP 503',
+    );
+    expect(attempts).toHaveTextContent(
+      'Retry class: transient · Retry scheduled: yes · Cleanup: acknowledged',
+    );
     await choose('Archive and delete');
     yes();
     await waitFor(() => expect(deleteAdminSandbox).toHaveBeenCalledOnce());

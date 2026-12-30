@@ -364,7 +364,8 @@ you keep yourself, put its credential there before you activate the host. After
 machine, in the deployment's directory:
 
 ```bash
-AGENT_DEPLOYMENT_SHA=<new commit> docker compose -p <project> --env-file .env \
+AGENT_DEPLOYMENT_SHA=<new commit> docker compose -p <project> \
+  $([ -f .env ] && echo --env-file .env) \
   -f deploy/control-plane/docker-compose.yml run --rm --no-deps control-plane \
   python -m cloud_agent.deployment.host_manager_token <host>
 ```
@@ -905,7 +906,8 @@ deployment's directory. The command works on an earlier release too, and changes
 nothing:
 
 ```bash
-AGENT_DEPLOYMENT_SHA="$(cat .deployed-sha)" docker compose -p <project> --env-file .env \
+AGENT_DEPLOYMENT_SHA="$(cat .deployed-sha)" docker compose -p <project> \
+  $([ -f .env ] && echo --env-file .env) \
   -f deploy/control-plane/docker-compose.yml run --rm --no-deps control-plane \
   python -c 'import ipaddress, os, re
 for block in re.split(r"[\s,]+", os.environ.get("AGENT_EGRESS_PROTECTED_CIDRS", "")):
@@ -1193,6 +1195,17 @@ the control plane being replaced, one read of the accounts after it can fail wit
 upgrade takes the address in effect at that time for every account. After it,
 enter the token again of each account whose token is for another address: its
 page no longer says so.
+
+`0214_github_token_address` adds `connected_to` to `agent_github_accounts`: the
+GitHub API address that was set when the user connected. After a change of the
+address their token [is not used](operations.md#who-may-run-a-job-against-which-repository)
+until they connect again. Existing connections get the address in effect, whether
+it was saved by hand, imported from `AGENT_GITHUB_API` or is the default, so
+nobody has to connect again. So does a first connection that the release before
+makes while it runs beside this one, or after a rollback. When a user connects
+again there, that release leaves `connected_to` as it is, so change the address
+only once no control plane of that release runs. The migration writes no row and
+waits at most five seconds for the table's lock. The downgrade drops the column.
 
 A setting returned to its default is no longer stored, so it follows the default
 of a later release, also when the stored value already was the default. After a
@@ -1549,7 +1562,7 @@ records still open, with less detail:
 
 ### The last two unused MCP columns are dropped
 
-`0214_drop_unused_mcp_columns` drops `request_timeout_s` of
+`0215_drop_unused_mcp_columns` drops `request_timeout_s` of
 `agent_mcp_connections` and `support` of `agent_mcp_capabilities`, which nothing
 reads or writes. Their values are deleted for good. Every connection already uses
 the setting **MCP request timeout (seconds)**. The downgrade puts the columns back,

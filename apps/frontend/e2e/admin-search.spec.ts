@@ -1,5 +1,5 @@
 import { type Page } from '@playwright/test';
-import { account, computeDefaults, heldAdministrator, readsOf, type Read } from './adminPages';
+import { account, heldAdministrator, readsOf, type Read } from './adminPages';
 import { noUnknownCalls } from './fixture';
 import { expect, test } from './network-change';
 import { SettingsServer } from './settingsServer';
@@ -10,6 +10,7 @@ const READS = [
   ...new Set<Read>([
     ...readsOf('/admin'),
     ...readsOf('/admin/settings'),
+    ...readsOf('/admin/settings/servers'),
     ...readsOf('/admin/users'),
     'found',
   ]),
@@ -121,53 +122,27 @@ test('a change that is not saved stays on the way to another setting, and is ask
   await expect(dialog(page)).toBeHidden();
 });
 
-test('a section of the settings comes on screen from the page it is on, and takes the focus', async ({
-  page,
-}) => {
-  const answer = await administrator(page);
-  await answer('providers');
-  await answer('connections');
+test('a setting comes on screen from the page it is on, and takes the focus', async ({ page }) => {
+  await administrator(page);
   await page.setViewportSize({ width: 1440, height: 600 });
   await page.goto('/admin/settings/servers');
-  const heading = (name: string) => page.getByRole('heading', { name, exact: true });
-  const chameleon = heading('Chameleon defaults');
-  await expect(heading('SSH key')).toBeInViewport();
-  await expect(chameleon).not.toBeInViewport();
+  const image = setting(page, 'chameleon.image').getByRole('textbox');
+  await expect(page.getByRole('heading', { name: 'New servers', exact: true })).toBeInViewport();
+  await expect(image).not.toBeInViewport();
 
-  await search(page, 'chameleon defaults');
+  await search(page, 'chameleon image');
+  await expect(option(page, /^Image.*Servers settings › Chameleon/)).toBeVisible();
   await page.keyboard.press('Enter');
-  await expect(page).toHaveURL(/#compute-setting-chameleon$/);
-  await expect(chameleon).toBeInViewport();
-  await expect(chameleon).toBeFocused();
+  await expect(page).toHaveURL(/\/admin\/settings\/servers#chameleon\.image$/);
+  await expect(image).toBeInViewport();
+  await expect(image).toBeFocused();
 
   // Find a setting leads there in the same way.
-  const cloudLab = heading('CloudLab defaults');
-  await page.getByRole('searchbox', { name: 'Find a setting' }).fill('cloudlab defaults');
-  await page.getByRole('link', { name: 'CloudLab defaults', exact: true }).click();
-  await expect(cloudLab).toBeInViewport();
-  await expect(cloudLab).toBeFocused();
-});
-
-test('a setting that has a form is found by its name, and opens there', async ({ page }) => {
-  const answer = await administrator(page);
-  await answer('providers');
-  await answer('connections');
-  await computeDefaults(page);
-  await page.goto('/admin');
-  await search(page, 'template name');
-  await expect(option(page, /^Template name.*Servers settings › CloudLab/)).toBeVisible();
-  await page.keyboard.press('Enter');
-  await expect(page).toHaveURL(/\/admin\/settings\/servers#cloudlab\.profile_name$/);
-  const control = page.getByRole('textbox', { name: 'Template name' });
-  await expect(control).toBeFocused();
-  await expect(control).toBeInViewport();
-
-  // Find a setting shows it as a link beside the settings that have rows. Auto-scaling has one too.
-  await page.getByRole('searchbox', { name: 'Find a setting' }).fill('template project');
-  const found = page.getByRole('link', { name: 'Template project' });
-  await expect(found).toHaveCount(2);
-  await found.and(page.locator('[href*="/settings/servers#"]')).click();
-  await expect(page.getByRole('textbox', { name: 'Template project' })).toBeFocused();
+  await page.getByRole('searchbox', { name: 'Find a setting' }).fill('template name');
+  const template = setting(page, 'cloudlab.profile_name').first();
+  await template.getByRole('link').click();
+  await expect(template.getByRole('textbox')).toBeFocused();
+  await expect(template.getByRole('textbox')).toBeInViewport();
 });
 
 test('a move in the settings puts the focus on the heading of the page it leads to', async ({

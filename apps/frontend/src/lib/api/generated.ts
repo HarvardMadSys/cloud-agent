@@ -3760,7 +3760,7 @@ export interface ApiSchemas {
     install_url?: string | null;
     repos?: string[];
   };
-  /** The users whose saved GitHub token goes to the GitHub API address of the settings. */
+  /** The users with a saved GitHub token, who connect again after a new GitHub API address. */
   GitHubTokensResponse: {
     users: number;
   };
@@ -5845,7 +5845,7 @@ export interface ApiSchemas {
   };
   /** What follows from a change, said before it is saved. It has one trigger: to or when. */
   SettingConsequence: {
-    /** What the page counts to say how much a change affects: the accounts it unlinks, the CloudLab accounts that need their token again unless it was entered for the new address, or the saved credentials that go to the new address. */
+    /** What the page counts to say how much a change affects: the accounts it unlinks, or the CloudLab accounts that need their token again and the users who connect GitHub again, unless they did so for the new address before. */
     count?: 'provider_links' | 'cloudlab_accounts' | 'github_tokens' | null;
     /** Absent where the page writes it from count. */
     text?: string | null;
@@ -5863,6 +5863,8 @@ export interface ApiSchemas {
     /** A text of entries separated by commas. */
     comma_separated?: boolean;
     consequence?: ApiSchemas['SettingConsequence'] | null;
+    /** What cloud servers cost, or how many there are, follows from it: a list of what somebody else changed never folds it away. */
+    costs?: true | null;
     /** What it is now, where default_from has a value. Absent where unset says what no value means. */
     default?: string | number | boolean | null;
     /** The document whose setting of the same key the default is. A save that changes both takes the new value. The default is stored when a save uses it, and stays then. */
@@ -5870,6 +5872,8 @@ export interface ApiSchemas {
     description?: string | null;
     /** The settings that are stored and saved together with it. */
     document: 'application' | 'servers' | 'server' | 'sandbox-archive' | 'compute' | 'autoscaling' | 'lease';
+    /** What an empty text means where the default is another one, such as "Any type". */
+    empty?: string | null;
     /** What each of the entries is; `*.` before a domain means its subdomains. */
     entries?: 'domain' | null;
     /** The name the admin pages showed before, a search word. */
@@ -5930,6 +5934,8 @@ export interface ApiSchemas {
     configured?: boolean | null;
     /** What is used while nothing is saved, where that is not value. */
     deployment?: ApiSchemas['DeploymentValue'] | null;
+    /** Of a setting with default_from: it has no value of its own, so value is the default of now and changes with it. */
+    follows_default?: boolean | null;
     /** Why the stored value cannot be used; value is then the default. */
     problem?: string | null;
     /** Why it cannot be changed now. */
@@ -6148,6 +6154,7 @@ export interface ApiSchemas {
     load_status: 'unconfigured' | 'unavailable' | 'ready';
     manage_url?: string | null;
     provider: 'github' | 'gitlab';
+    reconnect_reason?: 'address_changed' | null;
     repositories?: ApiSchemas['SourceControlRepository'][];
     repositories_reading?: boolean;
     withheld?: ApiSchemas['WithheldRepositories'][];

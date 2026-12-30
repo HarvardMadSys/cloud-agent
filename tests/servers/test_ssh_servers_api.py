@@ -501,6 +501,44 @@ async def test_a_failed_check_is_recorded_and_explained_without_the_remotes_outp
     assert [event["kind"] for event in repository.events].count("check_failed") == 1
 
 
+@pytest.mark.parametrize("step", ["scan", "login"])
+async def test_a_check_that_fails_after_an_edit_leaves_the_edited_server_alone(
+    app, monkeypatch, repository, step
+):
+    async with client(app) as http:
+        server = await _create(http)
+        sid = server["id"]
+        path, body = f"{PATH}/{sid}/scan", {"revision": server["revision"]}
+        _checks(monkeypatch)
+        if step == "login":
+            scanned = await http.post(path, json=body, headers=headers())
+            path = f"{PATH}/{sid}/verify"
+            body = {"revision": scanned.json()["revision"], "fingerprint": "SHA256:abcdefgh"}
+        edited: list[dict[str, Any]] = []
+
+        async def edit_then_fail(*_args, **_kwargs):
+            answer = await http.patch(
+                f"{PATH}/{sid}",
+                json={"revision": body["revision"], "address": "corrected.example.org"},
+                headers=headers(),
+            )
+            assert answer.status_code == 200, answer.text
+            edited.append(answer.json())
+            raise CheckFailed("timeout")
+
+        monkeypatch.setattr(
+            api, "scan_host_keys" if step == "scan" else "check_login", edit_then_fail
+        )
+        failed = await http.post(path, json=body, headers=headers())
+        listed = await http.get(PATH, headers=headers())
+
+    assert failed.status_code == 422
+    assert failed.json()["detail"]["error"]["type"] == "ssh_check_timeout"
+    assert listed.json()["servers"] == edited
+    (check,) = [event for event in repository.events if event["kind"] == "check_failed"]
+    assert check["detail"] == {"step": step, "error": "timeout"}
+
+
 async def test_checks_are_limited_per_owner_per_hour(app, monkeypatch, repository):
     async with client(app) as http:
         server = await _create(http)

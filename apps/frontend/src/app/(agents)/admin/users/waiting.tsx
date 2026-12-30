@@ -131,9 +131,9 @@ export function WaitingSteps({ place, from }: { place: Waiting['place']; from: s
   return (
     <nav
       aria-label={t('adminAccounts.waiting.label')}
-      className="mr-2 flex items-center gap-1 max-[480px]:mr-0 max-[480px]:w-full"
+      className="-my-2.5 -mr-2 flex items-center gap-1 [@media(pointer:coarse)]:-mr-3.5"
     >
-      <span className="px-1 text-[13px] tabular-nums text-muted max-[480px]:mr-auto max-[480px]:pl-0">
+      <span className="px-1 text-[13px] tabular-nums text-muted">
         {place.at === null
           ? t('adminAccounts.waiting.more', { count: place.total })
           : t('adminAccounts.waiting.place', { at: place.at, total: place.total })}

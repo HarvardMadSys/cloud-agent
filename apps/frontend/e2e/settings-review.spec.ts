@@ -1,6 +1,6 @@
 import { type Page } from '@playwright/test';
-import { computeDefaults, heldAdministrator, readsOf } from './adminPages';
-import { settled } from './motion';
+import { heldAdministrator, readsOf } from './adminPages';
+import { holdParts } from './buildParts';
 import { expect, test } from './network-change';
 import { SettingsServer } from './settingsServer';
 
@@ -10,11 +10,9 @@ let server: SettingsServer;
 
 test.beforeEach(async ({ page }) => {
   const { answer } = await heldAdministrator(page, 'few');
-  for (const read of [...readsOf('/admin/settings/general'), ...readsOf('/admin/servers')])
-    await answer(read);
+  for (const read of readsOf('/admin/settings/general')) await answer(read);
   server = new SettingsServer({ 'application/web_base_url': { value: ALIAS } });
   await server.route(page);
-  await computeDefaults(page);
 });
 
 const bar = (page: Page) => page.getByRole('region', { name: 'Unsaved changes' });
@@ -49,37 +47,18 @@ test('the web address warns when it names another origin, and still saves', asyn
   await expect(page.locator('#setting-web_base_url-warning')).toHaveText(warning(other));
 });
 
-for (const width of [1100, 404])
-  test(`the bar of a card stands over the one of the page at ${width}px`, async ({
-    page,
-  }, testInfo) => {
-    await page.setViewportSize({ width, height: 760 });
-    await page.goto('/admin/settings/servers');
-    await page.getByRole('textbox', { name: 'Package registry' }).fill('https://npm.example.org');
-    await expect(bar(page).getByRole('button', { name: 'Review' })).toBeInViewport({ ratio: 1 });
-    await page.getByRole('button', { name: 'Edit CloudLab defaults' }).click();
-    await page.getByRole('textbox', { name: 'CloudLab project' }).fill('another-lab');
-    const review = page.getByRole('button', { name: 'Review CloudLab defaults changes' });
-    await expect(review).toBeInViewport({ ratio: 1 });
-    await settled(bar(page));
-    const [card, whole] = [(await review.boundingBox())!, (await bar(page).boundingBox())!];
-    expect(card.y + card.height).toBeLessThanOrEqual(whole.y);
-    await page.screenshot({ path: testInfo.outputPath('two-bars.png') });
-  });
-
-test('a change of a setting that a form has leads to its control in that form', async ({
-  page,
-}, testInfo) => {
-  await page.setViewportSize({ width: 1100, height: 760 });
-  server.changeElsewhere({ 'cloudlab.ssh_username': 'operator' }, 'compute');
-  await page.goto('/admin/settings');
-  const recent = page.getByRole('region', { name: 'Recently changed' });
-  await recent.getByRole('link', { name: 'SSH user Servers' }).click();
-  const control = page.getByRole('textbox', { name: 'CloudLab SSH user' });
-  await expect(control).toBeFocused();
-  await expect(control).toBeEditable();
-  await expect(control).toBeInViewport({ ratio: 1 });
-  await page.screenshot({ path: testInfo.outputPath('form.png') });
+test('the review has the room of its buttons before its code is there', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const parts = await holdParts(page, ['ValueReview']);
+  await page.goto('/admin/settings/general');
+  await page.getByRole('textbox', { name: 'Service name' }).fill('Lab Agent');
+  await bar(page).getByRole('button', { name: 'Review' }).click();
+  const foot = page.getByRole('dialog').locator('.border-t').last();
+  await expect(page.getByRole('dialog', { name: 'Review', exact: true })).toBeVisible();
+  const room = await foot.boundingBox();
+  parts.release();
+  await expect(page.getByRole('dialog').getByRole('button', { name: 'Save' })).toBeVisible();
+  expect((await foot.boundingBox())!.height).toBe(room!.height);
 });
 
 test('an address that a saved secret goes to leads to the secret', async ({ page }, testInfo) => {

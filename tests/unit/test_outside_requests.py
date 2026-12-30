@@ -24,10 +24,10 @@ from fastapi import FastAPI
 from cloud_agent.accounts.captcha import verify_captcha
 from cloud_agent.accounts.tencent_cloud import call_tencent_cloud
 from cloud_agent.api.admin_database import pgadmin_client
+from cloud_agent.application.compute.runtime_upgrades import RegistryClient
 from cloud_agent.application.github_app_manifest import convert_code
 from cloud_agent.application.model_connection_check import discover_listing
 from cloud_agent.application.model_sign_in import bounded_request
-from cloud_agent.application.runtime_upgrades import RegistryClient
 from cloud_agent.bootstrap import lifespan as lifespan_module
 from cloud_agent.environments.environment_source import resolve_test_commit
 from cloud_agent.mcp.net_policy import policy_from_environment
@@ -293,7 +293,7 @@ class _Place(NamedTuple):
 
 
 _PLACES = {
-    "captcha": _Place(_captcha, (5.0,) * 4, "False", "False"),
+    "captcha": _Place(_captcha, (5.0,) * 4, "False", "False", shared_tls=True),
     "text message": _Place(
         _tencent,
         (10,) * 4,
@@ -319,7 +319,9 @@ _PLACES = {
         pinned=True,
         pool=(1000, 1000, 5.0),
     ),
-    "GitHub App manifest": _Place(_app_manifest, (10.0, 30.0, 30.0, 30.0), _NO_APP, _NO_APP),
+    "GitHub App manifest": _Place(
+        _app_manifest, (10.0, 30.0, 30.0, 30.0), _NO_APP, _NO_APP, shared_tls=True
+    ),
     "model listing": _Place(
         _model_listing,
         (10.0, 60.0, 60.0, 60.0),
@@ -387,15 +389,21 @@ _PLACES = {
         "ProvenanceRefused: The registry could not be asked for "
         "registry.invalid.org/owner/image:tag",
         "ProvenanceRefused: The registry has no image registry.invalid.org/owner/image:tag (302)",
+        shared_tls=True,
     ),
     "image provenance": _Place(
         _provenance,
         (15.0,) * 4,
         f"ProvenanceRefused: {_DIGEST}'s attestations could not be read from GitHub (ReadTimeout)",
         f"ProvenanceRefused: GitHub answered 302 for {_DIGEST}'s attestations",
+        shared_tls=True,
     ),
     "weather": _Place(
-        _weather, (4.0,) * 4, "WeatherUnavailable: timeout", "WeatherUnavailable: http_302"
+        _weather,
+        (4.0,) * 4,
+        "WeatherUnavailable: timeout",
+        "WeatherUnavailable: http_302",
+        shared_tls=True,
     ),
     "web search": _Place(
         _web_search,

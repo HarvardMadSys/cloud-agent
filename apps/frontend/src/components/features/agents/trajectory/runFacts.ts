@@ -1,14 +1,15 @@
 // What the run panel says about one turn, worked out from the turn's row, or from the turn the page
 // has loaded when the row is missing.
 
-import { projectKey } from '@/lib/temporaryWorkspace';
+import { createTarget, isNamedProject } from '@/lib/temporaryWorkspace';
 import type { Translator } from '@/lib/i18n/translate';
-import type { AgentJobApi, AgentJobApiState } from '@/lib/api/agents';
+import type { AgentJobApi, AgentJobApiState, CreateAgentJobRequest } from '@/lib/api/agents';
 import { wholeDuration } from '@/lib/metricFormat';
 
 import { recordedResultUrl } from '../recordedResultUrl';
 import type { AgentJob } from '../types';
 import { failureCauseOf, isRepositoryTooLarge, ownerFailureMessage } from '../adapt/jobState';
+import { recordedJob } from '../adapt/recordedJob';
 import { hasLostContext, ownerRunNote } from '../conversationJob';
 
 const FALLBACK_STATE: Record<AgentJob['state'], AgentJobApiState> = {
@@ -94,20 +95,35 @@ function guidanceOf(
   return guidance && t(guidance);
 }
 
+/** The server refuses a task without a connection, and runs one without an agent on its default. */
+type RestartRequest = CreateAgentJobRequest & { runtime: string; model_connection_id: string };
+
 /**
- * The task a restart sends again as a fresh task, and whether the turn offers one: only a failed
- * run does, since a cancelled run's follow-up continues from its saved changes.
+ * What a restart sends: the turn's message as a fresh task, with the same agent, model, effort and
+ * skills, from the branch it was started from as that is now. Null where the turn offers none: only
+ * a failed run does, since a cancelled run's follow-up continues from its saved changes. As with
+ * Retry, only its owner's own words go again, and only whole, and an upload belongs to the one
+ * message it was attached to.
  */
-function restartOf(
-  state: AgentJobApiState | null,
-  job: AgentJobApi | null | undefined,
-  turnFallback: AgentJob | null,
-): Pick<RunFacts, 'repo' | 'prompt' | 'model' | 'restartable'> {
-  const repo = job ? projectKey(job.repo, job.project_id) : turnFallback?.repo;
-  const prompt = (job?.task_prompt ?? turnFallback?.prompt ?? '').trim();
-  const model = job?.model ?? turnFallback?.model;
-  const restartable = state === 'failed' && Boolean(repo && prompt && model);
-  return { repo, prompt, model, restartable };
+function restartOf(turn: AgentJob | null): RestartRequest | null {
+  if (turn?.state !== 'failed') return null;
+  const { repo, model, runtime, modelConnectionId, baseRef, reasoningEffort, skills } = turn;
+  const prompt = turn.prompt?.trim();
+  // A turn on its owner's own plan names it like a connection (`sub_codex`).
+  if (!repo || !prompt || !model || !modelConnectionId) return null;
+  if (turn.goalTurn || turn.threadPreview || turn.attachmentCount) return null;
+  return {
+    ...createTarget(repo),
+    task_prompt: prompt,
+    runtime,
+    model,
+    model_connection_id: modelConnectionId,
+    ...(reasoningEffort ? { reasoning_effort: reasoningEffort } : {}),
+    // A project has a branch for each of its repositories.
+    ...(baseRef && !isNamedProject(repo) ? { base_ref: baseRef } : {}),
+    // None too: left out, the account's defaults of today would apply.
+    ...(skills ? { skill_ids: skills.map((skill) => skill.id) } : {}),
+  };
 }
 
 export type RunFacts = {
@@ -121,10 +137,8 @@ export type RunFacts = {
   openUrl: string | undefined;
   failureNote: string | undefined;
   guidance: string | null;
-  repo: string | undefined;
-  prompt: string;
-  model: string | undefined;
-  restartable: boolean;
+  /** The task that sends this turn again, or null when it cannot be. */
+  restart: RestartRequest | null;
 };
 
 /**
@@ -152,6 +166,6 @@ export function runFacts(
     openUrl,
     failureNote,
     guidance,
-    ...restartOf(state, job, turnFallback),
+    restart: restartOf(job?.state === 'failed' ? recordedJob(job) : turnFallback),
   };
 }

@@ -107,10 +107,50 @@ test.describe('beside the task list at 1,100px', () => {
     ]);
     const heights = await lines.evaluateAll((rows) => rows.map((row) => row.clientHeight));
     expect(new Set(heights).size).toBe(1);
+    // The browser is in UTC here, which is said once.
+    const at = /\w+ \d+, \d{4}, \d+:\d\d:\d\d [AP]M UTC/.source;
+    await expect(lines.nth(0).getByRole('link')).toHaveAccessibleDescription(
+      new RegExp(`^The first applied ${at}$`),
+    );
+    await expect(lines.nth(2).getByRole('link')).toHaveAccessibleDescription(
+      new RegExp(`^Turns created from ${at} to ${at}$`),
+    );
     await lines.nth(1).getByRole('link').click();
     await expect(page).toHaveURL(/\/admin\/servers\/alloc-maple$/);
     // The address alone is right on a page that could not be displayed too.
     await expect(page.getByRole('heading', { level: 1, name: 'maple' })).toBeVisible();
+  });
+
+  test('one line for several servers names their states, and its button says them all', async ({
+    page,
+  }) => {
+    const servers = overviewAnswers()['/admin/agent/servers'];
+    const failed = { ...servers, active_host: null, hosts: [] };
+    failed.allocations = servers.allocations.map((one) => ({ ...one, state: 'failed' }));
+    await routeOverview(page, { '/admin/agent/servers': failed });
+    for (const width of [1100, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      await page.goto('/admin');
+      const line = part(page, 'Needs attention')
+        .getByRole('listitem')
+        .filter({ hasText: 'are not fully online' });
+      await expect(line).toContainText(
+        /\w+ \(failed\), \w+ \(failed\), \w+ \(failed\) and \d more/,
+      );
+      expect(await spill(page)).toBe(0);
+      const button = line.getByRole('link');
+      await button.focus();
+      await page.keyboard.press('Shift+Tab');
+      await page.keyboard.press('Tab');
+      await expect(button).toBeFocused();
+      const tip = page.getByRole('tooltip');
+      await expect(tip).toHaveText(/^\w+: failed(\n\w+: failed){3,}$/, { useInnerText: true });
+      const box = (await tip.boundingBox())!;
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(width);
+      await page.keyboard.press('Escape');
+      await expect(tip).toBeHidden();
+    }
   });
 
   test('the lower parts sit two to a row, and both columns start at the same places', async ({
@@ -281,6 +321,31 @@ test.describe('beside the task list at 1,100px', () => {
     answer();
     await expect(page.getByText('Updated just now')).toBeVisible();
     expect(await actions.boundingBox()).toEqual(before);
+  });
+
+  test('no change moves as the name of who made it arrives', async ({ page }) => {
+    // Where a long name leaves the words beside it the least room.
+    await page.setViewportSize({ width: 390, height: 760 });
+    const accounts = [0, 1].map((index) => {
+      const user = overviewUser(index);
+      const user_name = 'Ada Augusta Marsh of the Imaging Laboratory';
+      return { ...user, identity: { ...user.identity, user_name } };
+    });
+    const answer = await hold(page, '**/api/v1/admin/accounts/lookup*', { accounts });
+    await page.goto('/admin');
+    const changes = part(page, 'Recent changes');
+    await expect(changes.getByRole('listitem')).toHaveCount(6);
+    const places = () =>
+      changes.locator('li, li > *').evaluateAll((all) =>
+        all.map((element) => {
+          const { x, y, width, height } = element.getBoundingClientRect();
+          return [x, y, width, height].map(Math.round);
+        }),
+      );
+    const before = await places();
+    answer();
+    await expect(changes).toContainText('Ada Augusta Marsh');
+    expect(await places()).toEqual(before);
   });
 
   test('a bar is as tall as its day had turns, and opens them', async ({ page }) => {

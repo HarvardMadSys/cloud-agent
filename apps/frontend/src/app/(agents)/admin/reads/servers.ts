@@ -6,16 +6,18 @@ import {
 } from '@/lib/api/admin';
 import {
   getCloudLabAutoscaling,
+  getCloudLabPreferredNodes,
   getComputeConnections,
   getComputeOperations,
   getComputeProviders,
   getComputeServers,
+  getComputeSetups,
   getRetirementImpact,
   type CloudLabAutoscalingSnapshot,
 } from '@/lib/api/compute';
+import { monotonicNow } from '@/lib/monotonicNow';
 
 import { adminKept } from '../adminKept';
-import { monotonicNow } from '../hosts/capacity';
 
 /** Read by the Overview, Audit log, Servers and Settings. `readAtMs` is on the monotonic clock. */
 export interface RunnerPoolRead {
@@ -31,6 +33,15 @@ export const computeServers = adminKept('servers', (signal) => getComputeServers
 export const computeProviders = adminKept('providers', () => getComputeProviders());
 export const computeConnections = adminKept('connections', (signal) =>
   getComputeConnections(signal),
+);
+/** Every saved server setup, ready or not, and what uses it. */
+export const computeSetups = adminKept('setups', async (signal) => {
+  const { setups } = await getComputeSetups(signal);
+  return setups;
+});
+/** The node types worth asking CloudLab for, and how many of each are free now. */
+export const freeNodeTypes = adminKept('free-node-types', (signal) =>
+  getCloudLabPreferredNodes(signal),
 );
 /** The pool, and when its answer came, on the monotonic clock. */
 export type PoolAnswer = CloudLabAutoscalingSnapshot & { readAtMs: number };

@@ -24,7 +24,7 @@ async def run_running_turn_exceptions(
 ) -> None:
     """Read the answer now and at every interval until cancelled."""
     refresh = Pass(
-        partial(refresh_running_turn_exceptions, storage.local_accounts),
+        partial(refresh_running_turn_exceptions, storage),
         deadline_seconds=30.0,
         description="Reading whether accounts have their own running-turn cap",
         event="agent_running_turn_exceptions",

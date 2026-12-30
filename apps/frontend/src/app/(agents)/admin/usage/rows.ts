@@ -11,7 +11,7 @@ import type {
 } from '@/lib/api/adminUsage';
 import { accountAdminEn } from '@/lib/i18n/dictionaries/accountAdmin';
 
-import { csvCell } from '../csv';
+import { csvFile } from '../csv';
 import { number } from '../shared';
 import { reportedTokens, share } from './dashboard';
 
@@ -46,8 +46,8 @@ export function rankingRows(breakdown: AdminUsageBreakdown, noun: RankedNoun): R
 }
 
 /**
- * What People says about an account that cannot run agents now. The account's own state comes
- * first: suspending or closing one withdraws its access too.
+ * Why an account cannot run agents now, in the words of its own page. The account's own state
+ * comes first: suspending or closing one withdraws its access too.
  */
 export function accountStatus(
   account: AdminUsageAccount | undefined,
@@ -60,13 +60,13 @@ export function accountStatus(
     return { label: accountAdminEn['adminAccounts.state.deleted'], tone: 'neutral' };
   }
   if (account.admission === 'revoked') {
-    return { label: accountAdminEn['adminAccounts.filter.revoked'], tone: 'error' };
+    return { label: accountAdminEn['adminAccounts.access.revoked'], tone: 'error' };
   }
   if (account.admission === 'pending') {
-    return { label: accountAdminEn['adminAccounts.filter.pending'], tone: 'warning' };
+    return { label: accountAdminEn['adminAccounts.access.pending'], tone: 'warning' };
   }
   if (account.admission === 'rejected') {
-    return { label: accountAdminEn['adminAccounts.filter.rejected'], tone: 'error' };
+    return { label: accountAdminEn['adminAccounts.access.rejected'], tone: 'error' };
   }
   return null;
 }
@@ -156,7 +156,7 @@ export function rankingCsv({
       ...(costs ? [cost === undefined ? null : dollars(cost)] : []),
     ];
   });
-  return `${[header, ...lines].map((line) => line.map(csvCell).join(',')).join('\r\n')}\r\n`;
+  return csvFile([header, ...lines]);
 }
 
 export function rankingFileName(noun: RankedNoun, filters: AdminUsageFilters): string {

@@ -74,6 +74,11 @@ function entry(id: number, over: Partial<AdminAuditLogEntry> = {}): AdminAuditLo
   };
 }
 
+const OF_SERVERS = {
+  action: 'agent.host_settings.set',
+  target_type: 'setting',
+  target_id: 'host_defaults',
+};
 const ON_GPU_NODE = { target_id: 'gpu-node-a', details: { host: 'gpu-node-a' } };
 
 function page(
@@ -138,7 +143,7 @@ describe('admin Audit log', () => {
     list.mockResolvedValue(
       page([
         entry(3, {
-          action: 'agent.host_settings.set',
+          ...OF_SERVERS,
           category: 'settings',
           details: { changes: { agent_timeout_s: { previous: 3600, value: 7200 } } },
           reason: 'Long builds',
@@ -154,9 +159,7 @@ describe('admin Audit log', () => {
     );
     render(<AdminAuditLogPage />);
 
-    expect(
-      await screen.findByRole('button', { name: 'Changed Longest turn for all servers' }),
-    ).toBeVisible();
+    expect(await screen.findByRole('button', { name: 'Changed Longest turn' })).toBeVisible();
     expect(screen.getAllByRole('columnheader').map((cell) => cell.textContent)).toEqual([
       'What',
       'By',
@@ -165,7 +168,7 @@ describe('admin Audit log', () => {
     ]);
     const rows = records();
     const [who, note, when] = within(rows[0]).getAllByRole('cell');
-    expect(within(rows[0]).getByText('1 h → 2 h')).toBeInTheDocument();
+    expect(within(rows[0]).getByText('All servers · 1 hour → 2 hours')).toBeInTheDocument();
     expect(within(who).getByText('You')).toBeInTheDocument();
     expect(note).toHaveTextContent('Long builds');
     expect(when).toHaveTextContent('Yesterday, 12:05');
@@ -314,7 +317,8 @@ describe('admin Audit log', () => {
     expect(fact('Address')).toHaveTextContent('203.0.113.9');
     expect(fact('Note')).toHaveTextContent('None');
     expect(fact('Entry')).toHaveTextContent('#7');
-    expect(fact('On')).toHaveTextContent('host runner-b');
+    expect(fact('On')).toHaveTextContent('Server runner-b');
+    expect(fact('Object')).toHaveTextContent('host runner-b');
     expect(drawer.getByText('user-7')).toBeInTheDocument();
     expect(drawer.getByRole('link', { name: 'Show only this account' })).toHaveAttribute(
       'href',
@@ -374,8 +378,8 @@ describe('admin Audit log', () => {
       answer(page([entry(7, about)]));
       render(<AdminAuditLogPage />);
       await screen.findByRole('dialog', { name: 'Paused new work on runner-b' });
-      expect(fact('On')).toHaveTextContent('Kit Rowan');
-      expect(fact('On')).toHaveTextContent('account acct-7');
+      expect(fact('On')).toHaveTextContent('Account Kit Rowan');
+      expect(fact('Object')).toHaveTextContent('account acct-7');
       fireEvent.click(screen.getByRole('button', { name: 'Close' }));
       expect(screen.getByRole('button', { name: /^Paused new work/ })).toHaveFocus();
     });
@@ -400,10 +404,11 @@ describe('admin Audit log', () => {
       search.value = 'entry=7';
       answer(new Error('Service unavailable'));
       render(<AdminAuditLogPage />);
-      const drawer = within(screen.getByRole('dialog'));
-      expect(await drawer.findByText('Service unavailable')).toBeVisible();
+      expect(await screen.findByText('Service unavailable')).toBeVisible();
       answer(page([entry(7)]));
-      fireEvent.click(drawer.getByRole('button', { name: 'Try again' }));
+      fireEvent.click(
+        within(screen.getByRole('dialog')).getByRole('button', { name: 'Try again' }),
+      );
       expect(
         await screen.findByRole('dialog', { name: 'Paused new work on runner-b' }),
       ).toBeVisible();
@@ -624,7 +629,7 @@ describe('admin Audit log', () => {
   it('narrows to one object from the address', async () => {
     search.value = 'target_type=sandbox&target_id=asbx_1';
     render(<AdminAuditLogPage />);
-    expect(await screen.findByText('sandbox asbx_1')).toBeInTheDocument();
+    expect(await screen.findByText('Sandbox asbx_1')).toBeInTheDocument();
     expect(list).toHaveBeenCalledWith(
       { ...FIRST, target: { type: 'sandbox', id: 'asbx_1' } },
       expect.anything(),
@@ -632,8 +637,8 @@ describe('admin Audit log', () => {
   });
 
   it("shows a request's final result beside it", async () => {
-    // One clock read: two, a millisecond apart, put the result 119.999 s after the row.
-    const requestedAt = Date.now() - 120_000;
+    // One clock read: two, a millisecond apart, put the result a second less after the row.
+    const requestedAt = Date.now() - 6_490_000;
     list.mockResolvedValue(
       page([
         entry(2, {
@@ -642,13 +647,14 @@ describe('admin Audit log', () => {
           details: { sandbox_id: 'asbx_1' },
           result: 'failed',
           created_at: new Date(requestedAt).toISOString(),
-          result_at: new Date(requestedAt + 120_000).toISOString(),
+          result_at: new Date(requestedAt + 6_490_000).toISOString(),
         }),
         entry(1, { action: 'agent.compute.server.add', outcome: 'requested', details: {} }),
       ]),
     );
     render(<AdminAuditLogPage />);
-    expect(await screen.findByText(/Failed 2 min later/)).toBeInTheDocument();
+    fireEvent.click(await screen.findByText('Failed 1h 48m later'));
+    expect(fact('Result')).toHaveTextContent('Failed 1h 48m 10s later');
     expect(screen.getByText(/Still in progress/)).toBeInTheDocument();
   });
 
@@ -667,7 +673,7 @@ describe('admin Audit log', () => {
     expect(lost).toHaveTextContent('Outcome no longer recorded');
     expect(lost).not.toHaveTextContent(/Stale|in progress/);
     // One that is really still running, with no news for as long, stays stale.
-    expect(running).toHaveTextContent('Stale: still in progress, no update for 5 d');
+    expect(running).toHaveTextContent('Stale: still in progress, no update for 5d');
   });
 
   it('says when actions could not be recorded', async () => {
@@ -943,22 +949,22 @@ describe('admin Audit log', () => {
     render(<AdminAuditLogPage />);
     const rows = (await screen.findAllByRole('row')).slice(1);
 
-    expect(rows[0]).toHaveTextContent('Stale: still in progress, no update for 21 h');
+    expect(rows[0]).toHaveTextContent('Stale: still in progress, no update for 21h');
     expect(within(rows[0]).getByText('Stale')).toHaveAttribute(
       'title',
       'No update in more than 6 hours',
     );
-    expect(within(rows[0]).getByText('21 h').tagName).toBe('TIME');
+    expect(within(rows[0]).getByText('21h').tagName).toBe('TIME');
     expect(rows[1]).toHaveTextContent('Still in progress');
     expect(rows[1]).not.toHaveTextContent('Stale');
-    expect(rows[2]).toHaveTextContent('Stale: still in progress, no update for 8 h');
+    expect(rows[2]).toHaveTextContent('Stale: still in progress, no update for 8h');
     fireEvent.click(within(rows[0]).getByRole('button', { name: 'Requested a new server' }));
-    expect(fact('Result')).toHaveTextContent('Stale: still in progress, no update for 21 h');
+    expect(fact('Result')).toHaveTextContent('Stale: still in progress, no update for 21h');
   });
 
   describe('a change', () => {
     const change = (details: Record<string, unknown>) =>
-      page([entry(1, { action: 'agent.host_settings.set', category: 'settings', details })]);
+      page([entry(1, { ...OF_SERVERS, category: 'settings', details })]);
 
     it('of one value has it before and after among the facts', async () => {
       list.mockResolvedValue(
@@ -971,8 +977,8 @@ describe('admin Audit log', () => {
       await openRow(/^Changed Longest turn/);
 
       expect(fact('Changed')).toHaveTextContent('Longest turn');
-      expect(fact('Before')).toHaveTextContent('1 h');
-      expect(fact('After')).toHaveTextContent('2 h');
+      expect(fact('Before')).toHaveTextContent('1 hour');
+      expect(fact('After')).toHaveTextContent('2 hours');
       const raw = screen.getByText(/"agent_timeout_s": 7200/);
       expect(raw).not.toBeVisible();
 
@@ -987,6 +993,8 @@ describe('admin Audit log', () => {
           entry(1, {
             action: 'agent.settings.update',
             category: 'settings',
+            target_type: 'setting',
+            target_id: 'application',
             details: {
               changes: { 'accounts.session_ttl_days': 1 },
               old_values: { 'accounts.session_ttl_days': 30 },
@@ -1013,7 +1021,9 @@ describe('admin Audit log', () => {
       render(<AdminAuditLogPage />);
       await openRow(/^Changed 2 settings/);
       expect(
-        within(records()[0]).getByText('Longest turn: 1 h → 2 h, terminal limit: Default → 4'),
+        within(records()[0]).getByText(
+          'All servers · Longest turn: 1 hour → 2 hours, terminal limit: Default → 4',
+        ),
       ).toBeInTheDocument();
 
       const table = within(screen.getByRole('table', { name: 'Changes' }));
@@ -1021,7 +1031,7 @@ describe('admin Audit log', () => {
         table.getAllByRole('row').map((row) => [...row.children].map((c) => c.textContent)),
       ).toEqual([
         ['Changed', 'Before', 'After'],
-        ['Longest turn', '1 h', '2 h'],
+        ['Longest turn', '1 hour', '2 hours'],
         ['terminal limit', 'Default', '4'],
       ]);
     });

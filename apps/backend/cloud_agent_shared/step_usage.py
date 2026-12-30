@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 from collections.abc import Mapping
 from typing import Any
 
@@ -46,16 +45,3 @@ def step_usage(part: Mapping[str, Any]) -> dict[str, Any] | None:
         "usage_id": f"{STEP_USAGE_ID}{part_id}",
         "text": f"{given} in / {output or 0} out tokens",
     }
-
-
-def stored_step_usage(text: str) -> dict[str, Any] | None:
-    """The usage in a stored bridge line, as chats hold it from before the host counted steps."""
-    try:
-        line = json.loads(text)
-        event = line["event"]
-        part = event["properties"]["part"]
-        if event["type"] != "message.part.updated" or part["type"] != "step-finish":
-            return None
-    except (ValueError, KeyError, TypeError):
-        return None
-    return step_usage(part)

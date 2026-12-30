@@ -3,7 +3,6 @@ import {
   listAccountCredentials,
   listMail,
   listOwnedTeams,
-  listSignupDomains,
   mailAudience,
   mailDetail,
 } from '@/lib/api/accountAdmin';
@@ -53,7 +52,6 @@ export const accountCredentials = adminKept('account-credentials', (signal, id: 
 export const accountTeams = adminKept('account-teams', (signal, id: string) =>
   listOwnedTeams(id, signal),
 );
-export const signupDomains = adminKept('signup-domains', () => listSignupDomains());
 /** `read_at` says how old the rows are once a later read fails. */
 export const accountMail = adminKept('account-mail', async (_signal, offset: number) => ({
   ...(await listMail(offset)),

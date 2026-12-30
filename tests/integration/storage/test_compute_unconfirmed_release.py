@@ -9,7 +9,7 @@ from tests.support.compute_resources import operation, resource
 from tests.support.compute_workflow import rig, run_next
 from tests.support.storage import partial_storage
 
-from cloud_agent.application.compute_autoscale import CloudLabAutoscaler
+from cloud_agent.application.compute.compute_autoscale import CloudLabAutoscaler
 from cloud_agent.ports.external.compute_provider import ProviderError, ProviderReceipt
 from cloud_agent.schemas.compute import RetireComputeRequest
 
@@ -24,7 +24,7 @@ def alerts(monkeypatch) -> list[dict[str, str]]:
         assert event == "compute_operation_failing"
         sent.append(details)
 
-    monkeypatch.setattr("cloud_agent.application.compute_steps.deliver_event", deliver)
+    monkeypatch.setattr("cloud_agent.application.compute.compute_steps.deliver_event", deliver)
     return sent
 
 

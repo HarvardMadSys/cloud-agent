@@ -171,13 +171,14 @@ a field of their listener's class in `workers/process_services.py`,
 | `schemas/` | Pydantic request, response, and host/worker wire models | A transport field or validation rule changes |
 | `application/` | Admission, follow-ups, Fork, delivery, reconciliation, and other flows | A use case coordinates several capabilities |
 | `domain/` | Execution state, request identity, and business vocabulary | A rule is independent of persistence and HTTP |
-| `ports/` | Contracts with several implementations, and the storage ports still to be removed | Such a contract changes |
+| `ports/` | Contracts with several implementations, and the storage port still to be removed | Such a contract changes |
 | `storage/assembly.py` | Construction of Postgres repository capabilities | A storage capability is wired into the service |
 | `storage/repositories/` | SQL, transactions and fencing, and the contract of each method in its docstring | A caller needs a new query or mutation, or one changes |
 | `workers/` | Scheduled work and recovery loops | Work continues independently of a request; queue and goal recovery cannot hold up attempt lease recovery |
 | `bootstrap/` | Resources and lifecycle | A component must be constructed, started, or closed |
 | `metrics/` | The private Prometheus listener and what it measures | An operator needs another metric |
 | `mcp/` | MCP hosting, transport, policy, and process-local runtime | Protocol or upstream session behavior changes |
+| `application/compute/` | A server's setup, lease, move and release, the pool's scaling, and the administrators' commands over hosts | A step in a server's life changes |
 | `application/goals/` | Goal orchestration and retry policy | Goal scheduling or progress policy changes |
 | `providers/` | External provider implementations, compute adapters in `compute/` | A provider's integration behavior changes |
 
@@ -227,8 +228,8 @@ Storage and errors follow four rules:
   `providers/` and `sandbox_manager/` follow the same rule, although storage
   does not import them all.
 - A port stays in `ports/` only if it has several implementations, as
-  `ChangeWakes` and the adapters in `ports/external/` do. The storage ports in
-  the table below each repeat one repository and are to be removed. A port
+  `ChangeWakes` and the adapters in `ports/external/` do. The storage port in
+  the table below repeats one repository and is to be removed. A port
   imports only `domain/`, `schemas/`, `cloud_agent_shared`, other ports and
   libraries, because its callers and its implementations depend on what it
   names.
@@ -237,15 +238,12 @@ Storage and errors follow four rules:
   status, headers and body. A test refuses FastAPI and Starlette imports in
   `application/` and `domain/`.
 
-These storage ports are left only because other work is changing them or their
-repositories. `tests/unit/test_storage_ports.py` lists them as well and refuses
-a new one.
+This storage port is left only because other work is changing it.
+`tests/unit/test_storage_ports.py` lists it as well and refuses a new one.
 
 | Port of | The work that changes it | It can be removed when |
 |---|---|---|
-| `local_accounts` | The administrator settings move into one saved configuration | Every administrator setting is saved there |
 | `subscription_logins` | The remaining quota of a person's subscription is shown | The quota is shown |
-| `attempt_commands` | A run's events give way to its spans | Nothing writes or reads the events any more |
 
 A test gives a route or a flow `partial_storage(teams=...)` from
 `tests/support/storage.py`, a `Storage` with only the capabilities it names.
@@ -349,7 +347,7 @@ a runner) and the modules several packages share, such as `claimed_job.py`,
 
 `sandbox_manager.py` builds the Sandbox Manager's app: it starts and stops the
 app's dependencies in order, and binds the route classes in `manager_api/` to
-one shared `ManagerContext`. The app checks the shared token before any route's
+one shared `ManagerContext`. The app checks the host's token before any route's
 own dependencies, so a route added later is refused without it. Routes run
 blocking work through `ManagerContext.endpoint_calls`, which shutdown seals and
 drains before it stops anything else. A call to the shared supervisor goes

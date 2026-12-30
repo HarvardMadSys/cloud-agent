@@ -1,9 +1,9 @@
-"""Contracts that have several implementations, and storage ports still to be removed.
+"""Contracts that have several implementations, and a storage port still to be removed.
 
 A port is a :class:`typing.Protocol` that its callers and its implementations
 both import. It stays only while it has several implementations, as
-``change_wakes`` and the adapters in ``external`` do. The ones exported here each
-repeat one repository: do not add another. A repository's own methods and their
+``change_wakes`` and the adapters in ``external`` do. The one exported here
+repeats one repository: do not add another. A repository's own methods and their
 docstrings are its contract, and callers reach them through
 ``cloud_agent.storage.assembly.Storage``. Nothing here imports
 ``cloud_agent.storage``.
@@ -11,12 +11,8 @@ docstrings are its contract, and callers reach them through
 
 from __future__ import annotations
 
-from cloud_agent.ports.accounts import LocalAccountRepository
-from cloud_agent.ports.attempt_commands import AttemptCommands
 from cloud_agent.ports.subscription_logins import SubscriptionLoginRepository
 
 __all__ = [
-    "AttemptCommands",
-    "LocalAccountRepository",
     "SubscriptionLoginRepository",
 ]

@@ -2,26 +2,26 @@
 import '@testing-library/jest-dom/vitest';
 
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { openReview, saveIn } from '@/components/features/admin/values/editingTestHelpers';
-import { ToastProvider } from '@/components/providers/ToastProvider';
+import { ToastProvider } from '@/components/ui/ToastProvider';
 import { chooseOption } from '@/components/ui/__tests__/select';
+import { lookupAccounts } from '@/lib/api/accountLookup';
+import type { AccountEntry } from '@/lib/api/accounts';
 import * as api from '@/lib/api/adminConfiguration';
-import {
-  getCloudLabAutoscaling,
-  getComputeConnections,
-  getComputeServers,
-  type CloudLabAutoscalingSnapshot,
-  type ComputeServerSnapshot,
-} from '@/lib/api/compute';
+import { getComputeConnections, getComputeServers } from '@/lib/api/compute';
 import { getAgentRunnerHosts } from '@/lib/api/admin';
 import { appQueryClient } from '@/lib/query/appQueryClient';
+import { accountIdentity } from '@/test/accounts';
 import { runnerHost } from '@/test/runnerHost';
 import { runnerPool } from '@/test/runnerPool';
 import { ADA, configurationOf, settingsServer } from '@/test/settings';
+import { allocation } from '@/test/adminOverview';
+import { serverHost } from '@/test/compute';
 
 import { openAbout } from '../aboutTestFixtures';
+import { Summary } from './AllSettings';
 import { SettingsPages } from './SettingsPages';
 
 vi.mock('next/navigation', async () => (await import('@/test/windowNavigation')).windowNavigation);
@@ -37,15 +37,22 @@ vi.mock('@/lib/api/adminConfiguration', async (original) => ({
 }));
 vi.mock('@/lib/api/compute', async (original) => ({
   ...(await original<typeof import('@/lib/api/compute')>()),
-  getCloudLabAutoscaling: vi.fn(),
-  getComputeConnections: vi.fn(),
-  getComputeServers: vi.fn(async () => Promise.reject(new Error('not part of this test'))),
+  getComputeServers: vi.fn(),
+  getComputeConnections: vi.fn(async () => Promise.reject(new Error('not part of this test'))),
+  getComputeSetups: vi.fn(async () => Promise.reject(new Error('not part of this test'))),
+  getComputeProviders: vi.fn(async () => Promise.reject(new Error('not part of this test'))),
+  getCloudLabAutoscaling: vi.fn(async () => Promise.reject(new Error('not part of this test'))),
 }));
 vi.mock('@/lib/api/admin', async (original) => ({
   ...(await original<typeof import('@/lib/api/admin')>()),
-  getAgentRunnerHosts: vi.fn(async () => runnerPool({ hosts: [runnerHost({ host: 'runner-a' })] })),
+  getAgentRunnerHosts: vi.fn(),
 }));
-vi.mock('./ComputeSettings', () => ({ default: () => null }));
+
+const NAMED = {
+  id: 'acc-ada',
+  status: 'active',
+  identity: accountIdentity({ user_name: 'Ada Marsh', label: 'ada.marsh@example.edu' }),
+} as AccountEntry;
 
 const WEB_ADDRESS = { key: 'web_base_url', label: 'Web address' };
 const CREDENTIAL_KEY = { key: 'source_control_encryption_key', label: 'User credential key' };
@@ -120,11 +127,14 @@ const subject = (name: string) =>
 const drawn = () =>
   vi.spyOn(Element.prototype, 'getClientRects').mockReturnValue([{}] as unknown as DOMRectList);
 
+// It loads after the settings: here before the first test, so that none waits for it.
+beforeAll(() => Summary.load());
 beforeEach(() => {
   appQueryClient.clear();
-  vi.mocked(getCloudLabAutoscaling).mockResolvedValue({
-    policy: { enabled: true, min_hosts: 2, max_hosts: 6, provider_id: 'cloudlab' },
-  } as CloudLabAutoscalingSnapshot);
+  vi.mocked(getComputeServers).mockRejectedValue(new Error('not part of this test'));
+  vi.mocked(getAgentRunnerHosts).mockResolvedValue(
+    runnerPool({ hosts: [runnerHost({ host: 'runner-a' })] }),
+  );
 });
 afterEach(() => {
   cleanup();
@@ -141,8 +151,12 @@ describe('All settings', () => {
         'application/web_base_url': { value: 'https://agent.example.org/' },
         'application/accounts.signup_enabled': { value: true },
         'application/web_search_provider': { value: 'brave' },
+        'application/brave_search_api_key': { configured: true },
         'application/github_app_id': { value: '7' },
         'application/alert_webhook_url': { configured: true },
+        'autoscaling/enabled': { value: true },
+        'autoscaling/min_hosts': { value: 2 },
+        'autoscaling/max_hosts': { value: 6 },
       }),
     );
     expect(subject('General')).toHaveTextContent('Cloud Agent at agent.example.org1 changed');
@@ -151,7 +165,7 @@ describe('All settings', () => {
     expect(subject('Tasks')).toHaveTextContent(/\d+ running and \d+ queued turns per user/);
     expect(subject('Models')).toHaveTextContent(/of 5 own subscriptions allowed/);
     expect(subject('Integrations')).toHaveTextContent('GitHub, Brave Search2 changed');
-    expect(subject('Sandboxes')).toHaveTextContent('2 cores, 4 GB, containers');
+    expect(subject('Sandboxes')).toHaveTextContent('2 cores, 4 GiB, containers');
     expect(subject('Servers')).toHaveTextContent('1 server');
     expect(subject('Auto-scaling')).toHaveTextContent('2 to 6 servers on CloudLab');
     expect(subject('Security')).toHaveTextContent('Server signing key');
@@ -160,6 +174,59 @@ describe('All settings', () => {
       'aria-current',
       'page',
     );
+  });
+
+  it('names no integration that something is missing for', async () => {
+    const provider = 'application/web_search_provider';
+    const states = {
+      'application/github_app_id': { value: '7' },
+      'application/gitlab_client_id': { value: 'abc' },
+      [provider]: { value: 'serper' },
+      'application/brave_search_api_key': { configured: true },
+    };
+    await open('/admin/settings', settingsServer(states, {}, LEFT));
+    expect(subject('Integrations')).toHaveTextContent(/^IntegrationsGitHub\d/);
+    cleanup();
+    appQueryClient.clear();
+    // The first with a key is then the only one with a key.
+    await open(
+      '/admin/settings',
+      settingsServer({ ...states, [provider]: { value: 'auto' } }, {}, LEFT),
+    );
+    expect(subject('Integrations')).toHaveTextContent('GitHub, Brave Search');
+  });
+
+  it('counts the servers as their page does, with one that could not be created', async () => {
+    const hosts = ['runner-a', 'runner-b'];
+    vi.mocked(getAgentRunnerHosts).mockResolvedValue(
+      runnerPool({ hosts: hosts.map((host) => runnerHost({ host })) }),
+    );
+    vi.mocked(getComputeServers).mockResolvedValue({
+      allocations: [allocation('elm', { state: 'failed' })],
+      hosts: hosts.map((host) => serverHost(host, 'online')),
+      active_host: null,
+      observed_at: '2026-12-21T12:00:00Z',
+    });
+    await open();
+    await waitFor(() => expect(subject('Servers')).toHaveTextContent('3 servers'));
+  });
+
+  it('holds the place of the servers until they are read, and counts what is known then', async () => {
+    let fail = (_: Error) => {};
+    vi.mocked(getComputeServers).mockReturnValueOnce(new Promise((_, reject) => (fail = reject)));
+    await open();
+    expect(subject('Tasks')).toHaveTextContent('queued turns per user');
+    expect(subject('Servers')).toHaveTextContent(/^Servers$/);
+    expect(subject('Servers').querySelector('.ui-bone')).toBeInTheDocument();
+    await act(async () => fail(new Error('not read')));
+    expect(subject('Servers')).toHaveTextContent('Servers1 server');
+  });
+
+  it('leaves the line of the servers empty where none can be read', async () => {
+    vi.mocked(getAgentRunnerHosts).mockRejectedValue(new Error('not read'));
+    await open();
+    expect(subject('Servers')).toHaveTextContent(/^Servers$/);
+    expect(subject('Servers').querySelector('.ui-bone')).toBeNull();
   });
 
   it('lists what was changed, and follows a value that goes back to its default', async () => {
@@ -211,6 +278,24 @@ describe('All settings', () => {
     expect(three).toHaveTextContent('Service name, Organization name and Tries per turn');
     expect(first).toHaveTextContent(/2 settings.*Ada Marsh.*Service name and Running turns/);
     expect(within(first).getByRole('link')).toHaveAttribute('href', '/admin/audit?entry=1');
+  });
+
+  it('calls who saved it as the Audit log does, with the whole email under the pointer', async () => {
+    vi.mocked(lookupAccounts).mockResolvedValue({ accounts: [NAMED] });
+    const server = settingsServer();
+    const change = { document: 'application', reviewed_revision: 0 } as const;
+    const byLogin = { ...ADA, actor_label: 'ada.marsh' };
+    server.save({ documents: [{ ...change, changes: { 'site.app_name': 'Lab' } }] }, byLogin);
+    const mine = { ...ADA, actor_account_id: 'admin-a' };
+    server.save({ documents: [{ ...change, changes: { 'site.app_name': 'Ours' } }] }, mine);
+    await open('/admin/settings', server);
+    const [own, hers] = await recentSaves(2);
+    expect(within(own).getByText('You')).toBeVisible();
+    expect(await within(hers).findByText('Ada Marsh')).toHaveAttribute(
+      'title',
+      'Ada Marsh, ada.marsh@example.edu (acc-ada)',
+    );
+    expect(hers).not.toHaveTextContent('ada.marsh');
   });
 
   it('has one row for a save of settings that are stored apart', async () => {
@@ -313,8 +398,9 @@ describe('All settings', () => {
       connections.mockResolvedValue(named('new'));
       const change = await openChanged();
       await waitFor(() => expect(change).toHaveTextContent('old (removed)→ to Key new'));
-      // Once more for the one without a name, which could be newer than the first answer.
-      expect(connections).toHaveBeenCalledTimes(2);
+      // For the settings that name one, for the list, and once more for the one without a name,
+      // which could be newer than the answer before.
+      expect(connections).toHaveBeenCalledTimes(3);
     });
 
     it('and keeps a place for the names until they are read', async () => {
@@ -337,24 +423,27 @@ describe('All settings', () => {
       await waitFor(() => expect(change).toHaveTextContent('Key old→ to Key new'));
     });
 
-    it('and reads no names where no change has one', async () => {
+    it('and reads no names for the list where no change has one', async () => {
+      connections.mockResolvedValue(named());
       const server = settingsServer();
       const changes = { 'site.app_name': 'Lab' };
       server.save({ documents: [{ document: 'application', reviewed_revision: 0, changes }] });
       await open('/admin/settings', server);
       await recentSaves(1);
-      expect(connections).not.toHaveBeenCalled();
+      // The settings that name one have read them.
+      expect(connections).toHaveBeenCalledTimes(1);
     });
   });
 
   it('names a server that cannot take a sandbox now', async () => {
     const hosts = [runnerHost({ host: 'runner-a', status: 'offline' })];
     vi.mocked(getAgentRunnerHosts).mockResolvedValue(runnerPool({ hosts }));
-    const inventory = {
-      allocations: [{ id: 'a-1', name: 'hazel', nodes: [] }],
-      hosts: [{ host: 'runner-a', allocation_id: 'a-1' }],
-    };
-    vi.mocked(getComputeServers).mockResolvedValue(inventory as unknown as ComputeServerSnapshot);
+    vi.mocked(getComputeServers).mockResolvedValue({
+      allocations: [allocation('a-1', { name: 'hazel', nodes: [] })],
+      hosts: [serverHost('runner-a', 'offline', { allocation_id: 'a-1' })],
+      active_host: 'runner-a',
+      observed_at: '2026-12-21T12:00:00Z',
+    });
     const server = settingsServer({ 'servers/active_host': { value: 'runner-a' } });
     const changes = { active_host: '' };
     server.save({ documents: [{ document: 'servers', reviewed_revision: 0, changes }] });
@@ -367,7 +456,7 @@ describe('All settings', () => {
     ['compute', 'Servers', 'servers'],
     ['autoscaling', 'Auto-scaling', 'auto-scaling'],
   ] as const)(
-    'tells a change of %s, and finds nothing of its form twice',
+    'tells a change of %s, counts it and finds the setting',
     async (stored, page, address) => {
       const server = settingsServer({ [`${stored}/cloudlab.project`]: { value: 'old-lab' } });
       const changes = { 'cloudlab.project': 'new-lab' };
@@ -381,9 +470,12 @@ describe('All settings', () => {
         'href',
         `/admin/settings/${address}#cloudlab.project`,
       );
-      expect(subject(page)).not.toHaveTextContent('changed');
+      expect(subject(page)).toHaveTextContent('1 changed');
       type('cloudlab.project');
-      expect(document.querySelector(`[data-setting^="${stored}/"]`)).toBeNull();
+      const row = document.querySelector<HTMLElement>(
+        `[data-setting="${stored}//cloudlab.project"]`,
+      )!;
+      expect(within(row).getByRole('textbox')).toHaveValue('new-lab');
     },
   );
 
@@ -459,7 +551,6 @@ describe('All settings', () => {
   });
 
   it('keeps the settings when the changes cannot be read', async () => {
-    vi.mocked(getCloudLabAutoscaling).mockRejectedValue(new Error('No answer'));
     const server = settingsServer();
     await open('/admin/settings', server);
     cleanup();
@@ -520,20 +611,6 @@ describe('Find a setting', () => {
       'href',
       '/admin/security#admin-tokens',
     );
-    type('grow shrink');
-    fireEvent.click(screen.getByRole('link', { name: 'Auto-scaling settings' }));
-    expect(at()).toBe('/admin/settings/auto-scaling');
-    expect(heading(/^Auto-scaling/)).toHaveFocus();
-  });
-
-  it('tells the setting that turns auto-scaling on from the page of its settings', async () => {
-    await open();
-    type('auto-scaling');
-    const [setting, page] = screen
-      .getAllByRole('link', { name: /^Auto-scaling/ })
-      .filter((link) => !rail().contains(link));
-    expect(setting.parentElement).toHaveTextContent(/^Auto-scalingAuto-scaling › Pool$/);
-    expect(page.parentElement).toHaveTextContent(/^Auto-scaling settingsAuto-scaling$/);
   });
 
   it('leads from a setting that does not apply to the one that keeps it from it', async () => {
@@ -568,14 +645,21 @@ describe('Find a setting', () => {
   });
 });
 
-it('says when the archive settings were saved last', async () => {
+it('says when the archive settings were saved last, and by whom', async () => {
+  vi.mocked(lookupAccounts).mockResolvedValue({ accounts: [NAMED] });
   const server = settingsServer();
-  server.save({
-    documents: [
-      { document: 'sandbox-archive', reviewed_revision: 1, changes: { region: 'eu-west-1' } },
-    ],
-  });
+  server.save(
+    {
+      documents: [
+        { document: 'sandbox-archive', reviewed_revision: 1, changes: { region: 'eu-west-1' } },
+      ],
+    },
+    { ...ADA, actor_label: 'ada.marsh' },
+  );
   await open('/admin/settings/sandboxes', server);
+  await vi.dynamicImportSettled();
   const about = openAbout('Archives');
-  await waitFor(() => expect(about).toHaveTextContent(/Last saved Dec 29, 2026.* by Ada Marsh/));
+  // Its code came with the subject, so the read starts with the press.
+  expect(api.getRecentSaves).toHaveBeenCalledWith(1, 'sandbox-archive', expect.anything());
+  await waitFor(() => expect(about).toHaveTextContent(/Last saved Dec 29, 2026.* by Ada Marsh$/));
 });

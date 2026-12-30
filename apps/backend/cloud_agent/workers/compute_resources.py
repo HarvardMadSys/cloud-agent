@@ -13,8 +13,8 @@ from cloud_agent.providers.compute.compute_config import poll_seconds
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from cloud_agent.application.compute_autoscale import CloudLabAutoscaler
-    from cloud_agent.application.compute_reconcile import ComputeReconciler
+    from cloud_agent.application.compute.compute_autoscale import CloudLabAutoscaler
+    from cloud_agent.application.compute.compute_reconcile import ComputeReconciler
 
 logger = get_logger(__name__)
 

@@ -22,6 +22,9 @@ import {
   TEXT_LIMIT,
   type AuditFilters,
 } from './filters';
+import { waitsForName } from './entryNames';
+import { objectFiltered } from './objects';
+import type { RecordNames } from './recordNames';
 
 type Change = (change: Partial<AuditFilters>) => void;
 
@@ -127,6 +130,29 @@ export function useLinkedAccount(
   });
 }
 
+const NO_NAMES = { name: null, pending: false };
+
+/** The name of the thing that a link opened: what the console calls it, or an entry about it. */
+export function useLinkedObject(
+  { object }: AuditFilters,
+  { page, error }: { page: { entries: AdminAuditLogEntry[] } | null; error: string | null },
+  names: { records: RecordNames; servers: ReadonlyMap<string, string> },
+): LinkedName {
+  const entry = page?.entries.find(
+    ({ target_type: type, target_id: id }) => type === object?.type && id === object.id,
+  );
+  const said = object && objectFiltered(object, entry, names);
+  const linked = useLinkedName(object && `${object.type} ${object.id}`, {
+    read:
+      said?.namedBy === 'id' ||
+      ((page !== null || error !== null) &&
+        !names.records.readingServers &&
+        !(entry && waitsForName(entry, names.records))),
+    name: said && (entry || said.namedBy !== 'entry') ? said.name : null,
+  });
+  return said ? { ...linked, name: linked.name ?? said.name } : NO_NAMES;
+}
+
 /** The account whose history a link opened. */
 function accountFilter(
   { user }: AuditFilters,
@@ -140,11 +166,15 @@ function accountFilter(
 }
 
 /** The thing whose history a link opened. No link has an account too, but an address may. */
-function objectFilter({ user, object }: AuditFilters, change: Change): ListFilter[] {
+function objectFilter(
+  { user, object }: AuditFilters,
+  { name, pending }: LinkedName,
+  change: Change,
+): ListFilter[] {
   if (object === null) return [];
   const label = user === null ? 'Only about' : 'And about';
-  const applied = `${object.type} ${object.id}`;
-  return [linkFilter({ key: 'object', label, applied, onRemove: () => change({ object: null }) })];
+  const onRemove = () => change({ object: null });
+  return [linkFilter({ key: 'object', label, applied: name, pending, onRemove })];
 }
 
 /** The setting whose changes a link opened. */
@@ -158,14 +188,14 @@ function settingFilter({ name, pending }: LinkedName, change: Change): ListFilte
 export function auditListFilters(
   filters: AuditFilters,
   /** What a link holds the log to, by the names of the rest of the console. */
-  { account, setting }: { account: LinkedName; setting: LinkedName },
+  { account, object, setting }: Record<'account' | 'object' | 'setting', LinkedName>,
   change: Change,
 ): ListFilter[] {
   const { category, action } = filters;
   const other = OTHER_KINDS.find((kind) => kind.key === category);
   return [
     ...accountFilter(filters, account, change),
-    ...objectFilter(filters, change),
+    ...objectFilter(filters, object, change),
     ...settingFilter(setting, change),
     choiceFilter({
       key: 'kind',

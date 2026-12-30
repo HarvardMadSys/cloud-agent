@@ -77,12 +77,15 @@ FREE_TEXTS = {
 
 #: Web modules that name a setting by its key, other than for a link to it (``settingHref('key')``).
 #: What a page shows of a setting is declared with it, so this list only shrinks, but for the line
-#: that All settings says of each page.
+#: that All settings says of each page and a form that saves one setting by itself.
 WEB_MODULES_NAMING_SETTINGS = {
     "app/(agents)/admin/overview/security.ts",
+    "app/(agents)/admin/servers/add/createEncryptionKey.ts",
     "app/(agents)/admin/settings/GitHubAppRow.tsx",
     "app/(agents)/admin/settings/github-app/page.tsx",
-    "app/(agents)/admin/settings/settingsInForms.ts",
+    "app/(agents)/admin/settings/servers/FirstKey.tsx",
+    "app/(agents)/admin/settings/servers/parts.tsx",
+    "app/(agents)/admin/settings/subjects.ts",
     "app/(agents)/admin/settings/summaries.ts",
     "app/(agents)/admin/settings/webAppUrl.ts",
     "components/AboutDialog.tsx",
@@ -370,7 +373,9 @@ def test_only_the_settings_store_knows_the_saved_row() -> None:
 
 
 def _settings_named_in(source: str) -> set[str]:
-    others = re.sub(r"\bsettingHref\(\s*'[a-z0-9_.]+'\s*\)", "", source)
+    # An address of a setting is no use of it.
+    link = r"\b(?:settingHref\(|subjectHref\(\s*'[a-z-]+',)\s*'[a-z0-9_.]+'\s*,?\s*\)"
+    others = re.sub(link, "", source)
     # The keys of the archive and of auto-scaling are ordinary words, such as "enabled".
     keys = {
         setting.key
@@ -472,6 +477,40 @@ def test_the_published_pages_say_all_that_is_declared(client: TestClient) -> Non
         },
     }
     assert "unit" not in published["shared_resident_capacity"]
+
+
+def test_the_settings_that_cost_money_are_marked() -> None:
+    of_new_servers = {
+        "cloudlab.duration",
+        "cloudlab.node_types",
+        "chameleon.duration",
+        "chameleon.node_types",
+        "chameleon.flavor",
+    }
+    of_the_pool = {
+        "enabled",
+        "provider_id",
+        "connection_id",
+        "min_hosts",
+        "max_hosts",
+        "scale_down_enabled",
+        "scale_up_sustain_seconds",
+        "scale_down_idle_seconds",
+        "cooldown_seconds",
+        "renewal_policy.enabled",
+        "renewal_policy.extend_to_horizon_seconds",
+    }
+    marked = {
+        (setting.document, setting.key)
+        for page in settings_pages()
+        for group in page.groups
+        for setting in group.settings
+        if setting.costs
+    }
+    assert marked == {
+        *(("compute", key) for key in of_new_servers),
+        *(("autoscaling", key) for key in of_new_servers | of_the_pool),
+    }
 
 
 def test_only_an_administrator_reads_the_pages(client: TestClient) -> None:

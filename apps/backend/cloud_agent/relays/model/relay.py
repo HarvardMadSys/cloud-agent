@@ -591,7 +591,7 @@ async def _forward(
 def _usage_reader(admitted: Admitted, answer: httpx.Response) -> UsageReader | None:
     """What reads the usage out of ``answer``; ``None`` for an answer that is not recorded."""
     route = admitted.route
-    if route is None or not route.inference or not 200 <= answer.status_code < 300:
+    if route is None or not admitted.recorded or not 200 <= answer.status_code < 300:
         return None
     return UsageReader(
         route.api,

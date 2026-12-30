@@ -5,11 +5,14 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { openReview, saveIn } from '@/components/features/admin/values/editingTestHelpers';
+import { lookupAccounts } from '@/lib/api/accountLookup';
+import type { AccountEntry } from '@/lib/api/accounts';
 import * as api from '@/lib/api/adminConfiguration';
 import { getComputeConnections, type ComputeConnection } from '@/lib/api/compute';
 import { listTime } from '@/components/features/admin/list/listTime';
 import { appQueryClient } from '@/lib/query/appQueryClient';
 import { APIError } from '@/lib/utils/errors';
+import { accountIdentity } from '@/test/accounts';
 import { ADA, settingsServer } from '@/test/settings';
 
 import { openAbout } from '../aboutTestFixtures';
@@ -31,8 +34,10 @@ vi.mock('@/lib/api/adminConfiguration', async (original) => ({
 }));
 vi.mock('@/lib/api/compute', async (original) => ({
   ...(await original<typeof import('@/lib/api/compute')>()),
-  getComputeConnections: vi.fn(),
   getComputeServers: vi.fn(async () => Promise.reject(new Error('not part of this test'))),
+  getComputeConnections: vi.fn(async () => Promise.reject(new Error('not part of this test'))),
+  getComputeSetups: vi.fn(async () => Promise.reject(new Error('not part of this test'))),
+  getComputeProviders: vi.fn(async () => Promise.reject(new Error('not part of this test'))),
   getCloudLabAutoscaling: vi.fn(async () => Promise.reject(new Error('not part of this test'))),
 }));
 vi.mock('@/lib/api/admin', async (original) => ({
@@ -44,6 +49,11 @@ const TURNS = 'turns.max_running_per_user';
 const AT = listTime('2026-12-29T10:00:00Z');
 const BY_ADA = `Ada Marsh·${AT}`;
 const readHistory = vi.mocked(api.getSettingHistory);
+const NAMED = {
+  id: 'acc-ada',
+  status: 'active',
+  identity: accountIdentity({ user_name: 'Ada Marsh', label: 'ada.marsh@example.edu' }),
+} as AccountEntry;
 
 type Server = ReturnType<typeof settingsServer>;
 
@@ -489,6 +499,20 @@ describe('the notes of a setting', () => {
     await waitFor(() => expect(changed(notes)).toHaveTextContent(`${AT}by Ada Marsh`));
     fireEvent.click(within(notes).getByRole('button', { name: 'History' }));
     await screen.findByRole('dialog', { name: 'Running turns' });
+  });
+
+  it('call that person as the Audit log does, not by the login in the record', async () => {
+    vi.mocked(lookupAccounts).mockResolvedValue({ accounts: [NAMED] });
+    const server = settingsServer();
+    save(server, { [TURNS]: 9 }, { by: { ...ADA, actor_label: 'ada.marsh' } });
+    save(server, { [TURNS]: 8 }, { by: { ...ADA, actor_account_id: 'acc-me' } });
+    await open('/admin/settings/tasks', server);
+    const notes = openAbout('Running turns');
+    await waitFor(() => expect(changed(notes)).toHaveTextContent(/by you$/));
+    fireEvent.click(within(notes).getByRole('button', { name: 'History' }));
+    const drawer = await screen.findByRole('dialog', { name: 'Running turns' });
+    await waitFor(() => expect(drawer).toHaveTextContent('Ada Marsh'));
+    expect(drawer).not.toHaveTextContent('ada.marsh·');
   });
 
   it('say that it never was, or that this could not be read', async () => {

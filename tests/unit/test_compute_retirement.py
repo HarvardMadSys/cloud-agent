@@ -17,7 +17,7 @@ from tests.support.deletions import discarded
 from tests.support.host_calls import listed_sandbox
 from tests.unit.test_compute_reconcile import NOW, REF, TARGET, harness, observed
 
-from cloud_agent.application import compute_extension
+from cloud_agent.application.compute import compute_extension
 from cloud_agent.domain.compute import public_operation
 from cloud_agent.domain.compute_values import RenewalPolicy
 from cloud_agent.ports.external.compute_provider import (
@@ -138,7 +138,7 @@ def alerts(monkeypatch) -> list[tuple[str, str]]:
     async def deliver(event, details):
         sent.append((event, details["reason"]))
 
-    monkeypatch.setattr("cloud_agent.application.compute_steps.deliver_event", deliver)
+    monkeypatch.setattr("cloud_agent.application.compute.compute_steps.deliver_event", deliver)
     return sent
 
 
@@ -240,7 +240,7 @@ async def test_a_release_alerts_from_the_ninth_incomplete_list_until_somebody_wa
     h.operation["result"]["incomplete_reads"] = before
     h.provider.inspect.return_value = _UNLISTED
     deliver = AsyncMock(side_effect=[asyncio.CancelledError(), None])
-    monkeypatch.setattr("cloud_agent.application.compute_steps.deliver_event", deliver)
+    monkeypatch.setattr("cloud_agent.application.compute.compute_steps.deliver_event", deliver)
 
     with pytest.raises(asyncio.CancelledError):
         await h.reconciler.execute(h.operation)
