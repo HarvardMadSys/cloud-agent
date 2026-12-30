@@ -379,13 +379,18 @@ function Preview({
       title={t('adminAccounts.mail.preview')}
       className="xl:sticky xl:top-6 xl:row-span-2"
     >
+      <MailFrame
+        sender={shown ? shown.sender : ''}
+        subject={shown?.subject ?? null}
+        html={shown?.html ?? null}
+      >
+        {waitsFor && t(waitsFor)}
+      </MailFrame>
+      {/* What arrives with the answer stands under the mail, which it would move down. */}
       {shown?.delivery_problem && <Notice error>{shown.delivery_problem}</Notice>}
       {cause !== null && (
         <RetryNotice className="py-2 text-sm" message={getErrorMessage(cause)} onRetry={retry} />
       )}
-      <MailFrame sender={shown?.sender} subject={shown?.subject ?? null} html={shown?.html ?? null}>
-        {waitsFor && t(waitsFor)}
-      </MailFrame>
     </Section>
   );
 }
