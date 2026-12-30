@@ -33,7 +33,7 @@ const FIELDS: SettingField[] = [
 ];
 const DEFAULTS: Record<string, string> = { hours: 'lease' };
 
-const options: Partial<ValueEditorOptions> = {
+const options: Omit<Partial<ValueEditorOptions>, 'fields'> = {
   resolve: (one, valueOf) => {
     if (one.key === 'user') return { ...one, defaultOf: 'new servers' };
     const from = DEFAULTS[one.key];
@@ -244,6 +244,24 @@ describe('Settings that a change needs', () => {
     fireEvent.click(dialog.getByRole('button', { name: 'Close review' }));
     enter('user', 'ada');
     expect(rowOf('enabled')).not.toHaveTextContent('Choose an account.');
+  });
+});
+
+describe('A value that is entered with another', () => {
+  it('goes back with it', async () => {
+    const [, enabled, account] = FIELDS;
+    editor(
+      [],
+      { account: 'lab' },
+      {
+        along: ({ key }: SettingField, to: unknown) =>
+          key === enabled.key ? [[account, to === undefined || to === false ? undefined : '']] : [],
+      },
+    );
+    turnOn();
+    expect(rowOf('account')).toHaveTextContent('Was Lab');
+    fireEvent.click(within(rowOf('enabled')).getByRole('button', { name: 'Undo Auto-scaling' }));
+    expect(rowOf('account')).not.toHaveTextContent('Was Lab');
   });
 });
 

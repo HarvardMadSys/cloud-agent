@@ -90,6 +90,14 @@ export interface ValueEditorOptions {
   resolve?: Resolve;
   /** The change with which every setting of its document that has no value keeps its default. */
   keeper?: (changes: Change[], valueOf: ValueReader) => Change | undefined;
+  /**
+   * What is entered with a value, such as no account with another provider. Undefined, given or
+   * answered, is the saved value.
+   */
+  along?: (
+    field: SettingField,
+    to: SettingValue | null | undefined,
+  ) => [field: SettingField, to: SettingValue | null | undefined][];
   /** The setting that keeps one from applying. */
   governor?: (field: SettingField, valueOf: ValueReader) => SettingField | null;
   /** Refusals by a rule between settings, by the `idOf` the setting to correct. */
@@ -259,7 +267,7 @@ export function useValueEditor(options: ValueEditorOptions) {
     [clear],
   );
 
-  const edit = useCallback(
+  const enter = useCallback(
     (field: SettingField, to: SettingValue | null) => {
       const id = idOf(field);
       const saved = latest.current.options.savedOf(field);
@@ -295,7 +303,7 @@ export function useValueEditor(options: ValueEditorOptions) {
     [answered],
   );
 
-  const undo = useCallback(
+  const takeBack = useCallback(
     (field: SettingField) => {
       const id = idOf(field);
       setDrafts((all) => without(all, [id]));
@@ -303,6 +311,20 @@ export function useValueEditor(options: ValueEditorOptions) {
     },
     [answered],
   );
+  const put = useCallback(
+    (field: SettingField, to: SettingValue | null | undefined) => {
+      for (const [one, value] of [
+        [field, to] as const,
+        ...(latest.current.options.along?.(field, to) ?? []),
+      ]) {
+        if (value === undefined) takeBack(one);
+        else enter(one, value);
+      }
+    },
+    [enter, takeBack],
+  );
+  const edit = useCallback((field: SettingField, to: SettingValue | null) => put(field, to), [put]);
+  const undo = useCallback((field: SettingField) => put(field, undefined), [put]);
 
   /** Saves over what somebody else saved, or sends a secret where it goes now. */
   const keepMine = ({ id, field, saved, conflict }: Unsaved) => {
