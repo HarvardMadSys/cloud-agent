@@ -1,7 +1,7 @@
 import { amountInWords } from '@/lib/amounts';
 import { cachedRelativeTimeFormat } from '@/lib/intlCache';
 
-import type { Change, Saved, SettingField, SettingValue, ValueRef } from './types';
+import type { Change, Rollout, Saved, SettingField, SettingValue, ValueRef } from './types';
 
 /** One name for a value among all documents. */
 export const idOf = ({ document, host, key }: ValueRef) => [document, host ?? '', key].join('/');
@@ -20,12 +20,13 @@ const isEmpty = (value: SettingValue) =>
 export function valueInWords(field: SettingField, value: SettingValue): string {
   if (field.kind === 'secret') return value ? 'Set' : 'Not set';
   if (typeof value === 'boolean') return value ? 'On' : 'Off';
+  const choice = field.choices?.find((one) => one.value === value);
+  if (choice) return choice.label;
   if (isEmpty(value)) return 'Not set';
   if (typeof value === 'number') {
     return value === 0 && field.zero ? field.zero : amountInWords(value, field.unit);
   }
-  if (Array.isArray(value)) return value.join(', ');
-  return field.choices?.find((choice) => choice.value === value)?.label ?? value;
+  return Array.isArray(value) ? value.join(', ') : value;
 }
 
 const lowerFirst = (words: string) => words.charAt(0).toLowerCase() + words.slice(1);
@@ -44,6 +45,8 @@ export const valueWithout = (field: SettingField, { everyServer }: Saved): Setti
 
 /** Whether `draft` differs from what is saved. */
 export function isChange(field: SettingField, saved: Saved, draft: SettingValue | null): boolean {
+  // What is used now is not what is stored, so saving the same replaces it.
+  if (saved.problem !== undefined) return field.kind !== 'secret' || draft !== '';
   if (field.kind === 'secret') return draft === null ? saved.value === true : draft !== '';
   // On a server, giving up its own value counts even where the two are the same now.
   if (draft === null && saved.everyServer !== undefined) return true;
@@ -104,7 +107,11 @@ export function refusalOf(field: SettingField, value: SettingValue | null): stri
 }
 
 /** Whether the consequence of `field` follows from `change`. */
-export function hasConsequence(field: SettingField, { from, to }: Change, after: SettingValue) {
+export function hasConsequence(
+  field: SettingField,
+  { from, to }: Pick<Change, 'from' | 'to'>,
+  after: SettingValue,
+) {
   const when = field.consequence?.when;
   if (!when) return false;
   if (when === 'lowered') return typeof from === 'number' && Number(after) < from;
@@ -139,4 +146,11 @@ export function agoInWords(at: string, now = Date.now()): string {
     -Math.floor(seconds / size),
     unit,
   );
+}
+
+/** `3 servers`, or `2 of 3 servers, not yet cedar`. */
+export function rolloutInWords({ using, notYet }: Rollout): string {
+  if (!notYet.length) return countOf(using, 'server');
+  const all = countOf(using + notYet.length, 'server');
+  return `${using} of ${all}, not yet ${notYet.join(', ')}`;
 }

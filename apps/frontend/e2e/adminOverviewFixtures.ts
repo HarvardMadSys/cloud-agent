@@ -271,33 +271,6 @@ export function overviewAnswers(now = Date.now()) {
   };
 }
 
-/** The settings of a captcha whose site key is empty. */
-export function captchaSettings(secretSaved: boolean) {
-  const field = { category: 'Accounts', kind: 'string', default: '' };
-  return {
-    revision: 1,
-    definitions: [
-      {
-        ...field,
-        key: 'accounts.turnstile_site_key',
-        label: 'Turnstile site key',
-        secret: false,
-        description: 'Public; shown to the sign-up and phone-code forms.',
-      },
-      {
-        ...field,
-        key: 'accounts.turnstile_secret_key',
-        label: 'Turnstile secret key',
-        secret: true,
-        description: 'When empty, captcha is not checked.',
-      },
-    ],
-    values: { 'accounts.turnstile_site_key': '', 'accounts.turnstile_secret_key': null },
-    secret_configured: { 'accounts.turnstile_secret_key': secretSaved },
-    setup: { required: false, groups: [], bootstrap_missing: [] },
-  };
-}
-
 /** Signs in an administrator of that deployment. `over` replaces answers, by path under `/api`. */
 export async function routeOverview(page: Page, over: Record<string, unknown> = {}) {
   await routeAdmin(page);

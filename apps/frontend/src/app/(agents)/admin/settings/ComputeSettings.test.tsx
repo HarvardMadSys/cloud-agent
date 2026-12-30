@@ -2,6 +2,7 @@
 import '@testing-library/jest-dom/vitest';
 
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import type { ComponentProps } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import * as api from '@/lib/api/compute';
@@ -13,6 +14,7 @@ import { connectionFields, providerFields } from '@/test/compute';
 import ComputeSettings from './ComputeSettings';
 
 const pending = () => new Promise<never>(() => {});
+vi.mock('next/navigation', async () => (await import('@/test/windowNavigation')).windowNavigation);
 vi.mock('@/lib/api/compute', async (original) => ({
   ...(await original<typeof import('@/lib/api/compute')>()),
   getComputeProviders: vi.fn(),
@@ -57,16 +59,14 @@ const catalog: ComputeCatalog = {
   secret_store_configured: true,
 };
 
-function renderTab(selected = true, onAccessDenied = vi.fn()) {
-  const tab = (shown: boolean) => (
-    <ComputeSettings
-      selected={shown}
-      onAccessDenied={onAccessDenied}
-      hosted={<p>Hosted compute services</p>}
-    />
+type Shown = ComponentProps<typeof ComputeSettings>['subject'];
+
+function renderSubject(subject: Shown = 'servers', onAccessDenied = vi.fn()) {
+  const page = (shown: Shown) => (
+    <ComputeSettings subject={shown} onAccessDenied={onAccessDenied} />
   );
-  const view = render(tab(selected));
-  return { ...view, show: (shown: boolean) => view.rerender(tab(shown)), onAccessDenied };
+  const view = render(page(subject));
+  return { ...view, show: (shown: Shown) => view.rerender(page(shown)), onAccessDenied };
 }
 
 beforeEach(() => {
@@ -86,26 +86,19 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  window.history.replaceState(null, '', '/');
   vi.resetAllMocks();
 });
 
-describe('Settings → Compute', () => {
-  it('reads nothing until it is shown, then sets up every part of servers in one place', async () => {
-    const { show } = renderTab(false);
-    expect(screen.getByText('Hosted compute services')).toBeInTheDocument();
+describe('the settings of the servers and of auto-scaling', () => {
+  it('reads nothing until it is shown, and once for both subjects', async () => {
+    const { show } = renderSubject(null);
     expect(api.getComputeProviders).not.toHaveBeenCalled();
     expect(api.getCloudLabDefaults).not.toHaveBeenCalled();
 
-    show(true);
+    show('servers');
     const servers = await screen.findByRole('region', { name: 'New servers' });
-    const autoscaling = screen.getByRole('region', { name: 'Auto-scaling' });
-    const hosted = screen.getByText('Hosted compute services');
-    for (const [before, after] of [
-      [servers, autoscaling],
-      [autoscaling, hosted],
-    ]) {
-      expect(before.compareDocumentPosition(after) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    }
+    expect(screen.queryByRole('region', { name: 'Auto-scaling' })).not.toBeInTheDocument();
     // Nothing is counted before it is read.
     expect(await within(servers).findByText('Not prepared')).toBeVisible();
     for (const [id, name, page] of [
@@ -120,9 +113,23 @@ describe('Settings → Compute', () => {
     }
     expect(api.getCloudLabDefaults).toHaveBeenCalledOnce();
 
-    show(false);
-    show(true);
+    show('auto-scaling');
+    expect(screen.getByRole('region', { name: 'Auto-scaling' })).toBeVisible();
+    expect(servers).not.toBeVisible();
+    show(null);
+    show('servers');
     expect(api.getComputeProviders).toHaveBeenCalledOnce();
+  });
+
+  it('leads on to a page of its own without losing the way back to Add server', () => {
+    window.history.replaceState(null, '', '/admin/settings/servers?from=add-server');
+    renderSubject();
+    const links = screen.getAllByRole('link', { name: /^Manage / });
+    expect(links.map((link) => link.getAttribute('href'))).toEqual(
+      ['cloud-accounts', 'ssh-keys', 'setup'].map(
+        (page) => `/admin/settings/servers/${page}?from=add-server`,
+      ),
+    );
   });
 
   it('names the accounts and the keys, and counts what is prepared', async () => {
@@ -151,7 +158,7 @@ describe('Settings → Compute', () => {
         saved('key', 'existing_ssh'),
       ],
     });
-    renderTab();
+    renderSubject();
     await waitFor(() =>
       expect(document.getElementById('compute-setting-accounts')).toHaveTextContent('lab, tacc'),
     );
@@ -172,7 +179,7 @@ describe('Settings → Compute', () => {
     };
     vi.mocked(api.getChameleonDefaults).mockResolvedValue({ defaults });
     vi.mocked(api.saveChameleonDefaults).mockImplementation(async (sent) => ({ defaults: sent }));
-    renderTab();
+    renderSubject();
     await screen.findByRole('heading', { name: 'Chameleon defaults' });
     const section = within(document.getElementById('compute-setting-chameleon')!);
     const image = await section.findByDisplayValue('CC-Ubuntu24.04');
@@ -188,7 +195,7 @@ describe('Settings → Compute', () => {
   it('hands a refused read to the page', async () => {
     const refusal = new APIError('FORBIDDEN', 'Forbidden', 403);
     vi.mocked(api.getComputeProviders).mockRejectedValue(refusal);
-    const { onAccessDenied } = renderTab();
+    const { onAccessDenied } = renderSubject();
     await waitFor(() => expect(onAccessDenied).toHaveBeenCalledWith(refusal));
     expect(screen.queryByText('Not prepared')).not.toBeInTheDocument();
   });

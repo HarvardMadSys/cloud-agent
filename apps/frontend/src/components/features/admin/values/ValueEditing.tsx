@@ -8,6 +8,7 @@ import { PartWaiting } from '@/components/ui/PartWaiting';
 import { hasPrimaryModifier } from '@/lib/keyboardShortcuts';
 import { onDemand, useLoadWhen } from '@/lib/onDemand';
 
+import { focusSetting } from './focusSetting';
 import { SaveBar } from './SaveBar';
 import { useLeaveGuard } from './useLeaveGuard';
 import type { ValueEditor } from './useValueEditor';
@@ -56,7 +57,8 @@ function LeaveQuestion({
   onStay: () => void;
   onLeave: () => void;
 }) {
-  const names = editor.unsaved.map(({ field }) => field.label).join(', ');
+  const some = [...editor.unsaved, ...editor.leftOut];
+  const names = some.map(({ field }) => field.label).join(', ');
   return (
     <DialogFrame
       title="Leave without saving?"
@@ -77,11 +79,20 @@ function LeaveQuestion({
       }
     >
       <p className="text-sm leading-6 text-secondary">
-        {countOf(editor.unsaved.length, 'change')} {editor.unsaved.length === 1 ? 'is' : 'are'} not
-        saved: {names}.
+        {countOf(some.length, 'change')} {some.length === 1 ? 'is' : 'are'} not saved: {names}.
       </p>
     </DialogFrame>
   );
+}
+
+/** What the bar says of the changes that no save holds. */
+function leftOutInBar({ leftOut, discard }: ValueEditor) {
+  if (!leftOut.length) return undefined;
+  return {
+    names: leftOut.map(({ field }) => field.label).join(', '),
+    why: [...new Set(leftOut.map(({ why }) => why))].join(' '),
+    onDiscard: () => discard(leftOut),
+  };
 }
 
 /**
@@ -92,32 +103,33 @@ export function ValueEditing({
   editor,
   counts,
   takesNote = false,
+  inside,
 }: {
   editor: ValueEditor;
   /** How the consequences that name a count are counted. */
   counts?: ConsequenceCounts;
   /** Whether the save keeps a note with the change. */
   takesNote?: boolean;
+  /** Which other addresses this editor is on, so that a move to one leaves nothing behind. */
+  inside?: (pathname: string) => boolean;
 }) {
-  const { unsaved, blocked } = editor;
+  const { unsaved, leftOut, blocked } = editor;
   const count = unsaved.length;
   useLoadWhen(count > 0, ValueReview);
   useReviewKey(count > 0, editor.review);
-  const { leave, stay } = useLeaveGuard(count > 0);
+  const { leave, stay } = useLeaveGuard(count + leftOut.length > 0, inside);
   const first = useRef<string>();
   if (count) first.current = unsaved[0].id;
   /** The first control that was changed, where its row is in view. */
-  const focusRow = () => {
-    const row = document.querySelector(`[data-setting="${CSS.escape(first.current ?? '')}"]`);
-    row?.querySelector('label')?.control?.focus({ preventScroll: true });
-  };
+  const focusRow = () => focusSetting(first.current ?? '');
   return (
     <>
       <SaveBar
         count={count}
         places={[...new Set(unsaved.map(({ field }) => field.path[0]))]}
         blockedBy={blocked?.label}
-        onDiscard={editor.discard}
+        leftOut={leftOutInBar(editor)}
+        onDiscard={() => editor.discard()}
         onReview={editor.review}
         onDown={focusRow}
       />

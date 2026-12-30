@@ -7,7 +7,6 @@ import { jsonRequest, requestJson, withQuery } from './request';
 
 const HOSTS = '/admin/agent/runner-hosts';
 const RUNTIME_VERSIONS = '/admin/agent/runtime-versions';
-const HOST_SETTINGS = '/admin/agent/host-settings';
 
 const hostPath = (host: string, suffix = '') => `${HOSTS}/${encodeURIComponent(host)}${suffix}`;
 
@@ -106,15 +105,9 @@ export async function setAgentRunnerHostSlots(
 }
 
 /**
- * Null clears a value, unnamed settings keep theirs, and hosts apply them from their next
+ * Null clears a value, unnamed settings keep theirs, and the host applies them from its next
  * heartbeat.
  */
-export async function setAgentHostSettings(
-  settings: Record<string, number | null>,
-): Promise<AgentRunnerHostPool> {
-  return requestJson(HOST_SETTINGS, jsonRequest('PUT', { settings }));
-}
-
 export async function setAgentRunnerHostSettings(
   host: string,
   settings: Record<string, number | null>,

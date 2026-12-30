@@ -200,6 +200,7 @@ const RULES: { name: string; use: string; pattern: RegExp; allowed: Record<strin
       /<[Bb]utton\b(?:(?!<\/[Bb]utton>)[\s\S])*?(?:(?:\b[Ss]how|\b[Ll]oad)\s?(?:[Mm]ore|[Ll]ess|[Aa]ll|[Ff]ull|[Ff]ewer|[Ee]arlier|[Oo]lder)|\b(?:more|fewer|earlier)'\)|\b(?:More|Less)\b)/,
     allowed: {
       'app/(agents)/admin/AdminNoticePlace.tsx': 'in the line of a tinted notice',
+      'app/(agents)/admin/settings/SettingResults.tsx': 'ends the search, beside its heading',
       'components/features/agents/context/dashboard/PartsTable.tsx':
         'a row of the table, with the figures of what it folds',
       [`${TRANSCRIPT}/steps/StepGroup.tsx`]: 'a line of the transcript, with the icon of its steps',

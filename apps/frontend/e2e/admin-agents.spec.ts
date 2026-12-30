@@ -61,12 +61,12 @@ test('a search in Settings leads to the agent, and the page back to the registry
   page,
 }) => {
   await page.goto('/admin/settings');
-  await page.getByRole('searchbox', { name: 'Search settings' }).fill('codex');
-  await page.getByRole('link', { name: 'Open Codex in Agents' }).click();
+  await page.getByRole('searchbox', { name: 'Find a setting' }).fill('codex');
+  await page.getByRole('link', { name: 'Codex', exact: true }).click();
   await expect(page.getByRole('combobox', { name: 'Codex version for new tasks' })).toBeFocused();
   await expect(page.getByRole('link', { name: 'Package registry' })).toHaveAttribute(
     'href',
-    '/admin/settings?tab=compute#application-setting-runtime_registry_url',
+    '/admin/settings#runtime_registry_url',
   );
 });
 

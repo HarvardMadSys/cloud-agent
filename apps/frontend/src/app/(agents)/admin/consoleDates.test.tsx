@@ -20,8 +20,6 @@ import * as models from '@/lib/api/adminOperatorModels';
 import AutoscalingStatus from './hosts/AutoscalingStatus';
 import { ConnectionSection } from './models/ConnectionSection';
 import { providedConnection } from './models/modelsTestFixtures';
-import SandboxArchiveSettingsCard from './settings/SandboxArchiveSettings';
-import { sandboxArchiveSettings } from './settings/settingsTestFixtures';
 import { ago, dateTime, Time, timeTitle, TimeWithUtc } from './shared';
 import { AccountFacts } from './users/AccountFacts';
 import { AccountHistory } from './users/AccountHistory';
@@ -126,23 +124,6 @@ describe('an English page', () => {
     for (const time of times) {
       expect(time).toHaveAttribute('title', expect.stringMatching(ENGLISH_HOVER));
     }
-  });
-
-  it('says when the archive settings were saved in English, in local time with the zone', () => {
-    render(
-      <SandboxArchiveSettingsCard
-        settings={sandboxArchiveSettings({ updated_at: NOON })}
-        busy={false}
-        onSave={vi.fn()}
-      />,
-    );
-    expect(screen.getByText(/^Last saved/)).toHaveTextContent(
-      /^Last saved Dec 10, 2026, 7:00:00\sAM EST$/,
-    );
-    expect(screen.getByText(ENGLISH_LOCAL)).toHaveAttribute(
-      'title',
-      expect.stringMatching(ENGLISH_HOVER),
-    );
   });
 });
 

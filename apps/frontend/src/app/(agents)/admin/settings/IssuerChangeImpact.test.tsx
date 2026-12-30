@@ -5,59 +5,36 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getProviderLinks, type ProviderLinks } from '@/lib/api/accountAdmin';
-import {
-  getAgentAdminSettings,
-  setAgentAdminSettings,
-  type AgentAdminSettings,
-} from '@/lib/api/adminSettings';
+import * as api from '@/lib/api/adminConfiguration';
 import { APIError } from '@/lib/utils/errors';
 
-import ApplicationSettings from './ApplicationSettings';
+import { ConfigurationSetup } from './ConfigurationSetup';
 import { unlinkSentence } from './IssuerChangeImpact';
 import { openReview } from '@/components/features/admin/values/editingTestHelpers';
-import { appQueryClient } from '@/lib/query/appQueryClient';
 import { deferred } from '@/test/deferred';
+import { settingsServer } from '@/test/settings';
 import { expectReady } from '@/test/heldRequest';
 
+vi.mock('@/lib/api/adminConfiguration', async (original) => ({
+  ...(await original<typeof import('@/lib/api/adminConfiguration')>()),
+  getConfiguration: vi.fn(),
+  saveConfiguration: vi.fn(),
+}));
 vi.mock('@/lib/api/adminSettings', () => ({
-  getAgentAdminSettings: vi.fn(),
-  setAgentAdminSettings: vi.fn(),
+  getAgentAdminSettings: () => Promise.reject(new Error('not part of this test')),
 }));
 vi.mock('@/lib/api/accountAdmin', () => ({ getProviderLinks: vi.fn() }));
 
-const read = vi.mocked(getAgentAdminSettings);
 const links = vi.mocked(getProviderLinks);
 
 const ISSUER = 'https://id.example.edu';
 
-function provider(issuer: string): AgentAdminSettings {
-  return {
-    revision: 1,
-    definitions: [
-      {
-        key: 'sign_in_provider.issuer',
-        label: 'Issuer',
-        description:
-          'Tokens must name this issuer. Changing it unlinks every account, and their owners must link again.',
-        category: 'Sign-in provider',
-        kind: 'string',
-        default: '',
-        secret: false,
-      },
-      {
-        key: 'sign_in_provider.client_id',
-        label: 'Client ID',
-        description: '',
-        category: 'Sign-in provider',
-        kind: 'string',
-        default: 'cloud-agent',
-        secret: false,
-      },
-    ],
-    values: { 'sign_in_provider.issuer': issuer, 'sign_in_provider.client_id': 'cloud-agent' },
-    secret_configured: {},
-  };
-}
+let server = settingsServer();
+const provider = (issuer: string) =>
+  settingsServer({
+    'application/sign_in_provider.issuer': { value: issuer },
+    'application/sign_in_provider.client_id': { value: 'cloud-agent' },
+  });
 
 function counted(over: Partial<ProviderLinks>): ProviderLinks {
   return {
@@ -70,15 +47,20 @@ function counted(over: Partial<ProviderLinks>): ProviderLinks {
   };
 }
 
+function openSettings() {
+  render(<ConfigurationSetup recoveryToken="recovery" onDenied={vi.fn()} />);
+}
+
 async function review(label: string, value: string): Promise<HTMLElement> {
+  fireEvent.click(await screen.findByRole('button', { name: 'Sign-in' }));
   fireEvent.change(await screen.findByLabelText(label), { target: { value } });
   return openReview();
 }
 const saveButton = (dialog: HTMLElement) => within(dialog).getByRole('button', { name: 'Save' });
 
 beforeEach(() => {
-  window.history.replaceState(null, '', window.location.pathname);
-  read.mockReset().mockResolvedValue(provider(ISSUER));
+  server = provider(ISSUER);
+  vi.mocked(api.getConfiguration).mockImplementation(async () => server.read());
   links.mockReset();
 });
 afterEach(cleanup);
@@ -113,7 +95,7 @@ describe('how many accounts an Issuer change unlinks', () => {
   it('is counted at the saved issuer in the review of the change, and Save waits for it', async () => {
     const answer = deferred<ProviderLinks>();
     links.mockReturnValue(answer.promise);
-    render(<ApplicationSettings />);
+    openSettings();
     const dialog = await review('Issuer', 'https://login.example.edu');
     expect(within(dialog).getByRole('status')).toHaveTextContent('Counting accounts');
     expect(saveButton(dialog)).toHaveAttribute('aria-disabled', 'true');
@@ -128,7 +110,7 @@ describe('how many accounts an Issuer change unlinks', () => {
   });
   it('says when the count failed, and leaves Save to the administrator', async () => {
     links.mockRejectedValue(new Error('Service unavailable'));
-    render(<ApplicationSettings />);
+    openSettings();
     const dialog = await review('Issuer', 'https://login.example.edu');
     expect(
       await within(dialog).findByText(
@@ -140,7 +122,7 @@ describe('how many accounts an Issuer change unlinks', () => {
   });
   it('counts again when the review is opened again', async () => {
     links.mockResolvedValue(counted({ accounts: 2 }));
-    render(<ApplicationSettings />);
+    openSettings();
     let dialog = await review('Issuer', 'https://login.example.edu');
     expect(await within(dialog).findByText('Unlinks 2 accounts.')).toBeVisible();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
@@ -156,15 +138,26 @@ describe('how many accounts an Issuer change unlinks', () => {
   it('is counted at the issuer somebody else saved meanwhile, before Save goes on', async () => {
     const [first, second] = [deferred<ProviderLinks>(), deferred<ProviderLinks>()];
     links.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
-    render(<ApplicationSettings />);
+    openSettings();
     const dialog = await review('Issuer', 'https://login.example.edu');
     first.resolve(counted({ accounts: 2 }));
     expect(await within(dialog).findByText('Unlinks 2 accounts.')).toBeVisible();
-    vi.mocked(setAgentAdminSettings).mockRejectedValue(
-      new APIError('conflict', 'Settings changed.', 409),
-    );
     const theirs = 'https://theirs.example.edu';
-    read.mockResolvedValue({ ...provider(theirs), revision: 2 });
+    vi.mocked(api.saveConfiguration).mockRejectedValue(
+      new APIError(api.CONFIGURATION_CHANGED, 'Settings changed.', 409, {
+        settings: [
+          {
+            document: 'application',
+            key: 'sign_in_provider.issuer',
+            value: theirs,
+            revision: 2,
+            by: 'Ada Marsh',
+            at: '2026-12-29T12:00:00Z',
+          },
+        ],
+      }),
+    );
+    server = provider(theirs);
     fireEvent.click(saveButton(dialog));
     fireEvent.click(await within(dialog).findByRole('button', { name: 'Keep mine' }));
     expect(links).toHaveBeenLastCalledWith(theirs, expect.any(AbortSignal));
@@ -175,13 +168,12 @@ describe('how many accounts an Issuer change unlinks', () => {
     expectReady(saveButton(dialog));
   });
   it('is not counted for another setting, or an issuer set for the first time', async () => {
-    render(<ApplicationSettings />);
+    openSettings();
     let dialog = await review('Client ID', 'another-client');
     expect(within(dialog).queryByRole('status')).not.toBeInTheDocument();
     cleanup();
-    appQueryClient.clear();
-    read.mockResolvedValue(provider(''));
-    render(<ApplicationSettings />);
+    server = provider('');
+    openSettings();
     dialog = await review('Issuer', ISSUER);
     expect(within(dialog).queryByRole('status')).not.toBeInTheDocument();
     expectReady(saveButton(dialog));

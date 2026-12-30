@@ -1,0 +1,218 @@
+'use client';
+
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
+
+import { SettingRow } from '@/components/features/admin/values/SettingRow';
+import { SettingRowsOutline } from '@/components/features/admin/values/SettingRowsOutline';
+import type { SettingField } from '@/components/features/admin/values/types';
+import { idOf } from '@/components/features/admin/values/words';
+import { Bone } from '@/components/ui/Bone';
+import { Disclosure } from '@/components/ui/Disclosure';
+import { Section } from '@/components/ui/Section';
+
+import { isChanged, type SettingGroup, type Subject } from './catalogue';
+import type { ConfigurationState } from './useConfiguration';
+
+/** 36px between two groups, and none over the first. */
+export const GROUP = 'mt-9 first:mt-0';
+/** The rows begin at the rule under a group's name. */
+export const AT_RULE = '-mt-2';
+
+/** The id of a setting's control. */
+const controlId = ({ key }: Pick<SettingField, 'key'>) => `setting-${key}`;
+
+interface RowsProps {
+  fields: SettingField[];
+  settings: ConfigurationState;
+  /** The keys of the settings something waits for. */
+  missing: ReadonlySet<string>;
+  /** The subject's address in the console. Setup has none to give. */
+  address?: string;
+  /** For rows away from their page: the address of each, and the name it was found by. */
+  placeOf?: (field: SettingField) => { href: string; former?: string };
+}
+
+export function Rows({ fields, settings, missing, address, placeOf }: RowsProps) {
+  const { editor, savedOf } = settings;
+  return fields.map((field) => {
+    const { value, problem, ownOn, rollout } = savedOf(field);
+    const place = placeOf?.(field);
+    const link = place ? `${window.location.origin}${place.href}` : `${address}#${field.key}`;
+    return (
+      <SettingRow
+        key={idOf(field)}
+        field={field}
+        value={value}
+        problem={problem}
+        ownOn={ownOn}
+        rollout={rollout}
+        draft={editor.draftOf(field)}
+        refusal={editor.refusalAt(field)}
+        missing={missing.has(field.key) && !value}
+        id={controlId(field)}
+        link={place || address ? link : undefined}
+        href={place?.href}
+        former={place?.former}
+        onChange={editor.edit}
+        onUndo={editor.undo}
+      />
+    );
+  });
+}
+
+/**
+ * A group most deployments keep at its defaults: one line that opens it. It stays open while
+ * something in it is unsaved, refused or cannot be used.
+ */
+function FoldedGroup({
+  title,
+  open,
+  onOpenChange,
+  ...rows
+}: RowsProps & { title: string; open: boolean; onOpenChange: (open: boolean) => void }) {
+  const { editor, savedOf } = rows.settings;
+  const held = rows.fields.some(
+    (field) =>
+      editor.draftOf(field) !== undefined ||
+      editor.refusalAt(field) !== undefined ||
+      savedOf(field).problem !== undefined,
+  );
+  const changed = rows.fields.filter((field) => isChanged(field, savedOf(field))).length;
+  return (
+    <Disclosure
+      open={open || held}
+      onOpenChange={onOpenChange}
+      held={held}
+      className="border-b border-border/60"
+      summaryClassName="min-h-11 min-w-full text-sm font-medium"
+      summary={
+        <>
+          <span>{title}</span>
+          <span className="ml-auto text-xs font-normal text-muted">
+            {changed ? `${changed} changed` : 'All at default'}
+          </span>
+        </>
+      }
+      bodyClassName="pb-2 pl-6"
+    >
+      <Rows {...rows} />
+    </Disclosure>
+  );
+}
+
+/** Tints the row of `control` for a moment: a switch shows no ring once a click has led to it. */
+function markFound(control: HTMLElement) {
+  const row = control.closest<HTMLElement>('[data-setting]');
+  row?.animate?.(
+    { backgroundColor: ['rgb(var(--accent) / 0.12)', 'rgb(var(--accent) / 0)'] },
+    { duration: 2000, easing: 'ease-in' },
+  );
+}
+
+/** The folded groups that are open, and the row that the administrator is brought to. */
+function useReveal(subject: Subject, { wanted, found }: ConfigurationState) {
+  const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(new Set());
+  const unfold = useCallback((title: string, open: boolean) => {
+    setUnfolded((titles) => {
+      const next = new Set(titles);
+      if (open) next.add(title);
+      else next.delete(title);
+      return next;
+    });
+  }, []);
+  useEffect(() => {
+    if (!wanted) return;
+    const holds = (group: SettingGroup) => group.fields.some((one) => idOf(one) === idOf(wanted));
+    const folded = subject.advanced.find(holds);
+    if (!folded && !subject.groups.some(holds)) return;
+    if (folded && !unfolded.has(folded.title)) {
+      unfold(folded.title, true);
+      return;
+    }
+    const control = document.getElementById(controlId(wanted));
+    // Its row is drawn once what it depends on is.
+    if (!control) return;
+    control.focus();
+    control.scrollIntoView?.({ block: 'center' });
+    markFound(control);
+    found();
+  }, [wanted, found, subject, unfolded, unfold]);
+  return { unfolded, unfold };
+}
+
+/** What stands beside or over the rows of a group, and what its (i) opens, by its title. */
+export type GroupParts = Record<
+  string,
+  { actions?: ReactNode; before?: ReactNode; about?: ReactNode }
+>;
+
+/** The settings of one subject that apply now, group by group. */
+export function SubjectGroups({
+  subject,
+  settings,
+  missing,
+  address,
+  parts = {},
+}: {
+  subject: Subject;
+  parts?: GroupParts;
+} & Omit<RowsProps, 'fields'>) {
+  const { unfolded, unfold } = useReveal(subject, settings);
+  const applying = new Set(settings.editor.fields.map(idOf));
+  const shownIn = (groups: SettingGroup[]) =>
+    groups
+      .map(({ title, fields }) => ({
+        title,
+        fields: fields.filter((one) => applying.has(idOf(one))),
+      }))
+      .filter(({ fields }) => fields.length);
+  const shared = { settings, missing, address };
+  const advanced = shownIn(subject.advanced);
+  return (
+    <>
+      {shownIn(subject.groups).map(({ title, fields }) => (
+        <Section
+          key={title}
+          title={title}
+          level={3}
+          className={GROUP}
+          actions={parts[title]?.actions}
+          about={parts[title]?.about}
+        >
+          <div className={AT_RULE}>
+            {parts[title]?.before}
+            <Rows {...shared} fields={fields} />
+          </div>
+        </Section>
+      ))}
+      {advanced.length ? (
+        <Section title="Advanced" level={3} className={GROUP}>
+          <div className={AT_RULE}>
+            {advanced.map(({ title, fields }) => (
+              <FoldedGroup
+                key={title}
+                {...shared}
+                title={title}
+                fields={fields}
+                open={unfolded.has(title)}
+                onOpenChange={(open) => unfold(title, open)}
+              />
+            ))}
+          </div>
+        </Section>
+      ) : null}
+    </>
+  );
+}
+
+/** What stands in for a subject while its settings are read. */
+export function SubjectOutline() {
+  return (
+    <>
+      <div className="border-b border-border pb-2">
+        <Bone className="my-[10px] h-3 w-32" />
+      </div>
+      <SettingRowsOutline rows={5} />
+    </>
+  );
+}

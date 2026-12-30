@@ -379,13 +379,13 @@ describe('adding a CloudLab server', () => {
     expect(saved).toHaveTextContent('Lab keySHA256:labKey');
     expect(screen.getByRole('link', { name: 'Change the SSH key' })).toHaveAttribute(
       'href',
-      '/admin/settings?tab=compute&from=add-server#compute-setting-ssh-key',
+      '/admin/settings/servers?from=add-server#compute-setting-ssh-key',
     );
     expect(screen.queryByRole('region', { name: 'SSH access' })).not.toBeInTheDocument();
     expect(screen.queryByText('Select…')).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'CloudLab settings' })).toHaveAttribute(
       'href',
-      '/admin/settings?tab=compute&from=add-server#compute-setting-cloudlab',
+      '/admin/settings/servers?from=add-server#compute-setting-cloudlab',
     );
     for (const label of ['CloudLab project', 'Template name', 'CloudLab SSH user']) {
       expect(screen.queryByLabelText(label)).not.toBeInTheDocument();
@@ -455,7 +455,7 @@ describe('adding a CloudLab server', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('Set Template name first.');
     expect(screen.getByRole('link', { name: 'Open CloudLab settings' })).toHaveAttribute(
       'href',
-      '/admin/settings?tab=compute&from=add-server#compute-setting-cloudlab',
+      '/admin/settings/servers?from=add-server#compute-setting-cloudlab',
     );
     expect(screen.getByRole('button', { name: 'Create server' })).toBeDisabled();
     // An existing experiment needs no template.
@@ -521,7 +521,7 @@ it('takes a new Chameleon server’s image, networks and SSH user from Settings'
   expect(settings).toHaveTextContent('Lab key');
   expect(screen.getByRole('link', { name: 'Chameleon settings' })).toHaveAttribute(
     'href',
-    '/admin/settings?tab=compute&from=add-server#compute-setting-chameleon',
+    '/admin/settings/servers?from=add-server#compute-setting-chameleon',
   );
   expect(screen.queryByLabelText('Image')).not.toBeInTheDocument();
   // The node prepares its own storage: the path is shown, not asked, and not sent.

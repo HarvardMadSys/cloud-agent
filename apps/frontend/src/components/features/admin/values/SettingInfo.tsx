@@ -6,7 +6,7 @@ import { UrlText } from '@/components/ui/UrlText';
 
 import { LearnMore } from '../LearnMore';
 import type { Saved, SettingField } from './types';
-import { allowedInWords, isChange, valueInWords } from './words';
+import { allowedInWords, isChange, rolloutInWords, valueInWords } from './words';
 
 const SMALL = 'px-2.5 text-xs';
 
@@ -71,6 +71,24 @@ function InfoActions({
 const canReset = (field: SettingField, saved: Saved) =>
   field.readOnly === undefined && isChange(field, saved, null);
 
+/** Where on the servers the value is used, and what they have instead. */
+function OnServers({ field, saved }: Pick<SettingInfoProps, 'field' | 'saved'>) {
+  const { everyServer, ownOn, rollout } = saved;
+  return (
+    <>
+      {everyServer === undefined ? null : (
+        <Fact label="Every server">{valueInWords(field, everyServer)}</Fact>
+      )}
+      {ownOn?.length ? (
+        <Fact label="Own value on">
+          {ownOn.map(({ server, value }) => `${server}: ${valueInWords(field, value)}`).join(', ')}
+        </Fact>
+      ) : null}
+      {rollout ? <Fact label="In use on">{rolloutInWords(rollout)}</Fact> : null}
+    </>
+  );
+}
+
 /**
  * The (i) beside a setting's name: what it does, what it may be, and what is seldom done with it.
  */
@@ -96,9 +114,7 @@ export function SettingInfo(props: SettingInfoProps) {
         {field.kind === 'secret' ? null : (
           <Fact label="Default">{valueInWords(field, field.default)}</Fact>
         )}
-        {saved.everyServer === undefined ? null : (
-          <Fact label="Every server">{valueInWords(field, saved.everyServer)}</Fact>
-        )}
+        <OnServers field={field} saved={saved} />
         {allowed ? <Fact label="Allowed">{allowed}</Fact> : null}
         {field.appliesTo ? <Fact label="Applies to">{field.appliesTo}</Fact> : null}
         <Fact label="Key">

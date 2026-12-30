@@ -15,6 +15,7 @@ import { useShownNames } from '../accountNames';
 import { AdminPage } from '../AdminPage';
 import { FINE_PRINT } from '../console';
 import { useServerNames } from '../serverNames';
+import { subjectHref } from '../settings/subjects';
 import { AdminRequired, countOf, Time } from '../shared';
 import { useQueryFilters } from '../useQueryFilters';
 import { useFailure } from '../useFailure';
@@ -45,7 +46,6 @@ import { keyOf, useTicks } from './useTicks';
 
 const LABEL = 'Sandboxes';
 const ADMINS_ONLY = 'Sandboxes across users are visible to admins only.';
-const SETTINGS = '/admin/settings?tab=sandbox';
 const EMPTY = {
   running: 'No running sandboxes.',
   stopped: 'No stopped sandboxes.',
@@ -73,7 +73,7 @@ function SandboxesView() {
         beside
         actions={
           <Link
-            href={SETTINGS}
+            href={subjectHref('sandboxes')}
             prefetch={false}
             aria-label="Sandbox settings"
             className={`${buttonClass('secondary')} max-sm:!px-3 [@media(pointer:coarse)]:min-w-11`}

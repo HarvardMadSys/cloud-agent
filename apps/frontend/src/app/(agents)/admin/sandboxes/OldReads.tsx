@@ -2,7 +2,7 @@ import { clockTime } from '@/components/features/admin/list/listTime';
 import { Callout } from '@/components/ui/Callout';
 import { RetryNotice } from '@/components/ui/RetryNotice';
 
-import { listed } from '../settings/settingSecrets';
+import { listed } from '../settings/catalogue';
 
 /** A part of the page whose read failed. */
 export interface OldRead {

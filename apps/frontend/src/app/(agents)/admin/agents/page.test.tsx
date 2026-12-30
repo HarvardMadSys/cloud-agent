@@ -79,7 +79,7 @@ describe('the version for new tasks', () => {
     expect(openAbout('Agents')).toHaveTextContent('Tasks that already started, and their forks');
     expect(screen.getByRole('link', { name: 'Package registry' })).toHaveAttribute(
       'href',
-      '/admin/settings?tab=compute#application-setting-runtime_registry_url',
+      '/admin/settings#runtime_registry_url',
     );
   });
 

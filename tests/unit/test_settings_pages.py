@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import json
 import re
 from collections import Counter
 from functools import cache
@@ -18,6 +19,7 @@ from tests.support.storage import partial_storage
 from cloud_agent import settings
 from cloud_agent.app import create_app
 from cloud_agent.domain.configuration import CurrentDocument
+from cloud_agent.schemas.configuration import settings_pages
 from cloud_agent.setting_definition import Setting, SettingGroup
 from cloud_agent.settings import SettingsEncryptionError
 from cloud_agent.settings_pages import SETTINGS_PAGES
@@ -75,19 +77,19 @@ WEB_MODULES_NAMING_SETTINGS = {
     "app/(agents)/admin/hosts/HostSettings.tsx",
     "app/(agents)/admin/hosts/settings.ts",
     "app/(agents)/admin/overview/security.ts",
-    "app/(agents)/admin/settings/applicationFields.ts",
-    "app/(agents)/admin/settings/IssuerChangeImpact.tsx",
+    "app/(agents)/admin/settings/GitHubAppRow.tsx",
     "app/(agents)/admin/settings/github-app/page.tsx",
-    "app/(agents)/admin/settings/settingValues.ts",
-    "app/(agents)/admin/settings/settingsOrganization.ts",
-    "app/(agents)/admin/settings/settingsSearchIndex.ts",
-    "app/(agents)/admin/settings/settingsVisibility.ts",
+    "app/(agents)/admin/settings/summaries.ts",
     "app/(agents)/admin/settings/webAppUrl.ts",
     "components/AboutDialog.tsx",
     "components/ProjectCredit.tsx",
     "components/features/auth/SiteAddressStep.tsx",
     "config/site.ts",
 }
+
+
+#: The published pages, which the web app's tests draw every setting from.
+WEB_PAGES = WEB / "test/settingsPages.json"
 
 
 @cache
@@ -97,6 +99,13 @@ def _backend_sources() -> dict[Path, ast.Module]:
         for path in BACKEND.rglob("*.py")
         if "migrations" not in path.relative_to(BACKEND).parts
     }
+
+
+def test_the_web_app_tests_the_published_pages() -> None:
+    published = [page.model_dump(mode="json", exclude_none=True) for page in settings_pages()]
+    assert json.loads(WEB_PAGES.read_text(encoding="utf-8")) == published, (
+        f"Write settings_pages() to {WEB_PAGES.relative_to(REPO)} again"
+    )
 
 
 def test_every_setting_has_one_place() -> None:

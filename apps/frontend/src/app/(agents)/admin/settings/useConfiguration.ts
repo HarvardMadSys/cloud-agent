@@ -1,0 +1,212 @@
+'use client';
+
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+
+import { useSignedInAccount } from '@/components/providers/AuthProvider';
+import type { Change, SettingField } from '@/components/features/admin/values/types';
+import { useValueEditor } from '@/components/features/admin/values/useValueEditor';
+import { idOf } from '@/components/features/admin/values/words';
+import { saveConfiguration, type Configuration } from '@/lib/api/adminConfiguration';
+import { useMountedRef } from '@/lib/useMountedRef';
+import { usePoll } from '@/lib/usePoll';
+import { getErrorMessage } from '@/lib/utils/errors';
+
+import { useAgainAfterChange, useAdminView, type AdminView } from '../adminKept';
+import { settingsChanged, settingsChangeFailed } from '../adminReads';
+import { configuration as configurationRead } from '../reads/settings';
+import { accessDenied } from '../shared';
+import {
+  appliesIn,
+  catalogueOf,
+  fieldsOf,
+  governorOf,
+  savedIn,
+  secretsToEnterAgain,
+  type Catalogue,
+  type ServerChoices,
+  type Subject,
+} from './catalogue';
+import { configurationSave } from './configurationSave';
+import { setupConfiguration } from './setupReads';
+
+const POLL_MS = 30_000;
+const NOTHING: Catalogue = {
+  subjects: [],
+  fields: [],
+  published: [],
+  definitions: new Map(),
+  when: new Map(),
+};
+
+/** What a recovery token reads is kept nowhere: it goes with the page. */
+function setupView(token: string): AdminView<Configuration> {
+  const read = () => setupConfiguration(token);
+  return { last: () => null, read, reread: read, keep: () => undefined };
+}
+
+/** The configuration, read at once and every half minute, and the way to save it. */
+function useConfigurationRead(
+  onDenied: (cause: unknown) => void,
+  recoveryToken: string | undefined,
+) {
+  const account = useSignedInAccount();
+  const kept = useAdminView(configurationRead);
+  const view = useMemo(
+    () => (recoveryToken ? setupView(recoveryToken) : kept),
+    [recoveryToken, kept],
+  );
+  const mounted = useMountedRef();
+  const [shown, setShown] = useState<{ data: Configuration; at: number } | null>(() => {
+    const data = view.last();
+    return data && { data, at: Date.now() };
+  });
+  const [failed, setFailed] = useState<string | null>(null);
+  const [reading, setReading] = useState(false);
+  const latest = useRef<Configuration | null>(null);
+  latest.current = shown?.data ?? null;
+  /** The reads in the order they were sent: a late answer never replaces a newer one. */
+  const order = useRef({ sent: 0, answered: 0 });
+
+  const take = useCallback(
+    async (read: () => Promise<Configuration>) => {
+      const mine = (order.current.sent += 1);
+      const isNews = () => mounted.current && mine > order.current.answered;
+      try {
+        const data = await read();
+        if (isNews()) {
+          order.current.answered = mine;
+          // The kept one is the same object where nothing has changed.
+          setShown({ data: view.last() ?? data, at: Date.now() });
+          setFailed(null);
+        }
+        return data;
+      } catch (cause) {
+        if (isNews()) {
+          order.current.answered = mine;
+          if (accessDenied(cause)) onDenied(cause);
+          else setFailed(getErrorMessage(cause));
+        }
+        throw cause;
+      }
+    },
+    [view, mounted, onDenied],
+  );
+  const load = useCallback(() => take(view.read).then(noop, noop), [take, view]);
+  const retry = useCallback(async () => {
+    setReading(true);
+    await load();
+    setReading(false);
+  }, [load]);
+  useEffect(() => void load(), [load]);
+  usePoll(load, POLL_MS);
+  useAgainAfterChange(() => void load());
+
+  const readAgain = useCallback(() => take(view.reread), [take, view]);
+  const save = useMemo(
+    () =>
+      configurationSave({
+        current: async () => latest.current ?? (await view.read()),
+        readAgain,
+        send: async (change) => {
+          // Undo is still on screen after setup is locked, and the token goes with setup.
+          if (recoveryToken && !mounted.current) throw new Error('Setup is locked.');
+          try {
+            const answer = await saveConfiguration(change, recoveryToken);
+            // Whether or not its page is still open.
+            if (!recoveryToken) settingsChanged(account);
+            return answer;
+          } catch (cause) {
+            if (!recoveryToken) settingsChangeFailed(account, cause);
+            if (accessDenied(cause) && mounted.current) onDenied(cause);
+            throw cause;
+          }
+        },
+      }),
+    [account, view, readAgain, recoveryToken, mounted, onDenied],
+  );
+
+  return {
+    configuration: shown?.data ?? null,
+    readAt: shown?.at ?? 0,
+    failed,
+    reading,
+    retry,
+    readAgain,
+    save,
+  };
+}
+const noop = () => undefined;
+
+/** A setting that a link, a refusal or the bar leads to, until its row has the focus. */
+export type Wanted = Pick<SettingField, 'document' | 'key'>;
+
+/**
+ * Every setting of the deployment in one editor, whichever subject is on screen. `onSubject` brings
+ * the subject of a setting on screen.
+ */
+export function useConfiguration({
+  servers,
+  onDenied,
+  onSubject,
+  recoveryToken,
+}: {
+  servers: ServerChoices;
+  onDenied: (cause: unknown) => void;
+  onSubject: (subject: Subject) => void;
+  /** For administrator setup, which has no session. */
+  recoveryToken?: string;
+}) {
+  const read = useConfigurationRead(onDenied, recoveryToken);
+  const { configuration, save } = read;
+  const catalogue = useMemo(
+    () => (configuration ? catalogueOf(configuration, servers) : NOTHING),
+    [configuration, servers],
+  );
+  const saved = useMemo(
+    () =>
+      new Map(
+        catalogue.fields.map((field) => [
+          idOf(field),
+          savedIn(configuration!, catalogue, servers, field),
+        ]),
+      ),
+    [catalogue, configuration, servers],
+  );
+  const savedOf = useCallback(
+    (field: SettingField) => saved.get(idOf(field)) ?? { value: field.default, revision: 0 },
+    [saved],
+  );
+  const [wanted, setWanted] = useState<Wanted | null>(null);
+  const show = (field: SettingField) => {
+    const subject = catalogue.subjects.find((one) => fieldsOf(one).includes(field));
+    if (!subject) return;
+    onSubject(subject);
+    setWanted(field);
+  };
+  const editor = useValueEditor({
+    fields: catalogue.fields,
+    savedOf,
+    save,
+    readAgain: async (field) => savedIn(await read.readAgain(), catalogue, servers, field),
+    // One that cannot be used is shown wherever it is, since it has to be replaced.
+    applies: (field, valueOf) =>
+      savedOf(field).problem !== undefined || appliesIn(catalogue, field, valueOf),
+    governor: (field, valueOf) => governorOf(catalogue, field, valueOf),
+    check: (changes: Change[]) =>
+      configuration
+        ? secretsToEnterAgain(new Set(changes.map(idOf)), configuration, catalogue)
+        : {},
+    onShow: show,
+  });
+
+  /** Shows the setting `key`, or what it depends on where it does not apply. */
+  const reveal = (key: string) => {
+    const field = catalogue.fields.find((one) => one.key === key);
+    if (field) show(governorOf(catalogue, field, editor.valueOf) ?? field);
+  };
+  const found = useCallback(() => setWanted(null), []);
+
+  return { ...read, catalogue, savedOf, editor, reveal, wanted, found };
+}
+
+export type ConfigurationState = ReturnType<typeof useConfiguration>;

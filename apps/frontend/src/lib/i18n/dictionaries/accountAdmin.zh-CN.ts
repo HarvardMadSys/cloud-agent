@@ -270,7 +270,7 @@ export const accountAdminZhCN: Record<keyof typeof accountAdminEn, string> = {
     '来自这些域名的已验证账号会被自动批准，其他账号等待审核。关闭邮箱验证期间接受的地址，只有在点击发到该地址的链接后才算数。',
   'adminAccounts.policy.domainsEmpty': '名单为空，所以每个已验证的账号都会被自动批准。',
   'adminAccounts.policy.manual':
-    '未生效：审批策略为“manual”（管理 → 设置 → 账号），每个账号都等待审核。',
+    '未生效：审批策略为“manual”（管理 → 设置 → 登录），每个账号都等待审核。',
   'adminAccounts.policy.domainToAdd': '要添加的域名',
   'adminAccounts.policy.domainExample': 'example.edu 或 *.example.edu',
   'adminAccounts.policy.addDomain': '添加域名',

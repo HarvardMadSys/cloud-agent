@@ -1,12 +1,12 @@
 import { fullMoment } from '@/components/features/admin/list/listTime';
-import type { AdminAuditActor, AdminAuditLogEntry } from '@/lib/api/admin';
+import type { AdminAuditLogEntry } from '@/lib/api/admin';
 import type { ServerName } from '@/lib/api/serverNames';
 import { asRecord } from '@/lib/record';
-import { shortId } from '@/lib/shortId';
 
 import { formatSettingValue } from '../hosts/settings';
 import { agentName } from '../agents/agentNames';
 import { countOf, number } from '../shared';
+import { accountName, since, type Since } from './actors';
 import {
   auditChanges,
   changeField,
@@ -176,25 +176,6 @@ function after(from: string, to: string): string {
   if (seconds < 3_600) return `${Math.floor(seconds / 60)} min`;
   if (seconds < 86_400) return `${Math.floor(seconds / 3_600)} h`;
   return `${Math.floor(seconds / 86_400)} d`;
-}
-
-/** What became of an account after a row was written. */
-type Since = 'closed' | 'erased' | null;
-
-/**
- * The console calls the stored `deleted` state closed. An erased account keeps it, so erased is
- * read first.
- */
-export function since(deleted = false, erased = false): Since {
-  if (erased) return 'erased';
-  return deleted ? 'closed' : null;
-}
-
-/** With the end of the id, because an erased account's name can belong to a new account. */
-export function accountName(id: string | null, label: string | null, gone: Since = null): string {
-  if (id === null) return label ?? 'an account';
-  const name = `${label || 'Unnamed user'} (${shortId(id)})`;
-  return gone ? `${name}, since ${gone}` : name;
 }
 
 function subject(entry: AdminAuditLogEntry): string {
@@ -527,90 +508,4 @@ export function describeRow(
     target: target && !what.includes(target) ? target : null,
     values: general ? each : [],
   };
-}
-
-/** The deployment's shared `ADMIN_TOKEN`: recovery access no person is attached to. */
-const SHARED_TOKEN = 'admin-token';
-
-const BREAK_GLASS: Record<string, string> = {
-  [SHARED_TOKEN]: 'Shared recovery token',
-  'deployment-bootstrap': 'Bootstrap command',
-  'first-run-setup': 'First-run setup',
-};
-
-const SYSTEM: Record<string, string> = {
-  'sandbox-deletion-worker': 'Sandbox cleanup',
-  'user-deletion-sweeper': 'Deleted-chat cleanup',
-  'signup-policy': 'Sign-up policy',
-  'admin-emails': 'Administrator email list',
-  // Approves the accounts it creates when "Approve new accounts" is on.
-  'sign-in-provider': 'Sign-in provider',
-};
-
-export interface AuditActor {
-  label: string;
-  /** A named admin token's name. */
-  token?: string;
-  /** No person is attached to the shared token. */
-  warning?: string;
-  title?: string;
-  /** `alert`: access that belongs to no account; `quiet`: automation. */
-  tone?: 'alert' | 'quiet';
-  owner?: { name: string; id: string | null };
-}
-
-function namedToken(entry: AdminAuditActor, currentUserId: string | null | undefined): AuditActor {
-  const raw = entry.actor_id ?? '';
-  const token = entry.actor_token;
-  const name = token?.name ?? token?.id ?? raw.replace(/^token:/, '');
-  const ownerId = token?.owner_account_id ?? null;
-  const owner =
-    ownerId !== null && ownerId === currentUserId
-      ? 'you'
-      : accountName(ownerId, entry.actor_label, since(entry.actor_deleted, entry.actor_erased));
-  return {
-    label: `Admin token · ${name}`,
-    token: name,
-    title: raw,
-    owner: { name: owner, id: ownerId },
-  };
-}
-
-function noAccount(raw: string): AuditActor {
-  if (raw === SHARED_TOKEN) {
-    return {
-      label: BREAK_GLASS[raw],
-      warning: 'No person attached',
-      title: 'The deployment’s ADMIN_TOKEN, which belongs to no person',
-      tone: 'alert',
-    };
-  }
-  const operator = raw.startsWith('operator:') ? `Operator ${raw.slice(9)}` : raw;
-  return {
-    label: BREAK_GLASS[raw] ?? operator,
-    title: 'Access that belongs to no account',
-    tone: 'alert',
-  };
-}
-
-/** Access that belongs to no account is always marked. */
-export function describeActor(
-  entry: AdminAuditActor,
-  currentUserId: string | null | undefined,
-): AuditActor {
-  const raw = entry.actor_id ?? '';
-  const type = entry.actor_type;
-  if (type === 'admin' || type === 'user') {
-    const id = entry.actor_account_id;
-    if (id && currentUserId && id === currentUserId) return { label: 'You', title: id };
-    const gone = since(entry.actor_deleted, entry.actor_erased);
-    return { label: accountName(id, entry.actor_label, gone), title: id ?? raw };
-  }
-  if (type === 'named_token') return namedToken(entry, currentUserId);
-  if (type === 'break_glass') return noAccount(raw);
-  if (type === 'service') {
-    return { label: raw.replace(/^(service|admin):/, ''), title: raw, tone: 'quiet' };
-  }
-  if (type === 'system') return { label: SYSTEM[raw] ?? 'System', title: raw, tone: 'quiet' };
-  return { label: 'Not signed in', title: raw, tone: 'quiet' };
 }

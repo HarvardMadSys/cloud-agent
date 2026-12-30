@@ -1,6 +1,7 @@
 import { state, taskHeader } from './fixture';
 import { settled } from './motion';
 import { expect, test } from './network-change';
+import { SettingsServer } from './settingsServer';
 import { agentConfig, offers } from './modelConnectionFixtures';
 
 async function openRunSettings(page: import('@playwright/test').Page) {
@@ -156,6 +157,7 @@ for (const variant of variants) {
         },
       }),
     );
+    await new SettingsServer().route(page);
     await page.route('**/api/admin/agent/database-tools', (route) =>
       route.fulfill({ json: { enabled: false, available: false, url: null } }),
     );

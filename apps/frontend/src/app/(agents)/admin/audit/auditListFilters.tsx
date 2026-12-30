@@ -11,7 +11,8 @@ import { FormField } from '@/components/ui/FormField';
 import type { AdminAuditLogEntry } from '@/lib/api/admin';
 import { shortId } from '@/lib/shortId';
 
-import { accountName, actionWords, since } from './describe';
+import { accountName, since } from './actors';
+import { actionWords } from './describe';
 import {
   actionInCategory,
   actionOptions,

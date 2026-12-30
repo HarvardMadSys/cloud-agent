@@ -67,7 +67,7 @@ describe('why a turn waits', () => {
     [
       { cause: 'not_set_up' },
       'No turn can start: the server signing key is empty.',
-      ['/admin/settings#application-setting-control_signing_secret'],
+      ['/admin/settings#control_signing_secret'],
     ],
     [
       { cause: 'handed_back', ...ON_OAK, reason: 'sandbox_disk_full' },
@@ -207,7 +207,7 @@ describe('why a turn waits', () => {
     [
       { cause: 'archives_off', ...ITS_SANDBOX },
       'Its sandbox is only in its S3 checkpoint, and Sandbox archives is off.',
-      [SANDBOX, '/admin/settings?tab=sandbox'],
+      [SANDBOX, '/admin/settings/sandboxes#enabled'],
     ],
     [
       { cause: 'restore_failed', ...ITS_SANDBOX },
@@ -271,7 +271,7 @@ describe('why a turn waits', () => {
     expect(shared).toHaveTextContent('is running 5 turns, and an account may run 3 at once.');
     expect(links(shared)).toEqual([
       '/admin/users/user-ada',
-      '/admin/settings#application-setting-turns.max_running_per_user',
+      '/admin/settings#turns.max_running_per_user',
     ]);
   });
 

@@ -1,0 +1,81 @@
+import { describe, expect, it } from 'vitest';
+
+import { idOf } from '@/components/features/admin/values/words';
+import { configurationOf } from '@/test/settings';
+
+import { catalogueOf } from './catalogue';
+import { findSettings, type Found } from './searchSettings';
+import { SEARCH_PLACES, WORDS_OF_TITLES } from './searchWords';
+
+const catalogue = catalogueOf(configurationOf(), { names: new Map(), available: null });
+const find = (query: string) => findSettings(catalogue, query, (field) => field);
+const name = (hit: Found) => ('place' in hit ? hit.place.label : hit.field.key);
+const keys = (query: string) => find(query).map(name);
+
+describe('Find a setting', () => {
+  it('finds every setting first by its id, its name and its former name', () => {
+    for (const field of catalogue.fields) {
+      const sameName = (text: string) =>
+        find(text)
+          .filter((hit) => 'field' in hit)
+          .slice(0, 8)
+          .map((hit) => 'field' in hit && idOf(hit.field));
+      expect(keys(field.key), field.key).toContain(field.key);
+      expect(sameName(field.label), field.label).toContain(idOf(field));
+      if (field.former) expect(sameName(field.former), field.former).toContain(idOf(field));
+    }
+  });
+
+  it('says the former name only where the search named that', () => {
+    const { label, former, key } = catalogue.fields.find(
+      (field) => field.key === 'turns.max_running_per_user',
+    )!;
+    expect(find(former!)[0]).toMatchObject({ field: { key }, former });
+    expect(find(label)[0]).toMatchObject({ field: { key }, former: undefined });
+  });
+
+  it('finds by the place, by the description and by environment variables', () => {
+    expect(keys('limits per user running')).toContain('turns.max_running_per_user');
+    expect(keys('AGENT_TERMINAL_MAX_SESSIONS')).toContain('terminal_max_sessions');
+    expect(keys('AGENT_TERMINAL_IDLE_TTL_SECONDS')).toEqual(['terminal_idle_ttl_s']);
+    expect(keys('code_verifier')).toEqual(['sign_in_provider.token_url', 'model_sign_in.key_url']);
+    expect(keys('advanced mcp')).toContain('mcp_request_timeout_s');
+    expect(keys('advanced')).not.toContain('site.app_name');
+  });
+
+  it('finds the subjects and groups, and what is no published setting, in Chinese too', () => {
+    expect(keys('归档')).toContain('bucket');
+    expect(keys('登录')).toContain('accounts.session_ttl_days');
+    expect(keys('提供的模型')).toEqual(['Provided models']);
+    expect(keys('令牌')).toEqual(['Admin tokens']);
+    expect(keys('authorized_keys')).toEqual(['SSH key', 'SSH keys']);
+    expect(keys('Codex')).toContain('Codex');
+    expect(keys('agent versions')).toEqual(expect.arrayContaining(['Claude Code', 'Antigravity']));
+  });
+
+  it('answers with what has to be changed first for a setting that does not apply', () => {
+    const provider = catalogue.fields.find(({ key }) => key === 'accounts.email_provider')!;
+    const hits = findSettings(catalogue, 'smtp host', (field) =>
+      field.key.startsWith('accounts.smtp_') ? provider : field,
+    );
+    expect(hits.map(name)).toEqual(['accounts.email_provider']);
+  });
+
+  it('finds nothing for nothing', () => {
+    expect(keys('  -- ')).toEqual([]);
+    expect(keys('no such setting')).toEqual([]);
+  });
+
+  it('keeps its words for titles that are published', () => {
+    const titles = new Set(
+      catalogue.subjects.flatMap(({ title, groups, advanced }) => [
+        title,
+        ...[...groups, ...advanced].map((group) => group.title),
+      ]),
+    );
+    expect(Object.keys(WORDS_OF_TITLES).filter((title) => !titles.has(title))).toEqual([]);
+    // The agents have a page beside the settings.
+    const subjects = new Set([...catalogue.subjects.map(({ title }) => title), 'Agents']);
+    for (const { path } of SEARCH_PLACES) expect(subjects).toContain(path.split(' › ')[0]);
+  });
+});

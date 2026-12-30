@@ -393,7 +393,7 @@ describe('what a server needs first', () => {
     render(<AddServerPage />);
     expect(await screen.findByRole('link', { name: 'Choose a key' })).toHaveAttribute(
       'href',
-      '/admin/settings?tab=compute&from=add-server#compute-setting-ssh-key',
+      '/admin/settings/servers?from=add-server#compute-setting-ssh-key',
     );
   });
 

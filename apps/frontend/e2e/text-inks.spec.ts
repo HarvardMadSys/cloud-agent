@@ -1,6 +1,7 @@
 import { type Page } from '@playwright/test';
 import { configure, noUnknownCalls, STANDARD_ACTIVITY } from './fixture';
 import { expect, test } from './network-change';
+import { SettingsServer } from './settingsServer';
 
 // The muted ink is left to timestamps, counts, keyboard hints, placeholders and short states; a
 // character's ink is told by its computed color.
@@ -274,6 +275,7 @@ async function asAdministrator(page: Page) {
       },
     }),
   );
+  await new SettingsServer().route(page);
   await page.route('**/api/admin/agent/settings', (route) =>
     route.fulfill({
       json: {

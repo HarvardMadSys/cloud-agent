@@ -4,6 +4,7 @@ import type { Page } from '@playwright/test';
 import { capacity, GIB, host } from '../src/app/(agents)/admin/hosts/capacityTestFixtures';
 import type { AgentHostCapacityHistory } from '../src/lib/api/admin';
 import { autoscalingMember, autoscalingPool } from '../src/test/autoscaling';
+import { ADA, configurationOf } from '../src/test/settings';
 
 export type Size = 'none' | 'few' | 'many';
 
@@ -612,6 +613,31 @@ const grants = (size: Size) => ({
   write_failures: { count: 0, latest_at: null },
 });
 
+const RECENT = { none: 0, few: 2, many: 6 };
+
+const recentSaves = (size: Size) => ({
+  changes: Array.from({ length: RECENT[size] }, (_, index) => ({
+    id: 90 - index,
+    document: 'application',
+    host: null,
+    revision: 90 - index,
+    by: ADA,
+    at: '2026-12-10T12:00:00Z',
+    note: null,
+    key: 'site.app_name',
+    secret: false,
+    previous: `Agent ${index}`,
+    value: 'Agent',
+    final: null,
+    previous_cut: null,
+    value_final: null,
+    value_cut: null,
+    origin: 'save',
+    in_use: null,
+  })),
+  next_before: null,
+});
+
 const ADMIN = '**/api/admin/agent';
 
 /** Every read of the console, by the name a spec holds it under. */
@@ -642,9 +668,10 @@ const READS = {
     () => ({ enabled: true, available: true, url: 'https://pgadmin.example.test' }),
   ],
   backup: [`${ADMIN}/database-backup`, () => ({ enabled: true, available: true })],
-  archive: [`${ADMIN}/sandbox-archive-settings`, () => null],
   grants: [`${ADMIN}/audit-log?*action=*_admin*`, grants],
   tokens: [`${ADMIN}/admin-tokens`, adminTokens],
+  configuration: [`${ADMIN}/configuration`, () => configurationOf()],
+  recentSaves: [`${ADMIN}/configuration/history?*`, recentSaves],
 } satisfies Record<string, [string, (size: Size) => unknown]>;
 
 export type Read = keyof typeof READS;
@@ -688,7 +715,8 @@ export const PAGES = {
   '/admin/models': ['modelConnections', 'modelUsage'],
   '/admin/security': ['security', 'administrators', 'listed', 'grants', 'tokens'],
   '/admin/database': ['tables', 'pgAdmin', 'backup'],
-  '/admin/settings': ['hosts', 'archive'],
+  '/admin/settings': ['hosts', 'servers', 'configuration', 'recentSaves', 'autoScaling'],
+  '/admin/settings/general': ['hosts', 'servers', 'configuration'],
 } satisfies Record<string, Read[]>;
 
 export type AdminPath = keyof typeof PAGES;

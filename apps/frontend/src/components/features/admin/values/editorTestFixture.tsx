@@ -29,13 +29,13 @@ export type Values = Record<string, SettingValue>;
 /** Saves as a server would, unless `answers` holds another outcome. */
 export function saver(answers: SaveOutcome[] = []) {
   const sent: { changes: Change[]; note: string }[] = [];
-  const store: { set?: (changes: Change[]) => void } = {};
+  const store: { set?: (changes: Change[]) => number } = {};
   const save = vi.fn<Save>(async (changes, note) => {
     sent.push({ changes, note });
     const answer = answers.shift();
     if (answer) return answer;
-    store.set?.(changes);
-    return { saved: [{ document: 'settings', revision: sent.length }] };
+    const revision = store.set?.(changes) ?? 1;
+    return { saved: [{ document: 'settings', revision }] };
   });
   return { save, sent, store, answers };
 }
@@ -48,6 +48,7 @@ export function Editor({
   everyServer = {},
   counts,
   takesNote,
+  theirs = { turns: 12 },
   ...options
 }: {
   fields: SettingField[];
@@ -56,13 +57,18 @@ export function Editor({
   everyServer?: Values;
   counts?: ConsequenceCounts;
   takesNote?: boolean;
+  /** What somebody else saves. */
+  theirs?: Values;
 } & Partial<ValueEditorOptions>) {
-  const [values, setValues] = useState(initial);
+  const [{ values, revision }, setSaved] = useState({ values: initial, revision: 1 });
+  const setValues = (next: (all: Values) => Values) =>
+    setSaved((all) => ({ values: next(all.values), revision: all.revision + 1 }));
   const savedOf = (one: SettingField) => ({
     value: values[one.key] ?? one.default,
+    revision,
     everyServer: everyServer[one.key],
   });
-  server.store.set = (changes) =>
+  server.store.set = (changes) => {
     setValues((all) => ({
       ...all,
       ...Object.fromEntries(
@@ -73,11 +79,13 @@ export function Editor({
         }),
       ),
     }));
+    return revision + 1;
+  };
   const editor = useValueEditor({ fields, savedOf, save: server.save, ...options });
   return (
     <div lang="en">
       <ToastProvider />
-      <button type="button" onClick={() => setValues((all) => ({ ...all, turns: 12 }))}>
+      <button type="button" onClick={() => setValues((all) => ({ ...all, ...theirs }))}>
         Somebody else saves
       </button>
       {editor.fields.map((one) => (

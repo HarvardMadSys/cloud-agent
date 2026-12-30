@@ -81,7 +81,7 @@ describe('AdminServersPage', () => {
     expect(screen.queryByRole('heading', { name: 'Global settings' })).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'sandbox defaults' })).toHaveAttribute(
       'href',
-      '/admin/settings?tab=sandbox',
+      '/admin/settings/sandboxes',
     );
     expect(screen.queryByLabelText('Claude Code')).not.toBeInTheDocument();
     expect(screen.queryByText('Harness version')).not.toBeInTheDocument();

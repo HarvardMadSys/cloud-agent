@@ -28,7 +28,7 @@ test('each figure leads to what it counts, and auto-scaling opens what it does',
   await expect(figure).toBeFocused();
   await figure.click();
   await drawer.getByRole('link', { name: 'Settings' }).click();
-  await expect(page).toHaveURL(/\/admin\/settings\?tab=compute#compute-setting-autoscaling$/);
+  await expect(page).toHaveURL(/\/admin\/settings\/auto-scaling$/);
   await expect(page.locator('#compute-setting-autoscaling')).toBeInViewport();
 });
 

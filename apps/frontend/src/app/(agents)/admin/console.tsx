@@ -93,6 +93,8 @@ export const LIST_LINK = `${DETAIL_LINK} [@media(pointer:coarse)]:inline-flex [@
 /** With it, a link or a name on a line of its own is 44px high under a finger, in the same room. */
 export const LINK_REACH =
   'inline-block [@media(pointer:coarse)]:-my-3.5 [@media(pointer:coarse)]:py-3.5';
+/** The same at the end of a heading, where a finger gets 44px of height over it. */
+export const HEAD_LINK = `text-sm ${DETAIL_LINK} [@media(pointer:coarse)]:relative [@media(pointer:coarse)]:after:absolute [@media(pointer:coarse)]:after:inset-x-0 [@media(pointer:coarse)]:after:top-1/2 [@media(pointer:coarse)]:after:h-11 [@media(pointer:coarse)]:after:-translate-y-1/2`;
 /** The same, for an ID. */
 export const ID_LINK = `font-mono text-xs ${DETAIL_LINK}`;
 

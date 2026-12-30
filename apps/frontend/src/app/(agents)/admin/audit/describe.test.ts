@@ -3,16 +3,14 @@ import { describe, expect, it } from 'vitest';
 import type { AdminAuditLogEntry, HostSettingDefinition } from '@/lib/api/admin';
 
 import actions from './actions.json';
+import { accountName, describeActor, since } from './actors';
 import {
-  accountName,
   actionWords,
   auditOutcome,
-  describeActor,
   describeAuditEntry,
   describeResult,
   describeRow,
   describeStale,
-  since,
 } from './describe';
 
 const TIMEOUT: HostSettingDefinition = {

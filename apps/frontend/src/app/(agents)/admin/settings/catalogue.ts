@@ -1,0 +1,302 @@
+// The settings pages as the server publishes them, in the form the value parts take. What a setting
+// is called, where it stands and what it accepts is declared with it on the server.
+import type {
+  Rollout,
+  Saved,
+  SavedAt,
+  SettingField,
+  SettingValue,
+} from '@/components/features/admin/values/types';
+import type { ValueReader } from '@/components/features/admin/values/useValueEditor';
+import { idOf, sameValue } from '@/components/features/admin/values/words';
+import type {
+  Configuration,
+  SettingDefinition,
+  SettingState,
+  SettingsPageView,
+} from '@/lib/api/adminConfiguration';
+
+import { SETTINGS, subjectHref } from './subjects';
+import { WEB_APP_URL, webAppUrlWarning } from './webAppUrl';
+
+export interface SettingGroup {
+  title: string;
+  fields: SettingField[];
+}
+
+/** One page of the settings, at `/admin/settings/<key>`. */
+export interface Subject {
+  key: string;
+  title: string;
+  /** The heading it is listed under. */
+  section: string;
+  groups: SettingGroup[];
+  /** Folded, since most deployments keep them at their defaults. */
+  advanced: SettingGroup[];
+}
+
+/** The servers a setting can name, as the pool answers them. */
+export interface ServerChoices {
+  /** By host id. */
+  names: ReadonlyMap<string, string>;
+  /** Those that can take a new sandbox now. Null until they are read. */
+  available: readonly string[] | null;
+}
+
+type When = Record<string, SettingValue>[];
+
+/**
+ * Stored documents whose settings still have forms of their own, under Servers and Auto-scaling.
+ * They get no rows, so that no value is on a page twice, until the rows replace those forms.
+ */
+const IN_FORMS: ReadonlySet<string> = new Set(['compute', 'autoscaling']);
+
+export interface Catalogue {
+  subjects: Subject[];
+  /** Every setting that has a row, in the order of the pages. */
+  fields: SettingField[];
+  /** Every setting that is published. A record of a change may be about any of them. */
+  published: SettingField[];
+  definitions: ReadonlyMap<string, SettingDefinition>;
+  /** On what other values a setting depends. */
+  when: ReadonlyMap<string, When>;
+}
+
+const stateOf = ({ documents }: Configuration, document: string, key: string) =>
+  documents[document as keyof Configuration['documents']]?.settings[key];
+
+/** `value` as the server sends it, as the control of `definition` takes it. */
+export function valueFrom(definition: SettingDefinition, value: unknown): SettingValue {
+  if (definition.secret) return Boolean(value);
+  if (!definition.comma_separated) return (value ?? definition.default) as SettingValue;
+  const entries = String(value ?? definition.default).split(',');
+  return entries.map((entry) => entry.trim()).filter(Boolean);
+}
+
+/** A list goes back as the text it is stored as. */
+export const valueToSend = (value: SettingValue | null) =>
+  Array.isArray(value) ? value.join(',') : value;
+
+function kindOf(definition: SettingDefinition): SettingField['kind'] {
+  if (definition.secret) return 'secret';
+  if (definition.choices || definition.refers_to) return 'choice';
+  if (definition.comma_separated) return 'list';
+  if (definition.kind === 'boolean') return 'boolean';
+  if (definition.kind !== 'string') return 'number';
+  return definition.multiline ? 'longText' : 'text';
+}
+
+const nameOf = ({ names }: ServerChoices, host: string) => names.get(host) ?? host;
+
+/** Any server, those that can take a sandbox now, and the saved one whatever its state. */
+function serverChoices(servers: ServerChoices, saved: string) {
+  const hosts = [...(servers.available ?? [])];
+  if (saved && !hosts.includes(saved)) hosts.push(saved);
+  return [
+    { value: '', label: 'Any server' },
+    ...hosts.map((host) => ({ value: host, label: nameOf(servers, host) })),
+  ];
+}
+
+function warningOf({ key, refers_to }: SettingDefinition, { available }: ServerChoices) {
+  if (key === WEB_APP_URL) return webAppUrlWarning;
+  if (refers_to !== 'server' || !available) return undefined;
+  return (value: SettingValue) =>
+    value && !available.includes(String(value))
+      ? 'This server cannot take new sandboxes now.'
+      : null;
+}
+
+function consequenceOf({ consequence }: SettingDefinition): SettingField['consequence'] {
+  if (!consequence) return undefined;
+  const { text, count, when, to } = consequence;
+  return { text: text ?? undefined, count: count ?? undefined, when: when ?? { to: to ?? '' } };
+}
+
+/** The keys of this service, which are only random. Another secret comes from somewhere else. */
+const KEYS_SUBJECT = 'security';
+
+const given = <Value>(value: Value | null | undefined) => value ?? undefined;
+
+function toField(
+  definition: SettingDefinition,
+  [subject, group]: [SettingsPageView, string],
+  state: SettingState | undefined,
+  servers: ServerChoices,
+): SettingField {
+  const { document, key, choices, refers_to } = definition;
+  return {
+    document,
+    key,
+    label: definition.label,
+    former: given(definition.former_label),
+    searchWords: given(definition.search_words),
+    path: [subject.title, group],
+    kind: kindOf(definition),
+    default: definition.secret ? false : valueFrom(definition, definition.default),
+    description: given(definition.description),
+    guide: given(definition.guide),
+    choices:
+      refers_to === 'server' ? serverChoices(servers, String(state?.value ?? '')) : given(choices),
+    unit: given(definition.unit),
+    integer: definition.kind === 'integer',
+    zero: given(definition.zero),
+    minimum: given(definition.minimum),
+    maximum: given(definition.maximum),
+    maximumLength: given(definition.maximum_length),
+    minimumBytes: given(definition.minimum_bytes),
+    sentTo: given(definition.sent_to),
+    appliesTo: given(definition.applies_to),
+    consequence: consequenceOf(definition),
+    readOnly: given(state?.read_only),
+    creates: subject.key === KEYS_SUBJECT && definition.secret === true,
+    warn: warningOf(definition, servers),
+  };
+}
+
+export function catalogueOf(configuration: Configuration, servers: ServerChoices): Catalogue {
+  const definitions = new Map<string, SettingDefinition>();
+  const when = new Map<string, When>();
+  const all: SettingField[] = [];
+  const subjects = configuration.pages.map((page): Subject => {
+    const subject: Subject = { ...page, groups: [], advanced: [] };
+    for (const published of page.groups) {
+      const fields = published.settings.map((definition) => {
+        const id = idOf(definition);
+        definitions.set(id, definition);
+        if (published.when.length) when.set(id, published.when as When);
+        const state = stateOf(configuration, definition.document, definition.key);
+        return toField(definition, [page, published.title], state, servers);
+      });
+      all.push(...fields);
+      const rows = fields.filter(({ document }) => !IN_FORMS.has(document));
+      if (!rows.length) continue;
+      const list = published.advanced ? subject.advanced : subject.groups;
+      // One title stands over all its parts, each with a condition of its own.
+      const last = list.at(-1);
+      if (last?.title === published.title) last.fields.push(...rows);
+      else list.push({ title: published.title, fields: rows });
+    }
+    return subject;
+  });
+  const fields = subjects.flatMap(fieldsOf);
+  return { subjects, fields, published: all, definitions, when };
+}
+
+/** The address of a setting. */
+export function hrefIn({ subjects }: Catalogue, field: SettingField): string {
+  const subject = subjects.find(({ title }) => title === field.path[0]);
+  return subject ? subjectHref(subject.key, field.key) : SETTINGS;
+}
+
+export const fieldsOf = ({ groups, advanced }: Subject) =>
+  [...groups, ...advanced].flatMap((group) => group.fields);
+
+/** Whether the deployment keeps it at another value than the default. A secret has none. */
+export const isChanged = (field: SettingField, { value }: Saved) =>
+  field.kind !== 'secret' && !sameValue(value, field.default);
+
+/** How far a value has reached the servers. Undefined while none is connected that follows it. */
+export function rolloutOf(
+  reached: SettingState['servers'],
+  servers: ServerChoices,
+): Rollout | undefined {
+  const { using = 0, not_yet: hosts = [] } = reached ?? {};
+  const notYet = hosts.map((host) => nameOf(servers, host));
+  return using || notYet.length ? { using, notYet } : undefined;
+}
+
+export function savedIn(
+  configuration: Configuration,
+  { definitions }: Catalogue,
+  servers: ServerChoices,
+  field: SettingField,
+): SavedAt {
+  const definition = definitions.get(idOf(field));
+  const state = stateOf(configuration, field.document, field.key);
+  const { revision = 0 } =
+    configuration.documents[field.document as keyof Configuration['documents']] ?? {};
+  if (!definition) return { value: field.default, revision };
+  const own = Object.entries(state?.servers?.own ?? {});
+  return {
+    value: valueFrom(definition, definition.secret ? state?.configured : state?.value),
+    revision,
+    problem: state?.problem ?? undefined,
+    ownOn: own.length
+      ? own.map(([host, value]) => ({ server: nameOf(servers, host), value }))
+      : undefined,
+    rollout: rolloutOf(state?.servers, servers),
+  };
+}
+
+/** The settings of its own document that say whether `field` applies. */
+const governorsOf = ({ when }: Catalogue, field: SettingField) =>
+  (when.get(idOf(field)) ?? []).map((all) =>
+    Object.entries(all).map(([key, value]) => ({ document: field.document, key, value })),
+  );
+
+/** Whether `field` applies while others have the values `valueOf` reads. */
+export function appliesIn(catalogue: Catalogue, field: SettingField, valueOf: ValueReader) {
+  const alternatives = governorsOf(catalogue, field);
+  // One that this page does not know hides nothing.
+  const holds = (governor: { document: string; key: string; value: SettingValue }) =>
+    (valueOf(governor) ?? governor.value) === governor.value;
+  return !alternatives.length || alternatives.some((all) => all.every(holds));
+}
+
+/** The first setting that keeps `field` from applying, which is where a link to it leads. */
+export function governorOf(catalogue: Catalogue, field: SettingField, valueOf: ValueReader) {
+  if (appliesIn(catalogue, field, valueOf)) return null;
+  const unmet = governorsOf(catalogue, field)
+    .flat()
+    .find((governor) => valueOf(governor) !== governor.value);
+  return catalogue.fields.find((one) => unmet && idOf(one) === idOf(unmet)) ?? null;
+}
+
+/** `a`, `a and b`, `a, b and c`. */
+export function listed(names: string[]): string {
+  const last = names[names.length - 1];
+  return names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${last}` : last;
+}
+
+/**
+ * Saved secrets that a change of `changed` would send somewhere new, by their id, each with what to
+ * do about it. The server refuses such a change unless the same save replaces or removes the
+ * secret, because a write-only value must not follow its destination unseen.
+ */
+export function secretsToEnterAgain(
+  changed: ReadonlySet<string>,
+  configuration: Configuration,
+  { definitions }: Catalogue,
+): Record<string, string> {
+  const found: Record<string, string> = {};
+  for (const [id, { document, key, label, secret, sent_to: sentTo }] of definitions) {
+    if (!secret || changed.has(id) || !stateOf(configuration, document, key)?.configured) continue;
+    const moved = (sentTo ?? [])
+      .map((destination) => idOf({ document, key: destination }))
+      .filter((destination) => changed.has(destination));
+    if (!moved.length) continue;
+    found[id] =
+      `Enter ${label} again, or remove it, to change ` +
+      `${listed(moved.map((destination) => definitions.get(destination)?.label ?? destination))}: ` +
+      'a saved secret is sent only where it was entered for.';
+  }
+  return found;
+}
+
+/** The servers that use the saved values of a page, once every server is known. */
+export function rollout(configuration: Configuration, subject: Subject, servers: ServerChoices) {
+  const behind = new Set<string>();
+  let online = 0;
+  const count = (using: SettingState['servers']) => {
+    if (!using) return;
+    online = Math.max(online, using.online);
+    using.not_yet?.forEach((host) => behind.add(host));
+  };
+  const fields = fieldsOf(subject);
+  for (const { document, key } of fields) count(stateOf(configuration, document, key)?.servers);
+  for (const document of new Set(fields.map((field) => field.document))) {
+    count(configuration.documents[document as keyof Configuration['documents']]?.servers);
+  }
+  return { online, notYet: [...behind].map((host) => nameOf(servers, host)) };
+}

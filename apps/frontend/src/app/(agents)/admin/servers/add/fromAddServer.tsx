@@ -20,6 +20,11 @@ export function useBackToAddServer(): { href: string; label: string } | undefine
   return from === ADD_SERVER ? { href: ADD_SERVER_HREF, label: 'Back to Add server' } : undefined;
 }
 
+/** Leads on from a page without losing its way back to Add server, if it has one. */
+export function useKeepsWayBack(): (href: string) => string {
+  return useBackToAddServer() ? fromAddServer : (href) => href;
+}
+
 export function BackToAddServer() {
   const back = useBackToAddServer();
   return back ? <BackLink href={back.href}>{back.label}</BackLink> : null;

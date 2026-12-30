@@ -53,10 +53,7 @@ it('points to the setting while backup download is turned off', async () => {
   status.mockResolvedValue({ enabled: false, available: true });
   show();
   const link = await screen.findByRole('link', { name: 'Allow backup download' });
-  expect(link).toHaveAttribute(
-    'href',
-    '/admin/settings#application-setting-database_backup_download',
-  );
+  expect(link).toHaveAttribute('href', '/admin/settings#database_backup_download');
   expect(link).toHaveAttribute('title', expect.stringMatching(/^Backup download is turned off\./));
   expect(screen.queryByRole('button', { name: 'Download backup' })).not.toBeInTheDocument();
 });

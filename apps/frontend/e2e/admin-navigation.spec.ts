@@ -3,6 +3,7 @@ import { host } from '../src/app/(agents)/admin/hosts/capacityTestFixtures';
 import { noUnknownCalls } from './fixture';
 import { barSlide, settled } from './motion';
 import { expect, test } from './network-change';
+import { SettingsServer } from './settingsServer';
 
 const now = Date.UTC(2026, 11, 20, 12);
 const iso = (time: number) => new Date(time).toISOString();
@@ -134,9 +135,7 @@ async function asAdministrator(page: Page) {
       },
     }),
   );
-  await page.route('**/api/admin/agent/sandbox-archive-settings', (route) =>
-    route.fulfill({ json: null }),
-  );
+  await new SettingsServer().route(page);
 }
 
 const sections = (page: Page) => page.getByRole('navigation', { name: 'Admin sections' });

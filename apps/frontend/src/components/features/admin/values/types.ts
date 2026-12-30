@@ -17,16 +17,60 @@ export interface ValueRef {
 export interface Change extends ValueRef {
   from: SettingValue;
   to: SettingValue | null;
+  /** The revision of its document that it was made from. */
+  revision: number;
 }
 
-export type SavedDocument = Omit<ValueRef, 'key'> & { revision: number };
+/** One value that a save replaced, from the server's record of it. */
+export interface Replaced {
+  key: string;
+  /**
+   * What it was: null for the default, and on a server for the value of every server. Of a secret,
+   * whether it was set.
+   */
+  previous: SettingValue | null;
+  /** Why `previous` cannot be saved again. */
+  final?: string;
+  /** What the record holds of a text too long for it: its start, and its length in characters. */
+  cut?: { start: string; length: number };
+}
+
+export type SavedDocument = Omit<ValueRef, 'key'> & {
+  revision: number;
+  /**
+   * What the save changed. A setting that somebody else had set to the same is not among it.
+   * Without this, everything that was sent.
+   */
+  replaced?: Replaced[];
+};
 /** Why a value was not accepted. It may name the other half of a pair that is not in the review. */
 export type Refusal = ValueRef & { message: string };
-/** Somebody else changed the value since the person saw it. */
-export type Conflict = ValueRef & { value: SettingValue; by?: string; at?: string };
+/** A setting that says where a secret is sent, as somebody else changed it. */
+export interface ChangedDestination {
+  /** In the document of the secret. */
+  key: string;
+  value: SettingValue;
+  by?: string;
+  at?: string;
+}
+
+/**
+ * Somebody else changed the value since the person saw it, or where it is sent, for a secret.
+ * `value: null` is a server that has no value of its own any more. `revision` is that of the
+ * document with this value: nothing else that was sent was changed up to it.
+ */
+export type Conflict = ValueRef & {
+  value: SettingValue | null;
+  revision: number;
+  /** Who changed the value itself, where a record says so. */
+  by?: string;
+  at?: string;
+  destinations?: ChangedDestination[];
+};
 
 export type SaveOutcome =
-  | { saved: SavedDocument[] }
+  /** `warning` is what is wrong all the same. There is no way back from such a save. */
+  | { saved: SavedDocument[]; warning?: string }
   | { refused: Refusal[] }
   | { conflicts: Conflict[] }
   | { failed: string };
@@ -50,6 +94,10 @@ export interface Consequence {
 /** One setting, as its row, its info icon and its review need it. */
 export interface SettingField extends ValueRef {
   label: string;
+  /** The name it had before, which a search finds too. */
+  former?: string;
+  /** Its environment variable and other words that a search finds it by. */
+  searchWords?: string;
   /** Where it is, from the page's section to its group: `['Tasks', 'Limits per user']`. */
   path: string[];
   kind: 'boolean' | 'choice' | 'number' | 'text' | 'longText' | 'list' | 'secret';
@@ -68,6 +116,8 @@ export interface SettingField extends ValueRef {
   /** Of a text, in characters. */
   maximumLength?: number;
   minimumBytes?: number;
+  /** Of a secret, the keys of the settings that say where it is sent, in its document. */
+  sentTo?: string[];
   /** The order of a list's entries means something. */
   ordered?: boolean;
   /** `New turns`, where a change does not apply at once. */
@@ -75,8 +125,22 @@ export interface SettingField extends ValueRef {
   consequence?: Consequence;
   /** Why it cannot be changed here. */
   readOnly?: string;
+  /** A secret this service makes up itself, so Create can. */
+  creates?: boolean;
   /** What to know about a value that is allowed all the same. */
   warn?: (value: SettingValue) => string | null;
+}
+
+/** The servers that use a value, and the names of those that should and do not yet. */
+export interface Rollout {
+  using: number;
+  notYet: string[];
+}
+
+/** A server and the value it has in place of the one for every server. */
+export interface OwnValue {
+  server: string;
+  value: SettingValue;
 }
 
 /** What is saved for a setting now. */
@@ -85,4 +149,13 @@ export interface Saved {
   value: SettingValue;
   /** What every server has, for a server that has a value of its own. */
   everyServer?: SettingValue;
+  /** Why the stored value cannot be used. `value` is what is used in its place. */
+  problem?: string;
+  /** The servers with a value of their own, by name. */
+  ownOn?: OwnValue[];
+  /** How far it has reached the servers that are connected. */
+  rollout?: Rollout;
 }
+
+/** The same, with the revision of its document that it was read with. */
+export type SavedAt = Saved & { revision: number };

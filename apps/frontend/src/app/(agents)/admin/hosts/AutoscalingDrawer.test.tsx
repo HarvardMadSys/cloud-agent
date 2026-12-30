@@ -81,7 +81,7 @@ describe('the drawer of auto-scaling', () => {
     expect(within(drawer).queryByText('Failed servers')).not.toBeInTheDocument();
     expect(within(drawer).getByRole('link', { name: 'Settings' })).toHaveAttribute(
       'href',
-      '/admin/settings?tab=compute#compute-setting-autoscaling',
+      '/admin/settings/auto-scaling',
     );
   });
 

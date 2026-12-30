@@ -87,6 +87,12 @@ function TextControl({
   );
 }
 
+/** 32 random bytes, as 64 hexadecimal digits. */
+const randomKey = () =>
+  Array.from(crypto.getRandomValues(new Uint8Array(32)), (byte) =>
+    byte.toString(16).padStart(2, '0'),
+  ).join('');
+
 /** Says whether it is set. Its field opens on a press, and its value is never shown. */
 function SecretControl(props: Omit<ControlProps, 'saved'>) {
   const { field, value, draft, onChange, onUndo, id, ...said } = props;
@@ -118,6 +124,19 @@ function SecretControl(props: Omit<ControlProps, 'saved'>) {
       <span className={`text-sm ${set ? 'text-foreground' : 'text-muted'}`}>
         {valueInWords(field, set)}
       </span>
+      {field.creates && !set ? (
+        <Button
+          aria-label={`Create ${field.label}`}
+          aria-describedby={said['aria-describedby']}
+          onClick={() => {
+            pressed.current = true;
+            onChange(randomKey());
+          }}
+          className="shrink-0"
+        >
+          Create
+        </Button>
+      ) : null}
       <Button
         id={id}
         aria-label={`${set ? 'Replace' : 'Add'} ${field.label}`}

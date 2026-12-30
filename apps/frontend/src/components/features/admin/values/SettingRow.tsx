@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { memo, type KeyboardEvent, type ReactNode } from 'react';
 
 import { ErrorText } from '@/components/ui/ErrorText';
@@ -8,7 +9,7 @@ import { isComposingText } from '@/lib/keyboardShortcuts';
 import { SettingControl } from './SettingControl';
 import { SettingInfo } from './SettingInfo';
 import { SETTING_FIELD_ROW, SETTING_ROW_BOX } from './SettingRowsOutline';
-import type { Saved, SettingField, SettingValue } from './types';
+import type { Rollout, Saved, SettingField, SettingValue } from './types';
 import { defaultInLine, idOf, isChange, valueInLine, valueInWords, valueWithout } from './words';
 
 /** Switches and amounts take only their own width, so they stand beside the name on a phone too. */
@@ -23,8 +24,13 @@ const UNDER = {
   controls: 'justify-end max-[899px]:justify-start',
 };
 
+/** The word that does something in the line under a name. A finger gets 44px over it. */
 const LINK =
-  'ui-focus-ring rounded-sm font-medium text-accent hover:underline [@media(pointer:coarse)]:relative [@media(pointer:coarse)]:after:absolute [@media(pointer:coarse)]:after:-inset-3';
+  'ui-focus-ring shrink-0 rounded-sm font-medium text-accent hover:underline [@media(pointer:coarse)]:relative [@media(pointer:coarse)]:after:absolute [@media(pointer:coarse)]:after:-inset-x-3';
+/** Those 44px go down from the line, since the (i) of the name is over it. */
+const LINK_UNDER = `${LINK} [@media(pointer:coarse)]:after:-bottom-7 [@media(pointer:coarse)]:after:top-0`;
+/** Up, where a phone has the line beside the name and the field under both. */
+const LINK_BESIDE = `${LINK_UNDER} [@media(pointer:coarse)]:max-[899px]:after:-bottom-3 [@media(pointer:coarse)]:max-[899px]:after:-top-4`;
 
 function Lock() {
   return (
@@ -45,12 +51,23 @@ interface LineProps {
   saved: Saved;
   unsaved: boolean;
   missing: boolean;
+  /** Whether a phone has the name, with this line, over the field. */
+  over: boolean;
   onReset: () => void;
   onUndo: () => void;
 }
 
 /** The one thing there is to say under a name, if any. It never explains the setting. */
-function lineUnder({ field, saved, unsaved, missing, onReset, onUndo }: LineProps): ReactNode {
+function lineUnder({
+  field,
+  saved,
+  unsaved,
+  missing,
+  over,
+  onReset,
+  onUndo,
+}: LineProps): ReactNode {
+  const link = over ? LINK_BESIDE : LINK_UNDER;
   if (unsaved) {
     return (
       <>
@@ -63,7 +80,7 @@ function lineUnder({ field, saved, unsaved, missing, onReset, onUndo }: LineProp
           type="button"
           aria-label={`Undo ${field.label}`}
           onClick={onUndo}
-          className={`${LINK} shrink-0`}
+          className={link}
         >
           Undo
         </button>
@@ -86,7 +103,7 @@ function lineUnder({ field, saved, unsaved, missing, onReset, onUndo }: LineProp
           Every server: {valueInLine(field, saved.everyServer)}
         </span>
         <span aria-hidden="true">·</span>
-        <button key="reset" type="button" onClick={onReset} className={`${LINK} shrink-0`}>
+        <button key="reset" type="button" onClick={onReset} className={link}>
           Use here too
         </button>
       </>
@@ -102,6 +119,12 @@ export interface SettingRowProps {
   value: SettingValue;
   /** What every server has, for a server that has a value of its own. */
   everyServer?: SettingValue;
+  /** Why the stored value cannot be used. */
+  problem?: string;
+  /** The servers with a value of their own. The same array while they are the same. */
+  ownOn?: Saved['ownOn'];
+  /** The same object while it is the same. */
+  rollout?: Rollout;
   /** What is entered and not saved: null for the default, undefined for nothing. */
   draft?: SettingValue | null;
   /** Why the value is not accepted. */
@@ -112,13 +135,18 @@ export interface SettingRowProps {
   id: string;
   /** The setting's own address, to copy. */
   link?: string;
+  /** Its address in the console, for a row that stands away from its page. */
+  href?: string;
+  /** The former name that a search found it by. */
+  former?: string;
   onChange: (field: SettingField, value: SettingValue | null) => void;
   onUndo: (field: SettingField) => void;
   onHistory?: (field: SettingField) => void;
 }
 
-function useRow({ field, value, everyServer, draft, onChange, onUndo }: SettingRowProps) {
-  const saved: Saved = { value, everyServer };
+function useRow(row: SettingRowProps) {
+  const { field, value, everyServer, problem, ownOn, rollout, draft, onChange, onUndo } = row;
+  const saved: Saved = { value, everyServer, problem, ownOn, rollout };
   const unsaved = draft !== undefined && isChange(field, saved, draft);
   const shown = draft === undefined ? value : (draft ?? valueWithout(field, saved));
   return {
@@ -166,6 +194,30 @@ function FixedValue({
 const UNSAVED =
   "before:absolute before:-left-3.5 before:bottom-2.5 before:top-2.5 before:w-0.5 before:rounded-full before:bg-status-info before:content-[''] max-[899px]:before:-left-2.5";
 
+/**
+ * Where a found setting stands, which leads there, and the name it was found by. For a finger the
+ * line is taller, so that the 44px of its link leave the (i) over it free.
+ */
+function RowPlace({ id, row }: { id: string; row: SettingRowProps }) {
+  const { field, href, former } = row;
+  if (!href) return null;
+  return (
+    <div
+      id={`${id}-place`}
+      className="text-xs leading-4 text-muted [overflow-wrap:anywhere] max-[899px]:order-last max-[899px]:basis-full [@media(pointer:coarse)]:py-2"
+    >
+      <Link
+        href={href}
+        prefetch={false}
+        className="ui-focus-ring rounded-sm hover:text-foreground hover:underline [@media(pointer:coarse)]:relative [@media(pointer:coarse)]:after:absolute [@media(pointer:coarse)]:after:inset-x-0 [@media(pointer:coarse)]:after:-top-2 [@media(pointer:coarse)]:after:h-11"
+      >
+        {field.path.join(' › ')}
+      </Link>
+      {former ? ` · was ${former}` : null}
+    </div>
+  );
+}
+
 /** What is wrong with the value, under its control. One line of it takes the row's own padding. */
 function Refusal({ id, children }: { id: string; children: string }) {
   return (
@@ -184,22 +236,28 @@ function RowName({
   id,
   line,
   onReset,
-  row: { field, link, refusal, onHistory },
+  row,
   saved,
+  over,
 }: {
   id: string;
   line: ReactNode;
   onReset: () => void;
   row: SettingRowProps;
   saved: Saved;
+  /** On a phone the name stands over the field, and the line beside it: it adds no height. */
+  over: boolean;
 }) {
+  const { field, link, refusal, onHistory } = row;
   let place = '';
   if (field.kind === 'longText') place = 'self-start pt-1.5';
   // Where it stood before the refusal, however long that is.
   else if (refusal) place = `self-start max-[899px]:pt-0 ${line ? 'pt-0.5' : 'pt-2.5'}`;
   return (
-    <div className={`min-w-0 ${place}`}>
-      <div className="leading-5">
+    <div
+      className={`min-w-0 ${place} ${over ? 'max-[899px]:flex max-[899px]:flex-wrap max-[899px]:items-baseline max-[899px]:gap-x-3' : ''}`}
+    >
+      <div className={`leading-5 ${over ? 'max-[899px]:max-w-[65%] max-[899px]:flex-none' : ''}`}>
         {/* The padding is the icon's room, so that it never stands on a line by itself. */}
         <label
           id={`${id}-name`}
@@ -217,6 +275,7 @@ function RowName({
           className="-ml-6 !align-top [@media(pointer:coarse)]:-ml-11"
         />
       </div>
+      <RowPlace id={id} row={row} />
       {line ? (
         <div
           id={`${id}-line`}
@@ -229,6 +288,17 @@ function RowName({
   );
 }
 
+/** What to know about the stored value, unless a refusal says it, or about the entered one. */
+function warningAt(
+  { field, refusal }: SettingRowProps,
+  { problem }: Saved,
+  unsaved: boolean,
+  shown: SettingValue,
+) {
+  if (!unsaved && problem !== undefined) return refusal?.startsWith(problem) ? null : problem;
+  return field.warn?.(shown) ?? null;
+}
+
 function Row(props: SettingRowProps) {
   const { field, refusal, missing = false, id, draft } = props;
   const { saved, unsaved, shown, change, undo, escape } = useRow(props);
@@ -238,24 +308,31 @@ function Row(props: SettingRowProps) {
     action();
     document.getElementById(id)?.focus();
   };
+  const warning = warningAt(props, saved, unsaved, shown);
+  const layout = field.kind === 'boolean' || field.kind === 'number' ? BESIDE : UNDER;
+  const over = layout === UNDER;
   const line = lineUnder({
     field,
     saved,
     unsaved,
     missing,
+    over,
     onReset: then(reset),
     onUndo: then(undo),
   });
-  const warning = field.warn?.(shown) ?? null;
-  const layout = field.kind === 'boolean' || field.kind === 'number' ? BESIDE : UNDER;
-  const described = [line && `${id}-line`, warning && `${id}-warning`, refusal && `${id}-error`];
+  const described = [
+    props.href && `${id}-place`,
+    line && `${id}-line`,
+    warning && `${id}-warning`,
+    refusal && `${id}-error`,
+  ];
   const said = described.filter(Boolean).join(' ') || undefined;
   return (
     <div
       data-setting={idOf(field)}
       className={`relative text-sm ${SETTING_ROW_BOX} ${layout.row} ${unsaved ? UNSAVED : ''}`}
     >
-      <RowName id={id} line={line} onReset={reset} row={props} saved={saved} />
+      <RowName id={id} line={line} onReset={reset} row={props} saved={saved} over={over} />
       <div
         className={`flex min-w-0 flex-col ${refusal ? '-mt-1 max-[899px]:mt-0' : ''} ${layout.control}`}
       >

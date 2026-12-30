@@ -125,7 +125,7 @@ describe('Admin → Security', () => {
     expect(webhook).toHaveTextContent('Queue and server alerts reach only');
     expect(within(webhook).getByRole('link', { name: 'Alert webhook setting' })).toHaveAttribute(
       'href',
-      '/admin/settings#application-setting-alerts.webhook_url',
+      '/admin/settings#alerts.webhook_url',
     );
     expect(within(webhook).getByRole('link')).toHaveTextContent('Setting');
     expect(status).toHaveTextContent('Passed');
@@ -258,7 +258,7 @@ describe('Admin → Security', () => {
     expect(rest).toHaveTextContent('2 addresses in the setting have no account yet.');
     expect(within(rest).getByRole('link', { name: 'the setting' })).toHaveAttribute(
       'href',
-      '/admin/settings#application-setting-accounts.admin_emails',
+      '/admin/settings#accounts.admin_emails',
     );
   });
 

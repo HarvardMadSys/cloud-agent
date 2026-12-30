@@ -6,18 +6,18 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import SetupPage from './page';
 
-vi.mock('../(agents)/admin/settings/ApplicationSettings', () => ({
-  default: ({
+vi.mock('../(agents)/admin/settings/ConfigurationSetup', () => ({
+  ConfigurationSetup: ({
     recoveryToken,
-    onAccessDenied,
+    onDenied,
   }: {
     recoveryToken: string;
-    onAccessDenied: () => void;
+    onDenied: () => void;
   }) => (
     <div>
       <span>Settings editor unlocked</span>
       <span data-testid="has-token">{Boolean(recoveryToken).toString()}</span>
-      <button onClick={onAccessDenied}>Simulate access denial</button>
+      <button onClick={onDenied}>Simulate access denial</button>
     </div>
   ),
 }));
