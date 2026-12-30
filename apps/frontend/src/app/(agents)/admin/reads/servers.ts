@@ -58,34 +58,38 @@ export const computeOperations = adminKept('operations', () => getComputeOperati
 /** A reading may arrive up to 90 seconds after it was taken: the newest minutes are read again. */
 const LATE_READINGS_MS = 5 * 60_000;
 
-/** The curve up to now, from the one read before: a day has 1,441 points, one new each minute. */
-async function curveUpToNow(
-  last: AgentHostCapacityHistory,
-  signal: AbortSignal,
-  host: string,
-  range: CapacityRange,
-): Promise<AgentHostCapacityHistory> {
-  const from = new Date(Date.parse(last.until) - LATE_READINGS_MS).toISOString();
-  const now = await getAgentRunnerHostCapacityHistory(host, range, signal, from);
-  // The host enrolled again, and none of the points kept are the new enrollment's.
-  if (now.capacity_epoch !== last.capacity_epoch)
-    return getAgentRunnerHostCapacityHistory(host, range, signal);
+/** From which minute on a curve that is held lacks points. */
+const lacksSince = ({ until }: AgentHostCapacityHistory) =>
+  new Date(Date.parse(until) - LATE_READINGS_MS).toISOString();
+
+/** The curve `held`, with what is new in `now`; null once the host has enrolled again. */
+function curveUpToNow(
+  held: AgentHostCapacityHistory,
+  now: AgentHostCapacityHistory,
+): AgentHostCapacityHistory | null {
+  if (now.capacity_epoch !== held.capacity_epoch) return null;
   const begins = Date.parse(now.since);
-  // An older server sends every point, and then none of the kept ones is before the first.
+  // An older server sends every point, and then none of the held ones is before the first.
   const joins = Date.parse(now.points[0]?.bucket_at ?? now.until);
-  const kept = last.points.filter(({ bucket_at }) => {
+  const before = held.points.filter(({ bucket_at }) => {
     const at = Date.parse(bucket_at);
     return at >= begins && at < joins;
   });
-  return { ...now, points: [...kept, ...now.points] };
+  return { ...now, points: [...before, ...now.points] };
 }
-/** One host's load over time. The last argument is its enrollment, which has a curve of its own. */
+/**
+ * One host's load over time. The last argument is its enrollment, which has a curve of its own. A
+ * day has 1,441 points and one is new each minute, so a curve that is held is read on from its end.
+ */
 export const capacityHistory = adminKept(
   'capacity-history',
   (signal, host: string, range: CapacityRange, _epoch: string | null) =>
     getAgentRunnerHostCapacityHistory(host, range, signal),
   undefined,
-  curveUpToNow,
+  async (held, signal, host, range) => {
+    const now = await getAgentRunnerHostCapacityHistory(host, range, signal, lacksSince(held));
+    return curveUpToNow(held, now) ?? getAgentRunnerHostCapacityHistory(host, range, signal);
+  },
 );
 /** What the release of a server would meet now. */
 export const retirementImpact = adminKept('retirement-impact', (_signal, id: string) =>
