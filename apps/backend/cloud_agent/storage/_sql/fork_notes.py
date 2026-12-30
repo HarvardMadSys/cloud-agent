@@ -9,16 +9,15 @@ from cloud_agent_shared.sandbox_incidents import FILES_RESTORED_KIND
 def next_turn_sql(columns: str, *, thread: str, turn_no: str, before: str) -> str:
     """The turn after ``turn_no`` of a chat, among those there were at ``before``.
 
-    A turn that was over before it began changed no file. A copied turn has no attempt of its own,
-    and began in the chat it was copied from.
+    A turn whose prompt never reached the agent changed no file, though a host may have claimed it.
+    One whose prompt did has a number in the agent's history, or a point or the reason for none. A
+    copy of a turn has them too. A turn that has neither and was given up with its prompt sent lost
+    the chat, which cannot be forked.
     """
     return f"""
     SELECT {columns} FROM agent_jobs j
     WHERE j.thread_id = {thread} AND j.turn_no > {turn_no} AND j.created_at < {before}
-      AND (
-          j.fork_source_job_id IS NOT NULL
-          OR EXISTS (SELECT 1 FROM agent_attempts a WHERE a.job_id = j.id)
-      )
+      AND COALESCE(j.native_turn_no::text, j.files_point, j.files_point_reason) IS NOT NULL
     ORDER BY j.turn_no LIMIT 1
     """
 
