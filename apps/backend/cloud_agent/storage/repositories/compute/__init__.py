@@ -30,4 +30,7 @@ class PostgresComputeResourceRepository(
     RotationMixin,
     RetirementMixin,
 ):
-    """One durable identity for each resource instance and operation intent."""
+    """One durable identity for each resource instance and operation intent.
+
+    Local state only: no provider calls and no plaintext credentials.
+    """

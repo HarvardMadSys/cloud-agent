@@ -47,7 +47,6 @@ PORTS_DIR = PRODUCTION / "ports"
 #: table of docs/developer/code-structure.md. ``teams`` was the first.
 PORTS_TO_FOLD = {
     "attempt_commands",
-    "compute_resources",
     "local_accounts",
     "subscription_logins",
 }

@@ -52,7 +52,9 @@ async def restart_after_crash(r, db):
         )
     r.worker = ComputeResourceWorker(
         ComputeReconciler(
-            commands=r.commands, store=partial_storage(host_pool=r.hosts), bootstrap=r.nodes
+            commands=r.commands,
+            store=partial_storage(compute_resources=r.repo, host_pool=r.hosts),
+            bootstrap=r.nodes,
         ),
         autoscaler=r.worker.autoscaler,
     )
