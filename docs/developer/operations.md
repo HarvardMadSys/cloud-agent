@@ -3024,8 +3024,8 @@ for every server: turn time limit, repository size limit, container CPU, memory
 and disk, idle timeout, sessions per sandbox, workspace command and file limits,
 and terminal limits (the less common ones under Advanced). The **Settings** tab
 of a server gives that server values of its own, under **Only on this server**, and
-**Use here too** returns one to the value for every server. A server's value wins over
-the global one, and otherwise the built-in default applies. `ENVIRONMENT.md`
+**Use here too** returns one to the value for every server. A server's value wins
+over the global one, and otherwise the built-in default applies. `ENVIRONMENT.md`
 §_Sandbox settings from the admin pages_ lists the keys, the precedence and the
 initial variables; once imported, `.env` edits have no effect.
 
