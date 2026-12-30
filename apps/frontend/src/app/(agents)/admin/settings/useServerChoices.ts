@@ -1,12 +1,11 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 
 import { usePoll } from '@/lib/usePoll';
 
 import { useAdminView } from '../adminKept';
 import { placementLabel, serverInventory } from '../hosts/format';
-import { overviewServers } from '../overview/servers';
 import { computeServers, runnerPool } from '../reads/servers';
 import { useAdminRead } from '../useAdminRead';
 import type { ServerChoices } from './catalogue';
@@ -14,6 +13,8 @@ import type { ServerChoices } from './catalogue';
 const POLL_MS = 30_000;
 /** The settings' own read says so. */
 const ignoreDenied = () => {};
+/** The next read of the servers tries again. */
+const ignoreFailure = () => {};
 
 /** The servers' names, and which of them can take a new sandbox now. */
 export function useServerChoices(): ServerChoices {
@@ -22,10 +23,18 @@ export function useServerChoices(): ServerChoices {
   const { data: read } = useAdminRead(useAdminView(runnerPool), round, ignoreDenied);
   const { data: inventory } = useAdminRead(useAdminView(computeServers), round, ignoreDenied);
   const pool = read?.pool ?? null;
-  const count = useMemo(
-    () => (read && inventory ? overviewServers(inventory, read).list.length : null),
-    [read, inventory],
-  );
+  const [count, setCount] = useState<number | null>(null);
+  useEffect(() => {
+    if (!read || !inventory) return undefined;
+    let over = false;
+    // Which of them the console counts is much code for one number, so it loads after the settings.
+    import('../overview/servers').then(({ overviewServers }) => {
+      if (!over) setCount(overviewServers(inventory, read).list.length);
+    }, ignoreFailure);
+    return () => {
+      over = true;
+    };
+  }, [read, inventory]);
   // The same until a name or a place changes, and not with every heartbeat.
   const said = JSON.stringify(
     useMemo(() => {
