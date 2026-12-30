@@ -13,6 +13,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import ValidationError
 
 from cloud_agent.api._owner_auth import require_agent_owner
+from cloud_agent.api._sensitive_routes import never_cached
 from cloud_agent.api.deps import (
     get_agent_app_credentials,
     get_agent_gitlab_oauth,
@@ -85,7 +86,7 @@ if TYPE_CHECKING:
     from cloud_agent.storage.assembly import Storage
 
 
-router = APIRouter(prefix="/v1/agent")
+router = APIRouter(prefix="/v1/agent", dependencies=[Depends(never_cached)])
 
 logger = get_logger("cloud_agent.api.routes")
 

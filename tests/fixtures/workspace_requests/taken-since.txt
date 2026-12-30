@@ -48,6 +48,7 @@ github owner/web: open
 host POST /workspaces/{chat}/terminals/term_1/input, for 75 s, in a place of {chat}
   sends {"data": "bHMK"}
 answer 200 {"id":"term_1","shell":"/bin/bash","state":"running","cwd":"/workspace","rows":24,"cols":80,"last_seq":2}
+  with {"cache-control": "no-store"}
 
 == resize a terminal
 store sandbox.terminal_control_route
@@ -57,11 +58,13 @@ github owner/web: open
 host POST /workspaces/{chat}/terminals/term_1/resize, for 30 s, in a place of {chat}
   sends {"rows": 24, "cols": 80}
 answer 200 {"id":"term_1","shell":"/bin/bash","state":"running","cwd":"/workspace","rows":24,"cols":80,"last_seq":2}
+  with {"cache-control": "no-store"}
 
 == close a terminal
 store sandbox.terminal_control_route
 host DELETE /workspaces/{chat}/terminals/term_1, for 30 s, in a place of close {chat}
 answer 200 {"id":"term_1","shell":"/bin/bash","state":"running","cwd":"/workspace","rows":24,"cols":80,"last_seq":2}
+  with {"cache-control": "no-store"}
 
 == start an action
 store conversation_queries.get_job
@@ -141,3 +144,4 @@ store sandbox.terminal_control_route
 log warning agent_terminal_settled_resume_failed
 store conversation_queries.get_job
 answer 200 {"id":"{job}","state":"succeeded","cancel_requested":true}
+  with {"cache-control": "no-store"}

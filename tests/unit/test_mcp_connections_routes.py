@@ -21,4 +21,6 @@ def test_only_the_oauth_callback_is_served_without_the_owner_guard() -> None:
         for route in routes
         if require_agent_owner not in [d.call for d in route.dependant.dependencies]
     }
-    assert unguarded == {"oauth_callback": ["get_storage", "_callback_session_user"]}
+    assert unguarded == {
+        "oauth_callback": ["never_cached", "get_storage", "_callback_session_user"]
+    }
