@@ -33,9 +33,10 @@ export const AHEAD_PAUSE_MS = 100;
 export const AHEAD_RETRY_MS = 30_000;
 
 /**
- * By conversation, the attempt after which one had too many pages of steps. What comes after an
- * attempt only grows, so a read from there or from before would be dropped too. One from further
- * on, where the copy that its page left ends, may not be.
+ * By conversation, the attempt after which one had too many pages of steps. A read from there or
+ * from before would be dropped too; one from further on, where the copy that its page left ends,
+ * may not be. A deleted turn can make a conversation short enough again: it is then left to its
+ * page until the app is loaded anew.
  */
 type TooLong = Map<string, number>;
 /** By the owner whose tasks are kept, so that opening the list again does not forget it. */

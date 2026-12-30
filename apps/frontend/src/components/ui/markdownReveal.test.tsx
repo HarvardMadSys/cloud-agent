@@ -140,6 +140,24 @@ it('draws a row again when more of it arrives', () => {
   expect(row()).toBe('onetwo three');
 });
 
+it('draws a table again when the next piece changes only how its columns stand', () => {
+  const lead = 'Read:\n\n';
+  const first = `${lead}| a | b |\n| - | -`;
+  const { container, rerender } = render(<Markdown text={lead} />);
+  const heads = () =>
+    [...container.querySelectorAll('th')].map((head) => [head.textContent, head.style.textAlign]);
+  rerender(<Markdown text={first} shown={first.length - 1} />);
+  expect(heads()).toEqual([
+    ['a', ''],
+    ['b', ''],
+  ]);
+  rerender(<Markdown text={`${first}: |\n| one | two |`} shown={first.length} />);
+  expect(heads()).toEqual([
+    ['a', ''],
+    ['b', 'right'],
+  ]);
+});
+
 it('goes on from the same place in a block that the last piece settled', () => {
   const first = 'Intro. ';
   const second = `${first}The rest of paragraph one is rather long, with many words in it.\n\nPara two.\n`;
