@@ -9,6 +9,9 @@ import { autoScalingParts, serversParts, type ComputeParts } from './parts';
 
 ChoiceList.provide(ChoiceListField);
 
+/** For the switch of auto-scaling, which a search may show on every page of the settings. */
+export { poolNeeds } from '../poolNeeds';
+
 export interface ComputeGroupsProps extends Omit<ComponentProps<typeof SubjectGroups>, 'parts'> {
   servers: ServerChoices;
   compute: ComputeParts;

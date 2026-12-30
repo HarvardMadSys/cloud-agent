@@ -12,8 +12,7 @@ import { PartWaiting } from '@/components/ui/PartWaiting';
 import { onDemand } from '@/lib/onDemand';
 
 import type { ServerChoices } from './catalogue';
-import { placeOf } from './recorded';
-import { RowHistoryContext, type RowHistory } from './rowHistory';
+import { placeOf, RowHistoryContext, type RowHistory } from './rowHistory';
 import type { PageRead } from './SettingHistory';
 
 /** The values that the rows in it show, and their editor. */

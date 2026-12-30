@@ -7,14 +7,6 @@ import type { SettingChange } from '@/lib/api/adminConfiguration';
 import { holdsConnection, textValue, unnamed, type RecordNames } from '../audit/recordNames';
 import { entriesOf, type Catalogue } from './catalogue';
 
-/** What the records of a setting are asked for by. */
-export const placeOf = ({ document, host, allocation, key }: SettingField): SettingPlace => ({
-  document,
-  key,
-  ...(host ? { host } : {}),
-  ...(allocation ? { allocation_id: allocation } : {}),
-});
-
 /** What is said of a value for which no record names anybody. */
 export const UNTOLD: Record<SettingChange['origin'], string> = {
   save: 'Not recorded',
