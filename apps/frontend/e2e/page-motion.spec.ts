@@ -459,7 +459,7 @@ test('a model’s details open and close with the rows under them moving', async
   // Closing, the rows come up from below the list's edge, which lets them show.
   const uncut = frames<string>(
     page,
-    120,
+    700,
     "getComputedStyle(document.querySelector('.ui-rows')).overflowY",
   );
   await details.click();
