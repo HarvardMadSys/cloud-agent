@@ -90,7 +90,7 @@ async def _admin(host_pool_db, host_pool_store, hosts, monkeypatch):
     )
     secrets = ComputeSecretStore(store.compute_resources, key="compute-key-for-pool-tests" * 2)
     commands = ComputeCommands(
-        repository=store.compute_resources,
+        store=store,
         registry=build_registry(resolver=secrets, transport=SimpleNamespace()),
         secrets=secrets,
     )

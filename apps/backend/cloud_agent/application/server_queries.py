@@ -27,10 +27,10 @@ from cloud_agent.domain.compute_values import RenewalPolicy
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from cloud_agent.ports.compute_resources import ComputeResourceRepository
     from cloud_agent.ports.external.compute_provider import ProviderCapabilities
     from cloud_agent.providers.compute.compute_registry import ComputeProviderRegistry
     from cloud_agent.providers.compute.compute_secrets import ComputeSecretStore
+    from cloud_agent.storage.assembly import Storage
 
 
 def _failed_read_reason(
@@ -132,13 +132,13 @@ class ServerQueries:
 
     def __init__(
         self,
-        repository: ComputeResourceRepository,
+        store: Storage,
         registry: ComputeProviderRegistry,
         secrets: ComputeSecretStore,
         *,
         observation_seconds: Callable[[], int],
     ) -> None:
-        self.repository = repository
+        self.repository = store.compute_resources
         self.registry = registry
         self.secrets = secrets
         self.observation_seconds = observation_seconds

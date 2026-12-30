@@ -17,6 +17,7 @@ from unittest.mock import AsyncMock
 import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec, ed25519, rsa
+from tests.support.storage import partial_storage
 
 from cloud_agent.application.compute_resources import ComputeCommands
 from cloud_agent.domain.compute import ComputeRefusal, normalize_host_keys
@@ -67,7 +68,7 @@ def commands(outcome: str) -> tuple[ComputeCommands, AsyncMock]:
     repository = SimpleNamespace(complete_node_registration=AsyncMock(return_value=outcome))
     return (
         ComputeCommands(
-            repository=repository,  # type: ignore[arg-type]
+            store=partial_storage(compute_resources=repository),  # type: ignore[arg-type]
             registry=SimpleNamespace(),  # type: ignore[arg-type]
             secrets=SimpleNamespace(),  # type: ignore[arg-type]
         ),
