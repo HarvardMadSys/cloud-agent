@@ -686,28 +686,6 @@ async def test_sign_in_events_are_recorded_and_purged_by_account_or_age(storage,
     assert await storage.local_accounts.purge_login_events(account_id=account_id) == 2
 
 
-async def test_a_wildcard_matches_subdomains_only(storage):
-    accounts = storage.local_accounts
-    assert await accounts.signup_domain_policy("lab.example.edu") == (True, False)
-    assert await accounts.add_signup_domain(
-        domain="example.edu", is_wildcard=True, actor_id="admin-token", admin_ip="t"
-    )
-    assert not await accounts.add_signup_domain(
-        domain="example.edu", is_wildcard=True, actor_id="admin-token", admin_ip="t"
-    )
-    assert await accounts.signup_domain_policy("lab.example.edu") == (False, True)
-    assert await accounts.signup_domain_policy("example.edu") == (False, False)
-    assert await accounts.signup_domain_policy("badexample.edu") == (False, False)
-    await accounts.add_signup_domain(
-        domain="harvard.edu", is_wildcard=False, actor_id="admin-token", admin_ip="t"
-    )
-    assert await accounts.signup_domain_policy("harvard.edu") == (False, True)
-    assert await accounts.remove_signup_domain(
-        domain="harvard.edu", is_wildcard=False, actor_id="admin-token", admin_ip="t"
-    )
-    assert [row.domain for row in await accounts.list_signup_domains()] == ["example.edu"]
-
-
 async def test_setup_creates_exactly_one_administrator(storage, pool):
     accounts = storage.local_accounts
     code = await accounts.setup_code("AAAA-BBBB-CCCC")

@@ -2,6 +2,11 @@
 
 Every method that changes an account or its admission bumps the account's one version in the same
 transaction, and every administrator change writes its audit row there too.
+
+Every method that verifies an account's identity, as a sign-up, a link or a code does, approves the
+account there too where the settings as they are saved then do, unless an administrator has decided
+on it. When they cannot be read the method raises and has changed nothing, so an emailed link or
+code still works.
 """
 
 from __future__ import annotations
@@ -16,6 +21,7 @@ if TYPE_CHECKING:
     from typing import Any
 
     from cloud_agent.domain.accounts import AccountRecord, AccountValues, AdmissionEdit
+    from cloud_agent.domain.signup_domains import SignupPolicy
 
 EmailTokenPurpose = Literal["verify_email", "reset_password", "bind_email"]
 #: What one check of a verification code came to: it matched and verified the
@@ -315,7 +321,7 @@ class LocalAccountRepository(AccountBroadcasts, AccountTeams, Protocol):
         is off: accepted, not proven) or ``operator`` (made on the command
         line). ``purpose`` submits the Agent application at once, as a
         signup that waits for approval does; otherwise the account has not
-        applied yet.
+        applied yet. The approval policy does not decide on an ``operator``'s.
         """
         ...
 
@@ -361,8 +367,8 @@ class LocalAccountRepository(AccountBroadcasts, AccountTeams, Protocol):
         The identity is verified by ``provider``, so the account may sign in at
         once. The Terms are recorded as accepted: the button that starts the
         sign-in says that continuing accepts them. It has not applied for Agent
-        use; approving it is the caller's choice. ``False`` if the provider
-        account is linked to an account already.
+        use; the provider's own setting may approve it, as the approval policy
+        may. ``False`` if the provider account is linked to an account already.
         """
         ...
 
@@ -759,15 +765,6 @@ class LocalAccountRepository(AccountBroadcasts, AccountTeams, Protocol):
         """
         ...
 
-    async def approve_by_policy(self, *, account_id: str, actor_id: str) -> AccountRecord | None:
-        """Approve a verified, active account the signup policy admits; ``None`` if it may not.
-
-        The automatic counterpart of an administrator's approval, in its own
-        audited transaction: refused (``None``) unless the account is active,
-        verified, never decided on before and has no open termination.
-        """
-        ...
-
     async def set_account_values(
         self,
         *,
@@ -1022,28 +1019,12 @@ class LocalAccountRepository(AccountBroadcasts, AccountTeams, Protocol):
         """
         ...
 
+    async def read_signup_policy(self) -> SignupPolicy:
+        """Whom the saved settings approve without an administrator, as they are now."""
+        ...
+
     async def list_signup_domains(self) -> list[SignupDomain]:
-        """Every allowed domain, alphabetically."""
-        ...
-
-    async def add_signup_domain(
-        self, *, domain: str, is_wildcard: bool, actor_id: str, admin_ip: str
-    ) -> bool:
-        """Allow a domain; ``False`` if it is already listed."""
-        ...
-
-    async def remove_signup_domain(
-        self, *, domain: str, is_wildcard: bool, actor_id: str, admin_ip: str
-    ) -> bool:
-        """Remove a domain; ``False`` if it was not listed."""
-        ...
-
-    async def signup_domain_policy(self, domain: str) -> tuple[bool, bool]:
-        """``(allowlist is empty, domain is allowed)`` in one read.
-
-        Exact rows match the domain; wildcard rows match any subdomain of
-        theirs, never the bare domain itself.
-        """
+        """The entries of the domain setting, by domain, each with when it was added."""
         ...
 
     async def setup_code(self, candidate: str) -> str | None:
