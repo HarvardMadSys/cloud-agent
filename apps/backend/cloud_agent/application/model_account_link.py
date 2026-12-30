@@ -20,8 +20,9 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 from urllib.parse import urlsplit
 
-from cloud_agent.application import model_sign_in, sign_in_provider as provider_flow
-from cloud_agent.application.model_connections import (
+from cloud_agent.application import sign_in_provider as provider_flow
+from cloud_agent.application.models import model_sign_in
+from cloud_agent.application.models.model_connections import (
     model_connection_cipher,
     model_connections_enabled,
 )
