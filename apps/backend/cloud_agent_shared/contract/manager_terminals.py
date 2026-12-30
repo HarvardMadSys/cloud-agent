@@ -5,9 +5,9 @@ They are a chat's, or that of a sign-in in a sandbox of its own, before a chat e
 
 from __future__ import annotations
 
-from typing import Annotated, Final
+from typing import Annotated, Final, Self
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from cloud_agent_shared.contract.call import (
     CONFLICT,
@@ -268,6 +268,13 @@ class FinishedSignIn(BaseModel):
     changed: bool
     #: The owner's credential: never log it.
     content: str | None = Field(None, repr=False)
+
+    @model_validator(mode="after")
+    def _names_its_login(self) -> Self:
+        # Read as "no login", it would have the sandbox removed that still holds one.
+        if self.changed and self.content is None:
+            raise ValueError("a new sign-in without its login")
+        return self
 
 
 class NewSignIn(FinishedSignIn):

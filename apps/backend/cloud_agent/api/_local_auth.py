@@ -80,7 +80,7 @@ from cloud_agent.schemas.accounts import (
 from cloud_agent.schemas.session import SessionUserResponse
 from cloud_agent.settings import integer_setting
 from cloud_agent.workers.process_services import MainServices, services_of
-from cloud_agent_shared.contract.call import NoFields
+from cloud_agent_shared.contract.call import NoFields, Unread
 from cloud_agent_shared.contract.manager_terminals import CLOSE_TERMINAL
 
 if TYPE_CHECKING:
@@ -248,7 +248,11 @@ async def terminal_open_fence(
     await _keep_cleanup_open(store, user_id)
     with contextlib.suppress(Exception):
         await manager.send(
-            CLOSE_TERMINAL, NoFields(), workspace_id=workspace_id, terminal_id=terminal["id"]
+            CLOSE_TERMINAL,
+            NoFields(),
+            reading=Unread,
+            workspace_id=workspace_id,
+            terminal_id=terminal["id"],
         )
     raise HTTPException(
         status_code=403, detail="Agent access has not been granted for this account."
