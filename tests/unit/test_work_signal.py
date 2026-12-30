@@ -18,10 +18,23 @@ if TYPE_CHECKING:
     import pytest
 
 
-async def _park(signal: WorkSignal, hosts: list[str], *, timeout: float = 30) -> dict:
+async def _park(
+    signal: WorkSignal,
+    hosts: list[str],
+    *,
+    timeout: float = 30,
+    room: dict[str, float] | None = None,
+) -> dict:
     """Park one wait per host; earlier hosts' waits end sooner."""
     parked = {
-        host: asyncio.create_task(signal.wait(signal.token_for(host), timeout + index, host=host))
+        host: asyncio.create_task(
+            signal.wait(
+                signal.token_for(host),
+                timeout + index,
+                host=host,
+                room=(room or {}).get(host, 0.0),
+            )
+        )
         for index, host in enumerate(hosts)
     }
     await asyncio.sleep(0)
@@ -72,6 +85,102 @@ async def test_work_any_host_may_take_wakes_one_waiting_host_not_every_one():
     assert await _woken(parked) == ["runner-b"], "the wait that ends soonest"
     assert await parked["runner-b"] == signal.token_for("runner-b") != held["runner-b"]
     assert all(signal.token_for(host) != held[host] for host in timeouts)
+    _cancel(parked)
+
+
+async def test_work_any_host_may_take_wakes_the_host_with_the_most_room():
+    """Though the small host's wait ends sooner, and then the next one by room."""
+    signal = WorkSignal()
+    room = {"runner-small": 8.0, "runner-large": 32.0, "runner-medium": 16.0}
+    parked = await _park(signal, list(room), room=room)
+
+    signal.notified(":ajob_1")
+    assert await _woken(parked) == ["runner-large"]
+
+    # One that arrives before the woken host has answered does not wait for it.
+    signal.notified(":ajob_2")
+    assert await _woken(parked) == ["runner-large", "runner-medium"]
+    _cancel(parked)
+
+
+async def _new_chat_wakes(signal: WorkSignal, turn: str, *, taken_by: str) -> list[str]:
+    """The hosts a new chat wakes, in order, when only ``taken_by`` can take it."""
+    parked = await _park(
+        signal, ["runner-small", "runner-large"], room={"runner-small": 8.0, "runner-large": 32.0}
+    )
+    signal.notified(f":{turn}")
+    asked: list[str] = []
+    while taken_by not in asked:
+        [host] = [host for host in await _woken(parked) if host not in asked]
+        asked.append(host)
+        signal.claim_answered(host, claimed=turn if host == taken_by else None)
+    _cancel(parked)
+    await asyncio.sleep(0)
+    return asked
+
+
+async def test_a_large_host_that_takes_no_new_chat_holds_up_one_a_minute_not_each(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Paused, say: it is asked last until its minute is over, or it takes a chat."""
+    clock = SimpleNamespace(now=100.0)
+    monkeypatch.setattr(work_signal, "time", SimpleNamespace(monotonic=lambda: clock.now))
+    signal = WorkSignal()
+    both = ["runner-large", "runner-small"]
+
+    assert await _new_chat_wakes(signal, "ajob_1", taken_by="runner-small") == both
+    assert await _new_chat_wakes(signal, "ajob_2", taken_by="runner-small") == ["runner-small"]
+
+    clock.now += work_signal.PASSED_OVER_S
+    assert await _new_chat_wakes(signal, "ajob_3", taken_by="runner-small") == both
+    clock.now += work_signal.PASSED_OVER_S
+    assert await _new_chat_wakes(signal, "ajob_4", taken_by="runner-large") == ["runner-large"]
+
+    # Only the large one can take this: it is still asked, and is then first again.
+    assert await _new_chat_wakes(signal, "ajob_5", taken_by="runner-small") == both
+    assert await _new_chat_wakes(signal, "ajob_6", taken_by="runner-large") == both[::-1]
+    assert await _new_chat_wakes(signal, "ajob_7", taken_by="runner-large") == ["runner-large"]
+
+
+async def test_a_large_host_too_slow_to_answer_is_woken_after_the_rest(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    clock = SimpleNamespace(now=100.0)
+    monkeypatch.setattr(work_signal, "time", SimpleNamespace(monotonic=lambda: clock.now))
+    signal = WorkSignal()
+    room = {"runner-small": 8.0, "runner-large": 32.0}
+    parked = await _park(signal, list(room), room=room)
+    signal.notified(":ajob_1")
+    assert await _woken(parked) == ["runner-large"]
+
+    clock.now += work_signal.CLAIM_ANSWER_S
+    signal.claim_answered("runner-other", claimed=None)
+    assert await _woken(parked) == ["runner-large", "runner-small"]
+    signal.claim_answered("runner-small", claimed="ajob_1")
+    signal.claim_answered("runner-large", claimed=None)
+
+    assert await _new_chat_wakes(signal, "ajob_2", taken_by="runner-small") == ["runner-small"]
+
+
+async def test_a_turn_no_host_takes_says_nothing_about_the_hosts_asked():
+    """The end of a turn is announced as well, and there is nothing to claim for it."""
+    signal = WorkSignal()
+    parked = await _park(signal, ["runner-large"], room={"runner-large": 32.0})
+    signal.notified(":ajob_ended")
+    assert await _woken(parked) == ["runner-large"]
+    signal.claim_answered("runner-large", claimed=None)
+    assert open_changes(signal) == 0
+
+    assert await _new_chat_wakes(signal, "ajob_new", taken_by="runner-large") == ["runner-large"]
+
+
+async def test_a_follow_up_wakes_its_own_host_however_little_room_it_has():
+    signal = WorkSignal()
+    parked = await _park(signal, ["runner-large", "runner-small"], room={"runner-large": 32.0})
+
+    signal.notified("runner-small")
+
+    assert await _woken(parked) == ["runner-small"]
     _cancel(parked)
 
 

@@ -30,7 +30,7 @@ const TEXT = {
     account: 'Creating your account',
     checking: (model: string) => `Checking ${model}`,
     count: (checked: number) => `${checked} of ${MODELS.length}`,
-    usable: 'You can start now',
+    usable: 'Your first model is ready',
     done: 'Your models are ready',
     added: `${MODELS.length} models added`,
   },
@@ -40,7 +40,7 @@ const TEXT = {
     account: '正在创建账号',
     checking: (model: string) => `正在检查 ${model}`,
     count: (checked: number) => `${checked}/${MODELS.length}`,
-    usable: '现在可以开始了',
+    usable: '你的第一个模型已就绪',
     done: '你的模型已就绪',
     added: `已添加 ${MODELS.length} 个模型`,
   },
@@ -184,14 +184,18 @@ for (const variant of [
     await shot('3-usable');
     await page.screenshot({ path: testInfo.outputPath('3-page.png') });
     if (variant.path === '/') {
-      // As it says: a task can start on the first model while the others are still checked.
+      // A task can start on the first model while the others are still checked, once it is chosen.
       await page.locator('#new-task-prompt').fill('Fix the tests');
-      await page.getByRole('button', { name: 'Agent, model and reasoning', exact: true }).click();
+      const choose = page.getByRole('button', { name: 'Choose model', exact: true });
+      await expect(page.getByText('No model is chosen yet.', { exact: true })).toBeVisible();
+      await page.screenshot({ path: testInfo.outputPath('3-choose.png') });
+      await choose.click();
       await page
         .getByRole('listbox', { name: 'Model', exact: true })
         .getByRole('option', { name: MODELS[0], exact: true })
         .click();
       await expect(page.getByRole('button', { name: 'Run', exact: true })).toBeEnabled();
+      await expect(choose).toHaveCount(0);
       await expect(setup).toBeVisible();
     }
 

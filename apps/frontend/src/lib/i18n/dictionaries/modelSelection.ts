@@ -1,6 +1,7 @@
 export const modelSelectionEn = {
   'composer.chooseModel': 'Choose a model first',
   'composer.chooseModelPlaceholder': 'Choose model',
+  'composer.noModelChosen': 'No model is chosen yet.',
   'picker.search': 'Search…',
   'picker.noResults': 'No matching options',
   'composer.model': 'Model',

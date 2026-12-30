@@ -66,7 +66,7 @@ function waitingItems(
   if (pending.count === 0) return [];
   const waited = spanSince(pending.oldest_submitted_at, now);
   const one = pending.count === 1;
-  const names = pending.names?.length ? namesOf(pending.names, pending.count) : null;
+  const names = pending.names.length ? namesOf(pending.names, pending.count) : null;
   const applied = timeTitle(pending.oldest_submitted_at);
   return [
     {
@@ -172,7 +172,7 @@ function setupItems({ setup }: Configuration, queue: AdminQueueStatus | null): A
 
 /** The server names the oldest few. A line below them counts the rest, which come up in turn. */
 function deletionItems(
-  { count, oldest }: NonNullable<AdminOverview['unfinished_deletions']>,
+  { count, oldest }: AdminOverview['unfinished_deletions'],
   now: number,
 ): AttentionItem[] {
   const items: AttentionItem[] = oldest.map(({ sandbox_id: id, requested_at: requested }) => ({
@@ -224,7 +224,7 @@ export function attentionItems(read: AttentionReads, now: number = Date.now()): 
     ...(overview ? failedItems(overview, servers) : []),
     ...(security ? securityItems(security, now) : []),
     ...(settings ? setupItems(settings, queue) : []),
-    ...(overview?.unfinished_deletions ? deletionItems(overview.unfinished_deletions, now) : []),
+    ...(overview ? deletionItems(overview.unfinished_deletions, now) : []),
     ...(audit ? lostWriteItems(audit) : []),
   ];
   return [
