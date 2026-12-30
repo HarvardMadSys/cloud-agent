@@ -1676,15 +1676,23 @@ and **Archive and delete** work as before, under the same setting, **Archive to 
   (`sandbox_initial_archives_removed`). Checkpoints and archives of deletions that wait
   there are kept and finished. A sandbox whose stop waited for its last archive, for
   example because the disk was full, can start and be deleted again.
-- **When an agent cannot write its session history at a stop.** Earlier, the sandbox could
-  then neither start nor be deleted. Now the stop takes no checkpoint and the chat goes on.
-  It stays on its server until a later stop takes one. The host logs
+- **When an agent cannot write its session history at a stop.** Earlier, the stop stored no
+  final archive and no checkpoint, and the chat went on; the sandbox was blocked only if
+  that could not be recorded. Now the stop takes no checkpoint and the chat goes on. It
+  stays on its server until a later stop takes one. The host logs
   `sandbox_native_history_flush_failed`, as before.
+- **Chats whose first message never reached the agent.** The next message keeps the files
+  in the sandbox, unless their preparation was not finished. A preparation that an earlier
+  release did not finish cannot be told apart, so its files are kept too: the changes then
+  show the missing files as deleted, or the message fails because the sandbox could not be
+  prepared. Start a new task in that case.
 - **Order.** The control plane and the hosts can be updated in either order. The control
   plane still signs these archives for hosts of an earlier release.
 - **Going back.** The Sandbox Manager of an earlier release does not take the checkpoints
   that this one had left on record. Such a chat goes on working, but it stays on its server
-  until its next stop. The archives deleted on the host do not come back.
+  until its next stop. The archives deleted on the host do not come back. The next message
+  of a chat whose first message never reached the agent empties its workspace there, with
+  the changes its owner made in the terminal.
 
 These parts stay for hosts of earlier releases. They can go when no enrolled host runs one,
 from 2027-01-31 on at the earliest:
@@ -1693,7 +1701,6 @@ from 2027-01-31 on at the earliest:
   `agent_runner_hosts.archive_namespace`;
 - the copy of packed first archives when a server is replaced, and their deletion when a
   Sandbox Manager starts;
-- the reading of the marker that an earlier release left in a new chat's sandbox;
 - the reason `sandbox_disk_full` for a turn that goes back to the queue, and the message that
   a chat shows for it;
 - the texts of the earlier refusals to delete a sandbox.

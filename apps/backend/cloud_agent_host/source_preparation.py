@@ -24,8 +24,6 @@ from cloud_agent_host.container.process_output import pump_process
 from cloud_agent_host.container.sandbox import SandboxBackend, SandboxSpec
 from cloud_agent_host.source_prefetch import SourcePrefetch
 from cloud_agent_host.workspace.project_repositories import (
-    finished_folders,
-    finished_script,
     missing_commits_script,
     starting_commits,
     starting_commits_script,
@@ -131,18 +129,6 @@ class RepositoryNotFetched(WorktreeError):
 
     What Git said can name this deployment's own Git server, so it is only the ``__cause__``.
     """
-
-
-class WorkspaceDamaged(WorktreeError):
-    """A workspace whose repository Git cannot use, kept as it is; the message is for the owner."""
-
-    def __init__(self, repo: str | None, found: str, repair: str) -> None:
-        what = f"the repository {repo}" if repo else "this task's workspace"
-        super().__init__(
-            f"Your message did not reach the agent, because Git cannot use {what}: {found}. "
-            f"The files were left as they are. {repair} Then send the message again, or start a new "
-            "task."
-        )
 
 
 class SandboxGitError(WorktreeError):
@@ -787,63 +773,19 @@ def missing_repository_bases(
     return {repo: found[mount] for mount, repo in unknown.items() if mount in found}
 
 
-def finished_workspace_commit(job: ClaimedJob, backend: RetainedChatBackend) -> str | None:
-    """The commit a new chat's workspace was prepared at, if its preparation came to its end.
-
-    ``None`` for one that was not finished, or that does not hold the commit the chat is pinned to.
-    One finished repository of a project is enough: the owner may have deleted or damaged the
-    others since. Raises :class:`WorkspaceDamaged` where Git cannot tell.
-    """
-    repos = {_validate_mount_path(entry.mount_path): entry.repo for entry in job.repositories or ()}
-    folders = list(repos) or ["."]
-    what = "checking whether the workspace was prepared"
-    finished, unreadable = finished_folders(
-        _ask_repositories(CHAT_WORKDIR, finished_script(folders), what, backend)
+def prepared_commit(
+    backend: RetainedChatBackend, repositories: Sequence[ClaimedRepository] = ()
+) -> str:
+    """The commit that a workspace was checked out at, whatever was committed there since."""
+    if repositories:
+        return _retained_head(backend, repositories)
+    what = "reading the workspace's starting commit"
+    found = starting_commits(
+        _ask_repositories(CHAT_WORKDIR, starting_commits_script(["."]), what, backend)
     )
-    if not finished:
-        if not unreadable:
-            return None
-        folder = unreadable[0]
-        config = os.path.normpath(f"{CHAT_WORKDIR}/{folder}/.git/config")
-        raise WorkspaceDamaged(
-            repos.get(folder, job.repo),
-            f"it cannot read {config}",
-            'Repair that file in the terminal. Keep the line "sharedRepository = group" under [core]: '
-            "without it, the next message prepares the workspace again and removes your files.",
-        )
-    if repos:
-        return _retained_head(backend, job.repositories)
-    if job.base_sha:
-        if _sandbox_has_commit(CHAT_WORKDIR, job.base_sha, backend):
-            return job.base_sha
-    elif found := starting_commits(
-        _ask_repositories(CHAT_WORKDIR, starting_commits_script(folders), what, backend)
-    ):
-        return found["."]
-    if not _git_opens_workspace(backend):
-        raise WorkspaceDamaged(
-            job.repo,
-            f"it cannot open {CHAT_WORKDIR}/.git, where the file HEAD may be missing or damaged",
-            "Repair it in the terminal.",
-        )
-    if job.base_sha:
-        return None
-    raise WorkspaceDamaged(
-        job.repo,
-        f"HEAD in {CHAT_WORKDIR} names no commit",
-        "In the terminal, switch to a branch that has a commit, or make one.",
-    )
-
-
-def _git_opens_workspace(backend: RetainedChatBackend) -> bool:
-    what = "opening the workspace's repository"
-    try:
-        _ask_repositories(CHAT_WORKDIR, "git rev-parse --git-dir", what, backend)
-    except SandboxGitError as exc:
-        if exc.exit_code != _GIT_FATAL:
-            raise
-        return False
-    return True
+    if not found:
+        raise WorktreeError("the workspace's starting commit cannot be read")
+    return found["."]
 
 
 def _sandbox_has_commit(

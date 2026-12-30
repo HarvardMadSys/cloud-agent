@@ -15,7 +15,6 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from fastapi import HTTPException
 from tests.support.local_sandbox import LocalProject, git, local_project
-from tests.unit.test_runner_host_settings import _JOB
 from tests.unit.test_runner_source_prefetch import Source, _run_turn
 
 from cloud_agent.schemas.workspace import (
@@ -29,7 +28,6 @@ from cloud_agent_host.source_preparation import (
     missing_repository_bases,
 )
 from cloud_agent_host.turn import shared_live_attempt
-from cloud_agent_host.turn.prepared_workspace import prepared_workspace_payload
 from cloud_agent_host.workspace import workspace_git
 from cloud_agent_host.workspace.project_repositories import missing_commits_script
 from cloud_agent_host.workspace.workspace_git import (
@@ -195,12 +193,7 @@ def test_a_first_turn_that_finds_its_checkout_prepared_reports_where_it_started(
     changes = {"repo": None, "base_sha": None, "repositories": unknown}
 
     def configure(manager, _supervisor):
-        manager.markers.read_prepared_workspace_marker.return_value = prepared_workspace_payload(
-            replace(_JOB, **changes),
-            container_id="same-container",
-            base_sha="d" * 64,
-            snapshot_id=None,
-        )
+        manager.markers.found_workspace.return_value = "finished"
 
     monkeypatch.setattr(
         shared_live_attempt,
@@ -213,6 +206,7 @@ def test_a_first_turn_that_finds_its_checkout_prepared_reports_where_it_started(
         Source(),
         container_action="start",
         job_changes=changes,
+        reservation={"container_id": "same-container"},
         configure=configure,
     )
 

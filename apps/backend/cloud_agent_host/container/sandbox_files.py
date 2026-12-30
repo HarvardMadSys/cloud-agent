@@ -504,12 +504,8 @@ class SandboxFiles:
 
         Only a member's own UID can open its private home, so the reset first has each owner remove
         its homes, and only then clears the roots.
-
-        The repositories' settings go before any file does: by them a later first turn would take
-        what a reset cut short left for a finished workspace.
         """
         collections = " ".join(PRIVATE_MEMBER_HOME_COLLECTIONS)
-        unfinish = f"rm -rf -- {CHAT_WORKDIR}/.git/config {CHAT_WORKDIR}/*/.git/config; "
         script = (
             "set -eu; "
             f"owners=$(for collection in {collections}; do "
@@ -517,7 +513,6 @@ class SandboxFiles:
             'find "$collection" -mindepth 1 -maxdepth 1 ! -uid "$(id -u)" -printf "%U\\n"; '
             "done | sort -u); "
             'if test -n "$owners"; then printf "%s\\n" "$owners"; exit 75; fi; '
-            f"{'' if keep_workspace else unfinish}"
             f"for root in {CHAT_STATE_DIR if keep_workspace else f'{CHAT_WORKDIR} {CHAT_STATE_DIR}'}; do "
             'find "$root" -mindepth 1 -maxdepth 1 -exec rm -rf -- {} +; '
             "done"

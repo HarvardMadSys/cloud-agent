@@ -8,8 +8,9 @@ or an identity race fails closed.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, NamedTuple
+from typing import TYPE_CHECKING, Literal, NamedTuple, cast, get_args
 
+from cloud_agent_host.container.chat_sandbox_models import CHAT_WORKDIR
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_shared.environment_snapshots import SETUP_MARKER_NAME
 
@@ -25,15 +26,15 @@ if TYPE_CHECKING:
 #: or archived root. Retained containers, checkpoints and installation snapshots carry their markers
 #: at this path, the only one the manager reads.
 MARKER_ROOT = "/var/lib/freeinference-broker"
-#: Receipt of the archive that earlier releases took before a new chat's first prompt.
-INITIAL_ARCHIVE_MARKER_NAME = "initial-archive-v1.json"
-INITIAL_ARCHIVE_MARKER_MAX_BYTES = 4096
 #: Which installation the container's layer holds.
 SETUP_MARKER_MAX_BYTES = 1024
-#: A new chat's workspace, prepared by a turn that ended before its prompt reached the CLI, for the
-#: next turn to start from (``cloud_agent_host.turn.prepared_workspace``).
-PREPARED_WORKSPACE_MARKER_NAME = "prepared-workspace-v1.json"
-PREPARED_WORKSPACE_MARKER_MAX_BYTES = 2048
+#: While a new chat's workspace is being prepared (``cloud_agent_host.turn.prepared_workspace``).
+UNFINISHED_WORKSPACE_MARKER_NAME = "workspace-unfinished-v1"
+UNFINISHED_WORKSPACE_MARKER_MAX_BYTES = 64
+_UNFINISHED_PAYLOAD = b"being prepared\n"
+
+#: What a first turn finds. ``unfinished`` has the marker; ``finished`` has none and holds files.
+FoundWorkspace = Literal["unfinished", "empty", "finished"]
 
 # Shared by every program, so read, publish and delete agree on one trust boundary. The immediate
 # parent is checked too because ``O_NOFOLLOW`` protects only the final path component.
@@ -220,25 +221,21 @@ finally:
     os.close(descriptor)
 """
 )
-#: Remove the marker only if it is still the one given on stdin.
-_DELETE_PROGRAM = (
+#: Say what :data:`FoundWorkspace` the directory in the last argument is.
+_FOUND_PROGRAM = (
     _PREAMBLE
     + r"""
-expected = sys.stdin.buffer.read(limit + 1)
-if not 0 < len(expected) <= limit:
-    raise RuntimeError('expected marker has an invalid size')
 descriptor = checked_root()
 try:
-    if read_checked(descriptor) != expected:
-        raise RuntimeError('marker changed before deletion')
-    os.unlink(name, dir_fd=descriptor)
-    os.fsync(descriptor)
-    try:
-        os.stat(name, dir_fd=descriptor, follow_symlinks=False)
-    except FileNotFoundError:
-        pass
+    if read_checked(descriptor) is not None:
+        found = 'unfinished'
     else:
-        raise RuntimeError('marker deletion was not durable')
+        workspace = os.open(sys.argv[6], os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            found = 'finished' if os.listdir(workspace) else 'empty'
+        finally:
+            os.close(workspace)
+    sys.stdout.write(found)
 finally:
     os.close(descriptor)
 """
@@ -259,12 +256,11 @@ class _Marker(NamedTuple):
             raise ValueError(f"{self.what} payload has an invalid size")
 
 
-_INITIAL = _Marker(
-    INITIAL_ARCHIVE_MARKER_NAME, INITIAL_ARCHIVE_MARKER_MAX_BYTES, "initial archive marker"
-)
 _SETUP = _Marker(SETUP_MARKER_NAME, SETUP_MARKER_MAX_BYTES, "environment setup marker")
-_PREPARED = _Marker(
-    PREPARED_WORKSPACE_MARKER_NAME, PREPARED_WORKSPACE_MARKER_MAX_BYTES, "prepared workspace marker"
+_UNFINISHED = _Marker(
+    UNFINISHED_WORKSPACE_MARKER_NAME,
+    UNFINISHED_WORKSPACE_MARKER_MAX_BYTES,
+    "unfinished workspace marker",
 )
 
 
@@ -337,29 +333,13 @@ class SandboxMarkers:
         if result.returncode != 0:
             raise SandboxError(f"{marker.what} could not be persisted: " + _stderr_tail(result))
 
-    def _delete_marker(
-        self,
-        spec: ChatSandboxSpec,
-        marker: _Marker,
-        expected_payload: bytes,
-        expected_container_id: str,
+    def _clear_marker(
+        self, spec: ChatSandboxSpec, marker: _Marker, expected_container_id: str
     ) -> None:
-        """Remove one marker, only if it still holds ``expected_payload``."""
-        marker.check(expected_payload)
-        result = self._run_marker_program(
-            spec, _DELETE_PROGRAM, marker, expected_container_id, input_bytes=expected_payload
-        )
+        """Remove one marker, if there is one."""
+        result = self._run_marker_program(spec, _CLEAR_PROGRAM, marker, expected_container_id)
         if result.returncode != 0:
-            raise SandboxError(
-                f"{marker.what} could not be removed safely: " + _stderr_tail(result)
-            )
-
-    # COMPAT(remove-after=2027-01-31): goes with ``prepared_workspace._take_archived_baseline``.
-    def read_initial_archive_marker(
-        self, spec: ChatSandboxSpec, *, expected_container_id: str
-    ) -> bytes | None:
-        """Read the receipt an earlier release left with a new chat's initial archive."""
-        return self._read_marker(spec, _INITIAL, expected_container_id)
+            raise SandboxError(f"{marker.what} could not be removed: " + _stderr_tail(result))
 
     def read_environment_setup_marker(
         self, spec: ChatSandboxSpec, *, expected_container_id: str
@@ -377,24 +357,26 @@ class SandboxMarkers:
         self, spec: ChatSandboxSpec, *, expected_container_id: str
     ) -> None:
         """Remove the "installation done" marker, if there is one."""
-        result = self._run_marker_program(spec, _CLEAR_PROGRAM, _SETUP, expected_container_id)
-        if result.returncode != 0:
-            raise SandboxError(f"{_SETUP.what} could not be removed: " + _stderr_tail(result))
+        self._clear_marker(spec, _SETUP, expected_container_id)
 
-    def read_prepared_workspace_marker(
+    def found_workspace(
         self, spec: ChatSandboxSpec, *, expected_container_id: str
-    ) -> bytes | None:
-        """Read the record of a new chat's workspace kept for its next turn."""
-        return self._read_marker(spec, _PREPARED, expected_container_id)
+    ) -> FoundWorkspace:
+        """Whether an earlier preparation of the workspace was not finished, or there was none."""
+        result = self._run_marker_program(
+            spec, _FOUND_PROGRAM, _UNFINISHED, expected_container_id, CHAT_WORKDIR
+        )
+        found = result.stdout.decode("utf-8", "replace")
+        if result.returncode != 0 or found not in get_args(FoundWorkspace):
+            raise SandboxError(f"{_UNFINISHED.what} cannot be trusted: " + _stderr_tail(result))
+        return cast("FoundWorkspace", found)
 
-    def write_prepared_workspace_marker(
-        self, spec: ChatSandboxSpec, payload: bytes, *, expected_container_id: str
+    def mark_workspace_unfinished(
+        self, spec: ChatSandboxSpec, *, expected_container_id: str
     ) -> None:
-        """Record the prepared workspace a turn leaves for the chat's next one."""
-        self._write_marker(spec, _PREPARED, payload, expected_container_id)
+        """Record that the workspace is being prepared."""
+        self._write_marker(spec, _UNFINISHED, _UNFINISHED_PAYLOAD, expected_container_id)
 
-    def delete_prepared_workspace_marker(
-        self, spec: ChatSandboxSpec, expected_payload: bytes, *, expected_container_id: str
-    ) -> None:
-        """Remove the prepared workspace record, only if it is still the one read."""
-        self._delete_marker(spec, _PREPARED, expected_payload, expected_container_id)
+    def mark_workspace_finished(self, spec: ChatSandboxSpec, *, expected_container_id: str) -> None:
+        """Record that every file of the workspace is in place."""
+        self._clear_marker(spec, _UNFINISHED, expected_container_id)

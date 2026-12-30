@@ -75,6 +75,10 @@ class Source:
         archive.write(_ARCHIVE)
 
 
+#: The commit of a workspace that a first turn keeps, where the chat names none.
+PREPARED_AT = "d" * 40
+
+
 def _prefetch_threads() -> list[threading.Thread]:
     return [thread for thread in threading.enumerate() if thread.name == "source-prefetch"]
 
@@ -91,7 +95,6 @@ def _run_turn(
     reservation: dict[str, Any] | None = None,
     configure: Callable[[Mock, Mock], None] | None = None,
     startup: StartupStages | None = None,
-    finished_commit: str | None = None,
 ) -> SimpleNamespace:
     """Drive one shared turn with the clone scripted and everything else mocked."""
     monkeypatch.setattr(source_preparation, "prepare_worktree", source.prepare_worktree)
@@ -104,8 +107,7 @@ def _run_turn(
     imported: list[tuple[Any, str, bytes]] = []
     manager = Mock()
     manager.backend = backend
-    manager.markers.read_prepared_workspace_marker.return_value = None
-    manager.markers.read_initial_archive_marker.return_value = None
+    manager.markers.found_workspace.return_value = "unfinished"
     manager.files.import_archive.side_effect = lambda spec, path, archive: imported.append(
         (spec, path, archive.read())
     )
@@ -117,9 +119,7 @@ def _run_turn(
         shared_live_attempt, "RetainedChatBackend", lambda *_args, **_kwargs: retained
     )
     monkeypatch.setattr(shared_live_attempt, "_resident_base_ready", lambda *_args: True)
-    monkeypatch.setattr(
-        prepared_workspace, "finished_workspace_commit", lambda *_args: finished_commit
-    )
+    monkeypatch.setattr(prepared_workspace, "prepared_commit", lambda *_args: PREPARED_AT)
     monkeypatch.setattr(shared_live_attempt, "runtime_version_unavailable", lambda *_args: None)
     control = Mock(spec=control_plane_client.ControlPlane, redactor=SecretRedactor({}))
     control.mark_chat_sandbox_running.return_value = {}

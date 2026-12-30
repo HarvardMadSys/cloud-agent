@@ -20,7 +20,6 @@ from cloud_agent_host.session_lifecycle import OWNER_READABLE_HEADER
 from cloud_agent_host.source_preparation import (
     CheckoutTooLarge,
     RepositoryNotFetched,
-    WorkspaceDamaged,
     WorktreeError,
 )
 from cloud_agent_host.turn.run_failure import (
@@ -146,12 +145,6 @@ def test_an_unexpected_error_before_the_prompt_quotes_nothing(monkeypatch, caplo
         (SourceRefused("over the limit"), "over the limit"),
         (CheckoutTooLarge("too large"), "too large"),
         (RepositoryNotFetched("could not fetch o/n@HEAD"), "could not fetch o/n@HEAD"),
-        (
-            WorkspaceDamaged("o/n", "it cannot read a file", "Repair it."),
-            "Your message did not reach the agent, because Git cannot use the repository o/n: it "
-            "cannot read a file. The files were left as they are. Repair it. Then send "
-            "the message again, or start a new task.",
-        ),
         (SandboxManagerError(410, "gone", owner_readable=True), "gone"),
         (SandboxManagerError(410, "gone"), None),
         (SandboxError("docker"), None),

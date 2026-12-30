@@ -253,7 +253,7 @@ def test_a_vendor_release_is_on_no_path_until_its_member_copies_it_in(monkeypatc
 
 
 def test_the_binary_is_looked_for_while_the_workspace_is_opened_to_the_group(monkeypatch):
-    """Neither exec can see the other; both end before the workspace is put on record."""
+    """Neither exec can see the other; both end before the workspace counts as finished."""
     together = threading.Barrier(2, timeout=30)
     done: list[str] = []
 
@@ -268,8 +268,8 @@ def test_the_binary_is_looked_for_while_the_workspace_is_opened_to_the_group(mon
 
     manager = Mock()
     manager.files.prepare_shared_workspace.side_effect = open_to_group
-    manager.markers.write_prepared_workspace_marker.side_effect = lambda *_args, **_kwargs: (
-        done.append("marker")
+    manager.markers.mark_workspace_finished.side_effect = lambda *_args, **_kwargs: done.append(
+        "marker"
     )
 
     retained, finish = _run_turn(

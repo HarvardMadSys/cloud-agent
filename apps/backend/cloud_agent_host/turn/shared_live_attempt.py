@@ -325,7 +325,8 @@ class _SharedLiveAttempt:
         self.repository_bases: dict[str, str] = {}
         self.imported_base: str | None = None
         self.kept_prepared = False  # found the tree an unadmitted earlier turn prepared
-        self.workspace_prepared = False  # prepared one here, and not yet on record
+        self.workspace_prepared = False  # prepared one here, whose mark is still there
+        self.sandbox_is_new = False  # nobody but this chat's runners can have used it
         self.binary_found: bool | None = None  # until the container was asked
         self.sandbox_full = False  # it had no process left for this turn
 
@@ -530,6 +531,7 @@ class _SharedLiveAttempt:
         """Record the running group, announce the turn, and hold the workspace's terminals."""
         job, lease = self.job, self.lease
         self.begin_stage("sandbox_running")
+        prepared_workspace.mark_new_sandbox(self)
         self.running = self._ask(
             "sandbox_running_retry",
             lambda: self.control.mark_chat_sandbox_running(
@@ -640,23 +642,28 @@ class _SharedLiveAttempt:
         if not self.native_session_id:
             self.context_invalid = True
             raise SandboxError("shared chat has no native Agent CLI session locator")
-        if not _resident_base_ready(CHAT_WORKDIR, job, self.retained):
-            self.imported_base = import_retained_base(
-                request=SourceRequest.for_job(job),
-                files=self.manager.files,
-                spec=self.spec,
-                backend=self.retained,
-                max_bytes=source_import_max_bytes(self.settings),
-                stop=_TurnOver(self._cancelled),
-            )
-            if not _resident_base_ready(CHAT_WORKDIR, job, self.retained):
-                self.context_invalid = True
-                raise SandboxError("shared chat cannot resolve its pinned base commit")
-            self._lifecycle(
-                "base_imported", base_sha=self.imported_base, workspace_head_preserved=True
-            )
+        self.bring_base()
         self.base_sha = job.base_sha or _retained_head(self.retained, job.repositories)
         self.reused_workspace = True
+
+    def bring_base(self) -> None:
+        """Import the commit that the chat is pinned to, if its workspace lacks it."""
+        job = self.job
+        if _resident_base_ready(CHAT_WORKDIR, job, self.retained):
+            return
+        self.imported_base = import_retained_base(
+            request=SourceRequest.for_job(job),
+            files=self.manager.files,
+            spec=self.spec,
+            backend=self.retained,
+            max_bytes=source_import_max_bytes(self.settings),
+            stop=_TurnOver(self._cancelled),
+        )
+        if not _resident_base_ready(CHAT_WORKDIR, job, self.retained):
+            # A chat that has not begun has no context to lose.
+            self.context_invalid = self.has_context
+            raise SandboxError("shared chat cannot resolve its pinned base commit")
+        self._lifecycle("base_imported", base_sha=self.imported_base, workspace_head_preserved=True)
 
     def _import_thread_uploads(self) -> None:
         """Import the thread's uploads, before the turn is admitted.
@@ -720,13 +727,13 @@ class _SharedLiveAttempt:
             prove_network()
         else:
             # Before the terminals are free: from then on the workspace can hold the owner's work.
-            on_record, _ = run_beside(
-                partial(prepared_workspace.leave_from, self),
+            finished, _ = run_beside(
+                partial(prepared_workspace.finish, self),
                 prove_network,
                 name="turn-prepared-workspace",
             )
             # If not, it is tried once more when the turn ends before its prompt.
-            self.workspace_prepared = not on_record
+            self.workspace_prepared = not finished
         if job.ssh_access is not None:
             # A newer state the control plane already pushed wins: what it
             # closed stays closed.
@@ -1212,7 +1219,7 @@ class _SharedLiveAttempt:
         return 2
 
     def _end_without_lease(self) -> int:
-        self.workspace_prepared = False  # no marker without the lease
+        self.workspace_prepared = False  # the chat is lost
         self.startup.leave()
         self.failure_detail = "attempt lease lost during shared live execution"
         return 3
@@ -1238,7 +1245,7 @@ class _SharedLiveAttempt:
                 self.control.resume_terminals()
             self.terminals_suspended = False
         group = self._abandon_before_finish(lost=False, detail=self.failure_detail)
-        if group.get("state") == "lost":
+        if group.get("state") == "lost" or self.context_invalid:
             self._report_failure()
             return 2
         # Fenced by the lease alone, so it is sent even when the abandon got no answer.
@@ -1267,10 +1274,16 @@ class _SharedLiveAttempt:
         if self.abandoned or self.settled:
             return {}
         self._end_startup()
+        if (
+            self.workspace_prepared
+            and not (lost or self.turn_admitted or self.heart.lease_lost)
+            and not prepared_workspace.finish(self)  # still under the lease
+        ):
+            # The next first turn would empty the workspace, with what the owner changes there from
+            # now on. A chat that is lost has none, and its files stay.
+            lost = self.context_invalid = True
         unheard = self.admission_asked and not self.turn_admitted
         goes_on = (lost or unheard) and can_go_on(self)
-        if self.workspace_prepared and not (lost or self.turn_admitted or self.heart.lease_lost):
-            prepared_workspace.leave_from(self)  # still under the lease
         report = partial(tell_control_plane, self, lost=lost, goes_on=goes_on, detail=detail)
         # Only the control plane knows if an unheard turn was admitted. Without its answer the
         # sandbox manager is not told that the turn settled.

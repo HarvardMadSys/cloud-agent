@@ -70,35 +70,3 @@ def starting_commits_script(folders: Sequence[str]) -> str:
 def starting_commits(output: str) -> dict[str, str]:
     """The commit of each folder that :func:`starting_commits_script` printed."""
     return dict(line.split(" ", 1) for line in output.splitlines())
-
-
-def finished_script(folders: Sequence[str]) -> str:
-    """Say of each of ``folders`` whether the last step of preparing a workspace has reached it.
-
-    That step makes every repository one its group shares, once all files are there and open to the
-    group (``sandbox_files.SHARED_WORKSPACE_PERMISSIONS_SCRIPT``). A clone or an archive of one
-    never says so, and such a folder is not named. Git exits with 1 for a setting that is not there
-    and for a file it may not open, and with 128 for a file it cannot parse. Any other failure is
-    no answer.
-    """
-    return (
-        f"for folder in {shlex.join(folders)}; do "
-        '[ -d "$folder" ] || continue; config=$folder/.git/config; '
-        'if [ -x "$folder" ] && { [ ! -d "$folder/.git" ] || [ -x "$folder/.git" ]; }; then '
-        '[ -e "$config" ] || continue; '
-        'if [ -r "$config" ]; then '
-        'shared=$(git config --file "$config" --get core.sharedRepository); status=$?; '
-        "else status=128; fi; else status=128; fi; "
-        'case "$status" in '
-        '0) [ "$shared" != group ] || printf "finished %s\\n" "$folder" ;; '
-        '1) ;; 128) printf "unreadable %s\\n" "$folder" ;; *) exit "$status" ;; esac; done'
-    )
-
-
-def finished_folders(output: str) -> tuple[list[str], list[str]]:
-    """The folders :func:`finished_script` found finished, and those whose settings it could not read."""
-    said = [line.split(" ", 1) for line in output.splitlines()]
-    return (
-        [folder for state, folder in said if state == "finished"],
-        [folder for state, folder in said if state == "unreadable"],
-    )

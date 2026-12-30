@@ -27,7 +27,7 @@ from cloud_agent_shared.environment_snapshots import SETUP_MARKER_NAME
 if TYPE_CHECKING:
     from pathlib import Path
 
-NAME = "prepared-workspace-v1.json"
+NAME = "workspace-unfinished-v1"
 LIMIT = 64
 
 
@@ -134,16 +134,58 @@ def test_clearing_removes_the_marker_and_clearing_nothing_is_fine(root: Path) ->
     assert _run(markers._READ_PROGRAM, root).returncode == markers._ABSENT
 
 
-def test_deleting_removes_only_the_marker_the_caller_read(root: Path) -> None:
-    _run(markers._WRITE_PROGRAM, root, stdin=b"receipt")
+def _found(root: Path, workspace: Path) -> subprocess.CompletedProcess[bytes]:
+    return subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            markers._FOUND_PROGRAM,
+            str(root),
+            NAME,
+            str(LIMIT),
+            str(os.getuid()),
+            str(os.getgid()),
+            str(workspace),
+        ],
+        capture_output=True,
+        check=False,
+        timeout=30,
+    )
 
-    stale = _run(markers._DELETE_PROGRAM, root, stdin=b"another")
-    assert stale.returncode != 0
-    assert b"marker changed before deletion" in stale.stderr
-    assert _run(markers._READ_PROGRAM, root).stdout == b"receipt"
 
-    assert _run(markers._DELETE_PROGRAM, root, stdin=b"receipt").returncode == 0
-    assert _run(markers._READ_PROGRAM, root).returncode == markers._ABSENT
+@pytest.mark.parametrize("damage", ["none", "no HEAD", "FIFO as config", "no repository"])
+def test_a_workspace_that_holds_anything_is_finished_unless_its_mark_is_there(
+    root: Path, tmp_path: Path, damage: str
+) -> None:
+    """Whatever Git would say of it."""
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    assert _found(root, workspace).stdout == b"empty"
+    if damage == "no repository":
+        (workspace / ".hidden").touch()
+    else:
+        (workspace / ".git").mkdir()
+    if damage == "FIFO as config":
+        os.mkfifo(workspace / ".git" / "config")
+    if damage == "none":
+        (workspace / ".git" / "HEAD").write_text("ref: refs/heads/main\n")
+    assert _found(root, workspace).stdout == b"finished"
+
+    assert _run(markers._WRITE_PROGRAM, root, stdin=b"mark").returncode == 0
+    assert _found(root, workspace).stdout == b"unfinished"
+
+    assert _run(markers._CLEAR_PROGRAM, root).returncode == 0
+    assert _found(root, workspace).stdout == b"finished"
+
+
+def test_a_mark_or_a_workspace_that_cannot_be_read_is_no_answer(root: Path, tmp_path: Path) -> None:
+    missing = _found(root, tmp_path / "nowhere")
+    (root / NAME).symlink_to(tmp_path)
+    forged = _found(root, tmp_path)
+
+    for result in (missing, forged):
+        assert result.returncode != 0
+        assert result.stdout == b""
 
 
 def test_the_markers_stay_where_retained_containers_carry_them() -> None:
@@ -154,25 +196,21 @@ def test_the_markers_stay_where_retained_containers_carry_them() -> None:
 
 CONTAINER = "sha256:container-one"
 PAYLOAD = b"receipt"
-INITIAL = (markers.INITIAL_ARCHIVE_MARKER_NAME, markers.INITIAL_ARCHIVE_MARKER_MAX_BYTES)
 SETUP = (SETUP_MARKER_NAME, markers.SETUP_MARKER_MAX_BYTES)
-PREPARED = (
-    markers.PREPARED_WORKSPACE_MARKER_NAME,
-    markers.PREPARED_WORKSPACE_MARKER_MAX_BYTES,
+UNFINISHED = (
+    markers.UNFINISHED_WORKSPACE_MARKER_NAME,
+    markers.UNFINISHED_WORKSPACE_MARKER_MAX_BYTES,
 )
 
-#: Each manager method that runs a program: the program, its marker and bound, and whether it
-#: sends a payload on stdin.
+#: Each manager method that runs a program: the program, its marker and bound, and what it sends on
+#: stdin.
 INVOCATIONS = {
-    "read_initial_archive_marker": (markers._READ_PROGRAM, INITIAL, False),
-    "read_environment_setup_marker": (markers._READ_PROGRAM, SETUP, False),
-    "write_environment_setup_marker": (markers._WRITE_PROGRAM, SETUP, True),
-    "clear_environment_setup_marker": (markers._CLEAR_PROGRAM, SETUP, False),
-    "read_prepared_workspace_marker": (markers._READ_PROGRAM, PREPARED, False),
-    # The latest unadmitted turn's tree is the one the next turn may keep.
-    "write_prepared_workspace_marker": (markers._WRITE_PROGRAM, PREPARED, True),
-    # Only the marker the turn read: a newer one is not taken in its place.
-    "delete_prepared_workspace_marker": (markers._DELETE_PROGRAM, PREPARED, True),
+    "read_environment_setup_marker": (markers._READ_PROGRAM, SETUP, None),
+    "write_environment_setup_marker": (markers._WRITE_PROGRAM, SETUP, PAYLOAD),
+    "clear_environment_setup_marker": (markers._CLEAR_PROGRAM, SETUP, None),
+    "mark_workspace_unfinished": (markers._WRITE_PROGRAM, UNFINISHED, markers._UNFINISHED_PAYLOAD),
+    "mark_workspace_finished": (markers._CLEAR_PROGRAM, UNFINISHED, None),
+    "found_workspace": (markers._FOUND_PROGRAM, UNFINISHED, None),
 }
 
 
@@ -180,19 +218,21 @@ INVOCATIONS = {
 def test_the_manager_runs_each_program_as_guest_root_trusting_only_root(
     monkeypatch: pytest.MonkeyPatch, method: str
 ) -> None:
-    program, (name, limit), sends_payload = INVOCATIONS[method]
+    program, (name, limit), sent = INVOCATIONS[method]
     spec = ChatSandboxSpec(
         thread_id="athr_01", sandbox_id="asbx_01", generation=3, runtime_id="claude-code"
     )
     manager = ChatSandboxManager(ContainerBackend(image="img"))
     calls: list[tuple[list[str], dict[str, object]]] = []
+    asks = method == "found_workspace"
+    answer = b"finished" if asks else PAYLOAD
 
     def exec_capture(_spec: ChatSandboxSpec, argv: list[str], **options: object) -> SimpleNamespace:
         calls.append((list(argv), options))
-        return SimpleNamespace(returncode=0, stdout=PAYLOAD, stderr=b"")
+        return SimpleNamespace(returncode=0, stdout=answer, stderr=b"")
 
     monkeypatch.setattr(manager.commands, "exec_capture", exec_capture)
-    payload = (PAYLOAD,) if sends_payload else ()
+    payload = (PAYLOAD,) if sent is PAYLOAD else ()
 
     getattr(manager.markers, method)(spec, *payload, expected_container_id=CONTAINER)
 
@@ -208,6 +248,7 @@ def test_the_manager_runs_each_program_as_guest_root_trusting_only_root(
         str(limit),
         "0",
         "0",
+        *(["/workspace"] if asks else []),
     ]
     assert options == {
         "workdir": "/",
@@ -215,5 +256,5 @@ def test_the_manager_runs_each_program_as_guest_root_trusting_only_root(
         "user_uid": 0,
         "user_gid": 0,
         "expected_container_id": CONTAINER,
-        "input_bytes": PAYLOAD if sends_payload else None,
+        "input_bytes": sent,
     }

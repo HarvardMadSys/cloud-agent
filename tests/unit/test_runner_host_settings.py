@@ -24,13 +24,7 @@ from cloud_agent_host.container.sandbox import ContainerBackend
 from cloud_agent_host.runtimes import get_runtime
 from cloud_agent_host.service import host_capabilities, host_service, turn_launch
 from cloud_agent_host.service.host_runtime import LAUNCH_STARTED, LaunchResult, encode_turn
-from cloud_agent_host.turn import (
-    group_reservation,
-    prepared_workspace,
-    shared_live_attempt,
-    turn_child,
-)
-from cloud_agent_host.turn.prepared_workspace import prepared_workspace_payload
+from cloud_agent_host.turn import group_reservation, shared_live_attempt, turn_child
 from cloud_agent_shared import shared_protocol
 from cloud_agent_shared.secret_redaction import SecretRedactor
 
@@ -235,7 +229,7 @@ def _run_new_chat(
     *,
     reservation_change: dict[str, Any] | None = None,
     reservation_omits_disk: bool = False,
-    prepared_marker: bytes | None = None,
+    found_workspace: str = "unfinished",
     container_action: str | None = None,
     fails_after_acquire: bool = False,
     acquire_refusals: tuple[Exception, ...] = (),
@@ -247,14 +241,12 @@ def _run_new_chat(
     retained.sandbox_metadata.return_value = {}
     retained.has_binary.return_value = True
     manager = Mock()
-    manager.markers.read_prepared_workspace_marker.return_value = prepared_marker
-    manager.markers.read_initial_archive_marker.return_value = None
+    manager.markers.found_workspace.return_value = found_workspace
     monkeypatch.setattr(group_reservation, "ChatSandboxManager", lambda _backend: manager)
     monkeypatch.setattr(
         shared_live_attempt, "RetainedChatBackend", lambda *_args, **_kwargs: retained
     )
     monkeypatch.setattr(shared_live_attempt, "_resident_base_ready", lambda *_args: True)
-    monkeypatch.setattr(prepared_workspace, "finished_workspace_commit", lambda *_args: None)
     monkeypatch.setattr(shared_live_attempt, "runtime_version_unavailable", lambda *_args: None)
     checkouts: list[dict[str, Any]] = []
     prepared = SimpleNamespace(import_into=lambda *_args, **_kwargs: "b" * 40, discard=lambda: None)
@@ -379,12 +371,8 @@ def test_a_kept_workspace_imports_a_replacement_jobs_new_uploads(monkeypatch, tm
         monkeypatch,
         None,
         replacement,
-        prepared_marker=prepared_workspace_payload(
-            replacement,
-            container_id="same-container",
-            base_sha=recovered_base,
-            snapshot_id=None,
-        ),
+        reservation_change={"container_id": "same-container"},
+        found_workspace="finished",
     )
 
     assert run.result == 0

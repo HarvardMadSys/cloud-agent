@@ -8,14 +8,11 @@ and the host ask next: a claim for the chat's next message, and the next beat.
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
-from functools import partial
 
 import pytest
 from tests.support.agent_jobs import claim_job, reserve_shared_chat, shared_claim_attestation
 from tests.support.db import due_stop
 from tests.support.follow_ups import append_follow_up
-
-from cloud_agent.application.workspace.chat_workspace import require_workspace_started
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
@@ -187,19 +184,6 @@ async def test_the_chats_next_message_can_be_claimed_at_once(job_pool, job_store
     assert left["state"] == "running"
     _assert_idles_out(left)
     await _assert_next_message_is_claimed(job_pool, job_store, job)
-
-
-async def test_the_owner_can_open_a_terminal_after_a_first_turn_that_failed(job_pool, job_store):
-    """The reason such a turn gives can ask for a repair there."""
-    job, claim, sandbox = await _first_turn(job_store)
-    ready = partial(job_store.sandbox.thread_workspace_ready, thread_id=job["thread_id"])
-    assert await ready() is False
-
-    await _abandon(job_store, job, claim, sandbox)
-    await _finish(job_store, job, claim, "failed")
-
-    assert await ready() is True
-    require_workspace_started(await job_store.conversation_queries.get_job(job["id"]))
 
 
 @pytest.mark.parametrize("turn", ["first", "second"])

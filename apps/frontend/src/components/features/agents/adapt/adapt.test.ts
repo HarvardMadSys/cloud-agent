@@ -69,16 +69,6 @@ describe('owner failure wording', () => {
     expect(other.failureCause).toBeUndefined();
   });
 
-  it('shows what to repair in a damaged workspace as the host wrote it', () => {
-    for (const detail of [
-      'Your message did not reach the agent, because Git cannot use the repository o/n: it cannot read /workspace/.git/config. The files were left as they are. Repair that file in the terminal. Keep the line "sharedRepository = group" under [core]: without it, the next message prepares the workspace again and removes your files. Then send the message again, or start a new task.',
-      "Your message did not reach the agent, because Git cannot use this task's workspace: it cannot open /workspace/.git, where the file HEAD may be missing or damaged. The files were left as they are. Repair it in the terminal. Then send the message again, or start a new task.",
-      'Your message did not reach the agent, because Git cannot use the repository o/n: HEAD in /workspace names no commit. The files were left as they are. In the terminal, switch to a branch that has a commit, or make one. Then send the message again, or start a new task.',
-    ]) {
-      expect(ownerFailureMessage(detail)).toBe(detail);
-    }
-  });
-
   it("shows the agent's own reason for failing, not the end of its output", () => {
     const cases: [string, string][] = [
       [

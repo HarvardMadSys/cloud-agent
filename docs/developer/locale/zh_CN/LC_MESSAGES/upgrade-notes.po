@@ -2634,6 +2634,21 @@ msgstr "主机可以把所运行轮次的日志记录上传到 `POST /v1/agent/w
 msgid "`0210_host_records` adds `agent_attempts.uploads`, and `source_attempt_id` and `source_span` with an index to `agent_thread_messages`. It rewrites no row and waits at most five seconds for the lock of each table. The index is built `CONCURRENTLY`, so that messages can be added meanwhile. If the build is interrupted, run the migration again. The control plane being replaced serves on it. The downgrade drops the columns."
 msgstr "`0210_host_records` 加入 `agent_attempts.uploads` 列，并为 `agent_thread_messages` 加入 `source_attempt_id` 和 `source_span` 列及一个索引。它不改写任何行，等待每张表的锁最多五秒。索引用 `CONCURRENTLY` 建立，期间仍可添加消息。如果建立中断，请重新运行迁移。被替换的控制平面可以在它之上继续服务。降级会删除这些列。"
 
+msgid "A check before the old events can go"
+msgstr "删除旧事件之前的检查"
+
+#: ../developer/upgrade-notes.md
+msgid "A later release deletes the events and resource reports that logs were made of before hosts wrote them. This command makes each of those logs again and compares it with the stored one:"
+msgstr "在主机自己写日志之前，日志由事件和资源报告生成。以后的一个版本会删除这些事件和报告。下面的命令重新生成每一份这样的日志，并与已存储的日志比较："
+
+#: ../developer/upgrade-notes.md
+msgid "It changes nothing and can run beside the control plane. It also looks for each value of an event or a report in the log. For a log that differs it prints the attempt with the spans and the fields, but not what they say. The last line has the sums. The status is 1 if a log differs, is still to be made or is of a turn that still runs. Then the events are needed, so report it before you update to the release that deletes them."
+msgstr "它不修改任何内容，可以与控制平面同时运行。它还会在日志中查找事件和报告的每一个值。对每一份不同的日志，它打印其 attempt 以及 span 和字段，但不打印其内容。最后一行是总数。如果有日志不同、尚未生成，或属于仍在运行的轮次，退出状态为 1。这时仍需要这些事件，请先报告问题，再更新到会删除它们的版本。"
+
+#: ../developer/upgrade-notes.md
+msgid "After the update the control plane makes the logs of earlier turns again, in the background. They then have some values that were left out, such as the model that a Codex subagent was started with. Until that is done, the command counts these logs as still to be made."
+msgstr "更新之后，控制平面会在后台重新生成以前各轮次的日志。日志随后会包含之前漏掉的一些值，例如启动 Codex 子智能体时所用的模型。在完成之前，该命令把这些日志计为尚未生成。"
+
 #: ../developer/upgrade-notes.md
 msgid "Hosts write the logs of their turns"
 msgstr "主机自己写轮次的日志"
@@ -2653,21 +2668,6 @@ msgstr "主机自己写日志的轮次，不会在 `agent_job_events`、`agent_a
 #: ../developer/upgrade-notes.md
 msgid "In a runner's log, uploads that were refused or could not be drained have the operations `record_retry` and `record_drain`, which were `event_retry` and `event_drain`."
 msgstr "在 runner 的日志中，被拒绝或未能发完的上传，操作名为 `record_retry` 和 `record_drain`，以前是 `event_retry` 和 `event_drain`。"
-
-msgid "A check before the old events can go"
-msgstr "删除旧事件之前的检查"
-
-#: ../developer/upgrade-notes.md
-msgid "A later release deletes the events and resource reports that logs were made of before hosts wrote them. This command makes each of those logs again and compares it with the stored one:"
-msgstr "在主机自己写日志之前，日志由事件和资源报告生成。以后的一个版本会删除这些事件和报告。下面的命令重新生成每一份这样的日志，并与已存储的日志比较："
-
-#: ../developer/upgrade-notes.md
-msgid "It changes nothing and can run beside the control plane. It also looks for each value of an event or a report in the log. For a log that differs it prints the attempt with the spans and the fields, but not what they say. The last line has the sums. The status is 1 if a log differs, is still to be made or is of a turn that still runs. Then the events are needed, so report it before you update to the release that deletes them."
-msgstr "它不修改任何内容，可以与控制平面同时运行。它还会在日志中查找事件和报告的每一个值。对每一份不同的日志，它打印其 attempt 以及 span 和字段，但不打印其内容。最后一行是总数。如果有日志不同、尚未生成，或属于仍在运行的轮次，退出状态为 1。这时仍需要这些事件，请先报告问题，再更新到会删除它们的版本。"
-
-#: ../developer/upgrade-notes.md
-msgid "After the update the control plane makes the logs of earlier turns again, in the background. They then have some values that were left out, such as the model that a Codex subagent was started with. Until that is done, the command counts these logs as still to be made."
-msgstr "更新之后，控制平面会在后台重新生成以前各轮次的日志。日志随后会包含之前漏掉的一些值，例如启动 Codex 子智能体时所用的模型。在完成之前，该命令把这些日志计为尚未生成。"
 
 #: ../developer/upgrade-notes.md
 msgid "The control plane decides whether a turn is tried again"
@@ -3145,17 +3145,30 @@ msgstr ""
 "**主机上。** 新的 Sandbox Manager 会删除旧的 Sandbox Manager "
 "已打包但尚未上传的第一条提示归档（`sandbox_initial_archives_removed`）。在那里等待的检查点和删除归档会保留并完成。如果某个沙箱的停止曾在等待最终归档（例如因为磁盘已满），它现在又可以启动和删除。"
 
-#: ../developer/upgrade-notes.md:1596
+#: ../developer/upgrade-notes.md:1679
 msgid ""
 "**When an agent cannot write its session history at a stop.** Earlier, "
-"the sandbox could then neither start nor be deleted. Now the stop takes "
-"no checkpoint and the chat goes on. It stays on its server until a later "
-"stop takes one. The host logs `sandbox_native_history_flush_failed`, as "
-"before."
+"the stop stored no final archive and no checkpoint, and the chat went on;"
+" the sandbox was blocked only if that could not be recorded. Now the stop"
+" takes no checkpoint and the chat goes on. It stays on its server until a"
+" later stop takes one. The host logs "
+"`sandbox_native_history_flush_failed`, as before."
 msgstr ""
 "**智能体在停止时无法写入会话历史的情况。** "
-"过去，这样的沙箱既不能启动，也不能删除。现在，这次停止不生成检查点，对话继续。在之后某次停止生成检查点之前，它只能留在原来的服务器上。主机照旧记录"
+"过去，这次停止既不保存最终归档，也不保存检查点，对话继续；只有这一情况无法记录下来时，沙箱才会被阻塞。现在，这次停止不生成检查点，对话继续。在之后某次停止生成检查点之前，它只能留在原来的服务器上。主机照旧记录"
 " `sandbox_native_history_flush_failed`。"
+
+#: ../developer/upgrade-notes.md:1684
+msgid ""
+"**Chats whose first message never reached the agent.** The next message "
+"keeps the files in the sandbox, unless their preparation was not "
+"finished. A preparation that an earlier release did not finish cannot be "
+"told apart, so its files are kept too: the changes then show the missing "
+"files as deleted, or the message fails because the sandbox could not be "
+"prepared. Start a new task in that case."
+msgstr ""
+"**第一条消息从未到达智能体的对话。** "
+"下一条消息会保留沙箱中的文件，除非这些文件的准备没有完成。较早版本未完成的准备无法辨别，因此其文件也会保留：这时更改中会把缺少的文件显示为已删除，或者消息因沙箱无法准备而失败。遇到这种情况，请新建任务。"
 
 #: ../developer/upgrade-notes.md:1600
 msgid ""
@@ -3164,15 +3177,17 @@ msgid ""
 "earlier release."
 msgstr "**顺序。** 控制平面和主机可以按任意顺序更新。控制平面仍会为较早版本的主机签名这些归档请求。"
 
-#: ../developer/upgrade-notes.md:1602
+#: ../developer/upgrade-notes.md:1691
 msgid ""
 "**Going back.** The Sandbox Manager of an earlier release does not take "
 "the checkpoints that this one had left on record. Such a chat goes on "
 "working, but it stays on its server until its next stop. The archives "
-"deleted on the host do not come back."
+"deleted on the host do not come back. The next message of a chat whose "
+"first message never reached the agent empties its workspace there, with "
+"the changes its owner made in the terminal."
 msgstr ""
 "**回退。** 较早版本的 Sandbox Manager "
-"不会保存这个版本留在记录中的检查点。这样的对话可以继续使用，但在下一次停止之前只能留在原来的服务器上。主机上已删除的归档不会恢复。"
+"不会保存这个版本留在记录中的检查点。这样的对话可以继续使用，但在下一次停止之前只能留在原来的服务器上。主机上已删除的归档不会恢复。如果某个对话的第一条消息从未到达智能体，它的下一条消息会在那里清空工作区，包括所有者在终端中所做的更改。"
 
 #: ../developer/upgrade-notes.md:1606
 msgid ""
@@ -3191,12 +3206,6 @@ msgid ""
 "the copy of packed first archives when a server is replaced, and their "
 "deletion when a Sandbox Manager starts;"
 msgstr "更换服务器时复制已打包的初始归档，以及 Sandbox Manager 启动时将其删除；"
-
-#: ../developer/upgrade-notes.md:1613
-msgid ""
-"the reading of the marker that an earlier release left in a new chat's "
-"sandbox;"
-msgstr "读取较早版本留在新对话沙箱中的标记；"
 
 #: ../developer/upgrade-notes.md:1614
 msgid ""
