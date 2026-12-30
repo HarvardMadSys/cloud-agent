@@ -8,6 +8,7 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import type { SettingChange } from '@/lib/api/adminConfiguration';
 
 import { useAdminView } from '../adminKept';
+import { ActorInWords } from '../audit/ActorInWords';
 import { ComingName } from '../audit/ComingName';
 import type { RecordNames } from '../audit/recordNames';
 import { ReadNotice } from '../ReadNotice';
@@ -16,7 +17,6 @@ import { serverHref } from '../serverName';
 import { Time } from '../shared';
 import { useAdminRead } from '../useAdminRead';
 import { hrefIn, listed, type Catalogue, type ServerChoices } from './catalogue';
-import { Actor } from './LastSaved';
 import { changeInWords, isNameComing, recordedField } from './recorded';
 import { RECENT_CHANGE_ROW, RecentChangesSection } from './RecentChangesSection';
 import { useRecordedNames } from './useRecordedNames';
@@ -80,9 +80,15 @@ function Save({
       ) : (
         <span className="min-w-0 [overflow-wrap:anywhere]">{name}</span>
       )}
-      <span className="max-w-40 truncate text-right text-xs leading-5 text-muted">
-        {by ? <Actor by={by} /> : null}
-      </span>
+      {by ? (
+        <ActorInWords
+          by={by}
+          room="w-24 sm:w-40"
+          className="max-w-40 truncate text-right text-xs leading-5 text-muted"
+        />
+      ) : (
+        <span />
+      )}
       <span className="line-clamp-2 min-w-0 text-secondary [overflow-wrap:anywhere]">
         {several ? (
           theFirst(names)

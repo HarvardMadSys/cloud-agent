@@ -14,6 +14,8 @@ export interface RecordNames {
   gone: ReadonlySet<string>;
   /** Whether the names of accounts and keys that are not here are on their way. */
   reading: boolean;
+  /** Whether those of the servers are. */
+  readingServers: boolean;
   /** Whether what the settings are called is. */
   readingSettings: boolean;
 }
@@ -23,13 +25,18 @@ const NONE: ReadonlySet<string> = new Set();
 export function recordNames(
   servers: ReadonlyMap<string, Pick<ServerName, 'name'>>,
   connections: Pick<ComputeConnection, 'id' | 'name' | 'provider_id'>[],
-  { gone = NONE, reading = false, readingSettings = false }: Partial<RecordNames> = {},
+  {
+    gone = NONE,
+    reading = false,
+    readingServers = false,
+    readingSettings = false,
+  }: Partial<RecordNames> = {},
 ): RecordNames {
   const known = new Map<string, RecordName>();
   for (const [host, { name }] of servers) known.set(host, { name, kind: 'server' });
   for (const { id, name, provider_id: provider } of connections)
     known.set(id, { name, kind: provider === 'existing_ssh' ? 'key' : 'account' });
-  return { known, gone, reading, readingSettings };
+  return { known, gone, reading, readingServers, readingSettings };
 }
 
 /** Those of `ids` that have no name here, and are not known to be gone. */

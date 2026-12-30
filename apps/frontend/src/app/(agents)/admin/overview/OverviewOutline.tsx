@@ -27,7 +27,7 @@ export function OverviewOutline() {
     <div className={DETAIL_COLUMN}>
       <Attention items={null} unsure />
       <Figures reads={NOTHING_READ} />
-      <LowerParts reads={NOTHING_READ} names={NO_NAMES} userId={null} />
+      <LowerParts reads={NOTHING_READ} names={NO_NAMES} />
     </div>
   );
 }

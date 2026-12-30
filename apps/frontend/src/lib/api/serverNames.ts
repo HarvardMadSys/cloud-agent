@@ -16,3 +16,11 @@ export function serverNames(snapshot: ComputeServerSnapshot): Map<string, Server
   }
   return byHost;
 }
+
+/** Every server that a snapshot has, by the id of its host and of its lease. */
+export function serversIn(snapshot: ComputeServerSnapshot): Map<string, string> {
+  const names = serverNames(snapshot);
+  const leased = snapshot.allocations.map(({ id, name }) => [id, name] as const);
+  const hosts = snapshot.hosts.map(({ host }) => [host, names.get(host)?.name ?? host] as const);
+  return new Map([...leased, ...hosts]);
+}
