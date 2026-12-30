@@ -16,7 +16,7 @@ from tests.support.deletions import OwningHost
 from tests.support.saved_settings import adopt_settings
 from tests.support.storage import partial_storage
 
-from cloud_agent.application import (
+from cloud_agent.application.compute import (
     compute_acquisition,
     compute_diagnostic_values,
     compute_extension,
@@ -24,8 +24,8 @@ from cloud_agent.application import (
     compute_retirement,
     compute_steps,
 )
-from cloud_agent.application.compute_reconcile import ComputeReconciler
-from cloud_agent.application.compute_setup import HostRelease
+from cloud_agent.application.compute.compute_reconcile import ComputeReconciler
+from cloud_agent.application.compute.compute_setup import HostRelease
 from cloud_agent.domain.compute import autoscaling_acquire_can_cancel, fingerprint, public_operation
 from cloud_agent.domain.compute_scheduling import ComputeSchedulingSnapshot
 from cloud_agent.domain.compute_values import RenewalPolicy
@@ -1645,7 +1645,7 @@ async def test_a_server_kept_for_the_same_reason_is_tried_less_often_and_reporte
         if h.commands.remove_server.await_count > before:
             tries.append(minutes)
 
-    with caplog.at_level(logging.INFO, logger=compute_reconcile.__name__):
+    with caplog.at_level(logging.INFO, logger=compute_reconcile.logger.name):
         for minutes in range(0, 300, 5):
             await pass_at(minutes)
         assert tries == [0, 10, 30, 70, 130, 190, 250]

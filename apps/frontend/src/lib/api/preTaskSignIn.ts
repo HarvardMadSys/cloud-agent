@@ -1,3 +1,4 @@
+import { fromBase64, toBase64 } from '@/lib/base64';
 import { APIError, worded } from '@/lib/utils/errors';
 import '@/lib/i18n/dictionaries/guidedSignIn';
 import { fetchWithAuth, jsonOrThrow } from './client';
@@ -30,24 +31,6 @@ export async function startPreTaskSignIn(
   );
 }
 
-/** Encode UTF-8 text into base64 for PTY stdin transport. */
-function encodeUtf8Base64(text: string): string {
-  const bytes = new TextEncoder().encode(text);
-  let binary = '';
-  for (const byte of bytes) binary += String.fromCharCode(byte);
-  return btoa(binary);
-}
-
-/** Decode base64 PTY stdout chunk into UTF-8 text. */
-function decodeUtf8Base64(encoded: string): string {
-  const binary = atob(encoded);
-  const bytes = new Uint8Array(binary.length);
-  for (let index = 0; index < binary.length; index += 1) {
-    bytes[index] = binary.charCodeAt(index);
-  }
-  return new TextDecoder('utf-8', { fatal: false }).decode(bytes);
-}
-
 /** A page whose sign-in gave way to another, or is about to, reads why, in its own language. */
 const REFUSALS = {
   sign_in_replaced: 'subscription.guidedReplaced',
@@ -65,7 +48,7 @@ export async function sendPreTaskSignInInput(
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ data: encodeUtf8Base64(text) }),
+      body: JSON.stringify({ data: toBase64(new TextEncoder().encode(text)) }),
     },
   ).catch(worded(REFUSALS));
 }
@@ -133,6 +116,8 @@ export async function streamPreTaskSignIn(
 ): Promise<void> {
   const { signal, onOutput, onExit } = handlers;
   const path = `${PATH}/${encodeURIComponent(runtime)}/sign-in/${encodeURIComponent(sessionId)}/stream`;
+  // One for the whole session: a character can be split over two chunks, also over a reconnect.
+  const outputDecoder = new TextDecoder();
   let cursor = 0;
   let exited = false;
   let failures = 0;
@@ -149,7 +134,7 @@ export async function streamPreTaskSignIn(
     cursor = payload.seq;
     failures = 0;
     if (event === 'output' && typeof payload.data === 'string') {
-      onOutput(decodeUtf8Base64(payload.data));
+      onOutput(outputDecoder.decode(fromBase64(payload.data), { stream: true }));
     } else if (event === 'exit') {
       exited = true;
       onExit(typeof payload.exit_code === 'number' ? payload.exit_code : 1);

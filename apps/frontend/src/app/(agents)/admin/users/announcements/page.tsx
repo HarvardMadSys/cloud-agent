@@ -126,7 +126,7 @@ function Announcements() {
   const columns = useMemo(() => columnsOf(t, locale), [t, locale]);
   if (denied) return <AdminRequired />;
   return (
-    <AdminPage section="users" translated>
+    <AdminPage section="users" page={t('adminAccounts.mail.title')} translated>
       <ListWordsProvider value={words}>
         <ListHead
           title={t('adminAccounts.section')}

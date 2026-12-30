@@ -9,8 +9,8 @@ from pathlib import Path
 
 import pytest
 
-from cloud_agent.application import compute_setup
-from cloud_agent.application.compute_setup import load_control_plane_host_release
+from cloud_agent.application.compute import compute_setup
+from cloud_agent.application.compute.compute_setup import load_control_plane_host_release
 
 
 def _write_release(directory: Path, *, sha: str = "c" * 40) -> None:

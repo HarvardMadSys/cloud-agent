@@ -1,7 +1,7 @@
 """What an administrator's action on an account would reach, counted before it is taken.
 
 Ending an account's work is
-:func:`cloud_agent.application.owner_termination.terminate_owner_access`; each count is a
+:func:`cloud_agent.application.accounts.owner_termination.terminate_owner_access`; each count is a
 row that pass changes. Erasure's counts are read with the statements erasure itself runs
 (:mod:`cloud_agent.storage._sql.local_erasure`).
 """

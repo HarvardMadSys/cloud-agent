@@ -3,7 +3,7 @@
 import { useMemo } from 'react';
 
 import { rowOpener } from '@/components/features/admin/list/listKeyboard';
-import { listTime } from '@/components/features/admin/list/listTime';
+import { listTime } from '@/components/features/admin/dates';
 import { Button } from '@/components/ui/Button';
 import { Callout } from '@/components/ui/Callout';
 import { Drawer } from '@/components/ui/Drawer';
@@ -18,7 +18,7 @@ import type {
 import { useAdminView } from '../adminKept';
 import { ReadNotice } from '../ReadNotice';
 import { sampleDetail } from '../reads/measurements';
-import { Time, TimeWithUtc } from '../shared';
+import { Time, TimeWithUtc } from '../Time';
 import { useAdminRead } from '../useAdminRead';
 import { DrawerOutline, RawRecord, To } from './drawerParts';
 import {
@@ -70,8 +70,9 @@ export function SampleDrawer({
     >
       <div key={id} className="flex flex-col gap-5">
         <ReadNotice error={error} stale={stale} onRetry={retry} />
-        {data ? <PartialReasons of={data} /> : null}
         {sample ? <SampleFacts of={sample} onOpening={onOpening} /> : null}
+        {/* Under what the list knew, which is on screen before this is read. */}
+        {data ? <PartialReasons of={data} /> : null}
         {data ? <Breakdown of={data} /> : null}
         {loading && !data ? (
           <DrawerOutline rows={sample ? 4 : 8} label="Loading the sample…" />
@@ -143,10 +144,10 @@ function SampleFacts({
         </Fact>
       ) : null}
       <Fact label="Time">
-        <TimeWithUtc value={sample.observed_at} />
+        <TimeWithUtc value={sample.observed_at} seconds />
       </Fact>
       <Fact label="Received">
-        <TimeWithUtc value={sample.received_at} />
+        <TimeWithUtc value={sample.received_at} seconds />
       </Fact>
     </Facts>
   );

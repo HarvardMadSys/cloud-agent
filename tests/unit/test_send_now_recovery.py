@@ -7,7 +7,7 @@ import contextlib
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
-from cloud_agent.application import send_now
+from cloud_agent.application.messages import send_now
 from cloud_agent.settings import integer_setting
 from cloud_agent.workers import attempts
 

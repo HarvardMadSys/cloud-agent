@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -99,8 +99,6 @@ class NamedProjectDeleteResponse(BaseModel):
     """Outcome of soft-deleting a named project."""
 
     project_id: str
-    conversations_action: Literal["keep", "archive", "delete"]
-    affected_conversations: int = 0
 
 
 class SaveProjectEnvironmentRequest(EnvironmentScripts):

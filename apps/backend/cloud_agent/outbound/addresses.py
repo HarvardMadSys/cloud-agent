@@ -214,10 +214,7 @@ def _blocked_reason(
         return None
     for network in PRIVATE_NETWORKS:
         if address in network:
-            return (
-                f"{address} is a private or loopback address, which this deployment does not "
-                "dial. Use the server's public URL."
-            )
+            return f"{address} is a private or loopback address ({network})"
     return None
 
 
@@ -245,7 +242,11 @@ def check_addresses(
                 candidate, allow_private=policy.allow_private, protected=policy.protected
             )
             if reason is not None:
-                raise EndpointRejected(reason)
+                # One wording for every refusal. The rule that matched is the cause, for the log.
+                raise EndpointRejected(
+                    f"{host} leads to a private, reserved or protected address, which this "
+                    "deployment never dials. Use the server's public URL."
+                ) from ValueError(reason)
     _pin(host, resolved)
     return resolved
 

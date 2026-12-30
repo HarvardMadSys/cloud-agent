@@ -59,7 +59,6 @@
     "components/features/agents/fork/useForkLineage.ts -> components/features/agents/trajectory/trajectorySteps.ts": "The type of the steps that `forkLineage.ts` makes. Goes when that one goes.",
     "components/features/agents/sidebar/AgentsSidebar.tsx -> components/features/admin/DeferredAdminSidebar.tsx": "The sidebar gives its place to the admin sections, which are drawn with its parts and loaded on demand. Goes when the layout in `app/` chooses the sidebar.",
     "components/features/settings/SettingsSidebar.tsx -> components/features/agents/sidebar/SectionSidebar.tsx": "The settings sections are drawn in the sidebar's frame, and the sidebar reads the settings for its account menu and quota. Goes when the frame is in a folder below both and is given its account menu.",
-    "components/providers/ToastProvider.tsx -> components/ui/CrossfadeLabel.tsx": "A toast's mark fades with this control from progress to how it ended. Goes when the provider is in `components/ui`, which changes its address in `app/Providers.tsx` and in the tests of Admin.",
     "config/auth.server.ts -> lib/api/accounts.ts": "The type of an answer, no code. Goes when the types of the API have a folder of their own below `config/`.",
     "config/session.server.ts -> lib/api/session.ts": "The type of an answer, no code. Goes when the types of the API have a folder of their own below `config/`.",
     "lib/auth/sessionUser.ts -> lib/api/session.ts": "The type of an answer, no code. Goes when the types of the API have a folder of their own below `lib/auth/`.",

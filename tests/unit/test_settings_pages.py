@@ -83,7 +83,9 @@ WEB_MODULES_NAMING_SETTINGS = {
     "app/(agents)/admin/servers/add/createEncryptionKey.ts",
     "app/(agents)/admin/settings/GitHubAppRow.tsx",
     "app/(agents)/admin/settings/github-app/page.tsx",
-    "app/(agents)/admin/settings/settingsInForms.ts",
+    "app/(agents)/admin/settings/servers/FirstKey.tsx",
+    "app/(agents)/admin/settings/servers/parts.tsx",
+    "app/(agents)/admin/settings/subjects.ts",
     "app/(agents)/admin/settings/summaries.ts",
     "app/(agents)/admin/settings/webAppUrl.ts",
     "components/AboutDialog.tsx",
@@ -341,9 +343,9 @@ def test_every_setting_is_read_outside_its_declaration() -> None:
         and not setting.key.startswith(COMPLETED_KEYS)
     ]
     for name in GROUPS_BY_CONSTANTS:
-        paths = [
-            BACKEND / "cloud_agent" / layer / f"{name}.py" for layer in ("domain", "application")
-        ]
+        control = BACKEND / "cloud_agent"
+        flow = next((control / "application").rglob(f"{name}.py"))
+        paths = [control / "domain" / f"{name}.py", flow]
         used = Counter(re.findall(r"\bKEY_\w+", "".join(path.read_text("utf-8") for path in paths)))
         # Its value and its declaration are two uses.
         unread += [f"{name}.{key}" for key, times in used.items() if times <= 2]
@@ -475,6 +477,40 @@ def test_the_published_pages_say_all_that_is_declared(client: TestClient) -> Non
         },
     }
     assert "unit" not in published["shared_resident_capacity"]
+
+
+def test_the_settings_that_cost_money_are_marked() -> None:
+    of_new_servers = {
+        "cloudlab.duration",
+        "cloudlab.node_types",
+        "chameleon.duration",
+        "chameleon.node_types",
+        "chameleon.flavor",
+    }
+    of_the_pool = {
+        "enabled",
+        "provider_id",
+        "connection_id",
+        "min_hosts",
+        "max_hosts",
+        "scale_down_enabled",
+        "scale_up_sustain_seconds",
+        "scale_down_idle_seconds",
+        "cooldown_seconds",
+        "renewal_policy.enabled",
+        "renewal_policy.extend_to_horizon_seconds",
+    }
+    marked = {
+        (setting.document, setting.key)
+        for page in settings_pages()
+        for group in page.groups
+        for setting in group.settings
+        if setting.costs
+    }
+    assert marked == {
+        *(("compute", key) for key in of_new_servers),
+        *(("autoscaling", key) for key in of_new_servers | of_the_pool),
+    }
 
 
 def test_only_an_administrator_reads_the_pages(client: TestClient) -> None:

@@ -262,12 +262,12 @@ msgstr "**静态存储的机密**。任何可用的凭据都不以明文保存�
 #: ../developer/database-schema.md:128
 msgid ""
 "A token the control plane only has to recognize is stored as a hash: "
-"account sessions, emailed links and phone codes, team invitation links, "
-"host enrollment tokens and credentials, server registration tokens and "
-"OAuth `state` values. Passwords are stored as password hashes."
+"account sessions, emailed links, the codes sent by mail and by SMS, team "
+"invitation links, named admin tokens, host enrollment tokens and "
+"credentials, server registration tokens and OAuth `state` values. "
+"Passwords are stored as password hashes."
 msgstr ""
-"控制平面只需要识别的令牌以哈希保存：账号会话、邮件链接和手机验证码、团队邀请链接、主机注册令牌和凭据、服务器登记令牌，以及 OAuth "
-"`state` 值。密码以密码哈希保存。"
+"控制平面只需要识别的令牌以哈希保存：账号会话、邮件链接、通过邮件和短信发送的验证码、团队邀请链接、具名管理令牌、主机注册令牌和凭据、服务器登记令牌，以及 OAuth `state` 值。密码以密码哈希保存。"
 
 #: ../developer/database-schema.md:132
 msgid ""
@@ -1194,23 +1194,17 @@ msgstr "某个所有者的标记上次清理到的事务 id。游标比它更旧
 msgid "What attempts record"
 msgstr "attempt 记录的内容"
 
-#: ../developer/database-schema.md:276
+#: ../developer/database-schema.md:275
 msgid ""
 "Rows that belong to one attempt record what it measured, what its agent "
-"was told and what it was admitted to do, and go with the attempt. The "
-"context profile is a cache: a reader rebuilds a row "
-"that is missing or older than the attempt's events. A sandbox incident is"
-" an `incident.*` row of `agent_sandbox_events` that a host reported, and "
-"the prompt of a conversation's next turn tells its agent of those it has "
-"not been told yet. An `incident.files_restored` row is no incident: the "
-"control plane writes it when the owner puts the files back, so that every"
-" agent of the group is told the same way."
+"was told and what it was admitted to do, and go with the attempt. A "
+"sandbox incident is an `incident.*` row of `agent_sandbox_events` that a "
+"host reported, and the prompt of a conversation's next turn tells its "
+"agent of those it has not been told yet. An `incident.files_restored` row"
+" is no incident: the control plane writes it when the owner puts the "
+"files back, so that every agent of the group is told the same way."
 msgstr ""
-"属于某个 attempt 的行记录了它测到了什么、它的 agent 被告知了什么、它获准做什么，并随 attempt "
-"一起删除。上下文概况是缓存：行缺失或落后于 attempt "
-"的事件时，读取方会重建它。沙箱事件是主机上报的、`agent_sandbox_events` 中的一行 "
-"`incident.*`；对话下一轮的提示词会把 agent 还不知道的沙箱事件告诉它。`incident.files_restored` "
-"行不是事件：所有者恢复文件时由控制平面写入，这样组里的每个 agent 都以同样的方式得到告知。"
+"属于某个 attempt 的行记录了它测到了什么、它的 agent 被告知了什么、它获准做什么，并随 attempt 一起删除。沙箱事件是主机上报的、`agent_sandbox_events` 中的一行 `incident.*`；对话下一轮的提示词会把 agent 还不知道的沙箱事件告诉它。`incident.files_restored` 行不是事件：所有者恢复文件时由控制平面写入，这样组里的每个 agent 都以同样的方式得到告知。"
 
 #: ../developer/database-schema.md:286
 msgid ""
@@ -1228,12 +1222,12 @@ msgstr ""
 "之前运行的所有轮次都是如此。来自两台机器的时间能对得多准，取决于这两台机器的时钟。"
 
 #: ../developer/database-schema.md
-msgid "An attempt's trajectory is a log of records and the spans they add up to. The log is the source: a span is written in the transaction that stores its records, by the rules in `cloud_agent_shared/trajectory/spans.py`, and can be made again from them. Both are written in the transaction that stores the attempt's events in `agent_job_events`, or its resource report in the three tables below. An attempt whose log would lack something has none while it runs. Once it is over, a worker makes the log that it lacks from those tables."
-msgstr "一次 attempt 的轨迹由记录（record）组成的日志和这些记录合成的 span 构成。日志是数据来源：span 按 `cloud_agent_shared/trajectory/spans.py` 中的规则，在保存其记录的同一个事务中写入，也可以由这些记录重新生成。两张表都在把 attempt 的事件存入 `agent_job_events`（或把它的资源报告存入下面三张表）的同一个事务中写入。如果日志会缺少内容，该 attempt 在运行期间就没有日志；它结束之后，后台任务会根据那些表补上所缺的日志。"
+msgid "An attempt's trajectory is a log of records and the spans they add up to. The log is the source: a span is written in the transaction that stores its records, by the rules in `cloud_agent_shared/trajectory/spans.py`, and can be made again from them. The host writes the records and uploads them, and the control plane adds its own, numbered below 0. Neither then writes a row to `agent_job_events` or to the three resource tables below."
+msgstr "一次 attempt 的轨迹由记录（record）组成的日志和这些记录合成的 span 构成。日志是数据来源：span 按 `cloud_agent_shared/trajectory/spans.py` 中的规则，在保存其记录的同一个事务中写入，也可以由这些记录重新生成。记录由主机写好并上传，控制平面再加上自己的记录，编号小于 0。这时两者都不会向 `agent_job_events` 或下面三张资源表写入行。"
 
 #: ../developer/database-schema.md
-msgid "The control plane also takes a log that the host itself writes, as records. Then no row goes to `agent_job_events` or to the three tables below. The hosts of this release upload events."
-msgstr "控制平面也接收主机自己写好的、由记录组成的日志。这时不会向 `agent_job_events` 或下面三张表写入行。本版本的主机上传的是事件。"
+msgid "A host of an earlier release uploads events and resource reports. The control plane stores them in those tables, and makes the records of them in the same transaction. An attempt whose log would lack something has none while it runs. Once it is over, a worker makes the log that it lacks from those tables."
+msgstr "较早版本的主机上传的是事件和资源报告。控制平面把它们存入那些表，并在同一个事务中由它们生成记录。如果日志会缺少内容，该 attempt 在运行期间就没有日志；它结束之后，后台任务会根据那些表补上所缺的日志。"
 
 #: ../developer/database-schema.md
 msgid "`agent_records`"

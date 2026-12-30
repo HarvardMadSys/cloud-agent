@@ -31,7 +31,21 @@ test('each figure leads to what it counts, and auto-scaling opens what it does',
   await figure.click();
   await drawer.getByRole('link', { name: 'Settings' }).click();
   await expect(page).toHaveURL(/\/admin\/settings\/auto-scaling$/);
-  await expect(page.locator('#compute-setting-autoscaling')).toBeInViewport();
+  await expect(page.getByRole('switch', { name: 'Auto-scaling' })).toBeInViewport();
+});
+
+test('the settings of auto-scaling lead to what it does now', async ({ page }) => {
+  await routeAdmin(page);
+  await page.goto('/admin/settings/auto-scaling');
+  await page.getByRole('link', { name: 'What it does now' }).click();
+  const drawer = page.getByRole('dialog', { name: 'Auto-scaling' });
+  await expect(drawer).toContainText('Cannot grow');
+  await page.keyboard.press('Escape');
+  await expect(drawer).toBeHidden();
+  // A reload does not open it again, and Back leads to the settings.
+  await expect(page).toHaveURL(/\/admin\/servers$/);
+  await page.goBack();
+  await expect(page).toHaveURL(/\/admin\/settings\/auto-scaling$/);
 });
 
 /** Three servers in a row failed, until the button is chosen. */

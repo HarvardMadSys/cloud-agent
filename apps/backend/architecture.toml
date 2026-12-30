@@ -4,6 +4,8 @@
 # do not import each other in a circle. A package here is a folder or a single module directly under
 # `cloud_agent/` or `cloud_agent_host/`. Imports inside functions and for types count too.
 #
+# `no_circle_in` names folders with packages of their own, for which the same holds one level down.
+#
 # A layer names packages, or modules of one: a module belongs to the longest name that covers it.
 # `tests/unit/test_layers.py` holds the rules. After a change to a layer, run
 # `uv run python scripts/render_layers.py`, which writes the picture in
@@ -22,6 +24,7 @@
 title = "Control plane"
 package = "cloud_agent"
 max_exceptions = 0
+no_circle_in = ["application"]
 layers = [
     { name = "programs", holds = "The listeners, and what starts and stops with a process", modules = ["__init__", "app", "bootstrap"] },
     { name = "routes", holds = "HTTP routes, background loops and the metrics listener", modules = ["api", "metrics", "relays", "workers"] },
@@ -53,7 +56,7 @@ modules = [
     # SMTP to the administrator's mail server, which is no HTTP.
     "accounts.mail",
     # One TCP connection to an owner's server, at the public IPv4 address checked just before.
-    "application.ssh_servers",
+    "application.integrations.ssh_servers",
     # The AWS SDK and the Sigstore library, which bring their own HTTP clients.
     "sandbox_archive.sandbox_archive",
     "providers.compute.sandbox_provenance",
@@ -70,7 +73,7 @@ max_exceptions = 0
 layers = [
     { name = "programs", holds = "The runner and the Sandbox Manager: their commands, routes, claims and turns", modules = [
         "archive_relay", "candidate_check", "claimed_job", "cli_versions", "control_plane_answers",
-        "control_plane_client", "ephemeral_sign_in", "event_sender", "manager_api", "owner_errors",
+        "control_plane_client", "ephemeral_sign_in", "manager_api", "ordered_sender", "owner_errors",
         "question_change_signals", "runner", "sandbox_manager", "sandbox_manager_client", "service",
         "source_prefetch", "source_preparation", "terminal_session", "turn", "turn_log",
     ] },
@@ -98,11 +101,9 @@ layers = [
         "network.network_guard", "network.network_guard_helper", "storage_admission", "storage_attestation",
     ] },
     { name = "foundation", holds = "Helpers that need nothing else of the host", modules = [
-        "__init__", "atomic_file", "bounded_output", "driver_errors", "error_pages", "github_relay_env",
-        "guest_json", "harness_event", "host_credential", "line_guard", "logging_utils", "loops",
-        "normalized_event", "refused_call", "reply_preview", "request_meter", "session_lifecycle",
-        "shared_client", "shortened_record", "stream_deltas", "stream_redaction", "unreadable_fields",
-        "upload_receipts",
+        "__init__", "atomic_file", "bounded_output", "cli_events", "driver_errors", "github_relay_env",
+        "guest_json", "host_credential", "logging_utils", "loops", "refused_call", "session_lifecycle",
+        "shared_client", "shortened_record", "upload_receipts",
     ] },
 ]
 

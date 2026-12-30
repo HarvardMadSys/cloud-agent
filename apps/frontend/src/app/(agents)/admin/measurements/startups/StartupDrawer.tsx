@@ -3,7 +3,7 @@
 import { useMemo } from 'react';
 
 import { rowOpener } from '@/components/features/admin/list/listKeyboard';
-import { listTime } from '@/components/features/admin/list/listTime';
+import { listTime } from '@/components/features/admin/dates';
 import { Drawer } from '@/components/ui/Drawer';
 import { Fact, Facts } from '@/components/ui/Facts';
 import { Section } from '@/components/ui/Section';
@@ -16,7 +16,7 @@ import { isolationName } from '../../isolation';
 import { ReadNotice } from '../../ReadNotice';
 import { startup, startupStages } from '../../reads/startups';
 import { ServerName } from '../../serverName';
-import { Time, TimeWithUtc } from '../../shared';
+import { Time, TimeWithUtc } from '../../Time';
 import { useAdminRead } from '../../useAdminRead';
 import { DrawerOutline, RawRecord, To } from '../drawerParts';
 import { milliseconds } from '../present';
@@ -83,8 +83,9 @@ function useStartup(open: OpenStartup) {
   const goesOn = isStarting(found, run) || isUnderWay(run);
   useStartupPoll(view, own, goesOn && alone);
   useStartupPoll(stagesView, stages, goesOn && job !== null);
-  // They are of now, and an open row is of when the list was read: its own answer comes first.
-  const told = !none && (!alone || own.answered);
+  // What is above the stages comes first: it would push them down. The list's row of one that was
+  // open is of when the list was read, and the stages are of now, so its own answer comes first.
+  const told = alone ? own.answered && !none : found !== null;
   const missing = found === null || !told || run === null;
   const reading = listing || own.loading || stages.loading;
   return { own, stages: told ? stages : null, found, none, loading: !none && missing && reading };
@@ -165,7 +166,7 @@ function StartupFacts({ of }: { of: AdminStartup }) {
         );
       })}
       <Fact label="Started">
-        <TimeWithUtc value={of.started_at} />
+        <TimeWithUtc value={of.started_at} seconds />
       </Fact>
     </Facts>
   );

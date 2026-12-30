@@ -555,7 +555,6 @@ const team = (id: string, name: string, role: 'owner' | 'admin' | 'member') => (
   id,
   name,
   role,
-  owner_user_id: 'alice',
   revision: 1,
   member_count: 3,
   created_at: '2026-10-15T00:00:00Z',

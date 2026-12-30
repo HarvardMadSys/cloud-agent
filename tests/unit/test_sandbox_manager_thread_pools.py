@@ -25,9 +25,9 @@ from tests.support.sandbox_manager_stand_ins import (
 from tests.support.session_requests import forked_child
 
 from cloud_agent_host import sandbox_manager, terminal_session
+from cloud_agent_host.cli_events.harness_event import HarnessEvent
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.environment.environment_preparation import EnvironmentPreparation
-from cloud_agent_host.harness_event import HarnessEvent
 from cloud_agent_host.manager_api import context, workspaces
 from cloud_agent_host.manager_api.terminal_manager import _TerminalManager
 from cloud_agent_host.sandbox_manager import create_app

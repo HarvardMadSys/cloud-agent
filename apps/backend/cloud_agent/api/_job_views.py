@@ -202,7 +202,6 @@ def _job_response(
         workspace_pull_requests=[
             AgentPullRequestSummary(**pr) for pr in (sandbox.get("workspace_pull_requests") or [])
         ],
-        workspace_epoch=sandbox.get("workspace_epoch"),
         started_at=_iso((telemetry or {}).get("started_at")),
         finished_at=_iso((telemetry or {}).get("finished_at")),
         duration_ms=_attempt_duration_ms(telemetry),

@@ -21,7 +21,7 @@ from cloud_agent.api import kept_logins as kept_logins_api
 from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api._pre_task_sign_in import PRE_TASK_SIGN_INS
 from cloud_agent.api.deps import get_storage
-from cloud_agent.application.kept_logins import sign_in_host_candidates
+from cloud_agent.application.models.kept_logins import sign_in_host_candidates
 from cloud_agent.domain.subscriptions import enabled_key
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
 from cloud_agent_host.container.sandbox import TerminalProcess

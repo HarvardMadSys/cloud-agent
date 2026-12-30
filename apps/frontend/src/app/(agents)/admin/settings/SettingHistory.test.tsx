@@ -9,7 +9,7 @@ import { lookupAccounts } from '@/lib/api/accountLookup';
 import type { AccountEntry } from '@/lib/api/accounts';
 import * as api from '@/lib/api/adminConfiguration';
 import { getComputeConnections, type ComputeConnection } from '@/lib/api/compute';
-import { listTime } from '@/components/features/admin/list/listTime';
+import { listTime } from '@/components/features/admin/dates';
 import { appQueryClient } from '@/lib/query/appQueryClient';
 import { APIError } from '@/lib/utils/errors';
 import { accountIdentity } from '@/test/accounts';
@@ -34,8 +34,10 @@ vi.mock('@/lib/api/adminConfiguration', async (original) => ({
 }));
 vi.mock('@/lib/api/compute', async (original) => ({
   ...(await original<typeof import('@/lib/api/compute')>()),
-  getComputeConnections: vi.fn(),
   getComputeServers: vi.fn(async () => Promise.reject(new Error('not part of this test'))),
+  getComputeConnections: vi.fn(async () => Promise.reject(new Error('not part of this test'))),
+  getComputeSetups: vi.fn(async () => Promise.reject(new Error('not part of this test'))),
+  getComputeProviders: vi.fn(async () => Promise.reject(new Error('not part of this test'))),
   getCloudLabAutoscaling: vi.fn(async () => Promise.reject(new Error('not part of this test'))),
 }));
 vi.mock('@/lib/api/admin', async (original) => ({

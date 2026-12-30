@@ -194,11 +194,12 @@ def by_runtime(images: list[RuntimeImage]) -> dict[str, list[str]]:
 
 
 class DownloadedVersions:
-    """A cached :func:`discover`, for the version stamp, read off the paths that wait on it.
+    """A cached :func:`discover_or_none`, for the version stamp, read off the paths that wait on it.
 
     Listing images takes seconds on a host that holds many, and every beat and claim asks. A
     menu older than ``_CACHE_S`` is answered and read again in the background; a caller waits
-    for Docker only for the first menu, after :meth:`invalidate`, or past ``_STALE_S``.
+    for Docker only for the first menu, after :meth:`invalidate`, or past ``_STALE_S``. While
+    Docker cannot say, the menu held stands: a chat created without its version keeps another.
     """
 
     def __init__(self, docker: str, namespace: str) -> None:
@@ -224,9 +225,14 @@ class DownloadedVersions:
         with self._lock:
             now = time.monotonic()
             if fresh or self._read_at is None or now - self._read_at >= _STALE_S:
-                self._versions = by_runtime(discover(self._docker, self._namespace))
-                self._read_at = now
-                self._generation += 1
+                images = discover_or_none(self._docker, self._namespace)
+                if images is not None:
+                    self._versions = by_runtime(images)
+                    self._generation += 1
+                if images is not None or self._read_at is not None:
+                    # After a failure too, or each caller would wait for a Docker that hangs. But
+                    # not without a current menu: the next caller must ask for it again.
+                    self._read_at = now
             elif now - self._read_at >= _CACHE_S and self._refresher is None:
                 self._refresher = threading.Thread(
                     target=self._refresh,
@@ -240,14 +246,14 @@ class DownloadedVersions:
     def _refresh(self, generation: int) -> None:
         """Read Docker in the background; keep what it says unless something newer came first."""
         started = time.monotonic()
-        found: dict[str, list[str]] | None = None
+        images: list[RuntimeImage] | None = None
         try:
-            found = by_runtime(discover(self._docker, self._namespace))
+            images = discover_or_none(self._docker, self._namespace)
         finally:
             with self._lock:
                 self._refresher = None
-                if found is not None and generation == self._generation:
-                    self._versions = found
+                if images is not None and generation == self._generation:
+                    self._versions = by_runtime(images)
                     self._read_at = started
 
     def needed(self) -> set[tuple[str, str]]:

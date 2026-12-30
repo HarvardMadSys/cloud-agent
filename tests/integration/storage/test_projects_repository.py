@@ -184,7 +184,6 @@ async def test_deleting_a_project_stops_an_admitted_turn_before_releasing_it(
         user_id="user-1", project_id=project["id"], conversations_action="delete"
     )
 
-    assert result["affected_conversations"] == 1
     assert result["released_residencies"] == []
     [stopping] = result["stopping_turns"]
     assert stopping["attempt_id"] == claim["attempt_id"]

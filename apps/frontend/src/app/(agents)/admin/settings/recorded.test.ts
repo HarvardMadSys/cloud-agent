@@ -52,6 +52,23 @@ describe('a recorded value in words', () => {
     expect(recordedInWords(text, 'runner-a', { names })).toBe('runner-a');
   });
 
+  it('leaves out why something cannot be chosen now', () => {
+    const gone = new Set(['key-b']);
+    const used = { id: 'key-a', name: 'Lab key', provider_id: 'existing_ssh' };
+    const names = recordNames(new Map(), [used], { gone });
+    const choices = [
+      { value: '', label: 'Not set' },
+      { value: 'key-a', label: 'Lab key (refused)', name: 'Lab key', disabled: true },
+      { value: 'key-b', label: 'A key that is no longer saved' },
+    ];
+    const key = field({ key: 'ssh_connection_id', kind: 'choice', default: '', choices });
+    expect(recordedInWords(key, 'key-a', { names })).toBe('Lab key');
+    expect(recordedInWords(key, 'key-b', { names })).toBe('key-b (removed)');
+    expect(recordedInWords(key, '', { names })).toBe('Not set');
+    const setups = field({ kind: 'list', default: [], choices });
+    expect(recordedInWords(setups, 'key-a', { names })).toBe('Lab key');
+  });
+
   it('writes a list as its entries, and takes it back as them', () => {
     const list = field({ kind: 'list', default: [] });
     expect(recordedInWords(list, 'org/a,org/b')).toBe('org/a, org/b');

@@ -15,6 +15,9 @@ export interface ValueRef {
   key: string;
 }
 
+/** Reads a setting as the page shows it: what is entered, else what is saved. */
+export type ValueReader = (setting: ValueRef) => SettingValue | undefined;
+
 /**
  * One change of a review. `to: null` means the default, or on a server the value for every server.
  * A secret's value is never read, so `from` says whether it was set.
@@ -24,6 +27,8 @@ export interface Change extends ValueRef {
   to: SettingValue | null;
   /** The revision of its document that it was made from. */
   revision: number;
+  /** The same of the document that has its document's defaults, where another one has them. */
+  defaults?: number;
 }
 
 /** One value that a save replaced, from the server's record of it. */
@@ -55,8 +60,16 @@ export interface ChangedDestination {
   /** In the document of the secret. */
   key: string;
   value: SettingValue;
+  /** What it was as the person saw it, where that is told. */
+  previous?: SettingValue;
   by?: string;
   at?: string;
+}
+
+/** Another setting that a value was entered with, as somebody else changed it. */
+export interface ChangedBeside extends ChangedDestination {
+  /** The document with the defaults, or its own. */
+  document: string;
 }
 
 /**
@@ -71,6 +84,10 @@ export type Conflict = ValueRef & {
   by?: string;
   at?: string;
   destinations?: ChangedDestination[];
+  /** What else was changed that the value was reviewed with, as the defaults it would store. */
+  beside?: ChangedBeside[];
+  /** Of the document with those defaults, the revision that has them as they are now. */
+  defaults?: number;
 };
 
 export type SaveOutcome =
@@ -90,6 +107,19 @@ export type SaveOutcome =
  * own or those of a conflict.
  */
 export type Save = (changes: Change[], note: string) => Promise<SaveOutcome>;
+
+/** What a change waits for: another setting, or something that is done on a page of its own. */
+export interface Needed {
+  /** The `idOf` the setting to change, also where `place` says where. */
+  id: string;
+  /** Undefined for one that the page does not show. */
+  field?: SettingField;
+  /** Where it is solved, if not at the setting. */
+  place?: { label: string; href: string };
+  message: string;
+  /** It may be solved by now, which only the server knows, so it holds no save back. */
+  unsure?: boolean;
+}
 
 /** What follows from a change, said in its review. */
 export interface Consequence {
@@ -112,6 +142,8 @@ export interface SettingField extends ValueRef {
   path: string[];
   kind: 'boolean' | 'choice' | 'number' | 'text' | 'longText' | 'list' | 'secret';
   default: SettingValue;
+  /** Whose value the default is, where another setting has it: `new servers`. */
+  defaultOf?: string;
   /**
    * What it is without a value, where that is not known here: `The number from its installation`.
    * Its default is `''` then, and so is its value while it has none.
@@ -126,10 +158,18 @@ export interface SettingField extends ValueRef {
   /** Its guide, as `page.md#section` under `docs/developer`. */
   guide?: string;
   /**
-   * One that is `disabled` says in its label why it cannot be chosen. `consequence` is what follows
-   * from choosing it.
+   * One that is `disabled` says in its label why it cannot be chosen, and `name` is the label
+   * without that. `consequence` is what follows from choosing it.
    */
-  choices?: { value: string; label: string; disabled?: boolean; consequence?: string | null }[];
+  choices?: {
+    value: string;
+    label: string;
+    name?: string;
+    disabled?: boolean;
+    consequence?: string | null;
+  }[];
+  /** The most entries of a list whose entries are chosen. */
+  most?: number;
   /** The unit a number is stored in (`lib/amounts.ts`). */
   unit?: string;
   integer?: boolean;
@@ -160,6 +200,12 @@ export interface SettingField extends ValueRef {
    * review, in the place of `warn`.
    */
   warnInReview?: (valueOf: (setting: ValueRef) => SettingValue | undefined) => string | null;
+  /** What servers cost follows from it: a list of what others changed never folds it away. */
+  costs?: boolean;
+  /** What stands under its control and warns of nothing, such as how many entries are needed. */
+  note?: (value: SettingValue) => string | null;
+  /** Of a switch that is off, what it needs before it can be on, as far as this page knows. */
+  needs?: Needed[];
 }
 
 /** The servers that use a value, and the names of those that should and do not yet. */
@@ -184,6 +230,8 @@ export interface Saved {
   own?: boolean;
   /** What this server still uses, until it has taken up `value`. */
   inUse?: SettingValue;
+  /** It has no value of its own: `value` is the default, and changes with it. */
+  followsDefault?: boolean;
   /** Why the stored value cannot be used. `value` is what is used in its place. */
   problem?: string;
   /** The servers with a value of their own, by name. */
@@ -192,5 +240,8 @@ export interface Saved {
   rollout?: Rollout;
 }
 
-/** The same, with the revision of its document that it was read with. */
-export type SavedAt = Saved & { revision: number };
+/**
+ * The same, with the revision of its document that it was read with, and that of the document which
+ * has its document's defaults, where another one has them.
+ */
+export type SavedAt = Saved & { revision: number; defaults?: number };

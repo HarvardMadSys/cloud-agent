@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import base64
 import binascii
+import contextlib
 import io
+import struct
 import unicodedata
 import warnings
 
@@ -118,6 +120,13 @@ def sanitize_profile_image(data_url: str) -> str:
                 if source.width * source.height > MAX_PROFILE_IMAGE_PIXELS:
                     raise ValueError("Choose an image with at most 16 million pixels.")
                 source.load()
+                # Turning the picture writes its EXIF again, which fails on malformed entries.
+                # Once read, the orientation is kept without the data, which is dropped anyway.
+                # A PNG or WebP can hold EXIF that cannot be read at all: it turns nothing.
+                with contextlib.suppress(SyntaxError, ValueError, struct.error):
+                    source.getexif()
+                for metadata in ("exif", "Raw profile type exif"):
+                    source.info.pop(metadata, None)
                 picture = ImageOps.exif_transpose(source).convert("RGBA")
                 picture.thumbnail((512, 512), Image.Resampling.LANCZOS)
                 clean = Image.new("RGBA", picture.size)

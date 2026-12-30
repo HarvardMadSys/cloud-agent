@@ -104,22 +104,10 @@ export interface ApiSchemas {
   AccountLookupResponse: {
     accounts: ApiSchemas['AccountEntry'][];
   };
-  /** The administrator's note and the message a suspended account is shown. */
-  AccountNotesRequest: {
-    admin_note?: string | null;
-    expected_version: number;
-    suspension_message?: string | null;
-  };
   /** How many turns the account may run at once, and who says so. */
   AccountRunningTurns: {
     default_limit: number | null;
     limit: number | null;
-    mode: 'default' | 'unlimited' | 'limited';
-  };
-  /** A new cap on running turns, at the version the administrator read. */
-  AccountRunningTurnsRequest: {
-    expected_version: number;
-    limit?: number | null;
     mode: 'default' | 'unlimited' | 'limited';
   };
   /** An active team the account is an active member of, with its role there. */
@@ -129,9 +117,10 @@ export interface ApiSchemas {
     role: 'owner' | 'admin' | 'member';
   };
   /**
-   * An account's limit and notes, saved together or not at all.
+   * An account's limit, the administrator's note and the message it is shown while suspended.
    *
-   * One left out stays. ``null`` clears it, which for the limit is the deployment's.
+   * Saved together or not at all. One left out stays. ``null`` clears it, which for the limit is the
+   * deployment's, and so does an empty text.
    */
   AccountValuesRequest: {
     admin_note?: string | null;
@@ -1115,8 +1104,6 @@ export interface ApiSchemas {
     repos_reading?: boolean;
     /** Whether `repos` is incomplete because an organization keeps its repositories back, by its single sign-on, its IP allow list or a suspended App. Waiting does not mend it; the integrations say which one and why. */
     repos_withheld?: boolean;
-    /** Effort levels each runtime can express. */
-    runtime_reasoning_efforts?: Record<string, string[]>;
     /** Runtime ids that can run here. */
     runtimes?: string[];
     /** Runtimes that run only on their owner's own vendor subscription. */
@@ -1223,7 +1210,6 @@ export interface ApiSchemas {
     updated_at?: string | null;
     /** The turn is running and waits for its owner to sign in to its agent. */
     waiting_for_sign_in?: boolean;
-    workspace_epoch?: number | null;
     /** The newest pull request the conversation's agent opened through the GitHub relay. */
     workspace_pr_url?: string | null;
     /** All pull requests opened by this conversation through the GitHub relay, newest first. */
@@ -1340,6 +1326,7 @@ export interface ApiSchemas {
     host: string;
     /** When the control plane read this window, by its own clock. */
     observed_at: string;
+    /** One point per minute of the window; from `points_since` on, where it was asked for. */
     points?: ApiSchemas['AgentHostCapacityPoint'][];
     resolution_seconds?: number;
     /** Each point is one observation per minute, not a continuous average and not a peak. */
@@ -1482,7 +1469,6 @@ export interface ApiSchemas {
     updated_at?: string | null;
     /** The turn is running and waits for its owner to sign in to its agent. */
     waiting_for_sign_in?: boolean;
-    workspace_epoch?: number | null;
     /** The newest pull request the conversation's agent opened through the GitHub relay. */
     workspace_pr_url?: string | null;
     /** All pull requests opened by this conversation through the GitHub relay, newest first. */
@@ -1743,8 +1729,6 @@ export interface ApiSchemas {
     runtime_versions?: Record<string, string> | null;
     /** Every CLI version this host's image holds per runtime id, default first. */
     runtime_versions_available?: Record<string, string[]> | null;
-    /** Archive policy revision the host confirmed; null means not synchronized yet. */
-    sandbox_archive_settings_applied_revision?: number | null;
     /** Digest of the sandbox image this host launches, as last reported. */
     sandbox_image_digest?: string | null;
     /** Where this host's sandbox manager listens, as the control plane reaches it. */
@@ -1895,7 +1879,6 @@ export interface ApiSchemas {
   /** One durable user or assistant message in a task thread. */
   AgentThreadMessageResponse: {
     content: string;
-    content_length?: number | null;
     content_truncated?: boolean;
     created_at?: string | null;
     id: number;
@@ -2308,22 +2291,6 @@ export interface ApiSchemas {
     total: number;
   };
   Category: 'user' | 'inject' | 'skill' | 'summary' | 'assistant' | 'reasoning' | 'tool_calls' | 'tool_results';
-  /** Non-secret defaults for new Chameleon servers and auto-scaling policies. */
-  ChameleonDefaults: {
-    duration?: number;
-    flavor?: string;
-    image?: string;
-    network?: string;
-    node_types?: string[];
-    public_network?: string;
-    ssh_username?: string;
-  };
-  /** Every saved Chameleon default. */
-  ChameleonDefaultsResponse: {
-    defaults: ApiSchemas['ChameleonDefaults'];
-    /** Raised by one with each change of a provider's defaults, the SSH key or the Server setup values. */
-    revision: number;
-  };
   /** Change the password (``old_password``), or set a first one (``phone_code``). */
   ChangePasswordRequest: {
     new_password: string;
@@ -2382,38 +2349,6 @@ export interface ApiSchemas {
     attestation?: Record<string, unknown>;
   };
   Clock: 'exact' | 'read' | 'stored';
-  /** Desired singleton policy; provider secrets remain connection references. */
-  CloudLabAutoscalingPolicy: {
-    configuration?: Record<string, unknown>;
-    connection_id?: string | null;
-    cooldown_seconds?: number;
-    deployment_profiles?: string[];
-    enabled?: boolean;
-    max_hosts?: number;
-    min_hosts?: number;
-    provider_id?: 'cloudlab' | 'chameleon';
-    renewal_policy?: ApiSchemas['RenewalPolicy'];
-    sandbox_storage_path?: string | null;
-    scale_down_enabled?: boolean;
-    scale_down_idle_seconds?: number;
-    scale_up_sustain_seconds?: number;
-  };
-  /** Non-secret defaults applied to new CloudLab server requests. */
-  CloudLabDefaults: {
-    duration?: number;
-    node_type_binding?: string;
-    node_types?: string[];
-    profile_name?: string;
-    profile_project?: string;
-    project?: string;
-    ssh_username?: string;
-  };
-  /** Every saved CloudLab default. */
-  CloudLabDefaultsResponse: {
-    defaults: ApiSchemas['CloudLabDefaults'];
-    /** Raised by one with each change of a provider's defaults, the SSH key or the Server setup values. */
-    revision: number;
-  };
   /** A CloudLab node type worth asking for, and how many are free now. */
   CloudLabPreferredNode: {
     available: number;
@@ -2899,12 +2834,6 @@ export interface ApiSchemas {
     port?: number;
     username?: string;
   };
-  /** The SSH key every server and Server setup's machine sign in with. */
-  ComputeSignInKey: {
-    /** Raised by one with each change of a provider's defaults, the SSH key or the Server setup values. */
-    revision: number;
-    ssh_connection_id: string;
-  };
   /** The body of the 409 answer. */
   ConfigurationChangedAnswer: {
     detail: ApiSchemas['ConfigurationChangedDetail'];
@@ -3173,7 +3102,6 @@ export interface ApiSchemas {
   /** The created repository and its separately checked Agent access. */
   CreateGitHubRepositoryResponse: {
     accessible: boolean;
-    default_branch: string;
     repo: string;
     web_url: string;
   };
@@ -4159,9 +4087,7 @@ export interface ApiSchemas {
   };
   /** An invitation's metadata; the link itself is shown once, on creation. */
   InvitationResponse: {
-    claimed_by_user_id: string | null;
     created_at: string;
-    created_by_user_id: string;
     expires_at: string;
     id: string;
     request_state: 'pending' | 'approved' | 'declined' | 'cancelled' | 'expired' | null;
@@ -4533,7 +4459,6 @@ export interface ApiSchemas {
   };
   /** The owner's connections, and whether this deployment can store keys at all. */
   ModelConnectionList: {
-    checks_per_hour?: number;
     configured: boolean;
     connections: ApiSchemas['ModelConnectionView'][];
     enabled?: boolean;
@@ -4623,8 +4548,6 @@ export interface ApiSchemas {
   };
   /** Outcome of soft-deleting a named project. */
   NamedProjectDeleteResponse: {
-    affected_conversations?: number;
-    conversations_action: 'keep' | 'archive' | 'delete';
     project_id: string;
   };
   /** The caller's active named projects. */
@@ -4926,6 +4849,8 @@ export interface ApiSchemas {
     waits_for_removed_server: boolean;
     /** Whether the turn named by `job_id` needs a new sandbox and waits because every server that could run it is short of storage or memory. Always false while `stalled` or `at_running_turn_cap` is set. */
     waits_for_sandbox_storage: boolean;
+    /** Whether the turn named by `job_id` waits for a free slot on the server of its chat's sandbox, the only one that can run it. Always false while `stalled`, `at_running_turn_cap` or `waits_for_server_update` is set. */
+    waits_for_server_slot: boolean;
     /** Whether the server of the chat of the turn named by `job_id` takes no turns until it is updated. May be true while `stalled` is set, and is then the reason to show. */
     waits_for_server_update: boolean;
   };
@@ -5779,11 +5704,6 @@ export interface ApiSchemas {
     /** A host in the pool, or null to unpin. */
     host?: string | null;
   };
-  /** Set or clear runtime settings for one server. */
-  SetHostSettingsRequest: {
-    /** The settings to change, by key; null clears one. Settings not named are kept. */
-    settings: Record<string, number | null>;
-  };
   /** Ask one host to run this many turns at once, or with ``null`` its default. */
   SetHostSlotsRequest: {
     /** At least two, because a fork runs beside its parent. Null is the host's default. */
@@ -5863,6 +5783,8 @@ export interface ApiSchemas {
     /** A text of entries separated by commas. */
     comma_separated?: boolean;
     consequence?: ApiSchemas['SettingConsequence'] | null;
+    /** What cloud servers cost, or how many there are, follows from it: a list of what somebody else changed never folds it away. */
+    costs?: true | null;
     /** What it is now, where default_from has a value. Absent where unset says what no value means. */
     default?: string | number | boolean | null;
     /** The document whose setting of the same key the default is. A save that changes both takes the new value. The default is stored when a save uses it, and stays then. */
@@ -5870,6 +5792,8 @@ export interface ApiSchemas {
     description?: string | null;
     /** The settings that are stored and saved together with it. */
     document: 'application' | 'servers' | 'server' | 'sandbox-archive' | 'compute' | 'autoscaling' | 'lease';
+    /** What an empty text means where the default is another one, such as "Any type". */
+    empty?: string | null;
     /** What each of the entries is; `*.` before a domain means its subdomains. */
     entries?: 'domain' | null;
     /** The name the admin pages showed before, a search word. */
@@ -5930,6 +5854,8 @@ export interface ApiSchemas {
     configured?: boolean | null;
     /** What is used while nothing is saved, where that is not value. */
     deployment?: ApiSchemas['DeploymentValue'] | null;
+    /** Of a setting with default_from: it has no value of its own, so value is the default of now and changes with it. */
+    follows_default?: boolean | null;
     /** Why the stored value cannot be used; value is then the default. */
     problem?: string | null;
     /** Why it cannot be changed now. */
@@ -5996,10 +5922,6 @@ export interface ApiSchemas {
     required: boolean;
   };
   Side: 'input' | 'output';
-  /** The one saved SSH key every server and Server setup's machine sign in with. */
-  SignInKey: {
-    ssh_connection_id: string;
-  };
   /** The identity provider the sign-in pages offer: the name its button shows. */
   SignInProviderOffer: {
     name: string;
@@ -6318,7 +6240,6 @@ export interface ApiSchemas {
     host_key: ApiSchemas['SshHostKeyView'] | null;
     id: string;
     install_command: string;
-    last_check_at: string | null;
     last_check_error: string | null;
     last_check_message: string | null;
     name: string;
@@ -6369,7 +6290,6 @@ export interface ApiSchemas {
   /** One administrative action, without tokens or secrets. */
   TeamAuditEventResponse: {
     action: 'team_created' | 'team_renamed' | 'team_deleted' | 'invitation_created' | 'invitation_revoked' | 'join_requested' | 'join_approved' | 'join_declined' | 'member_left' | 'member_removed' | 'member_role_changed' | 'ownership_transferred' | 'environment_created' | 'environment_updated' | 'environment_archived';
-    actor_user_id: string;
     created_at: string;
     id: number;
     target_id: string | null;
@@ -6406,7 +6326,6 @@ export interface ApiSchemas {
     id: string;
     member_count: number;
     name: string;
-    owner_user_id: string;
     revision: number;
     role: 'owner' | 'admin' | 'member';
   };
@@ -6626,11 +6545,6 @@ export interface ApiSchemas {
   UnlinkProviderRequest: {
     password?: string | null;
     phone_code?: string | null;
-  };
-  /** Compare and replace the autoscaling policy observed by an administrator. */
-  UpdateCloudLabAutoscaling: {
-    expected_revision: number;
-    policy: ApiSchemas['CloudLabAutoscalingPolicy'];
   };
   /** Replace a credential only against the revision the editor observed. */
   UpdateComputeConnection: {

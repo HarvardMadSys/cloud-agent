@@ -1,6 +1,6 @@
 """Owner routes for signing in at the deployment's model provider for a key.
 
-The flow, and what is checked before a key is requested, is ``application.model_sign_in``.
+The flow, and what is checked before a key is requested, is ``application.models.model_sign_in``.
 The code, the state, the handle and the key are never answered or logged.
 """
 
@@ -23,13 +23,13 @@ from cloud_agent.api.model_connections import (
     _view,
     verification_failed,
 )
-from cloud_agent.application.model_account_link import OwnerLink, shared_provider
-from cloud_agent.application.model_connection_save import (
+from cloud_agent.application.accounts.model_account_link import OwnerLink, shared_provider
+from cloud_agent.application.models.model_connection_save import (
     CheckLimitReached,
     VerificationRefused,
     VerificationTimedOut,
 )
-from cloud_agent.application.model_sign_in import (
+from cloud_agent.application.models.model_sign_in import (
     create_account,
     finish_sign_in,
     sign_in_provider,
@@ -37,7 +37,7 @@ from cloud_agent.application.model_sign_in import (
 )
 
 if TYPE_CHECKING:
-    from cloud_agent.application.model_connection_check import ReportProgress
+    from cloud_agent.application.models.model_connection_check import ReportProgress
     from cloud_agent.storage.assembly import Storage
 
 router = APIRouter(

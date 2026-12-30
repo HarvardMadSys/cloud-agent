@@ -23,7 +23,6 @@ import {
   reasonSentences,
   runResourceBrief,
   runResourceCells,
-  runStateLabel,
   turnSummaryRows,
   UNKNOWN_REASON_SENTENCE,
 } from './presentTurnResources';
@@ -163,17 +162,6 @@ describe('per-metric status is independent', () => {
     expect(memoryCell(null, brief('unavailable', ['not_a_kata_guest']), 'final').text).toBe(
       'Unavailable',
     );
-    expect(
-      runStateLabel({ state: 'final', cpu: AVAILABLE, memory: AVAILABLE, storage_io: AVAILABLE }),
-    ).toBe('complete');
-    expect(
-      runStateLabel({
-        state: 'final',
-        cpu: AVAILABLE,
-        memory: AVAILABLE,
-        storage_io: brief('unavailable', ['filesystem_attribution_unverified']),
-      }),
-    ).toBe('partial');
   });
 });
 
@@ -215,14 +203,6 @@ describe('turn states that are not a final total', () => {
     const cells = runResourceCells(runSummary({ state: 'final', observed_through_ms: 130_000 }));
     expect(cells.state.text).toBe('Complete');
     expect(cells.state.title).toBe('Collection finished with the turn.');
-  });
-
-  it('still reads a finished window with an unsupported metric as partial', () => {
-    const cells = runResourceCells(
-      runSummary({ storage_io: brief('unavailable', ['filesystem_attribution_unverified']) }),
-    );
-    expect(cells.state.text).toBe('Complete');
-    expect(cells.completeness).toBe('partial');
   });
 });
 
@@ -429,7 +409,6 @@ describe('not collected', () => {
     expect(cells.memory.text).toBe('Not collected');
     expect(cells.state.text).toBe('Not collected');
     expect(cells.state.text).not.toBe('0');
-    expect(cells.completeness).toBe('unavailable');
   });
 });
 

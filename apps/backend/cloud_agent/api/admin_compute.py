@@ -18,15 +18,13 @@ from cloud_agent.api._compute_route_policy import (
 )
 from cloud_agent.api.admin_token_access import SETUP_QUESTION
 from cloud_agent.api.deps import app_storage, get_client_ip, log_admin_action, verify_admin_access
-from cloud_agent.application.compute_resources import (
+from cloud_agent.application.compute.compute_resources import (
     ComputeCommands,  # noqa: TC001 - FastAPI resolves annotations.
 )
 from cloud_agent.domain.audit import actor_account_id
 from cloud_agent.domain.compute import ComputeRefusal
 from cloud_agent.domain.compute_values import (
     AutomaticDeploymentSetup,  # noqa: TC001 — FastAPI resolves annotations at runtime.
-    ChameleonDefaults,  # noqa: TC001 — FastAPI resolves annotations at runtime.
-    CloudLabDefaults,  # noqa: TC001 — FastAPI resolves annotations at runtime.
 )
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.ports.errors import ConflictCode
@@ -45,14 +43,10 @@ from cloud_agent.schemas.compute import (
     ResolveComputeOperation,
     RetireComputeRequest,
     RotateComputeRequest,
-    SignInKey,
-    UpdateCloudLabAutoscaling,
     UpdateComputeConnection,
     UpdateComputePolicy,
 )
 from cloud_agent.schemas.compute_views import (
-    ChameleonDefaultsResponse,
-    CloudLabDefaultsResponse,
     CloudLabPreferredNodes,
     ComputeAllocationResponse,
     ComputeAutomaticSetupResponse,
@@ -67,7 +61,6 @@ from cloud_agent.schemas.compute_views import (
     ComputeRetirementImpact,
     ComputeServerCheckResponse,
     ComputeServerSnapshot,
-    ComputeSignInKey,
 )
 from cloud_agent.workers.process_services import MainServices, services_of
 
@@ -250,61 +243,6 @@ async def create_automatic_setup(
     return result
 
 
-@router.put("/compute-ssh-key", **_answers(ComputeSignInKey))
-async def set_sign_in_key(
-    request: Request,
-    payload: SignInKey,
-    actor: str = Depends(verify_admin_access),
-    commands: ComputeCommands = Depends(get_compute_commands),
-) -> dict[str, Any]:
-    """Name the saved SSH key every server and Server setup's machine sign in with."""
-    return await commands.set_sign_in_key(payload, actor_id=actor, admin_ip=get_client_ip(request))
-
-
-@router.get("/compute-defaults/cloudlab", **_answers(CloudLabDefaultsResponse))
-async def cloudlab_defaults(
-    _actor: str = Depends(verify_admin_access),
-    commands: ComputeCommands = Depends(get_compute_commands),
-) -> dict[str, Any]:
-    """Read non-secret defaults for new CloudLab servers."""
-    return await commands.saved_provider_defaults("cloudlab")
-
-
-@router.put("/compute-defaults/cloudlab", **_answers(CloudLabDefaultsResponse))
-async def set_cloudlab_defaults(
-    request: Request,
-    payload: CloudLabDefaults,
-    actor: str = Depends(verify_admin_access),
-    commands: ComputeCommands = Depends(get_compute_commands),
-) -> dict[str, Any]:
-    """Replace non-secret defaults for new CloudLab servers."""
-    return await commands.set_provider_defaults(
-        "cloudlab", payload, actor_id=actor, admin_ip=get_client_ip(request)
-    )
-
-
-@router.get("/compute-defaults/chameleon", **_answers(ChameleonDefaultsResponse))
-async def chameleon_defaults(
-    _actor: str = Depends(verify_admin_access),
-    commands: ComputeCommands = Depends(get_compute_commands),
-) -> dict[str, Any]:
-    """Read non-secret defaults for new Chameleon servers and auto-scaling policies."""
-    return await commands.saved_provider_defaults("chameleon")
-
-
-@router.put("/compute-defaults/chameleon", **_answers(ChameleonDefaultsResponse))
-async def set_chameleon_defaults(
-    request: Request,
-    payload: ChameleonDefaults,
-    actor: str = Depends(verify_admin_access),
-    commands: ComputeCommands = Depends(get_compute_commands),
-) -> dict[str, Any]:
-    """Replace non-secret defaults for new Chameleon servers and auto-scaling policies."""
-    return await commands.set_provider_defaults(
-        "chameleon", payload, actor_id=actor, admin_ip=get_client_ip(request)
-    )
-
-
 @router.get("/compute-autoscaling/cloudlab")
 async def cloudlab_autoscaling(
     commands: ComputeCommands = Depends(get_compute_commands),
@@ -319,19 +257,6 @@ async def cloudlab_preferred_nodes(
 ) -> dict[str, Any]:
     """List newer CloudLab node types with more than 20 total nodes, in order."""
     return await commands.cloudlab_preferred_nodes()
-
-
-@router.put("/compute-autoscaling/cloudlab")
-async def set_cloudlab_autoscaling(
-    request: Request,
-    payload: UpdateCloudLabAutoscaling,
-    actor: str = Depends(verify_admin_access),
-    commands: ComputeCommands = Depends(get_compute_commands),
-) -> dict[str, Any]:
-    """Compare and replace the singleton autoscaling policy."""
-    return await commands.set_cloudlab_autoscaling(
-        payload, actor_id=actor, admin_ip=get_client_ip(request)
-    )
 
 
 @router.post("/compute-autoscaling/retry")

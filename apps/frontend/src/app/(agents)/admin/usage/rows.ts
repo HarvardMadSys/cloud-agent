@@ -5,13 +5,12 @@ import type {
   AdminUsageAccount,
   AdminUsageAggregate,
   AdminUsageBreakdown,
-  AdminUsageDayCost,
   AdminUsageFilters,
   AdminUsageProvidedCost,
 } from '@/lib/api/adminUsage';
 import { accountAdminEn } from '@/lib/i18n/dictionaries/accountAdmin';
 
-import { csvCell } from '../csv';
+import { csvFile } from '../csv';
 import { number } from '../shared';
 import { reportedTokens, share } from './dashboard';
 
@@ -46,8 +45,8 @@ export function rankingRows(breakdown: AdminUsageBreakdown, noun: RankedNoun): R
 }
 
 /**
- * What People says about an account that cannot run agents now. The account's own state comes
- * first: suspending or closing one withdraws its access too.
+ * Why an account cannot run agents now, in the words of its own page. The account's own state
+ * comes first: suspending or closing one withdraws its access too.
  */
 export function accountStatus(
   account: AdminUsageAccount | undefined,
@@ -60,13 +59,13 @@ export function accountStatus(
     return { label: accountAdminEn['adminAccounts.state.deleted'], tone: 'neutral' };
   }
   if (account.admission === 'revoked') {
-    return { label: accountAdminEn['adminAccounts.filter.revoked'], tone: 'error' };
+    return { label: accountAdminEn['adminAccounts.access.revoked'], tone: 'error' };
   }
   if (account.admission === 'pending') {
-    return { label: accountAdminEn['adminAccounts.filter.pending'], tone: 'warning' };
+    return { label: accountAdminEn['adminAccounts.access.pending'], tone: 'warning' };
   }
   if (account.admission === 'rejected') {
-    return { label: accountAdminEn['adminAccounts.filter.rejected'], tone: 'error' };
+    return { label: accountAdminEn['adminAccounts.access.rejected'], tone: 'error' };
   }
   return null;
 }
@@ -80,12 +79,6 @@ function statusText(account: AdminUsageAccount | undefined): string {
 function dollars(microusd: number): string {
   const whole = Math.trunc(microusd / 1_000_000);
   return `${whole}.${String(microusd - whole * 1_000_000).padStart(6, '0')}`;
-}
-
-/** Null from a server older than this page, which does not send them. */
-export function costsByDay(cost: AdminUsageProvidedCost): AdminUsageDayCost[] | null {
-  const days: AdminUsageDayCost[] | undefined = cost.by_day;
-  return days ?? null;
 }
 
 /** Each ranked key's cost, and the whole UTC days the relay recorded it over. */
@@ -156,7 +149,7 @@ export function rankingCsv({
       ...(costs ? [cost === undefined ? null : dollars(cost)] : []),
     ];
   });
-  return `${[header, ...lines].map((line) => line.map(csvCell).join(',')).join('\r\n')}\r\n`;
+  return csvFile([header, ...lines]);
 }
 
 export function rankingFileName(noun: RankedNoun, filters: AdminUsageFilters): string {

@@ -103,6 +103,27 @@ test('the row keeps its height while a value is entered, refused and taken back'
   expect(await next()).toBe(below);
 });
 
+for (const width of [1440, 390])
+  test(`a refused switch has the reason under the whole row at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto('/admin/settings/sign-in');
+    const key = 'sign_in_provider.approve_new_accounts';
+    const name = row(page, key).locator('label');
+    await row(page, key).getByRole('switch').click();
+    const before = (await name.boundingBox())!;
+    const message =
+      'Sign-ups of this provider wait for an administrator until its domains are set.';
+    server.refusal = { key, message };
+    await review(page).click();
+    const dialog = page.getByRole('dialog', { name: 'Review 1 change' });
+    await dialog.getByRole('button', { name: 'Save' }).click();
+    await expect(dialog.getByRole('alert')).toHaveText(message);
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await expect(row(page, key).getByRole('alert')).toHaveText(message);
+    expect((await name.boundingBox())!.width).toBe(before.width);
+    expect((await row(page, key).boundingBox())!.height).toBeLessThan(110);
+  });
+
 test('only a value that somebody else changed too is asked about', async ({ page }) => {
   await page.goto('/admin/settings/general');
   await nameField(page).fill('Lab Agent');
@@ -204,8 +225,17 @@ test('every former tab leads to the subject that holds its settings', async ({ p
   expect(adding.headers().location).toBe(
     '/admin/settings/servers/cloud-accounts?tab=compute&add=cloudlab',
   );
-  await page.goto('/admin/settings?tab=compute#compute-setting-autoscaling');
-  await expect(page).toHaveURL(/\/admin\/settings\/auto-scaling/);
+  // Sections of its forms, each at the setting that stands in its place.
+  for (const [section, address, control] of [
+    ['compute-setting-ssh-key', /\/servers#/, page.getByRole('combobox', { name: 'SSH key' })],
+    ['cloudlab-setting-project', /\/servers#/, page.locator('[id="setting-cloudlab.project"]')],
+    ['compute-setting-autoscaling', /\/auto-scaling#/, page.getByRole('switch')],
+  ] as const) {
+    await page.goto(`/admin/settings?tab=compute#${section}`);
+    await expect(page).toHaveURL(address);
+    await expect(control.first()).toBeFocused();
+    await expect(control.first()).toBeInViewport();
+  }
 });
 
 /** How much of the page's height, over the middle of `control`, a finger presses it at. */
@@ -219,6 +249,29 @@ const fingerHeight = (control: Locator) =>
     while (at(from - 1)) from -= 1;
     while (at(to)) to += 1;
     return to - from;
+  });
+
+for (const width of [1440, 390])
+  test(`long terms that cannot be changed here take a few lines at ${width}px`, async ({
+    page,
+  }) => {
+    const value = Array.from({ length: 200 }, (_, at) => `${at + 1}. A term of service.`).join(
+      '\n',
+    );
+    server = new SettingsServer({
+      'application/accounts.terms_text': { value, read_only: 'Set by the files of the site' },
+    });
+    await server.route(page);
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto('/admin/settings/sign-in');
+    const terms = row(page, 'accounts.terms_text');
+    const height = () => terms.evaluate((element) => element.getBoundingClientRect().height);
+    await expect(terms).toContainText('1. A term of service.');
+    expect(await height()).toBeLessThan(200);
+    await terms.getByRole('button', { name: 'Show all' }).click();
+    expect(await height()).toBeGreaterThan(2000);
+    await terms.getByRole('button', { name: 'Show less' }).click();
+    expect(await height()).toBeLessThan(200);
   });
 
 test.describe('with a finger', () => {

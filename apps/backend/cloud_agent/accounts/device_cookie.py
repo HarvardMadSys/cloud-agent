@@ -123,7 +123,7 @@ def _entries(value: str | None) -> Iterator[_Entry]:
 def recognized_device(cookies: Mapping[str, str], identifier_key: str) -> str | None:
     """The rate-limit key of the request's valid entry for an identifier, if any.
 
-    ``identifier_key`` is :func:`cloud_agent.application.accounts.identifier_key`'s.
+    ``identifier_key`` is :func:`cloud_agent.application.accounts.accounts.identifier_key`'s.
     """
     value = cookies.get(cookie_name())
     key = _key() if value else None

@@ -16,7 +16,7 @@ from cloud_agent.api._compute_route_policy import ComputeSensitiveRoute
 from cloud_agent.api.admin_compute import get_compute_commands
 
 if TYPE_CHECKING:
-    from cloud_agent.application.compute_resources import ComputeCommands
+    from cloud_agent.application.compute.compute_resources import ComputeCommands
 
 router = APIRouter(prefix="/v1/compute", route_class=ComputeSensitiveRoute)
 

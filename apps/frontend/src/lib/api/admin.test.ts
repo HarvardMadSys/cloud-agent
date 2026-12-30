@@ -30,6 +30,7 @@ describe('admin runner host API client', () => {
   it('sends only requests the server accepts', async () => {
     await getAgentRunnerHosts();
     await getAgentRunnerHostCapacityHistory('host/a', '24h');
+    await getAgentRunnerHostCapacityHistory('host/a', '24h', undefined, '2026-12-01T05:00:00.000Z');
     await setActiveAgentRunnerHost('host/a');
     await setActiveAgentRunnerHost(null);
     await setAgentRuntimeVersion('claude-code', '2.1.300');

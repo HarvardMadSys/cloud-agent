@@ -11,7 +11,7 @@ from datetime import UTC, datetime
 import httpx
 import pytest
 
-from cloud_agent.application.cloudlab_inventory import (
+from cloud_agent.application.compute.cloudlab_inventory import (
     CLOUDLAB_HARDWARE_URL,
     CloudLabInventoryUnavailable,
     CloudLabNodeInventory,

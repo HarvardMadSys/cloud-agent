@@ -95,6 +95,52 @@ describe('saving settings', () => {
     expect(server.savesOf('application')).toBe(1);
   });
 
+  describe('auto-scaling, which stores the defaults of new servers', () => {
+    const LEASE = 'cloudlab.duration';
+    const on = { ...change('enabled', false, true), document: 'autoscaling' };
+    const saveDefault = (server: ReturnType<typeof settingsServer>, value: number) =>
+      server.save({
+        documents: [{ document: 'compute', reviewed_revision: 0, changes: { [LEASE]: value } }],
+      });
+
+    it('names the revision of those that were shown', async () => {
+      const { server, send, save } = store();
+      saveDefault(server, 168);
+      await save([on], '');
+      expect(send.mock.lastCall?.[0].documents).toMatchObject([
+        { document: 'autoscaling', defaults_revision: 2 },
+      ]);
+      await save([{ ...on, defaults: 1 }, change(HOST, '', 'mine.example.org')], '');
+      const [pool, application] = send.mock.lastCall![0].documents;
+      expect(pool.defaults_revision).toBe(1);
+      expect(application).not.toHaveProperty('defaults_revision');
+    });
+
+    it('asks again about one that was changed since, with what to send next', async () => {
+      const { server, save } = store();
+      saveDefault(server, 168);
+      expect(await save([{ ...on, defaults: 1 }], '')).toEqual({
+        conflicts: [
+          expect.objectContaining({
+            document: 'autoscaling',
+            key: 'enabled',
+            defaults: 2,
+            beside: [
+              {
+                document: 'compute',
+                key: LEASE,
+                value: 168,
+                previous: 4,
+                by: 'Ada Marsh',
+                at: '2026-12-29T10:00:00.000Z',
+              },
+            ],
+          }),
+        ],
+      });
+    });
+  });
+
   it('asks about a secret that somebody replaced, which looks the same', async () => {
     const { save, elsewhere } = store(
       settingsServer({ [`application/${PASSWORD}`]: { configured: true } }),
@@ -195,6 +241,7 @@ describe('saving settings', () => {
             {
               key: HOST,
               value: 'theirs.example.org',
+              previous: '',
               by: 'Ada Marsh',
               at: '2026-12-29T10:00:00.000Z',
             },
@@ -212,23 +259,23 @@ describe('saving settings', () => {
     expect(await save([MINE], '')).toHaveProperty('conflicts');
   });
 
-  it('says to save again after the update where a conflict has no revision', async () => {
+  it('reads what else was changed, with what it was where that is told', async () => {
     const { send, save } = store();
-    const settings = [{ document: 'application', key: HOST, value: 'theirs' }];
+    const who = { by: 'Ada Marsh', at: '2026-12-29T10:00:00Z' };
+    const types = { document: 'compute', key: 'cloudlab.node_types' };
+    const also_changed = [
+      { ...types, value: 'd430, d710', previous: 'd430', ...who },
+      { document: 'autoscaling', key: 'enabled', value: true, previous: null, ...who },
+    ];
+    const settings = [
+      { document: 'autoscaling', key: 'max_hosts', value: 2, revision: 4, also_changed },
+    ];
     send.mockRejectedValueOnce(new APIError(CONFIGURATION_CHANGED, 'Changed.', 409, { settings }));
-    expect(await save([MINE], '')).toEqual({
-      failed:
-        'Nothing was saved, because the server is being updated. Save again when the update is finished.',
-    });
-  });
-
-  it('has nothing to take back where the server does not say what it changed', async () => {
-    const { send, save } = store();
-    const saved = { document: 'application', host: null, revision: 2 };
-    send.mockResolvedValueOnce({ documents: [saved] } as never);
-    expect(await save([MINE], '')).toEqual({
-      saved: [{ document: 'application', revision: 2, replaced: [] }],
-    });
+    const mine = { ...MINE, document: 'autoscaling', key: 'max_hosts', to: 3 };
+    expect(await save([mine], '')).toHaveProperty('conflicts.0.beside', [
+      { ...types, value: ['d430', 'd710'], previous: ['d430'], ...who },
+      { document: 'autoscaling', key: 'enabled', value: true, previous: undefined, ...who },
+    ]);
   });
 
   it('tells a refusal that names settings from one that names none', async () => {

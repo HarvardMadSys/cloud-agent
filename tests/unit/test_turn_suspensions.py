@@ -24,6 +24,7 @@ from tests.support.supervisor_stand_ins import StandInManager, StandInTransportF
 from tests.support.workspace_manager import prepared
 from tests.unit.test_shared_session_supervisor import _launch, _members, _spec
 
+from cloud_agent_host import session_lifecycle
 from cloud_agent_host.sandbox_manager_client import SandboxManagerError
 from cloud_agent_host.supervisor import turn_leases
 from cloud_agent_host.supervisor.group_lifecycle_state import ExclusiveHolder
@@ -445,8 +446,9 @@ def test_a_resume_beside_a_running_step_is_refused_and_may_be_repeated(host, ste
     assert not host.shell.frozen
 
 
-def test_a_next_turn_that_is_refused_leaves_a_dead_turns_terminals_frozen(host):
+def test_a_next_turn_that_is_refused_leaves_a_dead_turns_terminals_frozen(host, monkeypatch):
     """The process of the first turn died in its setup, which goes on."""
+    monkeypatch.setattr(session_lifecycle, "CONFLICT_WAIT_S", 0.05)
     host.suspend(host.acquire(1))
 
     with host.setup_running():

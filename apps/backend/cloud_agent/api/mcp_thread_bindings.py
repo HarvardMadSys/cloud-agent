@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 
 from cloud_agent.api._owner_auth import require_agent_owner
+from cloud_agent.api._sensitive_routes import never_cached
 from cloud_agent.api.deps import get_storage
 from cloud_agent.api.mcp_connections_shared import (
     CapabilityView,
@@ -17,7 +18,7 @@ from cloud_agent.api.mcp_connections_shared import (
     _not_found,
     _require_store,
 )
-from cloud_agent.application.mcp_binding_selection import prepare_bindings
+from cloud_agent.application.integrations.mcp_binding_selection import prepare_bindings
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.mcp.models import CapabilityKind, ConnectionStatus, ExecutionLocation, ToolPolicy
 from cloud_agent.mcp.registry import binding_from_row, resolve_connection
@@ -29,7 +30,7 @@ if TYPE_CHECKING:
 
 logger = get_logger(__name__)
 
-router = APIRouter(prefix="/v1/agent/mcp", tags=["agent-mcp"])
+router = APIRouter(prefix="/v1/agent/mcp", tags=["agent-mcp"], dependencies=[Depends(never_cached)])
 
 
 class BindingResponse(BaseModel):

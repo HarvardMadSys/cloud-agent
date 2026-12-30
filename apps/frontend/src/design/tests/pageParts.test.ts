@@ -38,7 +38,7 @@ const PARTS = {
   /** `LoadMore` reads the next page of a list, and says why that failed. */
   more: {
     pattern: /\b(?:moreLoading|loadingMore) \?|(?:^\s*|>)(?:Load|Show) (?:more|older)\b/,
-    part: 'CursorList or LoadMore',
+    part: 'LoadMore',
     within: ADMIN,
   },
   /** `RefreshButton` reads a page or a list again, in a page's own words where it has some. */
@@ -61,7 +61,6 @@ const ALLOWED: Record<keyof typeof PARTS, Record<string, string>> = {
     'components/features/agents/job-detail/TaskOpeningView.tsx': 'the outline of that bar',
   },
   facts: {
-    'app/(agents)/admin/settings/ReviewChangesDialog.tsx': 'a value before and after a change',
     'app/(agents)/admin/hosts/SshKeyFacts.tsx': 'a key and a list of keys, each under its label',
     'components/features/agents/trajectory/OverviewStrip.tsx':
       'one figure, whose label only a screen reader needs',

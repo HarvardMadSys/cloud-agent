@@ -16,7 +16,7 @@ import {
   type MarkdownBlock,
   type MarkdownOutline,
 } from './markdownBlocks';
-import { revealedBlocks } from './markdownReveal';
+import { drawsSame, revealedBlocks } from './markdownReveal';
 
 const WorkspaceLinkContext = createContext<((path: string) => void) | null>(null);
 
@@ -232,7 +232,7 @@ function MarkdownSectionView({
 const MarkdownSection = memo(
   MarkdownSectionView,
   (previous, next) =>
-    previous.block.source === next.block.source && previous.workspaceLinks === next.workspaceLinks,
+    drawsSame(previous.block, next.block) && previous.workspaceLinks === next.workspaceLinks,
 );
 
 interface MarkdownProps {

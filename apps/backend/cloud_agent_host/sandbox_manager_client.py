@@ -792,8 +792,12 @@ class SandboxManagerClient:
         expected_container_id: str,
         preparation_id: str,
         base_sha: str,
+        new_container: bool = False,
     ) -> dict[str, Any]:
-        """Persist the prepared pre-prompt workspace exactly once."""
+        """Persist the prepared pre-prompt workspace exactly once.
+
+        ``new_container`` says that this activation created the container.
+        """
         return self._shared_request(
             thread_id,
             "archive-initial",
@@ -804,6 +808,7 @@ class SandboxManagerClient:
                 "token": token,
                 "preparation_id": preparation_id,
                 "base_sha": base_sha,
+                "new_container": new_container,
             },
             timeout=900.0,
         )

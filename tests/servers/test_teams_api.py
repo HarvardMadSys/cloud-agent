@@ -352,7 +352,7 @@ async def test_transfer_asks_the_gateway_only_about_an_actual_member(app):
         "/v1/agent/teams/ateam_1/transfer-ownership",
         json={"user_id": "bob", "expected_revision": 3},
     )
-    assert moved.status_code == 200 and moved.json()["owner_user_id"] == "bob"
+    assert moved.status_code == 200 and moved.json()["role"] == "member"
     repository.transfer_ownership.assert_awaited_once_with(
         "alice", "ateam_1", user_id="bob", expected_revision=3
     )

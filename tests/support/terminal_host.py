@@ -42,7 +42,7 @@ from tests.support.supervisor_stand_ins import (
 
 from cloud_agent.sandbox_manager.sandbox_commands import open_terminal
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerClient
-from cloud_agent_host.harness_event import HarnessEvent
+from cloud_agent_host.cli_events.harness_event import HarnessEvent
 from cloud_agent_shared.contract.manager_terminals import TYPE_INTO_TERMINAL, TerminalInputRequest
 
 if TYPE_CHECKING:

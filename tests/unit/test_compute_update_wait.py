@@ -7,7 +7,7 @@ from datetime import timedelta
 import pytest
 from tests.unit.test_compute_reconcile import NOW, _arm_upgrade, harness, observed
 
-from cloud_agent.application import compute_reconcile, compute_update_recovery
+from cloud_agent.application.compute import compute_reconcile, compute_update_recovery
 from cloud_agent.ports.external.host_bootstrap import BootstrapResult
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
 from cloud_agent_shared.shared_protocol import shared_deployment_capability
@@ -25,7 +25,7 @@ def update(monkeypatch):
     async def deliver(event, details):
         h.sent.append((event, details["reason"]))
 
-    monkeypatch.setattr("cloud_agent.application.compute_steps.deliver_event", deliver)
+    monkeypatch.setattr("cloud_agent.application.compute.compute_steps.deliver_event", deliver)
 
     async def deploy(*_args, **_kwargs):
         h.host["status"] = "offline"

@@ -18,7 +18,6 @@ from pydantic import (
 
 from cloud_agent.domain.compute import LastCopyReason, validate_sandbox_storage_path
 from cloud_agent.domain.compute_values import (
-    CloudLabAutoscalingPolicy,
     RenewalPolicy,
 )
 from cloud_agent.schemas._datetimes import (
@@ -49,13 +48,6 @@ MAX_DEPLOYMENT_PROFILE_REQUEST_BYTES = 16 * 1024 * 1024
 DeploymentInput = Annotated[
     SecretStr, WrapValidator(_keep_exact_text), Field(min_length=1, max_length=65536)
 ]
-
-
-class UpdateCloudLabAutoscaling(ComputeRequest):
-    """Compare and replace the autoscaling policy observed by an administrator."""
-
-    expected_revision: DbBigint = Field(ge=0)
-    policy: CloudLabAutoscalingPolicy
 
 
 class AddComputeConnection(ComputeRequest):
@@ -106,12 +98,6 @@ class AddDeploymentProfile(ComputeRequest):
         if not payload:
             raise ValueError("invalid deployment bundle")
         return payload
-
-
-class SignInKey(ComputeRequest):
-    """The one saved SSH key every server and Server setup's machine sign in with."""
-
-    ssh_connection_id: str = Field(min_length=1, max_length=128)
 
 
 class AddServerRequest(ComputeRequest):

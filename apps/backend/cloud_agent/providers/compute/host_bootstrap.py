@@ -1402,7 +1402,6 @@ class SshHostBootstrap:
         return TransferResult(
             bytes_transferred=int(result.get("bytes", 0)),
             seconds=round(time.monotonic() - started, 1),
-            streams=int(result.get("streams", 1)),
             left=_left_archives(result.get("left") or {}),
             put_back=tuple(name for name in keep if name in (kept.get("back") or ())),
             aside=tuple(name for name in keep if name in (kept.get("aside") or ())),

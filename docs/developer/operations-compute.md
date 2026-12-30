@@ -8,7 +8,7 @@ lists the configuration.
 
 The global sandbox location applies to **all new, still-unassigned sandbox
 groups**. Retained groups, stopped ones and their Fork members included, keep
-their Host. `Automatic` clears the restriction. A selected Host that is
+their Host. **Any server** clears the restriction. A selected Host that is
 unavailable keeps work waiting; nothing falls back to another Host.
 
 ## What stays on stable infrastructure
@@ -55,15 +55,16 @@ still be observed. A failed installation leaves the resource visible and intact.
 
 One saved SSH key signs in to every machine: new CloudLab, Chameleon and
 autoscaled servers, existing SSH servers, and the control-plane machine in
-[Server setup](#automatic-setup). Choose it under **SSH key** at the top of
+[Server setup](#automatic-setup). Choose it as **SSH key** in
 **Admin → Settings → Servers**. A new CloudLab experiment or Chameleon lease
 gets its public half for the SSH user, so the cloud account need not hold it. A
 machine you already have must hold it in the SSH user's
 `~/.ssh/authorized_keys`; **Add server** shows the public key to install and
 asks for no key. Servers already added keep the key they were added with.
 
-It is saved with `PUT /admin/agent/compute-ssh-key` (`ssh_connection_id`, a
-saved SSH key) and audited as `agent.compute.ssh_key.set`. The catalog, `GET
+A script can save it as `ssh_connection_id` of the document `compute`, with
+[`PUT /admin/agent/configuration`](operations.md#admin-settings). It is audited as
+`agent.compute.ssh_key.set`. The catalog, `GET
 /admin/agent/compute-providers`, reports it as `ssh_connection_id`. Until one is
 chosen, **Add server** creates and connects no server except one it only lists,
 and autoscaling cannot be enabled. On a fresh deployment, a key created or
@@ -209,17 +210,19 @@ catalogs give no introduction year for them.
 
 `c240g5` also has one NVIDIA P100 GPU, and most `rs620` nodes have 256 GiB RAM.
 Smaller nodes hold fewer sandbox slots.
-The preferred-node availability panel lists only the first six.
+**Free nodes**, beside **CloudLab** in the settings of servers and beside **Hardware** in
+those of auto-scaling, shows how many of the first six are free now, and adds
+them to the list or takes them out.
 
-Change the list under **CloudLab defaults** in **Admin → Settings → Servers**,
-or override it for one autoscaling policy; each allocation saves the list it
+Change the list with **Node types** under **CloudLab** in **Admin → Settings →
+Servers**, or give auto-scaling one of its own; each allocation saves the list it
 used. A list holds up to 40 types. Free counts are shown but do not
 reorder it. A confirmed capacity refusal moves to the next type, an uncertain
 answer pauses acquisition for review, and when every type lacks capacity the
-operation waits and retries from the top five minutes later. A nonempty
-`phystype` profile parameter selects only that type; clear it to use the list
-again. Profiles with a different hardware parameter can use `node_type_binding`;
-an empty list uses the profile's own choice.
+operation waits and retries from the top five minutes later. **Use only** in the
+free nodes of auto-scaling puts a type in **Parameters** as `phystype`, which selects
+only that type until **Use the list** takes it out. For a profile with a different hardware parameter, name it as
+**Node type parameter**; an empty list uses the profile's own choice.
 
 Free counts ignore reservations. CloudLab often promises its free nodes to other
 projects' reservations, and an experiment that needs one is accepted, then fails
@@ -728,15 +731,16 @@ the site has none by that name. If more than one remains, the server is
 refused before a lease is created, and is never matched by date: rename one or
 choose another name. A flavor name must also match exactly one flavor.
 
-**Chameleon defaults**, in **Admin → Settings → Servers**, hold what new
-Chameleon servers and auto-scaling policies start from: the initial duration,
-the preferred node types, the image, flavor, network and floating-IP network,
+**Chameleon**, in **Admin → Settings → Servers**, holds what new
+Chameleon servers and auto-scaling start from: the lease length,
+the node types, the image, flavor, network and floating IP network,
 and the SSH user. Every new Chameleon server uses them:
-**Add server** shows them and does not ask for them, and only the initial
-duration can change per server. A new auto-scaling policy starts from them too:
-a field left blank takes the default when the policy is saved. A saved policy then keeps its own values, and every lease
-it queues uses them; change them in the policy. They are saved with
-`PUT /admin/agent/compute-defaults/chameleon` and audited as
+**Add server** shows them and does not ask for them, and only the lease length can change per
+server. Auto-scaling without a value of its own shows the default, and stores it
+when it is turned on. It then keeps its own values, and every lease
+it queues uses them; change them under **Auto-scaling**. A script can save the
+defaults as `chameleon.<key>` of the document `compute`, with
+[`PUT /admin/agent/configuration`](operations.md#admin-settings). They are audited as
 `agent.compute.chameleon_defaults.set`.
 
 The server's operation moves through the lease (`pending`, then `active`),
@@ -782,15 +786,16 @@ pool tries its node types in order and has no profile parameter that pins one.
 ## When the auto-scaling pool grows
 
 The pool adds one server at a time: at once while it has fewer working servers
-than **Minimum hosts**, and otherwise after turns have waited for the configured
+than **Fewest servers**, and otherwise after turns have waited for the configured
 time and the cooldown has ended. When its last new server failed, it waits for the
 cooldown below the minimum too, and for at least a minute whatever the cooldown is.
 That minute doubles with each server in a row that the provider accepted and then
 failed without a node, up to an hour, and starts again when a server becomes ready or the settings are saved.
-It never holds more than **Maximum hosts**.
+It never holds more than **Most servers**.
 While turns wait and it adds none, **Auto-scaling** over the list in **Admin →
 Servers** says why in a few words. Press it for the whole reason, the last decision,
-the cooldown, the pool's servers and those that failed.
+the cooldown, the pool's servers and those that failed. **What it does now** in the
+settings of auto-scaling leads to the same.
 **Not working** means that the controller has not looked at the pool for 10 minutes:
 read the control plane's log, where each look that fails is a `compute_autoscaler_failed`.
 
@@ -814,7 +819,8 @@ read the control plane's log, where each look that fails is a `compute_autoscale
   though it still releases idle servers; **Auto-scaling** says so and why the last
   one failed, and `compute_pool_failed_servers` alerts once. Check the account, the
   node types and the profile at the provider, then choose **Try again** in
-  **Auto-scaling** on the **Servers** page, or save a change to its settings.
+  **Auto-scaling** on the **Servers** page or under
+  **Admin → Settings → Auto-scaling**, or save a change to its settings.
   To look into a server that does not boot or register, add one with the same
   settings under **Add server**: that one is kept. A server that becomes ready
   starts the count again. One that got no node, usually because none was free,
@@ -872,10 +878,10 @@ server held for another reason, such as a drain, a move or a release, stays held
 
 ## Day-to-day workflow
 
-Under **CloudLab defaults** in **Admin → Settings → Servers**, set the project,
-initial duration, template project and name, and SSH user. Every new CloudLab
+Under **CloudLab** in **Admin → Settings → Servers**, set the project,
+lease length, template project and name, and SSH user. Every new CloudLab
 server uses them: **Add server** shows them and does not ask for them, and only
-the initial duration can change per server. Every server signs in with [the SSH
+the lease length can change per server. Every server signs in with [the SSH
 key every machine signs in with](#the-ssh-key-every-machine-signs-in-with),
 chosen under **SSH key**.
 

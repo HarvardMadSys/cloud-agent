@@ -33,6 +33,22 @@ def test_the_parsed_program_skips_setup_and_names_the_subject():
         ("FOO=a#b make", "make"),
         ("FOO=''#b make", "make"),
         ("#!/bin/bash\nls", "bash"),
+        # A redirection is neither a separator nor a program, wherever it stands.
+        ("cd /repo 2>&1 && npm test", "npm"),
+        ("cd /repo &>/dev/null && npm test", "npm"),
+        ("cd /repo >&2; npm test", "npm"),
+        ("2>/dev/null ls", "ls"),
+        ("> 'my log' 2>&1 make", "make"),
+        ("< in.txt >>out.txt sort", "sort"),
+        ("> '' ls", "ls"),
+        ("time 2>/dev/null ls", "ls"),
+        ("cd /repo & npm test", "npm"),
+        ("run2>log", "run2"),
+        ("echo '>' x", "echo"),
+        ("'2>x' ls", "shell"),
+        ("cat <<'EOF'\nbody\nEOF", "cat"),
+        ("<<EOF cat\nbody\nEOF", "cat"),
+        ("diff <(ls) b", "diff"),
     ]
     assert [(command, parse_program(command)) for command, _ in expected] == expected
 

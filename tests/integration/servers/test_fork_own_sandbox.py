@@ -29,9 +29,10 @@ from tests.integration.servers.test_fork_source_release import (
 )
 from tests.integration.servers.test_forked_chat_moves import _held_members
 from tests.integration.servers.test_pending_message_queue import api as api
+from tests.support.agent_jobs import give_back
 from tests.support.copying_manager import CopyingManager
 
-from cloud_agent.application import session_fork
+from cloud_agent.application.turns import session_fork
 from cloud_agent.sandbox_manager import sandbox_manager_routing
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerClient
 from cloud_agent.storage._sql.hosts import COVERED_GROUP_SQL
@@ -460,12 +461,27 @@ async def test_an_earlier_turn_brings_the_files_saved_before_the_next(
     assert (await _forked(api, job, "three"))["fork_files"] == "now"
 
 
+@pytest.mark.parametrize("over", ["in the queue", "handed back", "while it started"])
 async def test_a_turn_that_was_over_before_it_began_hides_no_point(
-    api: Api, host: _Host, monkeypatch: pytest.MonkeyPatch
+    api: Api, host: _Host, monkeypatch: pytest.MonkeyPatch, over: str
 ) -> None:
     job = await _chat(api)
     dropped = (await api.send(job["thread_id"], "never mind")).json()["job"]
-    await api.pool.execute("UPDATE agent_jobs SET state = 'cancelled' WHERE id = $1", dropped["id"])
+    if over != "in the queue":
+        claim = {**await api.claim(dropped["id"]), "id": dropped["id"]}
+    if over == "handed back":
+        assert await give_back(api.store, claim)
+    if over == "while it started":
+        assert await api.store.attempt_commands.transition(
+            job_id=dropped["id"],
+            attempt_id=claim["attempt_id"],
+            lease_generation=claim["lease_generation"],
+            to_state="cancelled",
+        )
+    else:
+        await api.pool.execute(
+            "UPDATE agent_jobs SET state = 'cancelled' WHERE id = $1", dropped["id"]
+        )
     later = (await api.send(job["thread_id"], "carry on")).json()["job"]
     await api.run(later)
     await api.pool.execute(

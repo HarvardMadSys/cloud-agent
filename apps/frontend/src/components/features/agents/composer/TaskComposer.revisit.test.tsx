@@ -199,6 +199,16 @@ describe('a second New task page', () => {
     expect(settings()).toHaveAccessibleDescription(expect.stringContaining('model-b'));
   });
 
+  it('says that no model is chosen only once the answer says so', async () => {
+    const none = config({ default_model: null, default_model_connection_id: null });
+    vi.mocked(getAgentConfig).mockResolvedValue(none);
+    const { answer } = await revisit();
+    expect(settings()).toHaveAccessibleDescription(expect.stringContaining('Choose model'));
+    expect(screen.queryByText('No model is chosen yet.')).not.toBeInTheDocument();
+    await answer(none);
+    expect(screen.getByText('No model is chosen yet.')).toBeInTheDocument();
+  });
+
   describe('with a model only Codex runs beside one only Claude Code does', () => {
     const [connection] = offering(['model-a', 'model-b']).model_connections;
     const runtimes = { 'model-a': ['claude-code'], 'model-b': ['codex'] };

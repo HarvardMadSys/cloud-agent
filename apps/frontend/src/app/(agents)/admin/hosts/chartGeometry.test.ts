@@ -46,12 +46,12 @@ describe('series', () => {
     const [cpu] = capacitySeries([point(4, 37.24)], 'cpu');
     expect(cpu.value).toBe(37.24);
     expect(cpu.detail).toBeNull();
-    expect(formatPointTooltip('cpu', cpu)).toBe('2026-09-11 12:04 UTC · CPU 37.2%');
+    expect(formatPointTooltip('cpu', cpu)).toBe('11 Sep 2026, 12:04 UTC · CPU 37.2%');
     const [memory] = capacitySeries([point(4, 32.8)], 'memory');
     expect(memory.value).toBe(32.8);
     expect(memory.detail).toBe('42 / 128 GiB');
     expect(formatPointTooltip('memory', memory)).toBe(
-      '2026-09-11 12:04 UTC · Memory 32.8% · 42 / 128 GiB',
+      '11 Sep 2026, 12:04 UTC · Memory 32.8% · 42 / 128 GiB',
     );
   });
 

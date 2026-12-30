@@ -17,8 +17,8 @@ from tests.support.sandbox_manager_stand_ins import QuestionlessTurn, manager_ap
 from tests.support.stand_in_manager import address, serving
 
 from cloud_agent_host import sandbox_manager_client
+from cloud_agent_host.cli_events.harness_event import HarnessEvent
 from cloud_agent_host.drivers import InputOutcome, TurnResult
-from cloud_agent_host.harness_event import HarnessEvent
 from cloud_agent_host.sandbox_manager_client import SandboxManagerClient
 from cloud_agent_host.turn import turn_stream
 from cloud_agent_shared.secret_redaction import SecretRedactor
@@ -275,7 +275,7 @@ def relay(
     told = Relayed(None, [], [], [], [], threading.Event())
     heart = SimpleNamespace(cancel_requested=False, lease_lost=False)
 
-    def append_event(event: Any) -> None:
+    def append_event(event: Any, **_news: Any) -> None:
         told.events.append((event.event_type, event.payload))
         if event.occurred_at is not None:
             told.times.append(event.occurred_at.isoformat())
@@ -294,7 +294,7 @@ def relay(
         ),
         control=SimpleNamespace(  # type: ignore[arg-type]
             append_event=append_event,
-            report_turn_resources=lambda sample, **_kwargs: told.checkpoints.append(sample),
+            report_turn_resources=lambda sample: told.checkpoints.append(sample),
             report_question_change=told.question.set,
             flush=lambda: None,
             lease_lost=False,

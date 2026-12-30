@@ -323,10 +323,7 @@ describe('ServerActivity', () => {
     const time = screen.getByRole('button', { name: /Add pot/ }).querySelector('time');
     expect(time).toHaveAttribute('dateTime', '2026-12-09T02:32:00Z');
     expect(time).toHaveTextContent(/^Stopped /);
-    expect(time).toHaveAttribute(
-      'title',
-      'Dec 8, 2026, 9:32:00 PM EST\nDec 9, 2026, 2:32:00 AM UTC',
-    );
+    expect(time).toHaveAttribute('title', '8 Dec 2026, 21:32:00 EST\n9 Dec 2026, 02:32:00 UTC');
   });
 
   it('says when the server has no operations', () => {

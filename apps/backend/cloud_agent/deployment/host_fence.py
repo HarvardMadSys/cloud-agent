@@ -25,8 +25,8 @@ from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel, ValidationError
 
-from cloud_agent.application.host_commands import HostCommandError, HostCommands
-from cloud_agent.application.host_pool_view import pool_snapshot
+from cloud_agent.application.compute.host_commands import HostCommandError, HostCommands
+from cloud_agent.application.compute.host_pool_view import pool_snapshot
 from cloud_agent.schemas.admin_hosts import (
     AcquireHostDrainFenceRequest,
     ReleaseHostDrainFenceRequest,

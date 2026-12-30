@@ -6,7 +6,7 @@ import pytest
 from tests.support.compute_resources import autoscaling_slot_member, fence, operation
 from tests.support.storage import partial_storage
 
-from cloud_agent.application.compute_autoscale import CloudLabAutoscaler
+from cloud_agent.application.compute.compute_autoscale import CloudLabAutoscaler
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 

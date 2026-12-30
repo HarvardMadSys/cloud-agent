@@ -168,6 +168,40 @@ class RenewalPolicy(_ComputeValues):
         return self
 
 
+#: What identifies a server's own resources, which a replacement must never reuse.
+_OWN_RESOURCE_KEYS = frozenset(
+    {
+        "external_id",
+        "name",
+        "server_id",
+        "host_reservation_id",
+        "floatingip_reservation_id",
+        "public_network_id",
+        "floating_ip",
+        "floating_ip_marker",
+        "image_id",
+        "flavor_id",
+        "network_id",
+        "project_id",
+    }
+)
+
+
+def candidate_configuration(
+    source: dict[str, Any], policy: RenewalPolicy, node_type: str, provider_id: str = "cloudlab"
+) -> dict[str, Any]:
+    """Derive a replacement's provider request from the node it replaces."""
+    configuration = {key: value for key, value in source.items() if key not in _OWN_RESOURCE_KEYS}
+    if provider_id == "chameleon":
+        configuration["node_type"] = node_type
+        return configuration
+    configuration["bindings"] = {
+        **(source.get("bindings") or {}),
+        policy.node_type_binding: node_type,
+    }
+    return configuration
+
+
 class CloudLabAutoscalingPolicy(_ComputeValues):
     """Desired singleton policy; provider secrets remain connection references."""
 
@@ -203,9 +237,7 @@ class CloudLabAutoscalingPolicy(_ComputeValues):
 
     @model_validator(mode="after")
     def validate_capacity(self) -> Self:
-        """Keep capacity, profile reservations and v1 renewal features coherent."""
-        if self.renewal_policy.rotation_enabled:
-            raise ValueError("automatic node rotation is not supported by autoscaling v1")
+        """Keep capacity and profile reservations coherent."""
         if unfit := unfit_pool(self.model_dump()):
             raise UnfitValues(unfit)
         return self

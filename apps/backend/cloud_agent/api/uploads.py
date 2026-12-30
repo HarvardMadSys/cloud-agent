@@ -16,6 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from cloud_agent.api._admitted_bodies import AdmittedBodyRoute
 from cloud_agent.api._owner_auth import require_agent_owner
+from cloud_agent.api._sensitive_routes import never_cached
 from cloud_agent.api.deps import get_storage, require_store
 from cloud_agent.api.errors import typed_error
 from cloud_agent.domain.attachments import (
@@ -33,7 +34,9 @@ if TYPE_CHECKING:
     from cloud_agent.storage.assembly import Storage
 
 
-router = APIRouter(prefix="/v1/agent/uploads", tags=["agent-uploads"])
+router = APIRouter(
+    prefix="/v1/agent/uploads", tags=["agent-uploads"], dependencies=[Depends(never_cached)]
+)
 
 #: Base64 expands by 4/3, plus padding.
 _MAX_ENCODED = (MAX_ATTACHMENT_FILE_BYTES // 3 + 1) * 4 + 16

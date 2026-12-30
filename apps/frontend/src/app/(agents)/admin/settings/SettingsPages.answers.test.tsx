@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { openReview, saveBar, saveIn } from '@/components/features/admin/values/editingTestHelpers';
 import { SiteConfigProvider, useSiteConfig } from '@/components/providers/SiteConfigProvider';
-import { ToastProvider } from '@/components/providers/ToastProvider';
+import { ToastProvider } from '@/components/ui/ToastProvider';
 import { NEUTRAL_SITE_CONFIG } from '@/config/site';
 import * as api from '@/lib/api/adminConfiguration';
 import { readAppearance } from '@/lib/api/siteAppearance';
@@ -34,13 +34,15 @@ const notRead = vi.hoisted(() => async () => Promise.reject(new Error('not part 
 vi.mock('@/lib/api/compute', async (original) => ({
   ...(await original<typeof import('@/lib/api/compute')>()),
   getComputeServers: notRead,
+  getComputeConnections: notRead,
+  getComputeSetups: notRead,
+  getComputeProviders: notRead,
   getCloudLabAutoscaling: notRead,
 }));
 vi.mock('@/lib/api/admin', async (original) => ({
   ...(await original<typeof import('@/lib/api/admin')>()),
   getAgentRunnerHosts: notRead,
 }));
-vi.mock('./ComputeSettings', () => ({ default: () => null }));
 
 const read = vi.mocked(api.getConfiguration);
 const save = vi.mocked(api.saveConfiguration);
