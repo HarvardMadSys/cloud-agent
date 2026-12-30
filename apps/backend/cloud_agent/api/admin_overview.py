@@ -40,8 +40,9 @@ UNFINISHED_AFTER = timedelta(hours=6)
 #: How many applicants and how many sandboxes are named.
 NAMED = 3
 
-# Step Z1 of the admin redesign removes these three, with ``sensitive_events`` and ``/top-users``.
 SENSITIVE_EVENTS = 6
+
+# COMPAT(remove-after=2027-01-31): they go with ``/top-users`` below.
 TOP_USERS_WINDOW = timedelta(days=DEFAULT_USAGE_WINDOW_DAYS)
 TOP_USERS = 5
 
@@ -97,7 +98,8 @@ async def get_admin_overview(
     )
 
 
-# The page of the release before asks this. Step Z1 of the admin redesign removes it.
+# COMPAT(remove-after=2027-01-31): no page is open any more that was loaded
+# before the Overview took its most active users from the figures of Usage.
 @router.get("/top-users", response_model=OverviewTopUsers, deprecated=True)
 async def get_overview_top_users(
     store: Storage = Depends(get_required_storage),

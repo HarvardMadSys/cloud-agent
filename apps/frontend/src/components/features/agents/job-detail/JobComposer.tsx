@@ -8,7 +8,6 @@ import { connectionAgentName } from '@/components/features/agents/models/modelCo
 import type { SelectedSkillApi } from '@/lib/api/skills';
 import { chordLabel } from '@/lib/keyboardShortcuts';
 import {
-  Suspense,
   useId,
   useRef,
   useState,
@@ -24,6 +23,7 @@ import { LiveAgentStatus } from '../conversation/LiveAgentStatus';
 import { isLiveRunState, type RunState } from '../runState';
 import { NativeQuestionPrompt } from '../conversation/NativeQuestionPrompt';
 import { PendingMessageQueue } from '../composer/PendingMessageQueue';
+import { usePopupPart } from '../composer/popupParts';
 import { ownerFailureMessage } from '../adapt/jobState';
 import { AttachmentStrip } from '../attachments/AttachmentStrip';
 import { useFileDrop } from '../attachments/useFileDrop';
@@ -57,8 +57,7 @@ import { ComposerStatusLine, type ComposerTodosControl } from './ComposerStatusL
 import { ComposerMorph } from './ComposerMorph';
 import { composerBox, restingView, useComposerRest } from './composerRest';
 import { FollowUpContextBar } from './FollowUpContextBar';
-import { SkillSelectionLoading } from '../skills/SkillSelectionFrame';
-import { SkillSelectionDialog } from './LazyPanels';
+import { SkillSelectionDialog } from '../skills/DeferredSkillPicker';
 import { ContinueInNewTask, SandboxAsleepNote } from './TaskContinuity';
 import type { useJobComposerSettings } from './useJobComposerSettings';
 import { useCommandReason, useModelCommand } from './useJobCommandActions';
@@ -160,7 +159,7 @@ export function JobComposer({
   draft: ComposerDraftStore;
   attachments: ReturnType<typeof useAttachments>;
   mcp: ReturnType<typeof useThreadComposerMcp>;
-  ssh?: ComposerSsh;
+  ssh: ComposerSsh;
   queue: ReturnType<typeof usePendingMessages>;
   applyGoalObjective: (objective: string) => Promise<boolean>;
   composerRef: (element: HTMLElement | null) => void;
@@ -238,7 +237,14 @@ export function JobComposer({
     actions,
     onUnavailable: showCommandReason,
   });
+  // What a server's chip failed with. Its next press and the + menu take away that, and no other.
+  const chipFailure = useRef<string | null>(null);
+  const sayOfChip = (words: string | null) => {
+    if (words !== null || error === chipFailure.current) onError(words);
+    chipFailure.current = words;
+  };
   const [skillsOpen, setSkillsOpen] = useState(false);
+  usePopupPart(SkillSelectionDialog);
   // The dialogs the + menu opens give focus back to the message box, since the + button may be
   // hidden by the time they close.
   const permissions = useMcpPermissionsDialog(job, followUpBox);
@@ -404,9 +410,10 @@ export function JobComposer({
                   skills={selectedSkills}
                   sentSkills={job.skills}
                   onOpenSkills={() => setSkillsOpen(true)}
-                  mcp={mcp}
+                  // The menu shows why a switch failed. For a chip, the line under the box does.
+                  mcp={{ ...mcp, toggle: (server, on) => mcp.toggle(server, on, sayOfChip) }}
                   mcpBlocked={mcpBlockedReason !== undefined}
-                  ssh={ssh}
+                  ssh={{ ...ssh, toggle: (id, on) => ssh.toggle(id, on, sayOfChip) }}
                   disabled={submitting}
                   hidden={rest.resting}
                   returnFocus={followUpBox}
@@ -431,6 +438,7 @@ export function JobComposer({
                     ssh={ssh}
                     onOpen={() => {
                       goalCommand.dismiss();
+                      sayOfChip(null);
                       mcp.reload();
                     }}
                     mcpBlockedReason={mcpBlockedReason}
@@ -471,7 +479,7 @@ export function JobComposer({
                       submitting ||
                       attachments.uploading ||
                       mcp.saving ||
-                      Boolean(ssh?.saving) ||
+                      ssh.saving ||
                       goalCommand.busy
                     }
                     busy={submitting || goalCommand.busy}
@@ -507,31 +515,22 @@ export function JobComposer({
         <SandboxAsleepNote job={job} id={`${noteId}-asleep`} writing={followUp.trim().length > 0} />
         {permissions.dialog}
         {skillsOpen ? (
-          <Suspense
-            fallback={
-              <SkillSelectionLoading
-                onClose={() => setSkillsOpen(false)}
-                returnFocus={followUpBox}
-              />
-            }
-          >
-            <SkillSelectionDialog
-              limits={config?.skill_limits}
-              selected={selectedSkills}
-              returnFocus={followUpBox}
-              onClose={() => setSkillsOpen(false)}
-              onApply={(skills) => {
-                const originalIds = new Set(selectedSkills.map((skill) => skill.id));
-                if (
-                  skills.length !== originalIds.size ||
-                  skills.some((skill) => !originalIds.has(skill.id))
-                ) {
-                  setChosenSkills(skills);
-                }
-                setSkillsOpen(false);
-              }}
-            />
-          </Suspense>
+          <SkillSelectionDialog
+            limits={config?.skill_limits}
+            selected={selectedSkills}
+            returnFocus={followUpBox}
+            onClose={() => setSkillsOpen(false)}
+            onApply={(skills) => {
+              const originalIds = new Set(selectedSkills.map((skill) => skill.id));
+              if (
+                skills.length !== originalIds.size ||
+                skills.some((skill) => !originalIds.has(skill.id))
+              ) {
+                setChosenSkills(skills);
+              }
+              setSkillsOpen(false);
+            }}
+          />
         ) : null}
         <WaitingInBox waiting={waiting} className="justify-center" />
         {error ? (

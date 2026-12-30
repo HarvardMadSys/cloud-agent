@@ -27,6 +27,11 @@ export interface Read<T> extends Shown<T> {
    */
   refresh: () => Promise<T | null>;
   /**
+   * `refresh` for a change that needs the newest answer. It ends with that answer or throws, also
+   * once the view has gone, since the change is still to be sent.
+   */
+  refreshOrThrow: () => Promise<T>;
+  /**
    * Shows what a change left; a read sent before it is not shown. The answer kept for the next
    * visit changes with it, where there is one.
    */
@@ -36,6 +41,10 @@ export interface Read<T> extends Shown<T> {
 /**
  * A kept read as a view shows it: the last answer at once, and a read behind it. While not
  * `active`, it sends none, and `loading` stays true where nothing is kept.
+ *
+ * A list may be old for a moment, a choice made from it may not. So what a reader has not touched
+ * is not sent as their choice, a selection that could not be read again is not changed, and what a
+ * newer list no longer has is not chosen any more, which the form shows.
  */
 export function useRead<T, A extends readonly unknown[]>(
   resource: KeptRead<T, A>,
@@ -74,14 +83,14 @@ export function useRead<T, A extends readonly unknown[]>(
       const request = ++visit.last;
       try {
         const answer = await resource[how](account, ...visit.args);
-        if (request !== visit.last) return null;
-        show(() => ({ data: answer, error: null, refreshing: false }));
-        return answer;
+        const shown = request === visit.last;
+        if (shown) show(() => ({ data: answer, error: null, refreshing: false }));
+        return { answer, shown };
       } catch (cause) {
         if (request === visit.last) {
           show((old) => ({ error: cause, failures: old.failures + 1, refreshing: false }));
         }
-        return null;
+        throw cause;
       }
     },
     [resource, account, visit, show],
@@ -89,16 +98,25 @@ export function useRead<T, A extends readonly unknown[]>(
 
   useEffect(() => {
     if (!active) return;
-    void send('read');
+    send('read').catch(() => undefined);
     return () => {
       visit.last += 1;
     };
   }, [send, visit, active]);
 
-  const refresh = useCallback(() => {
+  const reread = useCallback(() => {
     show(() => ({ refreshing: true }));
     return send('retry');
   }, [show, send]);
+  const refresh = useCallback(
+    () =>
+      reread().then(
+        ({ answer, shown }) => (shown ? answer : null),
+        () => null,
+      ),
+    [reread],
+  );
+  const refreshOrThrow = async () => (await reread()).answer;
 
   const replace = (change: (old: T | null) => T) => {
     visit.last += 1;
@@ -110,5 +128,5 @@ export function useRead<T, A extends readonly unknown[]>(
   };
 
   const loading = data === null && error === null;
-  return { data, error, failures, refreshing, loading, refresh, replace };
+  return { data, error, failures, refreshing, loading, refresh, refreshOrThrow, replace };
 }

@@ -49,6 +49,28 @@ describe('RowMenu', () => {
     expect(trigger).toHaveFocus();
   });
 
+  it('leads to a page with a link, which a new tab can open too', () => {
+    render(
+      <RowMenu
+        label="Actions for elm"
+        items={[
+          { label: 'Open server', href: '/admin/servers/elm' },
+          { label: 'Open user', href: '/admin/users/ada', disabled: true },
+        ]}
+      />,
+    );
+    const trigger = screen.getByLabelText('Actions for elm');
+    fireEvent.click(trigger);
+    expect(screen.getByRole('menuitem', { name: 'Open user' })).toBeDisabled();
+    const link = screen.getByRole('menuitem', { name: 'Open server' });
+    expect(link).toHaveAttribute('href', '/admin/servers/elm');
+    expect(link).toHaveFocus();
+    link.addEventListener('click', (event) => event.preventDefault());
+    fireEvent.click(link);
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
+  });
+
   it('does not open while it is disabled', () => {
     const { trigger } = renderMenu(true);
     expect(trigger).toBeDisabled();

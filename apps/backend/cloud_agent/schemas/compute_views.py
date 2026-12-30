@@ -15,14 +15,15 @@ from pydantic.json_schema import SkipJsonSchema
 
 from cloud_agent.domain.compute import (
     LastCopyReason,  # noqa: TC001 — Pydantic resolves annotations at runtime.
+    ReleaseBlock,  # noqa: TC001 — Pydantic resolves annotations at runtime.
 )
-from cloud_agent.schemas.audit import (
-    AuditActorType,  # noqa: TC001 — Pydantic resolves annotations at runtime.
-)
-from cloud_agent.schemas.compute import (
+from cloud_agent.domain.compute_values import (
     ChameleonDefaults,  # noqa: TC001 — Pydantic resolves annotations at runtime.
     CloudLabDefaults,  # noqa: TC001 — Pydantic resolves annotations at runtime.
     RenewalPolicy,  # noqa: TC001 — Pydantic resolves annotations at runtime.
+)
+from cloud_agent.schemas.audit import (
+    AuditActorType,  # noqa: TC001 — Pydantic resolves annotations at runtime.
 )
 
 AcquisitionMode = Literal["attach", "provision"]
@@ -406,6 +407,13 @@ class ComputeRetirementNode(BaseModel):
     hosts: list[str]
 
 
+class ComputeReleaseBlock(BaseModel):
+    """What the release of a server waits for, or first reads anew."""
+
+    code: ReleaseBlock
+    message: str
+
+
 class ComputeRetirementImpact(BaseModel):
     """Everything releasing a server ends, and what still stops it."""
 
@@ -417,4 +425,4 @@ class ComputeRetirementImpact(BaseModel):
     retained_groups: int
     global_active_host: str | None
     allowed_actions: list[Literal["retire"]]
-    blocked_reasons: list[ComputeBlockedReason]
+    blocked_reasons: list[ComputeReleaseBlock]

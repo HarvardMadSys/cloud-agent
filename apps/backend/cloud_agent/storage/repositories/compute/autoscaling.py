@@ -10,11 +10,11 @@ from pydantic import ValidationError
 
 from cloud_agent.domain.audited_changes import audited_changes
 from cloud_agent.domain.compute import move_out_window_seconds, provisioned_storage_path
+from cloud_agent.domain.compute_values import CloudLabAutoscalingPolicy, RenewalPolicy
 from cloud_agent.domain.slot_limit import desired_slots_v1
 from cloud_agent.ports.compute_resources import ComputeResourceRepository
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
 from cloud_agent.schemas.capacity_protocol import FRESH_AFTER_SECONDS
-from cloud_agent.schemas.compute import CloudLabAutoscalingPolicy, RenewalPolicy
 from cloud_agent.storage._sql.admin_audit import insert_audit_row
 from cloud_agent.storage._sql.compute_admission import lock_compute_entry
 from cloud_agent.storage._sql.compute_observation import TERMINAL_STATES

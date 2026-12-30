@@ -22,6 +22,7 @@ from cloud_agent.application.compute_diagnostic_values import provider_diagnosti
 from cloud_agent.application.compute_rotation import candidate_configuration
 from cloud_agent.domain.chameleon import CHAMELEON_SANDBOX_STORAGE_PATH
 from cloud_agent.domain.compute import ComputeRefusal
+from cloud_agent.domain.compute_values import RenewalPolicy
 from cloud_agent.ports.external.compute_provider import (
     AcquireRequest,
     ExtendRequest,
@@ -38,7 +39,6 @@ from cloud_agent.providers.compute.chameleon import (
 )
 from cloud_agent.providers.compute.chameleon_api import operation_name, same_site
 from cloud_agent.providers.compute.compute_registry import build_registry
-from cloud_agent.schemas.compute import RenewalPolicy
 
 AUTH = "https://chi.tacc.chameleoncloud.org:5000/v3"
 SITE = "https://chi.tacc.chameleoncloud.org"

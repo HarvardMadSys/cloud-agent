@@ -25,6 +25,7 @@ vi.mock('./usePreloadedAdminPages', () => ({ usePreloadedAdminPages: vi.fn() }))
 vi.mock('@/lib/api/session', () => ({ getSessionUser: vi.fn(), endSession: vi.fn() }));
 vi.mock('next/navigation', async (importOriginal) => ({
   ...(await importOriginal<typeof import('next/navigation')>()),
+  useRouter: () => null,
   useSearchParams: () => new URLSearchParams(),
   useParams: () => ({ sandboxId: 'sbx_1', threadId: 'thread_1', jobId: 'job_1' }),
 }));

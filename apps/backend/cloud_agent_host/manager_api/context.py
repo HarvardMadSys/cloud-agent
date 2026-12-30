@@ -419,6 +419,8 @@ class ManagerContext:
     resource_collector: SandboxResourceCollector | None = None
     #: The Docker data root the lifespan verified, when the host names one.
     retained_docker_data_root: str | None = None
+    #: The tasks that resume terminals after a release of the workspace. The loop keeps no reference.
+    later_resumes: set[asyncio.Task[None]] = field(default_factory=set)
 
     def require_shared_supervisor(self) -> SharedChatSessionSupervisor:
         """The supervisor, once a dynamic archive policy has let it start."""
@@ -569,8 +571,8 @@ class ManagerContext:
     async def resume_left_terminals(self, thread_id: str) -> None:
         """Resume the terminals for the turns of a chat that are done, if nothing is at work now.
 
-        Called when a turn is done, and when a step of a turn ends, which can be later. It fails no
-        request: what cannot be resumed is left to the chat's next turn.
+        If something holds the workspace, this runs again when it is released. It fails no request:
+        what cannot be resumed is left to the chat's next turn.
         """
         for turn in self.turn_suspensions.left(thread_id):
             try:
@@ -579,6 +581,7 @@ class ManagerContext:
                     self.turn_suspensions.resume_left,
                     turn,
                     self.supervisor.turn_leases,
+                    self._resume_left_later(thread_id),
                 )
             except HTTPException as exc:
                 logger.warning(
@@ -587,6 +590,28 @@ class ManagerContext:
                     turn.job_id,
                     exc.detail,
                 )
+
+    def _resume_left_later(self, thread_id: str) -> Callable[[], None]:
+        """What starts :meth:`resume_left_terminals` on this loop, from any thread."""
+        loop = asyncio.get_running_loop()
+
+        async def resume() -> None:
+            try:
+                await self.resume_left_terminals(thread_id)
+            except Exception:
+                logger.exception("shared_terminals_later_resume_failed thread_id=%s", thread_id)
+
+        def start() -> None:
+            task = loop.create_task(resume())
+            self.later_resumes.add(task)
+            task.add_done_callback(self.later_resumes.discard)
+
+        def released() -> None:
+            # The loop may have ended with this process's work.
+            with contextlib.suppress(RuntimeError):
+                loop.call_soon_threadsafe(start)
+
+        return released
 
     def terminal_scope(self, workspace_id: str) -> str:
         """Map any member onto the one terminal namespace for its group.

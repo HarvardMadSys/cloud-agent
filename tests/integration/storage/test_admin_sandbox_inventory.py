@@ -90,6 +90,28 @@ async def read(pool, cursor=None, *, limit=200, state="running", include_archive
     )
 
 
+def alone(cursor):
+    """The change cursor, as if no other test run shared the database server.
+
+    It lists the open transactions of the whole server, whatever database they are in.
+    """
+    changes = decode_cursor(
+        cursor,
+        SandboxInventoryCursor,
+        inventory_scope("running", False, 200),
+        longest=LONGEST_SNAPSHOT_CURSOR,
+    )
+    xmin, xmax, _open = changes.database_snapshot.split(":")
+    return encode_cursor(changes.model_copy(update={"database_snapshot": f"{xmin}:{xmax}:"}))
+
+
+def page_bytes(page):
+    """The size of a page of changes."""
+    return len(
+        page.model_copy(update={"change_cursor": alone(page.change_cursor)}).model_dump_json()
+    )
+
+
 async def complete(pool, *, limit=200):
     page = await read(pool, limit=limit)
     rows = list(page.sandboxes)
@@ -126,7 +148,7 @@ async def test_unchanged_reads_and_bytes_do_not_scale_with_fleet(host_pool_db, c
     assert result.sandboxes == result.deleted_ids == result.hosts == []
     assert result.next_cursor is None
     assert len(counted.reads) == 2
-    assert len(result.model_dump_json()) < 1000
+    assert page_bytes(result) < 1000
     assert not any("COUNT(*)" in sql or "FROM agent_sandboxes" in sql for sql, _ in counted.reads)
     async with host_pool_db.acquire() as conn:
         sql, args = counted.reads[-1]
@@ -138,7 +160,7 @@ async def test_unchanged_reads_and_bytes_do_not_scale_with_fleet(host_pool_db, c
     await assert_pool_idle(host_pool_db)
     print(
         f"N={count}: legacy_queries={len(baseline.reads)}, legacy_bytes={legacy_bytes}, "
-        f"idle_queries={len(counted.reads)}, idle_bytes={len(result.model_dump_json())}, shared_blocks={blocks}"
+        f"idle_queries={len(counted.reads)}, idle_bytes={page_bytes(result)}, shared_blocks={blocks}"
     )
 
 
@@ -393,7 +415,7 @@ async def test_repeated_heartbeats_coalesce_without_per_sandbox_fanout(host_pool
     assert len(page.hosts) == 1
     assert page.sandboxes == page.deleted_ids == []
     assert len(counted.reads) == 3
-    assert len(page.model_dump_json()) < 1000
+    assert page_bytes(page) < 1000
 
 
 async def test_concurrent_resyncs_prune_without_serialization_failures(host_pool_db):
