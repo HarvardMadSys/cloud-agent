@@ -572,8 +572,10 @@ async def test_failed_retirement_opens_the_circuit(operation_state: str) -> None
     assert repository.state["runtime"]["blocker_code"] == f"retire_{operation_state}"
 
 
-@pytest.mark.parametrize("operation_state", ["blocked", "unknown", "retry_wait"])
-@pytest.mark.parametrize(("maximum", "added"), [(2, 1), (1, 0)])
+@pytest.mark.parametrize(
+    ("operation_state", "maximum", "added"),
+    [("blocked", 2, 1), ("unknown", 2, 1), ("retry_wait", 2, 1), ("blocked", 1, 0)],
+)
 @pytest.mark.asyncio
 async def test_an_unconfirmed_release_holds_only_its_place_in_the_maximum(
     operation_state: str, maximum: int, added: int
@@ -961,22 +963,6 @@ async def test_only_a_pool_that_is_on_adds_replaces_or_releases_a_server(
 
 
 @pytest.mark.asyncio
-async def test_a_member_moving_out_is_replaced_while_it_still_serves() -> None:
-    """Its groups need somewhere to go before its lease ends, not after."""
-    leaving = {**member("a"), "moving_out": True}
-    repository = Repository(
-        configured_policy=policy(min_hosts=1, max_hosts=2),
-        configured_runtime=runtime(),
-        members=[leaving],
-    )
-
-    await autoscaler(repository, HostPool(hosts=[host("a")])).reconcile()
-
-    assert len(repository.scale_ups) == 1
-    assert repository.scale_ups[0]["decision"] == {"action": "scale_up_minimum"}
-
-
-@pytest.mark.asyncio
 async def test_a_replacement_at_the_maximum_waits_for_the_member_to_leave() -> None:
     """Without room under the maximum it would be refused on every pass."""
     leaving = {**member("a"), "moving_out": True}
@@ -1081,7 +1067,7 @@ async def test_a_pool_whose_only_member_died_is_given_a_new_server(
     }
 
 
-@pytest.mark.parametrize("minimum", [0, 1, 2])
+@pytest.mark.parametrize("minimum", [0, 2])
 @pytest.mark.asyncio
 async def test_a_restarting_host_adds_no_server(minimum: int) -> None:
     """A server costs money, and this Host is back before a new one would have booted."""

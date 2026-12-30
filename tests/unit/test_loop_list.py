@@ -91,6 +91,20 @@ def _needs() -> MainNeeds:
     )
 
 
+class _Passes(PassRecord):
+    """Notes that the loop took the recorder of its passes."""
+
+    def __init__(self) -> None:
+        super().__init__(time.monotonic)
+        self.taken = asyncio.Event()
+
+    def belongs_to_current_task(self) -> bool:
+        mine = super().belongs_to_current_task()
+        if mine:
+            self.taken.set()
+        return mine
+
+
 async def _run(loop: Loop[MainNeeds], passes: PassRecord, until: asyncio.Event) -> None:
     """Run ``loop`` until the event, for 5 seconds at most; an error that ends it is raised here."""
     task = passes.run(lambda: asyncio.create_task(loop.run(_needs())))
@@ -112,7 +126,10 @@ async def _run(loop: Loop[MainNeeds], passes: PassRecord, until: asyncio.Event) 
 async def test_a_loop_waits_as_long_as_the_list_says(
     monkeypatch: pytest.MonkeyPatch, loop: Loop[MainNeeds]
 ) -> None:
-    """The loop holds its own interval, so the list could say another one."""
+    """The loop holds its own interval, so the list could say another one.
+
+    Without `pass_recorder` it would look as if it had failed since the start.
+    """
     expected = loop.interval
     if isinstance(expected, str):
         saved = {setting.key: setting.default for setting in settings.SETTINGS}
@@ -137,27 +154,20 @@ async def test_a_loop_waits_as_long_as_the_list_says(
     monkeypatch.setattr(asyncio, "wait_for", wait_for)
     # Its wait after a failed read is shorter; the list names the one between two reads.
     monkeypatch.setattr(profiling_control, "profile_mode", lambda: "disabled")
-    await _run(loop, PassRecord(time.monotonic), waiting)
+    passes = _Passes()
+    await _run(loop, passes, waiting)
+    assert passes.taken.is_set(), f"{loop.name} does not call pass_recorder at its start"
     # Two loops wait on more than one clock, and the list names the shortest wait.
     assert waits, f"{loop.name} never waited"
     assert min(waits) == expected, f"{loop.name} waited {waits} seconds, not {expected}"
 
 
-class _Passes(PassRecord):
-    """Notes that the loop took the recorder of its passes."""
-
-    def __init__(self) -> None:
-        super().__init__(time.monotonic)
-        self.taken = asyncio.Event()
-
-    def belongs_to_current_task(self) -> bool:
-        mine = super().belongs_to_current_task()
-        if mine:
-            self.taken.set()
-        return mine
-
-
-@pytest.mark.parametrize("loop", MAIN_LOOPS, ids=lambda loop: loop.name)
+@pytest.mark.parametrize(
+    "loop",
+    # The test above runs the others, and the profiling one only while profiling is off.
+    [loop for loop in MAIN_LOOPS if loop.interval is None or loop.name == "profiling_policy_task"],
+    ids=lambda loop: loop.name,
+)
 async def test_a_loop_takes_the_recorder_of_its_passes(loop: Loop[MainNeeds]) -> None:
     """Without `pass_recorder` it would look as if it had failed since the start."""
     passes = _Passes()
