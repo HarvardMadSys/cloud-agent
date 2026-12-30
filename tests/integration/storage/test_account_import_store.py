@@ -17,7 +17,7 @@ from tests.support.local_accounts import (
 )
 
 from cloud_agent.accounts import config
-from cloud_agent.application.accounts import InvalidCredentials, LocalAccountFlows
+from cloud_agent.application.accounts.accounts import InvalidCredentials, LocalAccountFlows
 from cloud_agent.deployment.import_accounts import ACTOR, import_accounts
 from cloud_agent.domain.accounts import permissions_for
 

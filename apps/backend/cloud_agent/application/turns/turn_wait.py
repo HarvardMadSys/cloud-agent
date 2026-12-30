@@ -30,7 +30,7 @@ if TYPE_CHECKING:
     from cloud_agent.domain.turn_wait import WaitingTurn, WaitServer
     from cloud_agent.storage.assembly import Storage
 
-logger = logging.getLogger(__name__)
+logger = logging.getLogger("cloud_agent.application.turn_wait")
 
 #: How long the whole answer may take before the turn is shown without a cause.
 READ_TIMEOUT_S = 5

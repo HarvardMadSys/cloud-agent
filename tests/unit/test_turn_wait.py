@@ -17,7 +17,7 @@ from tests.support.storage import partial_storage
 from tests.unit.test_turn_ending_rules import _RETRIES
 
 from cloud_agent.accounts.directory import OwnerDirectoryError
-from cloud_agent.application import turn_wait as answer
+from cloud_agent.application.turns import turn_wait as answer
 from cloud_agent.domain.agent_access import AgentAccess
 from cloud_agent.domain.turn_wait import (
     EarlierTurn,

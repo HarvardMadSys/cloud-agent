@@ -26,7 +26,7 @@ from tests.integration.servers.test_pending_message_queue import (
 from tests.support.model_connections import verified_connection
 from tests.support.session_requests import REGISTERED
 
-from cloud_agent.application import session_fork
+from cloud_agent.application.turns import session_fork
 from cloud_agent.domain.model_connections import ModelConnectionUnusable
 from cloud_agent.sandbox_manager import sandbox_manager_routing
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerClient
