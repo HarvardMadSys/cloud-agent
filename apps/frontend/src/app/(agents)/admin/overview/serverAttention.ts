@@ -183,21 +183,54 @@ function stateItem(server: OverviewServer, observedAt: number): AttentionItem {
   };
 }
 
+/** A name with its state in few words: "elm (setup stopped)". */
+function withState({ name, status }: OverviewServer): string {
+  const state = status.replace(/ · .*/, '').toLowerCase();
+  return `${name} (${state === 'not accepting new sandboxes' ? 'no new sandboxes' : state})`;
+}
+
+/** How many servers a hint has a line for. */
+const HINTED = 10;
+
+/** Each with its whole state, also those that their line only counts. */
+function statesOf(servers: OverviewServer[], observedAt: number): string {
+  const lines = servers.slice(0, HINTED).map((server) => {
+    const { detail } = stateItem(server, observedAt);
+    return `${server.name}: ${server.status.toLowerCase()}${detail ? `, ${detail.toLowerCase()}` : ''}`;
+  });
+  const rest = servers.length - lines.length;
+  return [...lines, ...(rest > 0 ? [`and ${rest} more`] : [])].join('\n');
+}
+
 function stateItems(servers: OverviewServer[], observedAt: number): AttentionItem[] {
   const offline = servers.filter(({ status }) => status === 'offline');
   const others = servers.filter(({ status }) => status !== 'offline' && !EXPECTED.test(status));
-  const all = (tone: 'error' | 'warning', what: string) => (down: OverviewServer[]) => ({
-    key: `servers:${tone}`,
-    tone,
-    text: `${down.length} servers ${what}`,
-    detail: namesOf(down.map(nameOf)),
-    action: 'Open' as const,
+  const each = (server: OverviewServer) => stateItem(server, observedAt);
+  const all = (
+    down: OverviewServer[],
+    line: Pick<AttentionItem, 'tone' | 'text' | 'detail'>,
+  ): AttentionItem => ({
+    ...line,
+    key: `servers:${line.tone}`,
+    hint: statesOf(down, observedAt),
+    action: 'Open',
     href: SERVERS_HREF,
   });
-  const each = (server: OverviewServer) => stateItem(server, observedAt);
   return [
-    ...oneOrAll(offline, each, all('error', 'are offline')),
-    ...oneOrAll(others, each, all('warning', 'are not fully online')),
+    ...oneOrAll(offline, each, (down) =>
+      all(down, {
+        tone: 'error',
+        text: `${down.length} servers are offline`,
+        detail: namesOf(down.map(nameOf)),
+      }),
+    ),
+    ...oneOrAll(others, each, (down) =>
+      all(down, {
+        tone: 'warning',
+        text: `${down.length} servers are not fully online`,
+        detail: namesOf(down.map(withState)),
+      }),
+    ),
   ];
 }
 

@@ -121,10 +121,11 @@ _PROJECT_CLAIM: dict[str, Any] = {
 
 
 class _HandBacks:
-    """The attempt commands of a claim, counting how often it went back to the queue."""
+    """The store of a claim, counting how often it went back to the queue."""
 
     def __init__(self) -> None:
         self.released: list[dict[str, Any]] = []
+        self.attempt_commands = self
 
     async def release_claim(self, **fence: Any) -> None:
         self.released.append(fence)

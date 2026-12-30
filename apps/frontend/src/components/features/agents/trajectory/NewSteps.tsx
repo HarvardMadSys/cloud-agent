@@ -22,10 +22,7 @@ export function NewSteps({
 }) {
   const t = useT();
   return (
-    <div
-      className="pointer-events-none sticky z-10 !mt-0 h-0"
-      style={{ bottom: dockHeight + INSET }}
-    >
+    <div className="pointer-events-none sticky z-10 h-0" style={{ bottom: dockHeight + INSET }}>
       {count > 0 ? (
         <div className="ui-pop absolute inset-x-0 bottom-0 flex origin-bottom justify-center">
           <button
