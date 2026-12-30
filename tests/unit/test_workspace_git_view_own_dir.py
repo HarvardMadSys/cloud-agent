@@ -10,7 +10,13 @@ from typing import TYPE_CHECKING
 
 import pytest
 from fastapi import HTTPException
-from tests.unit.test_workspace_git_view import _git, _planted, _repo, backend  # noqa: F401
+from tests.unit.test_workspace_git_view import (  # noqa: F401
+    _IDENTITY,
+    _git,
+    _planted,
+    _repo,
+    backend,
+)
 
 from cloud_agent_host.workspace import workspace_git
 from cloud_agent_host.workspace.workspace_git import run_git, run_git_metadata
@@ -225,14 +231,18 @@ def test_a_git_lfs_file_is_compared_as_its_pointer(
     (tools / "git-lfs").write_text(_GIT_LFS)
     (tools / "git-lfs").chmod(0o755)
     monkeypatch.setenv("PATH", f"{tools}:{os.environ['PATH']}")
+    # A machine with Git LFS may also name its long-running filter there.
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", "/dev/null")
+    monkeypatch.setenv("GIT_CONFIG_SYSTEM", "/dev/null")
     repo = _repo(tmp_path / "ws")
     _git("config", "filter.lfs.clean", "git-lfs clean -- %f", cwd=repo)
     _git("config", "filter.lfs.required", "true", cwd=repo)
     (repo / ".gitattributes").write_text("*.bin filter=lfs diff=lfs merge=lfs -text\n")
     (repo / "b.bin").write_bytes(b"a" * 5000)
-    # ``_git`` has a PATH of its own.
-    subprocess.run(["git", "add", "."], cwd=repo, check=True, capture_output=True)
-    _git("commit", "-q", "-m", "second", cwd=repo)
+    # Not by ``_git``, which has a PATH of its own.
+    for command in (["add", "."], ["commit", "-q", "-m", "second"]):
+        env = {**os.environ, **_IDENTITY}
+        subprocess.run(["git", *command], cwd=repo, env=env, check=True, capture_output=True)
     if not stored_here:
         shutil.rmtree(repo / ".git" / "lfs")
     os.utime(repo / "b.bin", (1_700_000_000, 1_700_000_000))
