@@ -5927,7 +5927,7 @@ export interface ApiSchemas {
     search_words?: string | null;
     /** Write-only: its value is never read back. */
     secret?: boolean;
-    /** For a secret, the settings that say where it is sent; changing one needs the secret entered again or cleared. */
+    /** For a secret, the settings that say where it is sent; changing one needs the secret entered again, or cleared where the deployment mounts none. */
     sent_to?: string[] | null;
     /** The unit an amount is stored in; a plain count has none. */
     unit?: 'seconds' | 'hours' | 'days' | 'bytes' | 'KiB' | 'MiB' | 'millicores' | 'per 15 minutes' | 'per hour' | 'per day' | null;

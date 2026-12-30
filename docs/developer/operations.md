@@ -195,7 +195,12 @@ sign-in **Application secret** with the **Base URL**: while one is saved, a
 change to where it goes must replace it, or remove it, in the same save. The
 editor asks for it at the credential's field before the review, and the API
 refuses such an update with `422 invalid_setting` naming the credential.
-Entering the same value again is enough.
+Entering the same value again is enough. A private key that the deployment
+mounts as a file is used while none is saved, and belongs to the address the
+deployment gives: `AGENT_GITHUB_API`, or the default. To change the address,
+enter a key in the same save. That key can be removed once the address is the
+deployment's again. A deployment that already uses its mounted key at another
+address goes on until the address is changed.
 
 The API is `GET /admin/agent/settings` and `PUT /admin/agent/settings` with a
 partial body such as `{"settings": {"max_attempts": 3}}`. Add
@@ -227,7 +232,8 @@ settings under `destinations`. The audit
 records of the revisions in between say so; where one is missing, every setting
 that was reviewed before it is a conflict. `422 settings_refused` names every
 setting that cannot be saved. Nothing is saved in either case. A save that
-succeeds answers the settings it changed, each with its `previous` value.
+succeeds answers the settings it changed, each with its `previous` value, which
+is `null` for one that had not been saved.
 `503 settings_saved_not_loaded` means that the changes are saved, and that the
 process that answered cannot decrypt a saved secret.
 
@@ -253,9 +259,10 @@ when and why, newest first, from the audit log: of all documents, of one
 it leaves out what the control plane did by itself, such as auto-scaling;
 `actors=all` adds it. `limit` counts saves, 50 by default, and `next_before`
 leads to older ones. To undo a change, save its `previous` value; to use an
-earlier value again, save its `value`. `final` and `value_final` say where that
-is not possible: a secret is not recorded, and of a text over 4,096 characters
-only the start is.
+earlier value again, save its `value`. For a default, save `null`: the setting
+then follows the default of a later release. `final` and `value_final` say where
+that is not possible: a secret is not recorded, and of a text over 4,096
+characters only the start is.
 
 In the history of one setting, `in_use` marks the present value. A value without
 a record has no `by` and no `at`: `origin` is `earlier` for one from before the

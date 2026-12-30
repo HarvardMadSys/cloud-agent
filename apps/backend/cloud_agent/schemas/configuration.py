@@ -76,7 +76,7 @@ class SettingDefinition(BaseModel):
     sent_to: list[str] | None = Field(
         None,
         description="For a secret, the settings that say where it is sent; changing one needs the "
-        "secret entered again or cleared.",
+        "secret entered again, or cleared where the deployment mounts none.",
     )
     applies_to: AppliesTo | None = Field(
         None, description="What a change applies to, where it does not apply at once."

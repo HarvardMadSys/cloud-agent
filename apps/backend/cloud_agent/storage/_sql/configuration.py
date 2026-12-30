@@ -271,8 +271,7 @@ async def save_documents(
                 document.after = document.before
             continue
         changed[document] = [
-            RecordedChange(key, True, one["previous"], one["value"], secret="secret" in one)
-            for key, one in changes.items()
+            _answered(key, one, saved=key in document.before) for key, one in changes.items()
         ]
         document.revision = await document.write(conn)
         action, details = document.record()
@@ -290,6 +289,16 @@ async def save_documents(
         )
         for one in documents
     ]
+
+
+def _answered(key: str, change: Mapping[str, Any], *, saved: bool) -> RecordedChange:
+    """What the save says of a setting it changed.
+
+    One that was not saved has no value to go back to; the record says which default was in use.
+    """
+    secret = "secret" in change
+    previous = change["previous"] if saved or secret else None
+    return RecordedChange(key, True, previous, change["value"], secret=secret)
 
 
 @dataclass(frozen=True)
@@ -358,7 +367,7 @@ async def _conflicts(conn: Any, document: Document) -> list[SettingConflict]:
         return []
     reviewed = {key: edit.reviewed.get(key, edit.reviewed_revision) for key in edit.changes}
     # The database was put back to an earlier state: these are not the values that were reviewed.
-    ahead = max([edit.reviewed_revision, *reviewed.values()]) > document.revision
+    ahead = max(reviewed.values(), default=0) > document.revision
     compared = list(edit.changes if ahead else document.changes)
     oldest = min((reviewed[key] for key in compared), default=document.revision)
     trail = await _Trail.read(conn, document, document.revision if ahead else oldest)

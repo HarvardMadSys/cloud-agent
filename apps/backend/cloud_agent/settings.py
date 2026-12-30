@@ -10,6 +10,7 @@ authoritative. Secrets are encrypted under a separate domain and never returned 
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import os
 import secrets
 import threading
@@ -32,7 +33,7 @@ from cloud_agent.settings_pages import SETTINGS_PAGES
 from cloud_agent.settings_pages.tab_categories import TAB_CATEGORIES
 
 if TYPE_CHECKING:
-    from collections.abc import Collection, Iterator, Mapping
+    from collections.abc import Collection, Iterator, Mapping, Sequence
 
     from cloud_agent.ports.settings import SettingsRepository
 
@@ -228,7 +229,12 @@ def validate_settings_update(
                 "re-encrypting stored credentials"
             )
     for setting in SETTINGS:
-        if setting.key not in found and (moved := _moved_secret(setting, before, after, changed)):
+        if setting.key in found:
+            continue
+        moved = _moved_secret(setting, before, after, changed) or _moved_file(
+            setting, before, after, broken
+        )
+        if moved:
             found[setting.key] = moved
     if refused is None and found:
         raise next(iter(found.values()))
@@ -255,17 +261,70 @@ def _moved_secret(
     new without knowing it: a change to a setting in its ``sent_to`` needs the secret entered again,
     or cleared, in the same update.
     """
-    if not setting.sent_to or not before[setting.key] or setting.key in changed:
+    if not before[setting.key] or setting.key in changed:
         return None
-    moved = [SETTINGS_BY_KEY[key].full_name for key in setting.sent_to if before[key] != after[key]]
+    moved = [SETTINGS_BY_KEY[key] for key in setting.sent_to if before[key] != after[key]]
     if not moved:
         return None
-    names = " and ".join([", ".join(moved[:-1]), moved[-1]] if len(moved) > 1 else moved)
+    again = "again" if _mounted_elsewhere(setting, after) else "again, or clear it,"
     return InvalidSetting(
         setting.key,
-        f"Enter {setting.full_name} again, or clear it, to change {names}: a saved secret "
-        "is sent only where it was entered for.",
+        f"Enter {setting.full_name} {again} to change {_named(moved)}: a saved secret is sent only "
+        "where it was entered for.",
     )
+
+
+def _moved_file(
+    setting: Setting,
+    before: Mapping[str, SettingValue],
+    after: Mapping[str, SettingValue],
+    broken: Collection[str],
+) -> InvalidSetting | None:
+    """The same for a secret that the deployment mounts as a file, used while none is saved.
+
+    It belongs to the address that the deployment gives. Where it was in use at another one already
+    it stays so, until that address is changed.
+    """
+    if after[setting.key]:
+        return None
+    was_in_use = not before[setting.key] and setting.key not in broken
+    places = _mounted_elsewhere(setting, after)
+    moved = [place for place in places if before[place.key] != after[place.key]]
+    if not (moved if was_in_use else places):
+        return None
+    needed = f"again to change {_named(moved)}" if moved else f"to keep {_named(places)}"
+    return InvalidSetting(
+        setting.key,
+        f"Enter {setting.full_name} {needed}: the deployment's own secret is sent only where the "
+        "deployment says.",
+    )
+
+
+def _mounted_elsewhere(setting: Setting, values: Mapping[str, SettingValue]) -> list[Setting]:
+    """Where a mounted secret would be sent and the deployment does not send it."""
+    if not _mounted_file(setting):
+        return []
+    places = [SETTINGS_BY_KEY[key] for key in setting.sent_to]
+    return [place for place in places if values[place.key] != _deployment_value(place)]
+
+
+def _mounted_file(setting: Setting) -> str | None:
+    """The file that holds the secret while none is saved. The Compose file mounts a device for none."""
+    path = os.environ.get(setting.mounted_env, "") if setting.mounted_env else ""
+    return path if os.path.isfile(path) else None
+
+
+def _deployment_value(setting: Setting) -> SettingValue:
+    """What the deployment gives a setting: the value in its environment, else the default."""
+    raw = os.environ.get(setting.env, "") if setting.env else ""
+    with contextlib.suppress(ValueError, OverflowError):
+        return _parse_env_value(setting, raw) if raw else setting.default
+    return setting.default
+
+
+def _named(places: Sequence[Setting]) -> str:
+    names = [place.full_name for place in places]
+    return " and ".join([", ".join(names[:-1]), names[-1]] if len(names) > 1 else names)
 
 
 def _parse_env_value(setting: Setting, raw: str) -> Any:
@@ -376,9 +435,9 @@ def setup_status(values: Mapping[str, SettingValue]) -> dict[str, Any]:
     """Report incomplete features using field names and status, never saved values."""
     groups: list[dict[str, Any]] = []
     configured = dict(values)
-    mounted_key = os.environ.get("AGENT_GITHUB_APP_PRIVATE_KEY_PATH", "")
-    if mounted_key and os.path.isfile(mounted_key) and os.access(mounted_key, os.R_OK):
-        configured["github_app_private_key"] = True
+    for setting in SETTINGS:
+        if (path := _mounted_file(setting)) and os.access(path, os.R_OK):
+            configured[setting.key] = True
     for key, label, required, fields in (
         ("sign_in", "Account mail links", True, ("web_base_url",)),
         (

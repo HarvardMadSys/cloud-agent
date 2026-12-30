@@ -9,11 +9,13 @@ from typing import Any
 
 import httpx
 import pytest
+from tests.support.setting_values import another_value
 
 from cloud_agent import settings
 from cloud_agent.accounts.delivery import DeliveryMailer
 from cloud_agent.app import create_app, create_mcp_app
 from cloud_agent.settings import SettingsEncryptionError
+from cloud_agent.source_control.source_control_runtime import _GITHUB_ENV_KEYS, _GITLAB_ENV_KEYS
 from cloud_agent.task_titles import fallback_title
 
 
@@ -21,8 +23,8 @@ from cloud_agent.task_titles import fallback_title
 def isolated_settings(monkeypatch: pytest.MonkeyPatch):
     settings.reset_settings()
     for definition in settings.SETTINGS:
-        if definition.env:
-            monkeypatch.delenv(definition.env, raising=False)
+        for name in filter(None, (definition.env, definition.mounted_env)):
+            monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("AGENT_SETTINGS_ENCRYPTION_KEY", "test-settings-session-key-32-bytes-long")
     yield
     settings.reset_settings()
@@ -752,6 +754,141 @@ def test_a_saved_secret_of_the_github_app_stays_with_the_api_address(key):
     assert refused.value.key == key
     entered = settings.encode_changes({key: "test-app-secret", "github_app_id": "4436561"})
     settings.validate_settings_update(stored, {**stored, **address, **entered})
+
+
+#: Every secret that is sent somewhere, with each setting that says where.
+_SENT = [
+    (secret, settings.SETTINGS_BY_KEY[place])
+    for secret in settings.SETTINGS
+    for place in secret.sent_to
+]
+#: Those that the deployment can give as a mounted file.
+_MOUNTED = [(secret, place) for secret, place in _SENT if secret.mounted_env]
+_IDS = {"argnames": ("secret", "place")}
+
+
+def _pairs(pairs):
+    return pytest.mark.parametrize(
+        **_IDS, argvalues=pairs, ids=[f"{secret.key}-{place.key}" for secret, place in pairs]
+    )
+
+
+@pytest.fixture(name="mount")
+def _mount(monkeypatch, tmp_path):
+    """The deployment mounts a file for the secret, and gives the address ``at`` if any."""
+
+    def mount(secret, place, *, at: Any = None) -> None:
+        file = tmp_path / "mounted-secret"
+        file.write_text("mounted-canary")
+        monkeypatch.setenv(secret.mounted_env, str(file))
+        if at is not None:
+            monkeypatch.setenv(place.env, str(at))
+
+    return mount
+
+
+def _saved(**changes: Any) -> dict[str, Any]:
+    stored = settings.initial_settings()
+    return {**stored, **settings.encode_changes(changes)} if changes else stored
+
+
+def _save(stored: dict[str, Any], **changes: Any) -> dict[str, Any]:
+    return settings.validate_settings_update(stored, {**stored, **settings.encode_changes(changes)})
+
+
+def _refused(secret, stored: dict[str, Any], **changes: Any) -> str:
+    """Why the save is refused, at the secret."""
+    with pytest.raises(settings.InvalidSetting) as raised:
+        _save(stored, **changes)
+    assert raised.value.key == secret.key
+    assert f"({secret.key})" in str(raised.value)
+    assert "canary" not in str(raised.value)
+    return str(raised.value)
+
+
+@_pairs(_SENT)
+def test_every_saved_secret_stays_where_it_was_entered_for(secret, place):
+    stored = _saved(**{secret.key: "saved-canary-of-thirty-two-bytes"})
+    moved = {place.key: another_value(place)}
+    with pytest.raises(settings.InvalidSetting) as refused:
+        _save(stored, **moved)
+    assert refused.value.key == secret.key
+    offered = f"Enter {secret.full_name} again, or clear it, to change {place.full_name}: "
+    assert str(refused.value).startswith(offered)
+    _save(stored, **moved, **{secret.key: "saved-canary-of-thirty-two-bytes"})
+    _save(stored, **moved, **{secret.key: None})
+
+
+@_pairs(_MOUNTED)
+def test_a_mounted_secret_is_not_sent_to_a_new_address(secret, place, mount):
+    """A change of the address needs the key entered, also where the key is a mounted file."""
+    mount(secret, place)
+    stored, moved = _saved(), {place.key: another_value(place)}
+    enter = f"Enter {secret.full_name} again to change {place.full_name}: "
+    assert _refused(secret, stored, **moved).startswith(enter)
+    entered = {secret.key: "entered-canary"}
+    at_the_new = _save(stored, **moved, **entered)
+    # Clearing the saved one is no way out, so it is not offered.
+    assert _refused(secret, _saved(**entered), **moved).startswith(enter)
+
+    # The mounted one takes over from a saved one only where the deployment sends it.
+    for cleared in (None, ""):
+        keep = f"Enter {secret.full_name} to keep {place.full_name}: "
+        assert _refused(secret, at_the_new, **{secret.key: cleared}).startswith(keep)
+        assert place.full_name in _refused(
+            secret, _saved(**entered), **{secret.key: cleared, place.key: another_value(place)}
+        )
+    back = _save(at_the_new, **{secret.key: None, place.key: None})
+    assert not back.get(secret.key)
+    _save(_saved(**entered), **{secret.key: None})
+
+
+@_pairs(_MOUNTED)
+def test_a_deployment_with_an_address_of_its_own_goes_on(secret, place, mount):
+    """It mounts the key and an administrator saved the address, before this rule was there."""
+    mount(secret, place)
+    stored = _saved(**{place.key: another_value(place)})
+    _save(stored, max_attempts=2)
+    _save(stored, **{place.key: another_value(place), "max_attempts": 2})
+    _refused(secret, stored, **{place.key: f"{another_value(place)}/v2"})
+    # Back to where the deployment sends it.
+    _save(stored, **{place.key: None})
+
+
+@_pairs(_MOUNTED)
+def test_the_address_of_the_deployment_is_the_one_of_its_environment(secret, place, mount):
+    mount(secret, place, at=another_value(place))
+    stored = _saved(**{secret.key: "saved-canary"})
+    assert settings.saved_values(stored)[0][place.key] == another_value(place)
+    _save(stored, **{secret.key: None})
+    _refused(secret, stored, **{secret.key: None, place.key: None})
+
+
+@_pairs(_MOUNTED)
+def test_a_secret_that_no_longer_decrypts_is_not_replaced_by_the_mounted_one(secret, place, mount):
+    mount(secret, place)
+    stored = _saved(**{secret.key: "saved-canary", place.key: another_value(place)})
+    stored[secret.key] = {"ciphertext": "broken"}
+    _refused(secret, stored, **{secret.key: None})
+    _save(stored, **{secret.key: "entered-canary"})
+
+
+@_pairs(_MOUNTED)
+@pytest.mark.parametrize("path", ["", "/dev/null"])
+def test_without_a_mounted_file_there_is_no_secret_to_send(secret, place, path, monkeypatch):
+    """The Compose file mounts ``/dev/null`` where there is none."""
+    monkeypatch.setenv(secret.mounted_env, path)
+    stored = _save(_saved(), **{place.key: another_value(place)})
+    _save(_save(stored, **{secret.key: "saved-canary"}), **{secret.key: None})
+
+
+def test_what_the_environment_gives_a_provider_is_declared():
+    """So no secret of the deployment is used that the rule above does not know."""
+    declared = {
+        name for setting in settings.SETTINGS for name in (setting.env, setting.mounted_env)
+    }
+    assert {*_GITHUB_ENV_KEYS, *_GITLAB_ENV_KEYS} <= declared
+    assert {secret.key for secret, _ in _MOUNTED} == {"github_app_private_key"}
 
 
 def test_a_secret_names_only_settings_that_exist_and_the_editor_is_told():

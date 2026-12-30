@@ -123,6 +123,9 @@ class Setting:
     #: For a secret: the settings that say where it is sent. An update that changes one must replace
     #: or clear the secret as well, so it never goes where it was not entered for.
     sent_to: tuple[str, ...] = ()
+    #: For a secret: the environment variable with the path of a file that the deployment mounts. The
+    #: secret in it is used while none is saved, where the deployment itself has it sent.
+    mounted_env: str | None = None
 
     @property
     def full_name(self) -> str:

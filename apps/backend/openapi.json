@@ -33775,7 +33775,7 @@
                 "type": "null"
               }
             ],
-            "description": "For a secret, the settings that say where it is sent; changing one needs the secret entered again or cleared.",
+            "description": "For a secret, the settings that say where it is sent; changing one needs the secret entered again, or cleared where the deployment mounts none.",
             "title": "Sent To"
           },
           "unit": {
