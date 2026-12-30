@@ -12468,9 +12468,65 @@ msgid ""
 "key), let the save verify it, then turn it on from its menu."
 msgstr "在 **Admin → Models** 中添加连接（名称、Base URL 和密钥），等保存时完成验证，然后在它的菜单中开启。"
 
-#: ../developer/operations.md:5380
-msgid "**Operating it:**"
-msgstr "**运维要点**："
+#: ../developer/operations.md
+msgid "A provider on the same machine"
+msgstr "同一台机器上的提供商"
+
+#: ../developer/operations.md
+msgid ""
+"When the provider runs beside the control plane, its public address sends"
+" every model request out of the machine and back in, through whatever "
+"stands in front of the provider. A proxy there may count all of them as "
+"one client and refuse some. The model relay can send them to the provider"
+" inside instead. Leave the connection's Base URL as it is, and add a "
+"private Compose override:"
+msgstr ""
+"当提供商与控制平面运行在同一台机器上时，经由其公开地址的每个模型请求都会先离开机器再回来，并经过提供商前面的所有设施。那里的代理可能把所有这些请求算作同一个客户端，并拒绝其中一部分。模型中继可以改为在内部把请求发给提供商。连接的"
+" Base URL 保持不变，另外添加一个私有的 Compose 覆盖文件："
+
+#: ../developer/operations.md
+msgid ""
+"Before the `=` is the origin of the Base URL, and after it the provider's"
+" address on the shared network. The address is reached from inside the "
+"relay's container, where `127.0.0.1` is the container itself: name the "
+"provider's container, not a port published on the machine's loopback. Set"
+" the file's absolute path as `AGENT_CONTROL_PLANE_COMPOSE_OVERRIDE_FILE` "
+"in the deployment root's `.env` and deploy."
+msgstr ""
+"`=` 之前是 Base URL 的源，之后是提供商在共享网络上的地址。该地址从中继的容器内部访问，而在容器内 `127.0.0.1` "
+"是容器自身：请写提供商的容器名，而不是发布在机器回环地址上的端口。把该文件的绝对路径设为部署根目录 `.env` 中的 "
+"`AGENT_CONTROL_PLANE_COMPOSE_OVERRIDE_FILE`，然后部署。"
+
+#: ../developer/operations.md
+msgid ""
+"Requests to that one origin take the route, for provided connections and "
+"for relayed connections of owners. They carry the provider's public host "
+"name in `Host`. Every other Base URL must still be public."
+msgstr ""
+"发往这一个源的请求走这条路由，包括部署提供的连接和所有者经中继的连接。请求在 `Host` 中携带提供商的公开主机名。其他所有 Base URL "
+"仍然必须是公开地址。"
+
+#: ../developer/operations.md
+msgid ""
+"The provider's key crosses that network, without TLS where the address is"
+" `http://`, so share the network with the provider alone."
+msgstr "提供商的密钥会经过该网络，地址为 `http://` 时没有 TLS，因此该网络只应与提供商共享。"
+
+#: ../developer/operations.md
+msgid ""
+"Connection checks, listings and the check of a refused key keep using the"
+" public address, so it must go on working."
+msgstr "连接检查、模型列表和对被拒绝密钥的检查仍使用公开地址，因此公开地址必须继续可用。"
+
+#: ../developer/operations.md
+msgid ""
+"When the address inside does not answer, requests fail with `502 "
+"provider_unreachable`. They do not fall back to the public address."
+msgstr "内部地址没有应答时，请求以 `502 provider_unreachable` 失败，不会退回到公开地址。"
+
+#: ../developer/operations.md
+msgid "Operating provided models"
+msgstr "运维部署提供的模型"
 
 #: ../developer/operations.md:5382
 msgid ""
