@@ -1,12 +1,12 @@
 import type { ReactNode } from 'react';
 
-import { listDay } from '@/components/features/admin/list/listTime';
+import { listDay, timeTitle } from '@/components/features/admin/dates';
 import { Bone } from '@/components/ui/Bone';
 import { Outlined } from '@/components/ui/Outlined';
 import { Stat, StatStrip } from '@/components/ui/StatStrip';
 import type { AdminStartupSummary } from '@/lib/api/adminStartups';
 
-import { number, timeTitle } from '../../shared';
+import { number } from '../../shared';
 import { milliseconds } from '../present';
 import { NO_LENGTH, recordedLate } from './presentStartups';
 

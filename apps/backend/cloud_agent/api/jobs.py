@@ -65,9 +65,10 @@ if TYPE_CHECKING:
 
 
 from cloud_agent.api._environment_route_policy import EnvironmentSensitiveRoute
+from cloud_agent.api._sensitive_routes import never_cached
 from cloud_agent.api.errors import no_such_thread_error, typed_error
 
-router = APIRouter(prefix="/v1/agent")
+router = APIRouter(prefix="/v1/agent", dependencies=[Depends(never_cached)])
 
 logger = get_logger("cloud_agent.api.routes")
 

@@ -19,7 +19,7 @@ import pytest
 from tests.support.record_plane import RecordPlane, client_of
 from tests.unit.test_secret_redaction import _OriginalRedactor
 
-from cloud_agent_host.normalized_event import NormalizedEvent
+from cloud_agent_host.cli_events.normalized_event import NormalizedEvent
 from cloud_agent_host.runtimes import ClaudeCodeRuntime
 from cloud_agent_host.runtimes.codex.session import _raw_row
 from cloud_agent_shared.event_payloads import TRUNCATION_NOTICE

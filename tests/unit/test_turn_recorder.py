@@ -6,7 +6,7 @@ import logging
 
 from tests.support.turn_clock import MIDNIGHT
 
-from cloud_agent_host.harness_event import HarnessEvent
+from cloud_agent_host.cli_events.harness_event import HarnessEvent
 from cloud_agent_host.observe.guest_observer import GuestObservation, GuestProcess
 from cloud_agent_host.observe.tool_windows import ToolMark
 from cloud_agent_host.observe.turn_recorder import SharedTurnTelemetry, TurnRecorder

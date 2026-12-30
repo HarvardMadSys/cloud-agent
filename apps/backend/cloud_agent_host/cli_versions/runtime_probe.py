@@ -23,6 +23,7 @@ from pathlib import Path
 
 from cloud_agent_host.bounded_output import ReadyThread
 from cloud_agent_host.cli_connection import ExactBaseUrl, SubscriptionBaseUrl, connection_base_url
+from cloud_agent_host.cli_events.normalized_event import MESSAGE, RAW
 from cloud_agent_host.container.chat_sandbox_models import MEMBER_UID_BASE
 from cloud_agent_host.container.sandbox import (
     SANDBOX_GID,
@@ -31,7 +32,6 @@ from cloud_agent_host.container.sandbox import (
     runtime_bin_dir,
 )
 from cloud_agent_host.drivers import DriverError, LaunchContext, TurnInput
-from cloud_agent_host.normalized_event import MESSAGE, RAW
 from cloud_agent_host.runtimes.live import get_driver
 from cloud_agent_host.subscription_sign_in import SubscriptionSignInRequired, login_env
 from cloud_agent_shared.model_connections import runtime_protocol

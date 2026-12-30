@@ -1,4 +1,5 @@
 // The columns of Users › People. A row opens the account's own page.
+import { timeWrap } from '@/components/features/admin/list/listFolds';
 import { RowLine, type ListColumn } from '@/components/features/admin/list/ListTable';
 import { useT } from '@/components/providers/LocaleProvider';
 import { Badge } from '@/components/ui/Badge';
@@ -100,10 +101,8 @@ function TeamsCell({ account: { teams } }: { account: AccountEntry }) {
 function When({ value, never }: { value: string | null | undefined; never: TranslationKey }) {
   const t = useT();
   if (!value) return <span className="text-muted">{t(never)}</span>;
-  // One of another year names it, and is too wide for one line of a narrow list.
-  const thisYear = new Date(value).getFullYear() === new Date().getFullYear();
   return (
-    <span className={thisYear ? 'whitespace-nowrap' : undefined}>
+    <span className={timeWrap(value)}>
       <ListedTime value={value} />
     </span>
   );
@@ -114,7 +113,7 @@ function When({ value, never }: { value: string | null | undefined; never: Trans
 const ACCESS = 'w-[19%] list-narrow:w-[max(17cqw,100px)]';
 const ACCOUNT = 'w-[15%] list-narrow:w-[max(16cqw,116px)]';
 const TEAMS = 'w-[12%] list-narrow:w-[max(14cqw,92px)]';
-const TIME = 'w-[14%] list-narrow:w-[max(16cqw,114px)]';
+const TIME = 'w-[14%] list-narrow:w-[max(16cqw,126px)]';
 
 const lastSignIn = (t: Translator): ListColumn<AccountEntry> => ({
   key: 'signIn',

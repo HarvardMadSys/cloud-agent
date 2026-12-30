@@ -7,13 +7,13 @@ import time
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
-from cloud_agent_host.reply_preview import ReplyPreview
+from cloud_agent_host.cli_events.reply_preview import ReplyPreview
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Sequence
 
     from cloud_agent_host.bounded_output import HeldOutput
-    from cloud_agent_host.harness_event import HarnessEvent
+    from cloud_agent_host.cli_events.harness_event import HarnessEvent
 
 
 #: Under this key a delta's row names its stream for the runner, which masks the stream's

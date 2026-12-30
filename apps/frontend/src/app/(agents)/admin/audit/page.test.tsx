@@ -499,22 +499,15 @@ describe('admin Audit log', () => {
       list.mockResolvedValue(page([entry(1, { created_at: '2025-10-07T13:00:00Z' })]));
       render(<AdminAuditLogPage />);
       const row = await screen.findByRole('button', { name: /Paused new work on runner-b/ });
-      const hover = /^Oct 7, 2025, 9:00:00\sAM EDT\nOct 7, 2025, 1:00:00\sPM UTC$/;
-      expect(screen.getByText('7 Oct 2025, 09:00')).toHaveAttribute(
-        'title',
-        expect.stringMatching(hover),
-      );
+      const hover = '7 Oct 2025, 09:00:00 EDT\n7 Oct 2025, 13:00:00 UTC';
+      expect(screen.getByText('7 Oct 2025, 09:00')).toHaveAttribute('title', hover);
 
       fireEvent.click(row);
 
-      expect(screen.getByText(/^Oct 7, 2025, 9:00:00\sAM EDT$/)).toHaveAttribute(
-        'title',
-        expect.stringMatching(hover),
-      );
-      // UTC is text too, for those who cannot hover.
-      expect(within(fact('When')).getByText(/^Oct 7, 2025, 1:00:00\sPM UTC$/)).not.toHaveAttribute(
-        'title',
-      );
+      const when = within(fact('When'));
+      expect(when.getByText('7 Oct 2025, 09:00:00')).toHaveAttribute('title', hover);
+      // UTC and the seconds are text too, for those who cannot hover.
+      expect(when.getByText('7 Oct 2025, 13:00:00 UTC')).not.toHaveAttribute('title');
     });
   });
 

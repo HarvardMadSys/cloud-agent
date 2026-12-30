@@ -13,8 +13,8 @@ from tests.unit.test_secret_redaction import STRADDLED, held_pieces
 from tests.unit.test_turn_stream_endings import _relay
 
 from cloud_agent_host.bounded_output import STDERR_TAIL_BYTES, utf8_tail
+from cloud_agent_host.cli_events.harness_event import LINE, HarnessEvent
 from cloud_agent_host.drivers import TurnResult
-from cloud_agent_host.harness_event import LINE, HarnessEvent
 from cloud_agent_host.manager_api import turns
 
 

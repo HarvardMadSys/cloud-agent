@@ -1,4 +1,4 @@
-import { listDay } from '@/components/features/admin/list/listTime';
+import { utcClock, utcDayName } from '@/components/features/admin/dates';
 import type { AdminRunCounts, AdminRunFilters } from '@/lib/api/adminRuns';
 
 const HOUR_MS = 3_600_000;
@@ -86,18 +86,10 @@ export function heldTo(filters: AdminRunFilters, picked: Picked | null): AdminRu
     : { ...filters, ...picked };
 }
 
-/** The UTC day of an instant, as Usage draws its days. */
-export function utcDay(time: number): string {
-  const at = new Date(time);
-  return listDay(new Date(at.getUTCFullYear(), at.getUTCMonth(), at.getUTCDate()));
-}
-
-const utcClock = (time: number) => new Date(time).toISOString().slice(11, 16);
-
 /** `28 Dec`, `22 Dec to 28 Dec`, or `28 Dec, 12:00 to 18:00`, all of them in UTC. */
 export function stepName(step: { since: number | string; until: number | string }): string {
   const [since, until] = [step.since, step.until].map((end) => new Date(end).getTime());
-  const [first, last] = [utcDay(since), utcDay(until - 1)];
+  const [first, last] = [utcDayName(since), utcDayName(until - 1)];
   if (first !== last) return `${first} to ${last}`;
   if (until - since >= DAY_HOURS * HOUR_MS) return first;
   return `${first}, ${utcClock(since)} to ${utcClock(until)}`;
@@ -127,6 +119,6 @@ export function stepLabels(steps: TurnStep[], width: number): { index: number; t
       text:
         every === 6 && hourOf(step) !== 0
           ? utcClock(step.since)
-          : utcDay(step.since).replace(/ \d{4}$/, ''),
+          : utcDayName(step.since, { year: 'never' }),
     }));
 }

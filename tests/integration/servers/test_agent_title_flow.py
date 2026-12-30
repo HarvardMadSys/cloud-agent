@@ -17,8 +17,8 @@ import pytest
 from tests.integration.servers.test_pending_message_queue import api as api
 
 from cloud_agent.application.workspace.sandbox_incidents import BROWSER_NOTE
+from cloud_agent_host.cli_events.stream_redaction import Row
 from cloud_agent_host.runtimes.claude.adapter import ClaudeCodeRuntime
-from cloud_agent_host.stream_redaction import Row
 from cloud_agent_host.turn.turn_stream import _agents_news
 from cloud_agent_host.turn_log import TurnLog
 

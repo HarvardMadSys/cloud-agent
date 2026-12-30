@@ -19,8 +19,8 @@ from tests.support.runtime_lines import (
     well_formed_lines,
 )
 
+from cloud_agent_host.cli_events.normalized_event import MESSAGE, RAW
 from cloud_agent_host.driver_errors import DriverError, StaleActivationWrite
-from cloud_agent_host.normalized_event import MESSAGE, RAW
 
 
 class _Fault:

@@ -20,7 +20,7 @@ from cloud_agent.domain.record_uploads import RecordUpload, read_records as read
 from cloud_agent.storage._sql import turn_log
 from cloud_agent.storage._sql.trajectory import read_records, read_spans
 from cloud_agent.storage._sql.trajectory_events import record_end
-from cloud_agent_host.stream_redaction import Row
+from cloud_agent_host.cli_events.stream_redaction import Row
 from cloud_agent_host.turn_log import TurnLog
 from cloud_agent_shared.trajectory.records import ATTEMPT, End, Grow, Note, Open, write_record
 from cloud_agent_shared.trajectory.spans import fold
