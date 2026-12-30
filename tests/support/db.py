@@ -26,7 +26,7 @@ import asyncpg
 import pytest
 from tests.support.migrations import apply_migrations, head_revisions
 
-from cloud_agent.application.send_now import close_send_now_handovers
+from cloud_agent.application.messages.send_now import close_send_now_handovers
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Awaitable, Callable

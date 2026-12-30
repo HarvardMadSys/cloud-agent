@@ -890,7 +890,7 @@ class PostgresLocalAccountRepository(
         touch another owner's row; (``host_cleanup_pending``) while a host
         still has to clean up one of its environment runs, or may hold a
         container one of its sandboxes left there when it moved
-        (:func:`cloud_agent.application.account_erasure.erase_account` asks it); and
+        (:func:`cloud_agent.application.accounts.account_erasure.erase_account` asks it); and
         (``team_transfer_required``) while it owns a team other members use.
         Then, in one transaction, its teams are settled and every row of its
         Agent data goes (:mod:`cloud_agent.storage._sql.local_erasure`), with

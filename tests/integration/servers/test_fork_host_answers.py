@@ -30,7 +30,7 @@ from tests.support.archive_policy import hooked_supervisor
 from tests.support.process_backend import ProcessBackend
 from tests.support.supervisor_stand_ins import StandInManager, StandInTransportFactory
 
-from cloud_agent.application import session_fork
+from cloud_agent.application.turns import session_fork
 from cloud_agent.domain.model_connections import ModelConnectionUnusable
 from cloud_agent.sandbox_manager import sandbox_manager_routing
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerClient

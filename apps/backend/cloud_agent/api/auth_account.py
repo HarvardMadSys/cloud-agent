@@ -30,9 +30,9 @@ from cloud_agent.api.deps import (
     require_store,
 )
 from cloud_agent.api.errors import typed_error
-from cloud_agent.application import account_security
-from cloud_agent.application.owner_termination import terminate_owner_access
-from cloud_agent.application.phone_accounts import normalize_phone
+from cloud_agent.application.accounts import account_security
+from cloud_agent.application.accounts.owner_termination import terminate_owner_access
+from cloud_agent.application.accounts.phone_accounts import normalize_phone
 from cloud_agent.domain.accounts import keeps_a_way_in
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.schemas.accounts import (
@@ -50,7 +50,7 @@ from cloud_agent.schemas.accounts import (
 )
 
 if TYPE_CHECKING:
-    from cloud_agent.application.phone_accounts import PhoneFlows
+    from cloud_agent.application.accounts.phone_accounts import PhoneFlows
     from cloud_agent.domain.account_records import SessionOwner
 
 logger = get_logger(__name__)
