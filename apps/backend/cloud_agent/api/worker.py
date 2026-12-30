@@ -48,6 +48,7 @@ from cloud_agent.application.workspace.file_restores import record_ended_restore
 from cloud_agent.domain.errors import Refused, Unavailable
 from cloud_agent.domain.execution import QUEUED, TERMINAL_STATES, LeaseLost
 from cloud_agent.domain.goals import GoalReportEnvelope
+from cloud_agent.domain.host_pool import room_for_a_turn
 from cloud_agent.domain.reservation_refusals import ReservationDeferred
 from cloud_agent.domain.turn_endings import (
     SettledOutcome,
@@ -474,7 +475,12 @@ async def worker_wait(
         )
     try:
         async with STOP_NOTICE.ends_wait():
-            token = await signal.wait(body.since, body.timeout_seconds, host=claiming_host["host"])
+            token = await signal.wait(
+                body.since,
+                body.timeout_seconds,
+                host=claiming_host["host"],
+                room=room_for_a_turn(claiming_host),
+            )
     except ProcessStopping:
         # A failed wait has the host pause before its next claim; an answer would have it claim
         # at once, from a process that is closing.
