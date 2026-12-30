@@ -15,6 +15,7 @@ from argon2 import PasswordHasher
 from starlette.background import BackgroundTasks
 from starlette.responses import Response
 from tests.support.saved_settings import adopt_settings
+from tests.support.storage import partial_storage
 
 from cloud_agent.accounts import captcha, config, device_cookie, passwords, policy, tokens
 from cloud_agent.accounts.mail import AccountMail, render
@@ -41,6 +42,7 @@ from cloud_agent.application.phone_accounts import (
     normalize_phone,
 )
 from cloud_agent.domain import signup_domains
+from cloud_agent.domain.account_records import PasswordLogin
 from cloud_agent.domain.accounts import (
     AccountRecord,
     AccountTransitionRefused,
@@ -50,7 +52,6 @@ from cloud_agent.domain.accounts import (
     plan_admin_action,
     plan_self_deletion,
 )
-from cloud_agent.ports.accounts import PasswordLogin
 
 pytestmark = pytest.mark.asyncio
 
@@ -257,7 +258,9 @@ async def test_the_sign_in_that_loses_the_rehash_race_uses_the_winners_hash(monk
     monkeypatch.setattr(passwords, "_HASHER", _CHEAP_HASHER)
     winner = await passwords.hash_password("Correct1Horse")
     accounts = _RehashAccounts(winner)
-    flows = LocalAccountFlows(accounts, web_base_url=lambda: "", send=lambda mail: None)  # type: ignore[arg-type]
+    flows = LocalAccountFlows(
+        partial_storage(local_accounts=accounts), web_base_url=lambda: "", send=lambda mail: None
+    )  # type: ignore[arg-type]
     monkeypatch.setattr(flows_module, "needs_rehash", lambda stored: True)
     login = PasswordLogin(account=_account(), password_hash="$argon2id$outdated")
     assert await flows._current_hash(login, "Correct1Horse", "$argon2id$outdated") == winner
@@ -266,7 +269,9 @@ async def test_the_sign_in_that_loses_the_rehash_race_uses_the_winners_hash(monk
 async def test_a_password_changed_during_the_race_is_refused(monkeypatch):
     monkeypatch.setattr(passwords, "_HASHER", _CHEAP_HASHER)
     accounts = _RehashAccounts(await passwords.hash_password("Another1Horse"))
-    flows = LocalAccountFlows(accounts, web_base_url=lambda: "", send=lambda mail: None)  # type: ignore[arg-type]
+    flows = LocalAccountFlows(
+        partial_storage(local_accounts=accounts), web_base_url=lambda: "", send=lambda mail: None
+    )  # type: ignore[arg-type]
     monkeypatch.setattr(flows_module, "needs_rehash", lambda stored: True)
     login = PasswordLogin(account=_account(), password_hash="$argon2id$outdated")
     with pytest.raises(InvalidCredentials):
@@ -498,7 +503,9 @@ class _Sender:
 
 
 def _phone_flows(accounts: _PhoneAccounts, sender: _Sender) -> PhoneFlows:
-    flows = LocalAccountFlows(accounts, web_base_url=lambda: "", send=lambda mail: None)  # type: ignore[arg-type]
+    flows = LocalAccountFlows(
+        partial_storage(local_accounts=accounts), web_base_url=lambda: "", send=lambda mail: None
+    )  # type: ignore[arg-type]
     return PhoneFlows(flows, sender)  # type: ignore[arg-type]
 
 

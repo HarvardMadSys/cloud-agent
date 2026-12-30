@@ -27,7 +27,6 @@ from cloud_agent_shared.storable_fields import DbBigint
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-    from cloud_agent.ports import LocalAccountRepository
     from cloud_agent.storage.assembly import Storage
 
 #: Test alerts allowed in each window, in seconds; a window starts at a multiple of its length.
@@ -197,7 +196,7 @@ async def post_test_alert(
         ) from None
     if not settings.text_setting(settings.ALERT_WEBHOOK_SETTING).strip():
         raise typed_error(409, "alert_webhook_missing", "Save an alert webhook first.")
-    await _count_test_alert(storage.local_accounts)
+    await _count_test_alert(storage)
     answer = await send_test_alert()
     await log_admin_action(
         storage,
@@ -210,11 +209,11 @@ async def post_test_alert(
     return AlertTestResult(delivered=answer.delivered, status=answer.status, message=answer.message)
 
 
-async def _count_test_alert(accounts: LocalAccountRepository) -> None:
+async def _count_test_alert(store: Storage) -> None:
     """Count one test alert, or refuse it over a limit; a refused one does not count for the day."""
     for window_s, limit in _TEST_ALERT_LIMITS:
         bucket = f"test_alert_{window_s}"
-        wait = await accounts.hit_rate_limit(
+        wait = await store.local_accounts.hit_rate_limit(
             bucket=bucket,
             key_hash=rate_limit_key(bucket, "deployment"),
             window_s=window_s,
