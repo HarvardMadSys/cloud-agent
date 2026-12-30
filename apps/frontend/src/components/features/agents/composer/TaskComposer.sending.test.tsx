@@ -9,6 +9,7 @@ import {
   renderHook,
   screen,
   waitFor,
+  within,
 } from '@testing-library/react';
 import { startTransition, use, useState, type ReactNode } from 'react';
 import { afterEach, beforeEach, expect, it, onTestFinished, vi } from 'vitest';
@@ -16,20 +17,21 @@ import { afterEach, beforeEach, expect, it, onTestFinished, vi } from 'vitest';
 import { createAgentJob, getAgentConfig, listRepoBranches } from '@/lib/api/agents';
 import type { AgentJobApi } from '@/lib/api/agents';
 import { onAgentSessionsChanged } from '@/lib/api/agentSessionEvents';
-import { listEnvironments } from '@/lib/api/environments';
+import { getGlobalEnvironment, listEnvironments } from '@/lib/api/environments';
 import { getInsights } from '@/lib/api/insights';
 import { listMcpConnections } from '@/lib/api/mcp';
 import { listSkills } from '@/lib/api/skills';
 import { listSshServers } from '@/lib/api/sshServers';
 import { getUserProfile } from '@/lib/api/userProfile';
 import { agentConfig, offering, TEST_CONNECTION } from '@/test/connectionConfig';
-import { environmentList } from '@/test/environments';
+import { environmentList, globalEnvironment } from '@/test/environments';
 import { held } from '@/test/heldRequest';
 
 import { githubAccessUrl } from '../githubAccess';
 import { requestGitHubAccess } from '../githubReturn';
 import { useTaskOpening } from '../taskOpening';
 import { TaskComposer } from './TaskComposer';
+import { clearComposerDrafts } from './useComposerDraft';
 
 const navigation = vi.hoisted(() => ({ push: vi.fn() }));
 vi.mock('next/navigation', () => ({ useRouter: () => navigation, usePathname: () => '/' }));
@@ -45,7 +47,10 @@ vi.mock('@/lib/api/agents', () => ({
   listRepoBranches: vi.fn(),
 }));
 vi.mock('@/lib/api/attachments', () => ({ uploadAttachment: vi.fn(), deleteAttachment: vi.fn() }));
-vi.mock('@/lib/api/environments', () => ({ listEnvironments: vi.fn() }));
+vi.mock('@/lib/api/environments', () => ({
+  getGlobalEnvironment: vi.fn(),
+  listEnvironments: vi.fn(),
+}));
 vi.mock('@/lib/api/insights', () => ({ getInsights: vi.fn() }));
 vi.mock('@/lib/api/userProfile', () => ({ getUserProfile: vi.fn() }));
 vi.mock('@/lib/api/skills', () => ({ listSkills: vi.fn() }));
@@ -67,6 +72,7 @@ beforeEach(() => {
   vi.mocked(listMcpConnections).mockResolvedValue({ connections: [], templates: [] });
   vi.mocked(listSshServers).mockResolvedValue({ configured: true, servers: [] });
   vi.mocked(listEnvironments).mockResolvedValue(environmentList());
+  vi.mocked(getGlobalEnvironment).mockResolvedValue(globalEnvironment());
   vi.mocked(listRepoBranches).mockResolvedValue({
     default: 'main',
     branches: ['main'],
@@ -193,17 +199,200 @@ it('gives a new New task to a reader who stays on it before the page of the task
   expect(createAgentJob).toHaveBeenCalledTimes(2);
 });
 
-it('keeps what was written after the task was sent for the new New task', async () => {
+/** Runs a task, does `act` before or after its create is answered, and gives the answer's use. */
+async function sendAnd(when: 'before' | 'after', act: () => Promise<void> | void) {
+  const created = held<AgentJobApi>();
+  vi.mocked(createAgentJob).mockReturnValueOnce(created.promise);
+  const page = await open('Ship the release');
+  enter();
+  await waitFor(expectHeld);
+  if (when === 'before') await act();
+  await created.answer({ id: 'new-job' } as AgentJobApi);
+  if (when === 'after') await act();
+  return page;
+}
+const moments = ['before', 'after'] as const;
+
+it.each(moments)(
+  'keeps what was written %s the task was there for the new New task',
+  async (when) => {
+    await sendAnd(when, () => void write('Write the notes'));
+    await arrive(newTask);
+    expect(box()).toHaveValue('Write the notes');
+    await waitFor(() => expect(run()).toBeEnabled());
+  },
+);
+
+const project = () => screen.getByRole('button', { name: /^Project:/ });
+/** The asynchronous `act` matters: after a synchronous one the page under way is not drawn. */
+const press = (control: HTMLElement) => act(async () => void fireEvent.click(control));
+
+async function pick(name: string | RegExp) {
+  await press(project());
+  const menu = await screen.findByRole('dialog', { name: 'Project' });
+  await press(within(menu).getByRole('button', { name }));
+}
+async function pickScratch() {
+  await pick(/^Scratch/);
+  await waitFor(() => expect(project()).toHaveAccessibleName(/Scratch/));
+}
+
+/** New task as its next visit finds it. */
+async function openAgain() {
+  cleanup();
+  render(<TaskComposer />);
+  await screen.findByRole('textbox', { name: 'What shall we build?' });
+  await waitFor(() => expect(project()).toHaveAccessibleName(/Scratch/));
+}
+
+it.each(moments)(
+  'takes the sent text away and keeps the project picked %s the task was there',
+  async (when) => {
+    await sendAnd(when, pickScratch);
+    expectHeld();
+    await arrive(<TaskComposer />);
+    await waitFor(() => expect(box()).toHaveValue(''));
+    await waitFor(() => expect(project()).toHaveAccessibleName(/Scratch/));
+    expect(run()).toBeDisabled();
+    await openAgain();
+    expect(box()).toHaveValue('');
+  },
+);
+
+it('takes the sent text away when a project’s New task was left for New task meanwhile', async () => {
+  const created = held<AgentJobApi>();
+  vi.mocked(createAgentJob).mockReturnValueOnce(created.promise);
+  const page = render(<TaskComposer initialRepo="owner/repository" />);
+  await screen.findByRole('textbox', { name: 'What shall we build?' });
+  write('Ship the release');
+  await waitFor(() => expect(run()).toBeEnabled());
+  enter();
+  await waitFor(expectHeld);
+  page.rerender(<TaskComposer />);
+  await waitFor(() => expect(project()).toHaveAccessibleName(/Select project/));
+  expectHeld();
+  await created.answer({ id: 'new-job' } as AgentJobApi);
+  expect(box()).toHaveValue('');
+  cleanup();
+  render(<TaskComposer />);
+  expect(await screen.findByRole('textbox')).toHaveValue('');
+});
+
+it('takes the sent text away when the reader left before the task was there', async () => {
   const created = held<AgentJobApi>();
   vi.mocked(createAgentJob).mockReturnValueOnce(created.promise);
   await open('Ship the release');
   enter();
   await waitFor(expectHeld);
-  write('Write the notes');
+  await pickScratch();
+  cleanup();
   await created.answer({ id: 'new-job' } as AgentJobApi);
-  await arrive(newTask);
+  await openAgain();
+  expect(box()).toHaveValue('');
+});
+
+it('keeps a text rewritten before the reader left and came back', async () => {
+  await sendAnd('before', async () => {
+    write('Write the notes');
+    cleanup();
+    render(<TaskComposer />);
+    expect(await screen.findByRole('textbox')).toHaveValue('Write the notes');
+  });
   expect(box()).toHaveValue('Write the notes');
+});
+
+it.each([
+  ['a project', () => {}],
+  ['Scratch', pickScratch],
+])(
+  'takes the sent text away when a trip to GitHub begins from %s as the task is there',
+  async (_, choose) => {
+    await sendAnd('after', async () => {
+      await choose();
+      vi.mocked(githubAccessUrl).mockRejectedValueOnce(new Error('No GitHub'));
+      await act(async () => void requestGitHubAccess('manage'));
+    });
+    cleanup();
+    render(<TaskComposer />);
+    expect(await screen.findByRole('textbox')).toHaveValue('');
+  },
+);
+
+it('opens the next New task without the choices of the task sent', async () => {
+  await sendAnd('before', () => {});
+  cleanup();
+  render(<TaskComposer />);
+  expect(await screen.findByRole('textbox')).toHaveValue('');
+  await waitFor(() => expect(project()).toHaveAccessibleName(/Select project/));
+});
+
+it.each([
+  ['stays', () => {}],
+  ['left', cleanup],
+])('forgets a sent text whose account signs out as the reader %s', async (_, leave) => {
+  const refused = held<AgentJobApi>();
+  vi.mocked(createAgentJob).mockReturnValueOnce(refused.promise);
+  await open('Ship the release');
+  enter();
+  await waitFor(expectHeld);
+  await pickScratch();
+  const stored = () => JSON.stringify(localStorage);
+  expect(stored()).toContain('Ship the release');
+  leave();
+  act(() => clearComposerDrafts('alice'));
+  await refused.refuse(new Error('No room'));
+  expect(stored()).not.toContain('Ship the release');
+  cleanup();
+  render(<TaskComposer />);
+  expect(await screen.findByRole('textbox')).toHaveValue('');
+});
+
+it.each(moments)('forgets a text deleted %s its task was refused', async (when) => {
+  const refused = held<AgentJobApi>();
+  vi.mocked(createAgentJob).mockReturnValueOnce(refused.promise);
+  await open('Ship the release');
+  enter();
+  await waitFor(expectHeld);
+  await pickScratch();
+  if (when === 'before') write('');
+  await refused.refuse(new Error('No room'));
+  if (when === 'after') write('');
+  expect(box()).toHaveValue('');
+  cleanup();
+  render(<TaskComposer />);
+  expect(await screen.findByRole('textbox')).toHaveValue('');
+});
+
+it('keeps the sent text over a reload until the task is there, and when it is refused', async () => {
+  const created = held<AgentJobApi>();
+  vi.mocked(createAgentJob).mockReturnValueOnce(created.promise);
+  await open('Ship the release');
+  enter();
+  await waitFor(expectHeld);
+  await pickScratch();
+  await openAgain();
+  expect(box()).toHaveValue('Ship the release');
+
+  const refused = held<AgentJobApi>();
+  vi.mocked(createAgentJob).mockReturnValueOnce(refused.promise);
   await waitFor(() => expect(run()).toBeEnabled());
+  enter();
+  await waitFor(expectHeld);
+  await pick('owner/repository');
+  await refused.refuse(new Error('No room'));
+  expect(box()).toHaveValue('Ship the release');
+  await waitFor(() => expect(run()).toBeEnabled());
+  await pickScratch();
+  await openAgain();
+  expect(box()).toHaveValue('Ship the release');
+});
+
+it('empties the box once a goal’s task is there', async () => {
+  vi.mocked(createAgentJob).mockResolvedValueOnce({ id: 'new-job' } as AgentJobApi);
+  await open('/goal ship the release');
+  enter();
+  await waitFor(() => expect(navigation.push).toHaveBeenCalledWith('/new-job'));
+  expect(box()).toHaveValue('');
 });
 
 it('starts anew for a reader who comes back from the task', async () => {

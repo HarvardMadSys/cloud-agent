@@ -9,6 +9,7 @@ import {
   useComposerDraftValue,
   type ComposerDraftStore,
 } from './useComposerDraft';
+import { NEW_TASK_DRAFT } from './newTaskDraft';
 
 /** The draft with its text, for a hook that reads both. */
 function useComposerDraft(options: Parameters<typeof useComposerDraftStore>[0]) {
@@ -148,6 +149,43 @@ describe('composer drafts', () => {
       return draft;
     });
     expect(reopened.result.current.value).toBe('');
+  });
+
+  it('says that a sent text is gone when choices stay, before the composer listens', () => {
+    const options = {
+      userId: 'alice',
+      threadId: 'new-task',
+      place: NEW_TASK_DRAFT,
+      onSentElsewhere: vi.fn(),
+    };
+    const draftOf = (task: string, branch: string) =>
+      JSON.stringify({
+        task,
+        repo: 'owner/repo',
+        runtime: 'claude-code',
+        chosenModel: '',
+        chosenModelConnectionId: '',
+        effort: '',
+        branch,
+        plugins: [],
+      });
+    const left = renderHook(() => useComposerDraft(options));
+    act(() => left.result.current.setValue(draftOf('Send this once', 'main')));
+    const sent = left.result.current.capture();
+    const { acknowledge } = left.result.current;
+    act(() => left.result.current.hold(sent));
+    act(() => left.result.current.setValue(draftOf('', 'dev')));
+    left.unmount();
+    const shown: string[] = [];
+    const reopened = renderHook(() => {
+      const draft = useComposerDraft(options);
+      shown.push(draft.value);
+      if (shown.length === 1) acknowledge(sent);
+      return draft;
+    });
+    expect(shown[0]).toBe(draftOf('Send this once', 'dev'));
+    expect(reopened.result.current.value).toBe(draftOf('', 'dev'));
+    expect(options.onSentElsewhere).toHaveBeenCalledOnce();
   });
 
   it('keeps what a composer opened again typed while the send it showed was out', () => {

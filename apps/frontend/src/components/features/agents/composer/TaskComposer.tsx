@@ -39,7 +39,7 @@ import { takesGoals } from '../goal/takesGoals';
 import { useGoalCommand } from '../goal/useGoalCommand';
 import { mcpBlockedReason, useComposerMcp } from '../mcp/useComposerMcp';
 import { useComposerSsh } from '../ssh/useComposerSsh';
-import { readNewTaskDraft } from './newTaskDraft';
+import { NEW_TASK_DRAFT, readNewTaskDraft } from './newTaskDraft';
 import { pluginGate } from './pluginGate';
 import { branchListNote, ownBranch, useBranchChoice, useBranchList } from './useBranchChoice';
 import { useRepositoryChoice } from './useRepositoryChoice';
@@ -66,6 +66,7 @@ import { useNewTaskConfig } from './useNewTaskConfig';
 import { useNewTaskSend } from './useNewTaskSend';
 import { useOpenPopup } from './useOpenPopup';
 import { useSkillChoice } from './useSkillChoice';
+import { useSentText } from './useSentText';
 import { useTypedTask } from './useTypedTask';
 import { useComposerMode } from './useComposerMode';
 import { useComposerModel } from './useComposerModel';
@@ -267,6 +268,7 @@ function TaskComposerContent({
     userId,
     threadId: 'new-task',
     onSentElsewhere: () => setTask(''),
+    place: NEW_TASK_DRAFT,
   });
   // The draft noted before a trip to GitHub fills in when none was saved here.
   const [draft] = useState(() => {
@@ -334,11 +336,10 @@ function TaskComposerContent({
   const attachments = useAttachments(t, config?.attachment_limits);
   const mcp = useComposerMcp(t, userId);
   const ssh = useComposerSsh();
-  const saveDraft = draftStore.setValue;
   const savedBranch = ownBranch(branchChoice.picked.current, draft, repo);
-  const draftFor = (where: string) =>
+  const draftFor = (where: string, text: string) =>
     JSON.stringify({
-      task,
+      task: text,
       repo: where,
       repoLost: (!where && repository.asked) || undefined,
       ...modes.draftFields,
@@ -348,8 +349,9 @@ function TaskComposerContent({
       branch: savedBranch,
       plugins,
     });
-  const draftValue = draftFor(repository.held);
-  useEffect(() => saveDraft(draftValue), [saveDraft, draftValue]);
+  const { unsent, send: sendText } = useSentText(draftStore, task, (text) =>
+    draftFor(repository.held, text),
+  );
 
   useRepositoryRequest({
     initialRepo,
@@ -404,7 +406,7 @@ function TaskComposerContent({
   const send = useNewTaskSend({
     userId,
     task,
-    draftStore,
+    sendText,
     attachments,
     choices: {
       temporary,
@@ -466,9 +468,9 @@ function TaskComposerContent({
     initialRepo,
     userId,
     temporary,
-    returnDraft: { task, repo: temporary ? '' : repo, runtime, ...draftFields },
-    saveDraft,
-    repositoryDraft: () => draftFor(''),
+    returnDraft: { task: unsent, repo: temporary ? '' : repo, runtime, ...draftFields },
+    saveDraft: draftStore.setValue,
+    repositoryDraft: () => draftFor('', unsent),
     setError: send.fail,
     t,
   });

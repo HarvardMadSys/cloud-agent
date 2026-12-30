@@ -11,7 +11,7 @@ import type { useAttachments } from '../attachments/useAttachments';
 import { clearReturnDraft } from '../githubReturn';
 import { openCreatedTask } from '../taskOpening';
 import { newTaskRequest, type NewTaskChoices } from './newTaskRequest';
-import type { ComposerDraftStore } from './useComposerDraft';
+import type { useSentText } from './useSentText';
 
 /** The environment was edited, removed or taken away after New task read it. */
 const ENVIRONMENT_REFUSALS = {
@@ -30,7 +30,7 @@ const pageIsReplaced = () => new Promise<never>(() => {});
 export function useNewTaskSend({
   userId,
   task,
-  draftStore,
+  sendText,
   attachments,
   choices,
   branch,
@@ -45,7 +45,7 @@ export function useNewTaskSend({
 }: {
   userId?: string;
   task: string;
-  draftStore: ComposerDraftStore;
+  sendText: ReturnType<typeof useSentText>['send'];
   attachments: ReturnType<typeof useAttachments>;
   choices: Omit<NewTaskChoices, 'attachments' | 'branch'>;
   /** The branch picked from the list, which is read for `branchOptionsRepo`. */
@@ -83,12 +83,12 @@ export function useNewTaskSend({
   }
 
   function create(prompt: string, goal?: GoalInputApi): Promise<AgentJobApi> {
-    return attachments
-      .whileSending(createAgentJob(requestBody(prompt, goal), { account: userId }))
-      .catch((cause: unknown) => {
-        if (cause instanceof APIError && cause.code in ENVIRONMENT_REFUSALS) rereadEnvironments();
-        return worded(ENVIRONMENT_REFUSALS)(cause);
-      });
+    return sendText(() =>
+      attachments.whileSending(createAgentJob(requestBody(prompt, goal), { account: userId })),
+    ).catch((cause: unknown) => {
+      if (cause instanceof APIError && cause.code in ENVIRONMENT_REFUSALS) rereadEnvironments();
+      return worded(ENVIRONMENT_REFUSALS)(cause);
+    });
   }
 
   /**
@@ -98,10 +98,8 @@ export function useNewTaskSend({
    */
   async function applyGoalObjective(objective: string): Promise<void> {
     if (pluginsBlocked) throw new Error(pluginBlockedReason);
-    const snapshot = draftStore.capture();
     setGoalHint(null);
     const job = await create(objective, { objective });
-    draftStore.acknowledge(snapshot);
     openCreated(job, objective);
   }
 
@@ -121,9 +119,7 @@ export function useNewTaskSend({
   /** Create the task the box holds. */
   async function sendTask() {
     await run(async () => {
-      const snapshot = draftStore.capture();
       const job = await create(task.trim());
-      draftStore.acknowledge(snapshot);
       openCreated(job, task.trim(), true);
       if (mounted.current) await pageIsReplaced();
     }, 'task');

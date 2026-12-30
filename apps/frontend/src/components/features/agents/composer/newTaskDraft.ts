@@ -1,7 +1,7 @@
 import type { AgentPluginInputApi } from '@/lib/api/agents';
 import { readDraftPlugins } from '@/lib/pluginConfiguration';
 import type { ComposerMode } from '@/components/features/agents/models/providedModels';
-import { updateStoredComposerDraft } from './useComposerDraft';
+import { TASK_DRAFTS, updateStoredComposerDraft, type DraftPlace } from './useComposerDraft';
 
 /** What New task keeps of an unsent task between visits. */
 interface NewTaskDraft {
@@ -46,6 +46,19 @@ export function carryIntoNewTask(userId: string, carried: CarriedTask): void {
     return JSON.stringify({ task: kept?.task ?? '', plugins: kept?.plugins ?? [], ...carried });
   });
 }
+
+const newTaskText = (value: string) => readNewTaskDraft(value)?.task ?? '';
+
+/** New task's draft: its text and its choices in one. */
+export const NEW_TASK_DRAFT: DraftPlace = {
+  ...TASK_DRAFTS,
+  text: newTaskText,
+  putBack: (held, since) => {
+    if (!since) return held;
+    if (newTaskText(since)) return since;
+    return JSON.stringify({ ...readNewTaskDraft(since), task: newTaskText(held) });
+  },
+};
 
 export function readNewTaskDraft(value: string): NewTaskDraft | null {
   try {
