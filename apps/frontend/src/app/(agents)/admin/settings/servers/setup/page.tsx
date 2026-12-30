@@ -333,9 +333,16 @@ export default function ServerSetupPage() {
       read={read}
       state={<SetupState setup={data} unfinished={left !== null} />}
       actions={
-        <Button disabled={!canPrepare} onClick={() => setOpen('prepare')}>
-          {left === 'resumed' ? 'Try again' : again ? 'Prepare again' : 'Prepare'}
-        </Button>
+        <>
+          {/* Up here it neither waits for the read nor moves with its answer. */}
+          <Link href={NEW_SETUP} className={buttonClass('ghost', 'sm')}>
+            <PlusIcon size={14} />
+            Add by hand
+          </Link>
+          <Button disabled={!canPrepare} onClick={() => setOpen('prepare')}>
+            {left === 'resumed' ? 'Try again' : again ? 'Prepare again' : 'Prepare'}
+          </Button>
+        </>
       }
     >
       {/* The reasons above take lines of their own, so what stands under them waits for them. */}
@@ -348,15 +355,7 @@ export default function ServerSetupPage() {
       >
         {data && <MissingParts setup={data} keyless={keyless} onChanged={retry} />}
         {data && <SetupFacts setup={data} />}
-        <Section
-          title="Setups"
-          actions={
-            <Link href={NEW_SETUP} className={buttonClass('ghost', 'sm')}>
-              <PlusIcon size={14} />
-              Add by hand
-            </Link>
-          }
-        >
+        <Section title="Setups">
           <div className={LIST_AREA}>
             <ListTable
               name="admin:server-setups"

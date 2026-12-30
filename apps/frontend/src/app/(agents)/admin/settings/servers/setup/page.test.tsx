@@ -293,6 +293,17 @@ describe('Server setup', () => {
     );
   });
 
+  it('has the way to add one by hand from the start, before anything is read', async () => {
+    const reading = held<never>();
+    vi.mocked(api.getComputeAutomaticSetup).mockReturnValue(reading.promise);
+    render(<ServerSetupPage />);
+    const link = screen.getByRole('link', { name: 'Add by hand' });
+    expect(link).toHaveAttribute('href', '/admin/settings/servers/setup/new');
+    await reading.answer(available as never);
+    await screen.findByText('No setups yet. A new server needs one.');
+    expect(screen.getByRole('link', { name: 'Add by hand' })).toBe(link);
+  });
+
   describe('without any key', () => {
     const made = sshKey('made', 'servers', { status: 'unverified', host_keys: [] });
 
