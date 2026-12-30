@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any, NamedTuple
 import pytest
 from tests.support.workspace_manager import BASE, CHAT, SHELL, WorkspaceManager, asks, signs_in_as
 
+from cloud_agent.sandbox_manager.sandbox_commands import open_terminal, prepare_environment
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
 from cloud_agent_host import retained_workspace
 from cloud_agent_host.container.chat_sandbox import RetainedChatLost
@@ -50,6 +51,20 @@ from cloud_agent_shared.contract.manager_members import (
     TRANSITION,
     WORKSPACE_MISSING,
 )
+from cloud_agent_shared.contract.manager_terminals import (
+    CLOSE_TERMINAL,
+    FOLLOW_TERMINAL,
+    LIST_TERMINALS,
+    READ_TERMINAL_OUTPUT,
+    RESIZE_TERMINAL,
+    RESUME_TERMINALS,
+    SUSPEND_TERMINALS,
+    TYPE_INTO_TERMINAL,
+    TerminalCoordinationRequest,
+    TerminalFollowRequest,
+    TerminalInputRequest,
+    TerminalResizeRequest,
+)
 from cloud_agent_shared.contract.manager_workspaces import (
     COMMAND_REFUSALS,
     FILE_REFUSALS,
@@ -71,6 +86,7 @@ if TYPE_CHECKING:
 POINT = "0123456789abcdef"
 RUNS = "this waits for the workspace's runs to end"
 RUN = "01234567-89ab-4cde-8f01-23456789abcd"
+TURN = TerminalCoordinationRequest(job_id="ajob_1")
 W = f"/workspaces/{CHAT}"
 CLOSED = '["api=org/api"]'
 MOUNTS = json.dumps(
@@ -178,7 +194,7 @@ async def _commands_run(manager: WorkspaceManager) -> None:
 
 
 async def _open_shell(manager: WorkspaceManager) -> None:
-    await manager.wire.client.create_terminal(CHAT, rows=30, cols=100)
+    await open_terminal(manager.wire.client, CHAT, rows=30, cols=100)
 
 
 async def _ended_shell(manager: WorkspaceManager) -> None:
@@ -188,7 +204,7 @@ async def _ended_shell(manager: WorkspaceManager) -> None:
 
 async def _suspended_shell(manager: WorkspaceManager) -> None:
     await _open_shell(manager)
-    await manager.wire.client.suspend_terminals(CHAT, job_id="ajob_1")
+    await asks(SUSPEND_TERMINALS, TURN)(manager.wire.client)
 
 
 def _shell_fails(method: str) -> Arranged:
@@ -229,7 +245,7 @@ async def _followed_shell(manager: WorkspaceManager) -> None:
 
 
 def _open(**options: Any) -> Send:
-    return lambda host: host.create_terminal(CHAT, rows=30, cols=100, **options)
+    return lambda host: open_terminal(host, CHAT, rows=30, cols=100, **options)
 
 
 def _action(action_id: str) -> Send:
@@ -245,24 +261,19 @@ _restore = asks(RESTORE_FILES, RestoreRequest(request_id="restore-1", asked_at=5
 
 
 def _prepare(host: SandboxManagerClient) -> Awaitable[Any]:
-    return host.prepare_environment(CHAT, ENVIRONMENT)
+    return prepare_environment(host, CHAT, ENVIRONMENT)
 
 
 def _type(data: str = "bHM=") -> Send:
-    return lambda host: host.terminal_input(CHAT, SHELL, data=data)
+    return asks(TYPE_INTO_TERMINAL, TerminalInputRequest(data=data), terminal_id=SHELL)
 
 
-def _resize(host: SandboxManagerClient) -> Awaitable[Any]:
-    return host.resize_terminal(CHAT, SHELL, rows=40, cols=120)
+_resize = asks(RESIZE_TERMINAL, TerminalResizeRequest(rows=40, cols=120), terminal_id=SHELL)
+_follow = asks(FOLLOW_TERMINAL, TerminalFollowRequest(), terminal_id=SHELL)
 
 
 #: An owner may read the sentence.
 READABLE = {"x-sandbox-owner-readable": "1"}
-
-
-def _busy(code: str) -> dict[str, str]:
-    """What a route adds to it that answers no declared call. Only a turn's runner reads that."""
-    return {"x-sandbox-conflict": code, **READABLE}
 
 
 DECLINED = {
@@ -690,7 +701,7 @@ DECLINED = {
         "transition",
         "it is stopping",
         _failing(SessionInTransition("it is stopping")),
-        _busy("transition"),
+        READABLE,
     ),
     "a terminal in a workspace that is gone": Declined(
         _open(),
@@ -702,7 +713,7 @@ DECLINED = {
     ),
     # An open terminal, or none.
     "the terminals of a workspace that cannot be used": Declined(
-        lambda host: host.list_terminals(CHAT),
+        asks(LIST_TERMINALS),
         503,
         "unavailable",
         "terminal is unavailable",
@@ -721,19 +732,19 @@ DECLINED = {
         "terminal does not exist",
     ),
     "the output of no terminal": Declined(
-        lambda host: host.terminal_output(CHAT, SHELL),
+        asks(READ_TERMINAL_OUTPUT, terminal_id=SHELL),
         404,
         "terminal_missing",
         "terminal does not exist",
     ),
     "following no terminal": Declined(
-        lambda host: host.stream_terminal(CHAT, SHELL, after=0),
+        _follow,
         404,
         "terminal_missing",
         "terminal does not exist",
     ),
     "following a terminal that many follow": Declined(
-        lambda host: host.stream_terminal(CHAT, SHELL, after=0),
+        _follow,
         429,
         "too_many",
         "terminal stream limit reached",
@@ -796,21 +807,21 @@ DECLINED = {
         _shell_fails("resize"),
     ),
     "a suspension that fails": Declined(
-        lambda host: host.suspend_terminals(CHAT, job_id="ajob_1"),
+        asks(SUSPEND_TERMINALS, TURN),
         503,
         "unavailable",
         "terminal suspension could not be confirmed; retry suspension",
         _shell_fails("suspend"),
     ),
     "a resumption that fails": Declined(
-        lambda host: host.resume_terminals(CHAT, job_id="ajob_1"),
+        asks(RESUME_TERMINALS, TURN),
         503,
         "unavailable",
         "terminal resume could not be confirmed; retry resume",
         _shell_fails("resume"),
     ),
     "a terminal that does not close": Declined(
-        lambda host: host.delete_terminal(CHAT, SHELL),
+        asks(CLOSE_TERMINAL, terminal_id=SHELL),
         503,
         "unavailable",
         "terminal cleanup could not be confirmed; retry kill",

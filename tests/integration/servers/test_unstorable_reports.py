@@ -23,6 +23,7 @@ from tests.integration.servers.test_pending_message_queue import (
     api as api,
 )
 from tests.support.agent_jobs import job_events
+from tests.support.host_calls import terminal as terminal_answer
 
 from cloud_agent.api import environments
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerClient
@@ -300,12 +301,9 @@ async def test_a_saved_command_that_printed_a_nul_reports_its_result(api: Api, m
     terminal = f"term_{run['id']}"
     sandbox_manager = _sandbox_manager(
         {
-            f"terminals/{terminal}/output": {
-                "id": terminal,
-                "state": "exited",
-                "exit_code": 1,
-                "output": _PRINTED,
-            }
+            f"terminals/{terminal}/output": terminal_answer(
+                id=terminal, state="exited", exit_code=1, output=_PRINTED
+            )
         }
     )
     monkeypatch.setattr(

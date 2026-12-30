@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any, NamedTuple
 
 from fastapi import FastAPI
 
+from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
 from cloud_agent_host.manager_api.routing import serves, streams
 from cloud_agent_shared.contract.call import Bytes, Lines
 
@@ -27,16 +28,32 @@ if TYPE_CHECKING:
 _ANSWERED = "__answered_call__"
 
 
+def terminal(**changed: Any) -> dict[str, Any]:
+    """What a host says of a terminal."""
+    state = {"id": "term_1", "shell": "sh", "state": "running", "cwd": "/workspace"}
+    return {**state, "rows": 24, "cols": 80, "last_seq": 0, **changed}
+
+
+#: What a host allows of a chat's terminals.
+TERMINAL_LIMITS = {"max_sessions": 4, "max_input_bytes": 65536}
+
+
+#: What the client raises for an answer in which a field that its caller uses is wrong.
+UNREADABLE = SandboxManagerError(502, "The answer could not be read.", unreadable=True)
+
+
 class Asked(NamedTuple):
     """One request, as the control plane gives it to the client."""
 
-    #: The chat's workspace, as the path has it.
+    #: The chat's workspace, as the path has it. Empty for a request about none.
     workspace_id: str
     request: Any
     in_query: Any = None
     profiling: Mapping[str, Any] | None = None
     #: The path's other values.
     path: Mapping[str, str] = {}
+    #: The time that the caller allows, if it is not the call's own.
+    timeout: float | None = None
 
 
 def answers[Method: Callable[..., Any]](call: Call[Any, Any]) -> Callable[[Method], Method]:
@@ -52,6 +69,9 @@ def answers[Method: Callable[..., Any]](call: Call[Any, Any]) -> Callable[[Metho
 class AnswersCalls:
     """The client's ``send`` and ``open_stream``, by the methods that :func:`answers` marks."""
 
+    async def require_reachable(self) -> None:
+        """The host answers its health check."""
+
     def _method(self, call: Call[Any, Any]) -> Callable[..., Any]:
         for kind in type(self).__mro__:
             for name, member in vars(kind).items():
@@ -65,18 +85,41 @@ class AnswersCalls:
         call: Call[Any, Any],
         request: BaseModel,
         *,
+        reading: type[BaseModel] | None = None,
         in_query: BaseModel | None = None,
         profiling: Mapping[str, Any] | None = None,
-        workspace_id: str,
+        timeout: float | None = None,
+        workspace_id: str = "",
         **path: str,
     ) -> Any:
-        asked = Asked(workspace_id, request, in_query, profiling, path)
-        return call.answer.model_validate(await self._method(call)(asked))
+        asked = Asked(workspace_id, request, in_query, profiling, path, timeout)
+        return (reading or call.answer).model_validate(await self._method(call)(asked))
 
     async def open_stream(
-        self, call: Call[Any, Any], request: BaseModel, *, workspace_id: str, **path: str
+        self,
+        call: Call[Any, Any],
+        request: BaseModel,
+        *,
+        profiling: Mapping[str, Any] | None = None,
+        workspace_id: str = "",
+        **path: str,
     ) -> Any:
-        return await self._method(call)(Asked(workspace_id, request, path=path))
+        return await self._method(call)(
+            Asked(workspace_id, request, profiling=profiling, path=path)
+        )
+
+
+class HostOf(AnswersCalls):
+    """A client whose host answers each call of ``answers`` with what its value returns.
+
+    A value is an ``AsyncMock`` as a rule, which keeps what it was asked.
+    """
+
+    def __init__(self, answers: Mapping[Call[Any, Any], Callable[[Asked], Any]]) -> None:
+        self._answers = answers
+
+    def _method(self, call: Call[Any, Any]) -> Callable[..., Any]:
+        return self._answers[call]
 
 
 def app_of(call: Call[Any, Any], answer: Callable[[], Any]) -> FastAPI:
