@@ -332,9 +332,13 @@ def _image_version_check() -> str:
     return "\n".join(line.removesuffix(" \\") for line in dockerfile[start:end].splitlines())
 
 
-@pytest.mark.parametrize(
-    ("reported", "version", "matches"),
-    [
+def test_a_binary_must_report_its_version_as_a_whole_token(tmp_path: Path) -> None:
+    """A substring match took `2.1` from `2.1.220` and labelled a range exact."""
+    binary = tmp_path / "cli"
+    by_install = _install_version_match() + 'reports_version "$1" "$2"'
+    by_image = _image_version_check() + '\ncheck "$1" "$2"'
+    wrong = []
+    for reported, version, matches in [
         ("2.1.220 (Claude Code)", "2.1.220", True),
         ("v1.18.9", "1.18.9", True),
         ("grok 1.0.92 (5d1c0ae)", "1.0.92", True),
@@ -342,38 +346,17 @@ def _image_version_check() -> str:
         ("codex-cli 10.145.0", "0.145.0", False),
         ("codex-cli 0.145.0-alpha.1", "0.145.0", False),
         ("1.18.90", "1.18.9", False),
-    ],
-)
-def test_a_binary_must_report_its_version_as_a_whole_token(
-    tmp_path: Path, reported: str, version: str, matches: bool
-) -> None:
-    """A substring match took `2.1` from `2.1.220` and labelled a range exact."""
-    binary = tmp_path / "cli"
-    binary.write_text(f"#!/bin/sh\necho 'a banner line'\necho {shlex.quote(reported)}\n")
-    binary.chmod(0o755)
-
-    by_install = subprocess.run(
-        [
-            "bash",
-            "-c",
-            _install_version_match() + 'reports_version "$1" "$2"',
-            "-",
-            reported,
-            version,
-        ],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    by_image = subprocess.run(
-        ["sh", "-c", _image_version_check() + '\ncheck "$1" "$2"', "-", str(binary), version],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-
-    assert (by_install.returncode == 0) is matches, by_install.stderr
-    assert (by_image.returncode == 0) is matches, by_image.stderr
+    ]:
+        binary.write_text(f"#!/bin/sh\necho 'a banner line'\necho {shlex.quote(reported)}\n")
+        binary.chmod(0o755)
+        for command in (
+            ["bash", "-c", by_install, "-", reported, version],
+            ["sh", "-c", by_image, "-", str(binary), version],
+        ):
+            ran = subprocess.run(command, capture_output=True, text=True, check=False)
+            if (ran.returncode == 0) is not matches:
+                wrong.append((command[0], reported, version, ran.stderr))
+    assert not wrong
 
 
 # ── The menu ─────────────────────────────────────────────────────────────

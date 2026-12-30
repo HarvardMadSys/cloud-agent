@@ -21,7 +21,8 @@ from tests.support.wrong_answers import (
     assert_only_a_used_field_matters,
     assert_whole,
     each,
-    every_wrong_field,
+    fields,
+    named,
 )
 from tests.unit import test_sandbox_deletion_worker as deletions
 
@@ -318,9 +319,15 @@ CALLERS = [
 ]
 
 
-@every_wrong_field(CALLERS, GOOD)
-async def test_a_wrong_field_never_proves_anything(caller: Caller, wrong: str) -> None:
-    await assert_only_a_used_field_matters(caller, wrong, GOOD)
+@pytest.mark.parametrize("caller", CALLERS, ids=named)
+async def test_a_wrong_field_never_proves_anything(caller: Caller) -> None:
+    wrong = []
+    for field in fields(GOOD[caller.call]):
+        try:
+            await assert_only_a_used_field_matters(caller, field, GOOD)
+        except AssertionError as error:
+            wrong.append(f"{field}: {error}")
+    assert not wrong, "\n".join(wrong)
 
 
 async def test_every_field_of_an_answer_is_made_wrong() -> None:

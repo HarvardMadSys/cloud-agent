@@ -257,23 +257,21 @@ def test_the_recipe_is_pinned(recipe_url: str, recipe_sha256: str) -> None:
         build(recipe_url=recipe_url, recipe_sha256=recipe_sha256)
 
 
-@pytest.mark.parametrize(
-    "run_url",
-    [
-        pytest.param(
-            f"https://github.com/{FORMER_REPOSITORY}/actions/runs/42701785447", id="former name"
-        ),
-        pytest.param("https://github.com/harvardmadsys/cloud-agent/actions/runs/1", id="respelled"),
-        pytest.param(
-            "https://github.com/HarvardMadSys/cloud-agent-mirror/actions/runs/1", id="lookalike"
-        ),
-        pytest.param("https://github.com/HarvardMadSys/cloud-agent/actions/runs/", id="no run"),
-    ],
-)
-def test_the_publisher_run_belongs_to_this_repository(run_url: str) -> None:
-    with pytest.raises(rm.ManifestError) as raised:
-        build(publisher_run_url=run_url)
-    assert "publisher_run_url" in str(raised.value)
+def test_the_publisher_run_belongs_to_this_repository() -> None:
+    accepted = []
+    for case, run_url in [
+        ("former name", f"https://github.com/{FORMER_REPOSITORY}/actions/runs/42701785447"),
+        ("respelled", "https://github.com/harvardmadsys/cloud-agent/actions/runs/1"),
+        ("lookalike", "https://github.com/HarvardMadSys/cloud-agent-mirror/actions/runs/1"),
+        ("no run", "https://github.com/HarvardMadSys/cloud-agent/actions/runs/"),
+    ]:
+        try:
+            build(publisher_run_url=run_url)
+        except rm.ManifestError as error:
+            if "publisher_run_url" in str(error):
+                continue
+        accepted.append(case)
+    assert not accepted
 
 
 # ---------------------------------------------------------- the runtime catalog
@@ -334,50 +332,45 @@ def test_the_database_revision_is_alembics_head() -> None:
 # ------------------------------------------------- the schema refuses tampering
 
 
-@pytest.mark.parametrize(
-    "tamper",
-    [
-        pytest.param(lambda m: m.update(schema_version=2), id="unknown schema version"),
-        pytest.param(lambda m: m.update(source_commit="4af1b77"), id="short commit"),
-        pytest.param(lambda m: m["artifacts"][0].update(role="migrate"), id="unknown role"),
-        pytest.param(
+def test_the_schema_rejects_a_tampered_manifest() -> None:
+    accepted = []
+    for case, tamper in [
+        ("unknown schema version", lambda m: m.update(schema_version=2)),
+        ("short commit", lambda m: m.update(source_commit="4af1b77")),
+        ("unknown role", lambda m: m["artifacts"][0].update(role="migrate")),
+        (
+            "tag instead of digest",
             lambda m: web_entry(m).update(image="ghcr.io/harvardmadsys/cloud-agent:tag"),
-            id="tag instead of digest",
         ),
-        pytest.param(lambda m: web_entry(m).pop("variant"), id="web without a variant"),
-        pytest.param(
-            lambda m: web_entry(m).update(base_path="/agents"), id="variant that disagrees"
-        ),
-        pytest.param(
+        ("web without a variant", lambda m: web_entry(m).pop("variant")),
+        ("variant that disagrees", lambda m: web_entry(m).update(base_path="/agents")),
+        (
+            "the retired agents web image",
             lambda m: m["artifacts"].append(
                 {**web_entry(m), "variant": "agents", "base_path": "/agents"}
             ),
-            id="the retired agents web image",
         ),
-        pytest.param(lambda m: role_entry(m, "sandbox").update(platforms=[]), id="no platforms"),
-        pytest.param(lambda m: m["runtime_catalog"]["codex"].update(versions=[]), id="empty menu"),
-        pytest.param(lambda m: m["recipe"].update(sha256="nothex"), id="unpinned recipe"),
-        pytest.param(
+        ("no platforms", lambda m: role_entry(m, "sandbox").update(platforms=[])),
+        ("empty menu", lambda m: m["runtime_catalog"]["codex"].update(versions=[])),
+        ("unpinned recipe", lambda m: m["recipe"].update(sha256="nothex")),
+        (
+            "unverified rollback claim",
             lambda m: m["compatibility"].update(verified_rollback_to=["nope"]),
-            id="unverified rollback claim",
         ),
-        pytest.param(
+        (
+            "publisher in a lookalike repository",
             lambda m: m.update(
                 publisher_run_url="https://github.com/HarvardMadSys/cloud-agent-mirror/actions/runs/1"
             ),
-            id="publisher in a lookalike repository",
         ),
-        pytest.param(
-            lambda m: m.update(source_repository=FORMER_REPOSITORY), id="repository's former name"
-        ),
-        pytest.param(lambda m: m.update(extra="field"), id="unknown field"),
-    ],
-)
-def test_the_schema_rejects_a_tampered_manifest(tamper) -> None:
-    manifest = contract_fixture()
-    tamper(manifest)
-    with pytest.raises(jsonschema.ValidationError):
-        SCHEMA_VALIDATOR.validate(manifest)
+        ("repository's former name", lambda m: m.update(source_repository=FORMER_REPOSITORY)),
+        ("unknown field", lambda m: m.update(extra="field")),
+    ]:
+        manifest = contract_fixture()
+        tamper(manifest)
+        if SCHEMA_VALIDATOR.is_valid(manifest):
+            accepted.append(case)
+    assert not accepted
 
 
 def test_membership_is_the_invariant_the_schema_cannot_express() -> None:
