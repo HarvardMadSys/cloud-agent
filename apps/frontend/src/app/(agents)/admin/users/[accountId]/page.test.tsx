@@ -47,8 +47,8 @@ vi.mock('next/navigation', () => ({
   useRouter: () => router,
   useSearchParams: () => new URLSearchParams(address.query),
 }));
-vi.mock('@/lib/api/adminSettings', () => ({
-  getAgentAdminSettings: async () => ({ setup: { required: false, groups: [] } }),
+vi.mock('@/lib/api/adminConfiguration', () => ({
+  getConfiguration: async () => ({ setup: { required: false, groups: [] } }),
 }));
 
 const NOON = '2026-12-19T12:00:00Z';

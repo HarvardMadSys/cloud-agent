@@ -68,17 +68,6 @@ async function asAdministrator(page: Page, asked: URL[], entries: object[] = ENT
       },
     }),
   );
-  await page.route('**/api/admin/agent/settings', (route) =>
-    route.fulfill({
-      json: {
-        revision: 1,
-        definitions: [],
-        values: {},
-        secret_configured: {},
-        setup: { required: false, groups: [], bootstrap_missing: [] },
-      },
-    }),
-  );
   await page.route('**/api/admin/agent/configuration', (route) =>
     route.fulfill({ json: configurationOf() }),
   );

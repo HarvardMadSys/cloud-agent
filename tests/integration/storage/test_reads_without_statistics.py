@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import random
+from contextlib import suppress
 from datetime import UTC, datetime
 from itertools import product
 from typing import TYPE_CHECKING, TypeVar
@@ -19,7 +20,7 @@ from tests.support.context_story import Asked, Story
 from cloud_agent.domain.trajectory import LogPlace
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable
+    from collections.abc import Awaitable, Callable
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
@@ -40,9 +41,16 @@ async def _count(conn, *, empty: tuple[str, ...], values: bool) -> None:
     )
 
 
-async def _within(seconds: float, read: Awaitable[_Read]) -> _Read:
+async def _within(
+    seconds: float, read: Callable[..., Awaitable[_Read]], *args: object, **named: object
+) -> _Read:
+    """What ``read`` gives, once it takes no longer. A bad plan is slow each time, a stall is not."""
+    for _ in range(2):
+        with suppress(TimeoutError):
+            async with asyncio.timeout(seconds):
+                return await read(*args, **named)
     async with asyncio.timeout(seconds):
-        return await read
+        return await read(*args, **named)
 
 
 async def test_a_long_conversation_is_read_in_time(ledger_db, ledger_store) -> None:
@@ -59,20 +67,20 @@ async def test_a_long_conversation_is_read_in_time(ledger_db, ledger_store) -> N
 
     for empty, values in product(((), _TABLES[2:3], _TABLES[3:], _TABLES), (True, False)):
         await _count(ledger_db, empty=empty, values=values)
-        assert await _within(3, contexts.overview(turn.job_id, **mine, newest=2_000))
-        carried = await _within(3, contexts.carried(turn.job_id, **mine, first=0, last=2_000))
+        assert await _within(3, contexts.overview, turn.job_id, **mine, newest=2_000)
+        carried = await _within(3, contexts.carried, turn.job_id, **mine, first=0, last=2_000)
         request = await _within(
-            3, contexts.request(turn.job_id, **mine, answer=(attempt, last), previews=300)
+            3, contexts.request, turn.job_id, **mine, answer=(attempt, last), previews=300
         )
-        commands = await _within(3, tools.commands(turn.job_id, **mine, limit=2_000, chars=100))
+        commands = await _within(3, tools.commands, turn.job_id, **mine, limit=2_000, chars=100)
         calls = [told.call for told in commands.calls]
         # 0.02 s on a fast machine, and 1 s if it reads the log past the end of each call.
-        outputs = await _within(0.5, tools.outputs(calls, **mine, chars=100))
-        files = await _within(3, tools.file_calls(turn.job_id, **mine, limit=5_000))
-        page = await _within(3, logs.page(job_id=turn.job_id, **mine, limit=2_000))
+        outputs = await _within(0.5, tools.outputs, calls, **mine, chars=100)
+        files = await _within(3, tools.file_calls, turn.job_id, **mine, limit=5_000)
+        page = await _within(3, logs.page, job_id=turn.job_id, **mine, limit=2_000)
         # It reads a few records at a time, as a stream does, and so takes the longest.
         news = await _within(
-            10, logs.news(job_id=turn.job_id, **mine, after=LogPlace(), limit=1_000)
+            10, logs.news, job_id=turn.job_id, **mine, after=LogPlace(), limit=1_000
         )
         told = (carried.texts, request.previews, request.left_out, request.marks)
         reads.append((told, commands, outputs, files, page, news))

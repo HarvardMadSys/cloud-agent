@@ -5,6 +5,7 @@ import { account } from './adminPages';
 import { ADMIN_DETAILS, NOTHING_LOST, routeAdmin } from './adminTabFixtures';
 import { noUnknownCalls } from './fixture';
 import { expect, test } from './network-change';
+import { SettingsServer } from './settingsServer';
 
 declare global {
   interface Window {
@@ -175,17 +176,7 @@ async function asAdministrator(page: Page, replies: Record<string, Reply>) {
       },
     }),
   );
-  await page.route('**/api/admin/agent/settings', (route) =>
-    route.fulfill({
-      json: {
-        revision: 1,
-        definitions: [],
-        values: {},
-        secret_configured: {},
-        setup: { required: false, groups: [], bootstrap_missing: [] },
-      },
-    }),
-  );
+  await new SettingsServer().route(page);
   await page.route('**/api/admin/agent/queue-status', (route) =>
     route.fulfill({
       json: {

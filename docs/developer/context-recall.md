@@ -34,7 +34,7 @@ puts the edited text in the composer.
   since that is what pages from before there were copies say.
 
 The web app asks before each and says which of the two it is
-([Forking a task](web-app.md#forking-a-task)).
+([Forking a task](web-task-control.md#forking-a-task)).
 
 A command of a pi plugin can end a turn without leaving anything in pi's
 session. In a chat with plugins the host therefore writes each turn's number

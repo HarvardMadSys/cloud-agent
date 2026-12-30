@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { AdminQueueStatus } from '@/lib/api/queueStatus';
-import type { AgentAdminSettings } from '@/lib/api/adminSettings';
+import type { Configuration } from '@/lib/api/adminConfiguration';
 import type { ComputeAllocation, ComputeServerSnapshot } from '@/lib/api/compute';
 import {
   allocation,
@@ -14,6 +14,7 @@ import { autoscalingMember, autoscalingPool } from '@/test/autoscaling';
 import { renewalPolicy, serverHost } from '@/test/compute';
 import { runnerHost } from '@/test/runnerHost';
 import { runnerPool } from '@/test/runnerPool';
+import { configurationOf } from '@/test/settings';
 
 import { attentionItems, type AttentionReads } from './attention';
 import { overviewServers } from './servers';
@@ -55,14 +56,15 @@ function servers(...items: [ComputeAllocation, Host?][]) {
   return overviewServers(inventory, { pool: runnerPool(), readAtMs: 0 });
 }
 
-function settings(setup: Partial<NonNullable<AgentAdminSettings['setup']>>): AgentAdminSettings {
-  return {
-    revision: 1,
-    definitions: [],
-    values: {},
-    secret_configured: {},
-    setup: { required: true, groups: [], bootstrap_missing: [], ...setup },
-  };
+/** A server whose creation stopped, which it tells itself. */
+function neverCame(id: string): ComputeAllocation {
+  const said = { message: 'No free node.', blocked_reasons: [], can_retry: true };
+  const creation = { id: `${id}-acquire`, kind: 'acquire', state: 'failed', ...said } as const;
+  return allocation(id, { state: 'pending', nodes: [], creation });
+}
+
+function settings(setup: Partial<NonNullable<Configuration['setup']>>): Configuration {
+  return configurationOf({}, {}, { required: true, groups: [], bootstrap_missing: [], ...setup });
 }
 
 const queue = (alarm: string, counts: Record<string, number> = {}): AdminQueueStatus => ({
@@ -293,6 +295,17 @@ describe('server operations that need attention', () => {
       }),
     ).toEqual(['error: Server elm is offline', 'error: Adding ash stopped | Docker is missing.']);
   });
+
+  it('says the same of a creation that stopped so long ago that no list of operations has it', () => {
+    const ash = neverCame('ash');
+    const line = ['error: Adding ash stopped | No free node.'];
+    const reads = { servers: servers([ash, null]) };
+    expect(said({ ...reads, operations: [] })).toEqual(line);
+    const listed = serverOperation('ash', 'acquire', { state: 'failed', message: 'No free node.' });
+    expect(said({ ...reads, operations: [listed] })).toEqual(line);
+    // Its host is up, so somebody finished it by hand.
+    expect(said({ servers: servers([{ ...ash, state: 'ready' }]), operations: [] })).toEqual([]);
+  });
 });
 
 describe('auto-scaling that waits for an administrator', () => {
@@ -383,6 +396,11 @@ describe('auto-scaling that waits for an administrator', () => {
     const ash = { servers: servers([allocation('ash'), null]), operations: operations.slice(0, 1) };
     expect(said({ ...ash, pool: stopped('failed_servers', { failed_servers }, 'ash') })).toEqual([
       'warning: Auto-scaling is stopped: 3 servers failed | Adding ash stopped: Docker is missing.',
+    ]);
+    // The server tells it where the list of operations does not have it.
+    const told = { servers: servers([neverCame('ash'), null]), operations: [] };
+    expect(said({ ...told, pool: stopped('acquire_blocked', {}, 'ash') })).toEqual([
+      'warning: Auto-scaling is stopped: needs a decision | Adding ash stopped: No free node.',
     ]);
     // It runs, so the servers have their own lines.
     const runs = { ...why, runtime: autoscalingPool().runtime };
@@ -528,6 +546,7 @@ describe('settings, checks and the audit log', () => {
         key: 'execution',
         label: 'Agent execution',
         required: true,
+        configured: false,
         needs_setup: true,
         missing: [{ key: 'control_signing_secret', label: 'Signing key' }],
       },
@@ -535,13 +554,21 @@ describe('settings, checks and the audit log', () => {
         key: 'github',
         label: 'GitHub account connections',
         required: false,
+        configured: false,
         needs_setup: true,
         missing: [
           { key: 'github_app_id', label: 'App ID' },
           { key: 'github_app_private_key', label: 'Private key' },
         ],
       },
-      { key: 'gitlab', label: 'GitLab', required: false, needs_setup: false, missing: [] },
+      {
+        key: 'gitlab',
+        label: 'GitLab',
+        required: false,
+        configured: false,
+        needs_setup: false,
+        missing: [],
+      },
     ];
     const github =
       'warning: Not set up: GitHub account connections | Missing: App ID and Private key';

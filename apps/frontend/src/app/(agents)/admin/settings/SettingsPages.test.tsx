@@ -9,7 +9,6 @@ import { openReview, saveBar, saveIn } from '@/components/features/admin/values/
 import { ToastProvider } from '@/components/providers/ToastProvider';
 import { chooseOption, optionNames } from '@/components/ui/__tests__/select';
 import * as api from '@/lib/api/adminConfiguration';
-import { getAgentAdminSettings } from '@/lib/api/adminSettings';
 import { getAgentRunnerHosts } from '@/lib/api/admin';
 import { appQueryClient } from '@/lib/query/appQueryClient';
 import { APIError } from '@/lib/utils/errors';
@@ -21,6 +20,7 @@ import { openAbout } from '../aboutTestFixtures';
 import { ConfigurationSetup } from './ConfigurationSetup';
 import { moveInSettings } from './moveInSettings';
 import { SettingsPages } from './SettingsPages';
+import { valueOnScreen } from './valuesOnScreen';
 
 vi.mock('next/navigation', async () => (await import('@/test/windowNavigation')).windowNavigation);
 vi.mock('@/components/providers/AuthProvider', async (original) => ({
@@ -34,10 +34,6 @@ vi.mock('@/lib/api/adminConfiguration', async (original) => ({
   getRecentSaves: vi.fn(async () => ({ changes: [], next_before: null })),
   getSettingHistory: vi.fn(async () => ({ changes: [], next_before: null })),
   sendTestAlert: vi.fn(),
-}));
-vi.mock('@/lib/api/adminSettings', () => ({
-  getAgentAdminSettings: vi.fn(),
-  setAgentAdminSettings: vi.fn(),
 }));
 vi.mock('@/lib/api/compute', async (original) => ({
   ...(await original<typeof import('@/lib/api/compute')>()),
@@ -88,7 +84,6 @@ beforeEach(() => {
   appQueryClient.clear();
   read.mockReset();
   save.mockReset();
-  vi.mocked(getAgentAdminSettings).mockRejectedValue(new Error('not part of this test'));
   vi.mocked(getAgentRunnerHosts).mockResolvedValue(
     runnerPool({ hosts: [runnerHost({ host: 'runner-a' })] }),
   );
@@ -153,6 +148,8 @@ describe('the settings pages', () => {
   it('moves between subjects without losing a change or asking again', async () => {
     await open('/admin/settings/general');
     expect(heading(/^General/)).toBeVisible();
+    // The notices of the admin pages read the settings too.
+    const reads = read.mock.calls.length;
     fireEvent.change(control('site.app_name'), { target: { value: 'Lab Agent' } });
     fireEvent.click(within(rail()).getByRole('link', { name: 'Tasks' }));
     expect(at()).toBe('/admin/settings/tasks');
@@ -160,7 +157,7 @@ describe('the settings pages', () => {
     expect(row('application/site.app_name')).toBeNull();
     fireEvent.click(within(rail()).getByRole('link', { name: /General.*1 not saved/ }));
     expect(control('site.app_name')).toHaveValue('Lab Agent');
-    expect(read).toHaveBeenCalledTimes(1);
+    expect(read).toHaveBeenCalledTimes(reads);
   });
 
   it('gives the focus to the heading of the page that the search of the console leads to', async () => {
@@ -182,6 +179,16 @@ describe('the settings pages', () => {
     lead('/admin/settings/general#site.app_name');
     await waitFor(() => expect(control('site.app_name')).toHaveFocus());
     expect(moveInSettings('/admin/servers')).toBe(false);
+  });
+
+  it('tells the search of the console what is not saved, while they are on screen', async () => {
+    const provider = { document: 'application', key: 'accounts.email_provider' };
+    await open('/admin/settings/messages');
+    expect(valueOnScreen(provider)).toBe('smtp');
+    chooseOption(control(provider.key), 'Tencent SES');
+    expect(valueOnScreen(provider)).toBe('tencent_ses');
+    cleanup();
+    expect(valueOnScreen(provider)).toBeUndefined();
   });
 
   it('opens a link to a setting of another subject, in a folded group too', async () => {
@@ -780,6 +787,55 @@ describe('Undo of a text that the record does not hold whole', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
     expect(await screen.findByText('Changed back')).toBeVisible();
     expect(stored(server)).toBe('Short.');
+  });
+});
+
+describe('what is left to set up', () => {
+  const PRIVATE_KEY = { key: 'github_app_private_key', label: 'Private key' };
+  const left = {
+    required: true,
+    bootstrap_missing: [],
+    groups: [
+      {
+        key: 'github',
+        label: 'GitHub account connections',
+        required: false,
+        configured: false,
+        needs_setup: true,
+        missing: [PRIVATE_KEY],
+      },
+    ],
+  };
+  const server = () => settingsServer({ 'application/github_app_id': { value: '7' } }, {}, left);
+
+  it('is marked at its setting and at what waits for it', async () => {
+    await open('/admin/settings/integrations', server());
+    expect(row('application/github_app_private_key')).toHaveTextContent('Not set up');
+    expect(screen.getByText('Missing: Private key')).toBeVisible();
+  });
+
+  it('is listed in administrator setup, with a way to each setting', async () => {
+    const setup = <ConfigurationSetup recoveryToken="t" onDenied={vi.fn()} />;
+    await open('/setup', server(), setup);
+    fireEvent.click(screen.getByRole('link', { name: 'Private key' }));
+    await waitFor(() => expect(control(PRIVATE_KEY.key)).toHaveFocus());
+    expect(row(`application/${PRIVATE_KEY.key}`)).toHaveTextContent('Not set up');
+  });
+
+  it('is not known in administrator setup where a server from before does not tell', async () => {
+    const before = server();
+    const { setup: _setup, ...untold } = before.read();
+    before.read = () => untold;
+    const setup = <ConfigurationSetup recoveryToken="t" onDenied={vi.fn()} />;
+    await open('/setup', before, setup);
+    const notice = screen.getByRole('alert');
+    expect(notice).toHaveTextContent(
+      'Could not read what is left to set up: The server does not say it.',
+    );
+    before.read = server().read;
+    fireEvent.click(within(notice).getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText('Administrator setup required')).toBeVisible();
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 });
 

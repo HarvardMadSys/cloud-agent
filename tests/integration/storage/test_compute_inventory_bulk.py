@@ -134,6 +134,24 @@ async def test_inventory_query_count_is_constant_and_payload_matches_single_read
         )
 
 
+async def test_a_server_carries_its_newest_creation_beside_its_newest_move(host_pool_db):
+    await seed_inventory(host_pool_db, 2)
+    async with host_pool_db.acquire() as conn:
+        await conn.execute("""
+            INSERT INTO agent_compute_operations(id,request_id,fingerprint,allocation_id,kind,state,created_at)
+            SELECT id,id,'f','allocation-1',kind,state,NOW()-hours*interval '1 hour'
+            FROM (VALUES ('first','acquire','failed',9),('again','import','blocked',8),
+                         ('moved','rotate','failed',7),('moving','rotate','waiting',6),
+                         ('checked','inspect','failed',5)) AS o(id,kind,state,hours)
+        """)
+    repository = PostgresComputeResourceRepository(host_pool_db)
+    with_both, without = await repository.list_allocations()
+    assert (with_both["creation"]["id"], with_both["creation"]["kind"]) == ("again", "import")
+    assert (with_both["rotation"]["id"], with_both["rotation"]["state"]) == ("moving", "waiting")
+    assert (without["creation"], without["rotation"]) == (None, None)
+    assert await repository.get_allocation("allocation-1") == with_both
+
+
 async def test_bulk_operation_windows_match_per_allocation_queries(host_pool_db):
     await seed_inventory(host_pool_db, 2)
     async with host_pool_db.acquire() as conn:

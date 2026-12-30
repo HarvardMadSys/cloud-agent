@@ -38,6 +38,7 @@ import { getAgentRunnerHosts } from '@/lib/api/admin';
 import { getConfiguration } from '@/lib/api/adminConfiguration';
 import { getComputeServers } from '@/lib/api/compute';
 import { emptyAdminAnswers } from '../adminKept';
+import { provideValuesOnScreen } from '../settings/valuesOnScreen';
 import { ConsoleSearch } from './ConsoleSearch';
 import { USERS_DELAY_MS } from './useUsersFound';
 
@@ -101,6 +102,19 @@ const rows = (name: string) => {
   return group ? [...group.querySelectorAll('[role=option]')].map((row) => row.textContent) : null;
 };
 const headings = () => screen.getAllByRole('group').map((one) => one.firstChild?.textContent);
+
+it('goes by the values on screen, saved or not, while a page shows them', async () => {
+  const takeBack = provideValuesOnScreen(({ key }) =>
+    key === 'accounts.email_provider' ? 'tencent_ses' : undefined,
+  );
+  await open();
+  type('accounts.tencent_ses_region');
+  expect(rows('Settings')).toEqual([expect.stringContaining('Region')]);
+  takeBack();
+  // By the saved ones it is not in use, so the search leads to what brings it.
+  type('tencent_ses_region');
+  expect(rows('Settings')).toEqual([expect.stringContaining('Send email with')]);
+});
 
 it('shows only the pages until something is typed, and reads settings and servers as it opens', async () => {
   await open();
