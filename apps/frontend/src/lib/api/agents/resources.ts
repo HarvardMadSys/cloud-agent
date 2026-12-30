@@ -55,6 +55,6 @@ export async function getAgentAttemptTrajectory(
   kinds: Span['kind'][],
   signal?: AbortSignal,
 ): Promise<AgentAttemptTrajectoryApi> {
-  const path = `/v1/jobs/${encodeURIComponent(jobId)}/attempts/${attemptId}/trajectory`;
+  const path = `/v1/turns/${encodeURIComponent(jobId)}/attempts/${attemptId}/trajectory`;
   return requestJson(withQuery(path, { kind: kinds }), { signal });
 }

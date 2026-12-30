@@ -243,7 +243,7 @@ no named token reaches with any method:
 | `/v1/admin/operator-model-connections/{connection_id}/usage` | Who used a provided model, by email |
 | `/v1/admin/admin-tokens` | The tokens themselves |
 | `/v1/admin/pgadmin` | pgAdmin opens the database as its owner |
-| `/v1/admin/conversations`, `/v1/admin/sandboxes/{sandbox_id}/history` | What people wrote |
+| `/v1/admin/tasks`, `/v1/admin/sandboxes/{sandbox_id}/history` | What people wrote |
 
 Three reads that stay open name accounts as the audit trail recorded them: the
 Audit log, the Overview's recent actions, and who added each cloud account and
@@ -255,8 +255,8 @@ The writes each scope allows:
 | Scope | Writes |
 | --- | --- |
 | `read` | None |
-| `deploy` | `POST /v1/admin/runner-hosts/{host}/drain` and `/undrain`: the [deployment fence](deployment-reliability.md) |
-| `servers` | Those two, and `POST /v1/admin/runner-hosts/enroll-token`, `PUT /v1/admin/runner-hosts/active`, `PUT /v1/admin/runner-hosts/{host}/slots`, `POST /v1/admin/runner-hosts/{host}/remove`, `DELETE /v1/admin/runner-hosts/{host}`, `POST /v1/admin/servers`, `POST /v1/admin/servers/check`, `DELETE /v1/admin/servers/{allocation_id}`, `POST /v1/admin/compute-allocations/import`, `POST /v1/admin/compute-allocations/{allocation_id}/extend`, `/rotate` and `/retire`, `PATCH /v1/admin/compute-allocations/{allocation_id}/policy`, and `POST /v1/admin/compute-operations/{operation_id}/retry`, `/cancel`, `/resolve` and `/confirm-absent` |
+| `deploy` | `POST /v1/admin/hosts/{host}/drain` and `/undrain`: the [deployment fence](deployment-reliability.md) |
+| `servers` | Those two, and `POST /v1/admin/hosts/enroll-token`, `PUT /v1/admin/hosts/active`, `PUT /v1/admin/hosts/{host}/slots`, `POST /v1/admin/hosts/{host}/remove`, `DELETE /v1/admin/hosts/{host}`, `POST /v1/admin/servers`, `POST /v1/admin/servers/check`, `DELETE /v1/admin/servers/{allocation_id}`, `POST /v1/admin/compute-allocations/import`, `POST /v1/admin/compute-allocations/{allocation_id}/extend`, `/rotate` and `/retire`, `PATCH /v1/admin/compute-allocations/{allocation_id}/policy`, and `POST /v1/admin/compute-operations/{operation_id}/retry`, `/cancel`, `/resolve` and `/confirm-absent` |
 
 Every other write needs an administrator's session or `ADMIN_TOKEN`: settings,
 server and sandbox settings, cloud accounts and SSH keys, sandboxes,

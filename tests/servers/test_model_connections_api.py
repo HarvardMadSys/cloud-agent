@@ -1132,7 +1132,7 @@ def _turn_app(store: _TurnStorage) -> FastAPI:
 
 async def _create_job(client: AsyncClient, **body: Any):
     return await client.post(
-        "/v1/jobs",
+        "/v1/tasks",
         json=on_connection({"repo": None, "task_prompt": "fix it", "runtime": "opencode", **body}),
     )
 

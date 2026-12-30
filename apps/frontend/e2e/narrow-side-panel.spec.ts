@@ -98,7 +98,7 @@ test.describe('at 884 px', () => {
   });
 
   test('the Context view stays the current one under the sheet', async ({ page }) => {
-    await page.route('**/api/v1/jobs/source/thread/context**', (route) =>
+    await page.route('**/api/v1/tasks/source/context**', (route) =>
       route.fulfill({ status: 404, json: { detail: 'No context' } }),
     );
     await page.goto('/source');
@@ -186,14 +186,14 @@ const PATCH = [
 ].join('\n');
 
 async function scratchTask(page: Page) {
-  await page.route(/\/api\/v1\/jobs\/source(\/thread)?(\?|$)/, async (route) => {
+  await page.route(/\/api\/v1\/turns\/source(\/thread)?(\?|$)/, async (route) => {
     const response = await route.fetch();
     const body = await response.json();
     if (Array.isArray(body.jobs))
       body.jobs = body.jobs.map((job: object) => ({ ...job, repo: null }));
     await route.fulfill({ response, json: { ...body, repo: null } });
   });
-  await page.route('**/api/v1/jobs/source/git', (route) =>
+  await page.route('**/api/v1/tasks/source/git', (route) =>
     route.fulfill({
       json: {
         available: true,
@@ -206,7 +206,7 @@ async function scratchTask(page: Page) {
       },
     }),
   );
-  await page.route('**/api/v1/jobs/source/files**', (route) => {
+  await page.route('**/api/v1/tasks/source/files**', (route) => {
     const path = new URL(route.request().url()).searchParams.get('path') ?? '';
     const root = {
       source: 'workspace',

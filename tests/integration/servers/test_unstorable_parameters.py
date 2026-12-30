@@ -67,7 +67,7 @@ async def http(pool, monkeypatch):
         )
         assert environment.status_code == 201, environment.text
         job = await client.post(
-            "/v1/jobs",
+            "/v1/tasks",
             json=on_connection(
                 {"repo": _REPO, "task_prompt": "fix it", "model": "glm-5.1", "base_sha": "a" * 40}
             ),
@@ -86,8 +86,8 @@ async def http(pool, monkeypatch):
         "/v1/teams/{team}/audit-events?before=" + WIDE,
         "/v1/environments/{env}%00",
         "/v1/environments/{env}/versions?before=" + WIDE,
-        "/v1/jobs/{job}%00",
-        "/v1/jobs/{job}/thread/trajectory?after=" + WIDE,
+        "/v1/turns/{job}%00",
+        "/v1/tasks/{job}/trajectory?after=" + WIDE,
         "/v1/skills/" + WIDE,
         "/v1/admin/audit-log?since=" + EARLY,
         "/v1/admin/audit-log?until=" + LATE,

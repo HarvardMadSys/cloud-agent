@@ -234,7 +234,7 @@ async def test_the_shared_token_is_recorded_once_per_address_per_window(
     storage: Storage, pool
 ) -> None:
     tokens = storage.admin_tokens
-    details = {"method": "GET", "route": "/v1/admin/runner-hosts", "window_s": 3600}
+    details = {"method": "GET", "route": "/v1/admin/hosts", "window_s": 3600}
 
     first = await tokens.record_shared_token_use(
         admin_ip="203.0.113.9", user_agent_hash=None, details=details, window_s=3600
@@ -266,7 +266,7 @@ async def test_the_shared_token_is_recorded_once_per_address_per_window(
 
 async def test_behind_a_proxy_each_user_agent_is_recorded(storage: Storage, pool) -> None:
     tokens = storage.admin_tokens
-    details = {"method": "GET", "route": "/v1/admin/runner-hosts", "window_s": 3600}
+    details = {"method": "GET", "route": "/v1/admin/hosts", "window_s": 3600}
 
     async def record(agent_hash: str | None) -> str | None:
         return await tokens.record_shared_token_use(
@@ -290,7 +290,7 @@ async def test_a_use_whose_row_cannot_be_written_is_not_covered(
     storage: Storage, pool, monkeypatch
 ) -> None:
     """``None`` says the write failed, so the next use asks again and is recorded."""
-    details = {"method": "GET", "route": "/v1/admin/runner-hosts", "window_s": 3600}
+    details = {"method": "GET", "route": "/v1/admin/hosts", "window_s": 3600}
 
     async def record() -> str | None:
         return await storage.admin_tokens.record_shared_token_use(
@@ -309,7 +309,7 @@ async def test_a_use_whose_row_cannot_be_written_is_not_covered(
 
 
 async def test_two_control_planes_record_one_use(storage: Storage, pool) -> None:
-    details = {"method": "GET", "route": "/v1/admin/runner-hosts", "window_s": 3600}
+    details = {"method": "GET", "route": "/v1/admin/hosts", "window_s": 3600}
 
     results = await asyncio.gather(
         *(

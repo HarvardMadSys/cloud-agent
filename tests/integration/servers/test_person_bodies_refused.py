@@ -97,7 +97,7 @@ async def http(pool, monkeypatch):
         )
         assert environment.status_code == 201, environment.text
         job = await client.post(
-            "/v1/jobs",
+            "/v1/tasks",
             json=on_connection(
                 {"repo": _REPO, "task_prompt": "fix it", "model": "glm-5.1", "base_sha": "a" * 40}
             ),
@@ -129,12 +129,12 @@ def _send(client: AsyncClient, method: str, path: str, body: dict[str, Any]) -> 
     [
         (
             "POST",
-            "/v1/jobs",
+            "/v1/tasks",
             {"repo": _REPO, "task_prompt": "fix\x00it", "model": "glm-5.1", "base_sha": "a" * 40},
         ),
-        ("POST", "/v1/threads/{thread}/messages", {"prompt": "and\x00then"}),
-        ("PATCH", "/v1/jobs/{job}/title", {"title": "A\x00title"}),
-        ("PUT", "/v1/threads/{thread}/goal", {"goal": {"objective": "Ship\x00it"}}),
+        ("POST", "/v1/tasks/{thread}/messages", {"prompt": "and\x00then"}),
+        ("PATCH", "/v1/tasks/{job}", {"title": "A\x00title"}),
+        ("PUT", "/v1/tasks/{thread}/goal", {"goal": {"objective": "Ship\x00it"}}),
         ("POST", "/v1/environments", {"name": "Dev\x00", "repo": _REPO, "revision": 0}),
         (
             "POST",
@@ -155,7 +155,7 @@ def _send(client: AsyncClient, method: str, path: str, body: dict[str, Any]) -> 
         ("POST", "/v1/mcp/connections", {"label": "Docs", "url": "https://mcp.test/\ud83d"}),
         (
             "POST",
-            "/v1/jobs",
+            "/v1/tasks",
             on_connection(
                 {
                     "repo": _REPO,
@@ -168,7 +168,7 @@ def _send(client: AsyncClient, method: str, path: str, body: dict[str, Any]) -> 
         ),
         (
             "POST",
-            "/v1/jobs",
+            "/v1/tasks",
             on_connection(
                 {
                     "repo": _REPO,

@@ -190,13 +190,13 @@ test.describe('while a run is live', () => {
         jobs: { source: { state, conversation_state } },
         attempts: [attempt([...HISTORY, ...more])],
       });
-      await page.route('**/jobs/source/artifacts/images**', (route) =>
+      await page.route('**/tasks/source/artifacts/images**', (route) =>
         route.fulfill({ json: { images: [], truncated: false } }),
       );
       if (state === 'running') {
         // One that breaks off and is refused has the page read the turn.
         const refuse = (route: Route) => route.fulfill({ status: 503, json: {} });
-        await page.route('**/jobs/source/trajectory/stream*', refuse, { times: 1 });
+        await page.route('**/turns/source/trajectory/stream*', refuse, { times: 1 });
         await emit(request, { job: 'source', drop: true });
       }
       await expect(row(page, CALLS + 2)).toBeAttached();
@@ -506,7 +506,7 @@ for (const [when, act] of BEFORE_INHERITED) {
     page,
     request,
   }) => {
-    await request.post('/api/v1/jobs/source/fork', { data: {} });
+    await request.post('/api/v1/turns/source/fork', { data: {} });
     await configure(request, {
       jobs: { own: { thread_id: 'thread-fork-1', parent_job_id: 'fork-1', turn_no: 2 } },
       attempts: [attempt(HISTORY), attempt(HISTORY, { attempt_id: 2, job_id: 'own', turn_no: 2 })],
@@ -515,7 +515,7 @@ for (const [when, act] of BEFORE_INHERITED) {
     const held = new Promise<void>((resolve) => {
       release = resolve;
     });
-    await page.route('**/jobs/source/thread/trajectory*', async (route) => {
+    await page.route('**/tasks/source/trajectory*', async (route) => {
       await held;
       await route.continue();
     });

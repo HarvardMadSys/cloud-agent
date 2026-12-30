@@ -47,7 +47,7 @@ OMITTED = object()
 
 
 def _path(thread_id: str, suffix: str = "") -> str:
-    return f"/v1/threads/{thread_id}/goal{suffix}"
+    return f"/v1/tasks/{thread_id}/goal{suffix}"
 
 
 async def _conversation(client: AsyncClient, store: FakeStorage) -> tuple[str, str]:
@@ -120,7 +120,7 @@ async def test_set_creates_the_goal_with_an_identity_and_a_revision(client, stor
 async def test_a_job_created_with_a_goal_carries_it_on_the_conversation(client, store):
     """The composer's path: one submission sets the objective and starts the work."""
     response = await client.post(
-        "/v1/jobs",
+        "/v1/tasks",
         json=on_connection(
             {
                 "repo": "owner/name",
@@ -311,7 +311,7 @@ async def test_no_goal_is_set_for_an_agent_that_cannot_report_on_one(client, sto
 
 async def test_no_task_starts_with_a_goal_its_agent_cannot_report_on(client, store):
     job = {"repo": "owner/name", "task_prompt": "fix it", "model": "glm-5.1", "goal": GOAL}
-    refused = await client.post("/v1/jobs", json=on_connection({**job, "runtime": "muse"}))
+    refused = await client.post("/v1/tasks", json=on_connection({**job, "runtime": "muse"}))
 
     assert (refused.status_code, _error_type(refused)) == (400, "goal_unsupported")
     assert store.jobs == {}

@@ -13,6 +13,7 @@ from cloud_agent.api._local_auth import terminal_open_fence
 from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api._parameters import IdempotencyKey  # noqa: TC001 — FastAPI resolves it.
 from cloud_agent.api._progress_answer import answer_with_progress
+from cloud_agent.api._task_ids import TurnOfTask  # noqa: TC001 — FastAPI resolves it.
 from cloud_agent.api.deps import (
     get_agent_app_credentials,
     get_owner_directory,
@@ -877,9 +878,9 @@ async def suggest_script(
     return await script_suggestions(body.repo, body.ref, credentials)
 
 
-@router.get("/jobs/{job_id}/thread/environment", response_model=described(WorkspaceEnvironmentView))
+@router.get("/tasks/{task_id}/environment", response_model=described(WorkspaceEnvironmentView))
 async def workspace_environment(
-    job_id: str,
+    job_id: TurnOfTask,
     user: dict[str, Any] = Depends(require_agent_owner),
     store: Any = Depends(get_storage),
 ) -> dict[str, Any]:
@@ -958,11 +959,11 @@ async def _action_context(
 
 
 @router.post(
-    "/jobs/{job_id}/thread/environment/actions/{action_id}/runs",
+    "/tasks/{task_id}/environment/actions/{action_id}/runs",
     response_model=described(EnvironmentActionRunView),
 )
 async def start_action(
-    job_id: str,
+    job_id: TurnOfTask,
     action_id: str,
     # ``= Header(...)`` would drop what the type itself requires.
     idempotency_key: Annotated[IdempotencyKey, Header(max_length=128)],
@@ -1184,7 +1185,7 @@ async def stop_action(
 
 
 @router.post(
-    "/jobs/{job_id}/thread/environment/retry",
+    "/tasks/{task_id}/environment/retry",
     response_model=EnvironmentPreparationReceipt,
     responses={
         200: {
@@ -1198,7 +1199,7 @@ async def stop_action(
     },
 )
 async def retry_preparation(
-    job_id: str,
+    job_id: TurnOfTask,
     request: Request,
     user: dict[str, Any] = Depends(require_agent_owner),
     store: Any = Depends(get_storage),
@@ -1243,11 +1244,9 @@ class RuntimeRefreshInput(BaseModel):
     runtime_revision: DbBigint = Field(ge=0)
 
 
-@router.post(
-    "/jobs/{job_id}/thread/environment/runtime", response_model=described(RuntimeRefreshed)
-)
+@router.post("/tasks/{task_id}/environment/runtime", response_model=described(RuntimeRefreshed))
 async def refresh_runtime_environment(
-    job_id: str,
+    job_id: TurnOfTask,
     body: RuntimeRefreshInput,
     user: dict[str, Any] = Depends(require_agent_owner),
     store: Any = Depends(get_storage),
@@ -1266,9 +1265,9 @@ async def refresh_runtime_environment(
     )
 
 
-@router.post("/jobs/{job_id}/thread/environment/skip-start", response_model=described(StartSkipped))
+@router.post("/tasks/{task_id}/environment/skip-start", response_model=described(StartSkipped))
 async def skip_environment_start(
-    job_id: str,
+    job_id: TurnOfTask,
     user: dict[str, Any] = Depends(require_agent_owner),
     store: Any = Depends(get_storage),
     credentials: Any = Depends(get_agent_app_credentials),

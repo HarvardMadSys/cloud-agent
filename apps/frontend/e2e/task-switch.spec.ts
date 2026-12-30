@@ -10,7 +10,7 @@ test('a task opened from the sidebar replaces the one on screen at the click', a
   const followUp = page.getByLabel('Add a follow-up', { exact: true });
   await expect(followUp).toBeVisible();
   const api = recordApi(page);
-  const thread = hold(page, (url) => url.pathname === '/api/v1/jobs/other/thread');
+  const thread = hold(page, (url) => url.pathname === '/api/v1/tasks/other');
   const routes: string[] = [];
   page.on('request', (request) => {
     // New task's is read ahead by its link, whatever is opened.
@@ -35,10 +35,7 @@ test('a task opened from the sidebar replaces the one on screen at the click', a
   await expect
     .poll(() => api)
     .toEqual(
-      expect.arrayContaining([
-        'GET /api/v1/jobs/other',
-        'GET /api/v1/jobs/other/thread?anchor=true',
-      ]),
+      expect.arrayContaining(['GET /api/v1/turns/other', 'GET /api/v1/tasks/other?anchor=true']),
     );
 
   thread.release();
@@ -50,9 +47,9 @@ test('a task opened from the sidebar replaces the one on screen at the click', a
   expect(routes).toEqual([]);
   await expect.poll(() => api.filter((line) => line.includes('/git/metadata'))).toHaveLength(1);
   for (const read of [
-    'GET /api/v1/jobs/other',
-    'GET /api/v1/jobs/other/thread?anchor=true',
-    'GET /api/v1/threads/thread-other/messages',
+    'GET /api/v1/turns/other',
+    'GET /api/v1/tasks/other?anchor=true',
+    'GET /api/v1/tasks/thread-other/messages',
   ]) {
     expect(api.filter((line) => line === read)).toHaveLength(1);
   }
@@ -65,7 +62,8 @@ async function pointAtOther(page: Page) {
   const api = recordApi(page);
   const sidebar = page.locator('#agents-sidebar');
   const row = sidebar.getByRole('link', { name: 'Other conversation', exact: true });
-  const reads = () => api.filter((line) => /\/jobs\/other($|\/thread\?anchor)/.test(line)).sort();
+  const reads = () =>
+    api.filter((line) => /\/(turns\/other$|tasks\/other\?anchor)/.test(line)).sort();
   return { api, sidebar, row, reads };
 }
 
@@ -79,12 +77,12 @@ test('a mouse resting on a row reads its task ahead, once, and the open reads it
   // The stream's hello has the page read its task again, and drops reads made before it. It is held
   // until the reads are recorded, or that read could be over before they are.
   changes.release();
-  await expect.poll(() => api).toContain('GET /api/v1/jobs/source');
+  await expect.poll(() => api).toContain('GET /api/v1/turns/source');
 
   await row.hover();
   await expect
     .poll(reads)
-    .toEqual(['GET /api/v1/jobs/other', 'GET /api/v1/jobs/other/thread?anchor=true']);
+    .toEqual(['GET /api/v1/tasks/other?anchor=true', 'GET /api/v1/turns/other']);
   await sidebar.getByRole('link', { name: 'Source conversation', exact: true }).hover();
   await row.hover();
   await page.waitForTimeout(400);
@@ -93,7 +91,9 @@ test('a mouse resting on a row reads its task ahead, once, and the open reads it
   await row.click();
   await page.waitForURL('**/other');
   await expect(page.getByLabel('Add a follow-up', { exact: true })).toBeEnabled();
-  await expect.poll(() => api.some((line) => line.includes('/jobs/other/git/metadata'))).toBe(true);
+  await expect
+    .poll(() => api.some((line) => line.includes('/tasks/other/git/metadata')))
+    .toBe(true);
   expect(reads()).toHaveLength(2);
 });
 
@@ -112,7 +112,8 @@ test('a stream that finds nothing changed has the page read nothing again', asyn
   changes.release();
   await expect.poll(async () => (await emit(request, { job: 'source' })).changeStreams).toBe(1);
   await page.waitForTimeout(1_000);
-  const again = /\/(projects|conversations|jobs\/source|jobs\/source\/usage)(\?|$)/;
+  const again =
+    /\/(task-groups|search\/tasks|tasks\/source|turns\/source|turns\/source\/usage)(\?|$)/;
   expect(api.filter((line) => again.test(line))).toEqual([]);
 });
 
@@ -128,12 +129,14 @@ test('without pushed changes, an open reads its task again once the read ahead h
   await row.click();
   await page.waitForURL('**/other');
   await expect(page.getByLabel('Add a follow-up', { exact: true })).toBeEnabled();
-  await expect.poll(() => api.some((line) => line.includes('/jobs/other/git/metadata'))).toBe(true);
+  await expect
+    .poll(() => api.some((line) => line.includes('/tasks/other/git/metadata')))
+    .toBe(true);
   expect(reads()).toEqual([
-    'GET /api/v1/jobs/other',
-    'GET /api/v1/jobs/other',
-    'GET /api/v1/jobs/other/thread?anchor=true',
-    'GET /api/v1/jobs/other/thread?anchor=true',
+    'GET /api/v1/tasks/other?anchor=true',
+    'GET /api/v1/tasks/other?anchor=true',
+    'GET /api/v1/turns/other',
+    'GET /api/v1/turns/other',
   ]);
 });
 
@@ -146,7 +149,7 @@ test('Run keeps the message in view as the new task’s first bubble while it lo
   await expect(prompt).toBeEnabled();
   const message = 'Add a dark-mode toggle to the settings page';
   await prompt.fill(message);
-  const thread = hold(page, (url) => url.pathname === '/api/v1/jobs/created-1/thread');
+  const thread = hold(page, (url) => url.pathname === '/api/v1/tasks/created-1');
 
   await page.getByRole('button', { name: 'Run', exact: true }).click();
 

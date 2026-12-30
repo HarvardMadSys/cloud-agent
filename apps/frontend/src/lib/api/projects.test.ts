@@ -67,7 +67,7 @@ describe('named projects and project memory API client', () => {
       repositories: [{ repo: 'org-a/api' }, { repo: 'org-b/api', mount_path: 'payments_api' }],
     });
     expect(lastCall()).toMatchObject({
-      path: '/v1/named-projects',
+      path: '/v1/projects',
       init: { method: 'POST' },
     });
 
@@ -128,7 +128,7 @@ describe('named projects and project memory API client', () => {
       project_id: PROJECT_ID,
     });
     await deleteNamedProject(PROJECT_ID, 'archive');
-    expect(lastCall().path).toBe(`/v1/named-projects/${PROJECT_ID}?conversations=archive`);
+    expect(lastCall().path).toBe(`/v1/projects/${PROJECT_ID}?conversations=archive`);
 
     const mem = agentMemory({
       id: 'amem_p1',

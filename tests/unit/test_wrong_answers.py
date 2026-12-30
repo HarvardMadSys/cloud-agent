@@ -498,7 +498,7 @@ async def _from_the_browser(
     }
     transport = httpx.ASGITransport(app=app, raise_app_exceptions=False)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
-        answer = await client.request(method, f"/v1/jobs/ajob_1/terminals{path}", json=body)
+        answer = await client.request(method, f"/v1/tasks/ajob_1/terminals{path}", json=body)
     if answer.status_code != 200:
         return answer.status_code
     return {name: value for name, value in answer.json().items() if name not in _MEASURED}

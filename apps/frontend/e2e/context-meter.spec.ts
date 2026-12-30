@@ -35,7 +35,7 @@ async function run(request: APIRequestContext, spans: Part[] = []) {
 
 async function mcpServer(page: Page) {
   let enabled = true;
-  await page.route('**/api/v1/mcp/threads/**', async (route) => {
+  await page.route('**/api/v1/tasks/*/mcp-bindings**', async (route) => {
     if (route.request().method() !== 'GET') enabled = false;
     const binding = {
       connection_id: 1,
@@ -78,7 +78,7 @@ for (const { width, rows, shows } of [
     await page.setViewportSize({ width, height: 685 });
     const contextReads: string[] = [];
     page.on('request', (sent) => {
-      if (sent.url().includes('/thread/context')) contextReads.push(sent.url());
+      if (sent.url().includes('/context')) contextReads.push(sent.url());
     });
     await run(request);
     await page.goto('/source');
@@ -265,8 +265,8 @@ test.describe('in a 1084x685 window', () => {
 
   test('the meter opens the Context tab', async ({ page, request }) => {
     await run(request, [requestOf(38_800)]);
-    await page.route('**/thread/context', (route) => route.fulfill({ status: 404, json: {} }));
-    await page.route('**/thread/stats', (route) => route.fulfill({ status: 404, json: {} }));
+    await page.route('**/tasks/*/context', (route) => route.fulfill({ status: 404, json: {} }));
+    await page.route('**/tasks/*/stats', (route) => route.fulfill({ status: 404, json: {} }));
     await page.goto('/source');
     await meter(page).click();
     const views = page.getByRole('navigation', { name: 'Run views' });

@@ -16,7 +16,7 @@ export type AgentTerminalListApi = Sent<
 >;
 
 export async function listAgentTerminals(jobId: string): Promise<AgentTerminalListApi> {
-  return requestJson(`/v1/jobs/${encodeURIComponent(jobId)}/terminals`);
+  return requestJson(`/v1/tasks/${encodeURIComponent(jobId)}/terminals`);
 }
 
 /** Read past its `session` frame. */
@@ -161,7 +161,7 @@ export async function openAgentTerminal(
   { signIn = false }: { signIn?: boolean } = {},
 ): Promise<OpenedAgentTerminal> {
   const request = new AbortController();
-  const resp = await fetchWithAuth(`/v1/jobs/${encodeURIComponent(jobId)}/terminals/open`, {
+  const resp = await fetchWithAuth(`/v1/tasks/${encodeURIComponent(jobId)}/terminals/open`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
     body: JSON.stringify(signIn ? { ...size, sign_in: true } : size),
@@ -189,7 +189,7 @@ export async function openAgentTerminal(
 }
 
 function terminalPath(jobId: string, terminalId: string): string {
-  return `/v1/jobs/${encodeURIComponent(jobId)}/terminals/${encodeURIComponent(terminalId)}`;
+  return `/v1/tasks/${encodeURIComponent(jobId)}/terminals/${encodeURIComponent(terminalId)}`;
 }
 
 const MAX_TERMINAL_INPUT_BYTES = 64 * 1024;
@@ -260,7 +260,7 @@ export async function deleteAgentTerminal(jobId: string, terminalId: string): Pr
  */
 export async function keepAgentSignIn(jobId: string): Promise<boolean> {
   return (
-    await requestJson<{ kept: boolean }>(`/v1/jobs/${encodeURIComponent(jobId)}/kept-sign-in`, {
+    await requestJson<{ kept: boolean }>(`/v1/tasks/${encodeURIComponent(jobId)}/kept-sign-in`, {
       method: 'POST',
     })
   ).kept;

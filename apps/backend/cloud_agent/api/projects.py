@@ -96,7 +96,7 @@ async def _validate_and_entitle(
     return resolved
 
 
-@router.get("/named-projects", response_model=NamedProjectListResponse)
+@router.get("/projects", response_model=NamedProjectListResponse)
 async def list_named_projects(
     user: dict[str, Any] = Depends(require_agent_owner),
     store: Storage | None = Depends(get_storage),
@@ -107,7 +107,7 @@ async def list_named_projects(
     return NamedProjectListResponse(projects=[_project_response(row) for row in rows])
 
 
-@router.post("/named-projects", response_model=NamedProjectResponse, status_code=201)
+@router.post("/projects", response_model=NamedProjectResponse, status_code=201)
 async def create_named_project(
     body: NamedProjectCreateRequest,
     user: dict[str, Any] = Depends(require_agent_owner),
@@ -130,7 +130,7 @@ async def create_named_project(
     return _project_response(created)
 
 
-@router.get("/named-projects/{project_id}", response_model=NamedProjectResponse)
+@router.get("/projects/{project_id}", response_model=NamedProjectResponse)
 async def get_named_project(
     project_id: str = Path(..., pattern=PROJECT_ID_PATTERN),
     user: dict[str, Any] = Depends(require_agent_owner),
@@ -146,7 +146,7 @@ async def get_named_project(
     return _project_response(found)
 
 
-@router.patch("/named-projects/{project_id}", response_model=NamedProjectResponse)
+@router.patch("/projects/{project_id}", response_model=NamedProjectResponse)
 async def update_named_project(
     body: NamedProjectUpdateRequest,
     project_id: str = Path(..., pattern=PROJECT_ID_PATTERN),
@@ -177,7 +177,7 @@ async def update_named_project(
     return _project_response(updated)
 
 
-@router.delete("/named-projects/{project_id}", response_model=NamedProjectDeleteResponse)
+@router.delete("/projects/{project_id}", response_model=NamedProjectDeleteResponse)
 async def delete_named_project(
     project_id: str = Path(..., pattern=PROJECT_ID_PATTERN),
     conversations: Literal["keep", "archive", "delete"] = Query("keep"),
@@ -207,7 +207,7 @@ async def delete_named_project(
 
 
 @router.get(
-    "/named-projects/{project_id}/environment",
+    "/projects/{project_id}/environment",
     response_model=ProjectEnvironmentEnvelope,
 )
 async def get_named_project_environment(
@@ -227,7 +227,7 @@ async def get_named_project_environment(
 
 
 @router.put(
-    "/named-projects/{project_id}/environment",
+    "/projects/{project_id}/environment",
     response_model=ProjectEnvironmentEnvelope,
 )
 async def save_named_project_environment(

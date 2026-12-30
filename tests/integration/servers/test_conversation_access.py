@@ -228,7 +228,7 @@ class _World:
         if not self.repos:
             return {"repo": None, "base_sha": None}
         project = await self.api.client.post(
-            "/v1/named-projects",
+            "/v1/projects",
             json={"name": "Shop", "repositories": [{"repo": repo} for repo in self.repos]},
         )
         assert project.status_code == 201, project.text
@@ -439,7 +439,7 @@ async def _start_a_chat(world: _World) -> _Ask:
 
     async def ask() -> list[str]:
         answer = await world.api.client.post(
-            "/v1/jobs",
+            "/v1/tasks",
             json={
                 "repo": _REPO,
                 "task_prompt": "fix it",
@@ -512,7 +512,7 @@ async def _send_the_waiting_message(world: _World) -> _Ask:
 
 async def _start_a_goal_round(world: _World) -> _Ask:
     job = await world.finished_chat()
-    url = f"/v1/threads/{job['thread_id']}/goal"
+    url = f"/v1/tasks/{job['thread_id']}/goal"
     with patch("cloud_agent.api.jobs.start_goal", AsyncMock()):
         written = await world.api.client.put(url, json={"goal": {"objective": "it works"}})
     assert written.status_code == 200, written.text
@@ -563,7 +563,7 @@ async def _fork_a_chat(world: _World) -> _Ask:
 
     async def ask() -> list[str]:
         answer = await world.api.client.post(
-            f"/v1/jobs/{job['id']}/fork",
+            f"/v1/turns/{job['id']}/fork",
             headers={"Idempotency-Key": "first"},
             json={"workspace": "shared"},
         )
@@ -577,7 +577,7 @@ async def _use_newer_variables(world: _World) -> _Ask:
 
     async def ask() -> list[str]:
         answer = await world.api.client.post(
-            f"/v1/jobs/{job['id']}/thread/environment/runtime", json={"runtime_revision": 0}
+            f"/v1/tasks/{job['id']}/environment/runtime", json={"runtime_revision": 0}
         )
         return [_answer(answer)]
 
@@ -589,7 +589,7 @@ async def _open_a_terminal(world: _World) -> _Ask:
 
     async def ask() -> list[str]:
         answer = await world.api.client.post(
-            f"/v1/jobs/{job['id']}/terminals", json={"rows": 24, "cols": 80}
+            f"/v1/tasks/{job['id']}/terminals", json={"rows": 24, "cols": 80}
         )
         return [_answer(answer)]
 
@@ -600,7 +600,7 @@ async def _open_terminal(world: _World, *, minutes: int) -> str:
     """The chat of a terminal that was opened so long ago that a check is due, or overdue."""
     job = await world.finished_chat()
     size = {"rows": 24, "cols": 80}
-    opened = await world.api.client.post(f"/v1/jobs/{job['id']}/terminals", json=size)
+    opened = await world.api.client.post(f"/v1/tasks/{job['id']}/terminals", json=size)
     assert opened.status_code == 200, opened.text
     world.monkeypatch.setattr(chat_terminals, "RECHECK_S", 0.0)
     if minutes >= chat_terminals.UNANSWERED_S / 60:
@@ -623,7 +623,7 @@ async def _type(world: _World, *, minutes: int) -> _Ask:
         answers = []
         for time in ("first", "then"):
             answer = await world.api.client.post(
-                f"/v1/jobs/{job_id}/terminals/term_1/input", json={"data": "bHMK"}
+                f"/v1/tasks/{job_id}/terminals/term_1/input", json={"data": "bHMK"}
             )
             answers.append(f"{time} {_answer(answer)}")
             await _checked(world)
@@ -681,7 +681,7 @@ async def _request(world: _World, method: str, path: str, **sent: Any) -> _Ask:
     }
 
     async def ask() -> list[str]:
-        url = f"/v1/jobs/{job['id']}/{path}"
+        url = f"/v1/tasks/{job['id']}/{path}"
         return [_answer(await world.api.client.request(method, url, **sent))]
 
     return ask
@@ -793,11 +793,11 @@ _MOMENTS: dict[str, _Moment] = {
     "download the workspace": _of_a_workspace("GET", "workspace/archive", None),
     "start a saved command": _of_a_workspace(
         "POST",
-        "thread/environment/actions/test/runs",
+        "environment/actions/test/runs",
         headers={"Idempotency-Key": "first"},
     ),
-    "prepare the environment again": _of_a_workspace("POST", "thread/environment/retry"),
-    "skip the start script": _of_a_workspace("POST", "thread/environment/skip-start"),
+    "prepare the environment again": _of_a_workspace("POST", "environment/retry"),
+    "skip the start script": _of_a_workspace("POST", "environment/skip-start"),
     "approve a join request": _Moment(_approve_a_join_request, "account"),
     "hand over a team": _Moment(_hand_over_a_team, "account"),
     "end the work of an owner": _Moment(_end_the_work_of_an_owner, "ended access"),

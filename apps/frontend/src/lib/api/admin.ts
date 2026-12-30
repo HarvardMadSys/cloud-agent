@@ -5,7 +5,7 @@
 import type { ApiSchemas } from './generated';
 import { jsonRequest, requestJson, withQuery } from './request';
 
-const HOSTS = '/v1/admin/runner-hosts';
+const HOSTS = '/v1/admin/hosts';
 const RUNTIME_VERSIONS = '/v1/admin/runtime-versions';
 
 const hostPath = (host: string, suffix = '') => `${HOSTS}/${encodeURIComponent(host)}${suffix}`;

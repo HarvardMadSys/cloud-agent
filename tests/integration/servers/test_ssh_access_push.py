@@ -115,9 +115,7 @@ async def test_a_change_made_while_the_group_starts_reaches_the_starting_turn(ap
 
     # The owner turns gpu off while the group starts. No group of the chat is
     # running yet, so the change's own push reaches nothing.
-    response = await api.client.put(
-        f"/v1/ssh-servers/threads/{thread_id}/bindings", json={"server_ids": []}
-    )
+    response = await api.client.put(f"/v1/tasks/{thread_id}/ssh-bindings", json={"server_ids": []})
     assert response.status_code == 200, response.text
     assert sent == []
 

@@ -16,7 +16,7 @@ async function openRunningTask(page: Page, request: APIRequestContext) {
     attempts: [attempt([...setUp(), text(LONG.join('\n\n'), at(40))])],
   });
   const stops: string[] = [];
-  await page.route('**/api/v1/jobs/source/cancel', (route) => {
+  await page.route('**/api/v1/turns/source/cancel', (route) => {
     stops.push(route.request().url());
     return route.fulfill({ status: 200, json: {} });
   });

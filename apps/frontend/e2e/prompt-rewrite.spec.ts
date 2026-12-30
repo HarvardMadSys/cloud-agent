@@ -43,7 +43,7 @@ test.afterEach(async ({ request }) => {
 
 async function captureRuns(page: Page) {
   const submitted: Record<string, unknown>[] = [];
-  await page.route('**/api/v1/jobs', async (route) => {
+  await page.route('**/api/v1/tasks', async (route) => {
     if (route.request().method() !== 'POST') return route.continue();
     submitted.push(route.request().postDataJSON());
     await route.fulfill({ status: 422, json: { detail: 'Browser fixture captured the run.' } });

@@ -112,8 +112,8 @@ test('a task seen before shows with everything from the server held back: by its
   server.release();
   await expect(reply(page, 'Added since.')).toBeVisible();
   await expect(reply(page, SAID.source)).toHaveCount(1);
-  expect(api.filter((line) => line.includes('/jobs/source/thread/trajectory'))).toEqual([
-    'GET /api/v1/jobs/source/thread/trajectory?after=1',
+  expect(api.filter((line) => line.includes('/tasks/source/trajectory'))).toEqual([
+    'GET /api/v1/tasks/source/trajectory?after=1',
   ]);
 });
 
@@ -131,7 +131,7 @@ test('a running task goes on where it was left, with no line missing or twice', 
   const streams: (string | null)[] = [];
   page.on('request', (sent) => {
     const url = new URL(sent.url());
-    if (url.pathname.endsWith('/jobs/source/trajectory/stream'))
+    if (url.pathname.endsWith('/turns/source/trajectory/stream'))
       streams.push(url.searchParams.get('after'));
   });
   await page.goto('/source');
@@ -144,7 +144,7 @@ test('a running task goes on where it was left, with no line missing or twice', 
   await expect.poll(async () => (await emit(request, { job: 'source' })).streams).toBe(0);
   await emit(request, { job: 'source', records: [tells(3, text('While away.'))] });
 
-  const steps = hold(page, (url) => url.pathname.endsWith('/jobs/source/thread/trajectory'));
+  const steps = hold(page, (url) => url.pathname.endsWith('/tasks/source/trajectory'));
   await row(page, 'source').click();
   await shows(page, 'source');
   await expect(reply(page, 'While watched.')).toBeVisible();
@@ -171,7 +171,7 @@ test('a task that started another turn while away shows what it had, then goes o
   await row(page, 'other').click();
   await shows(page, 'other');
 
-  const sent = await request.post('/api/v1/threads/thread-source/messages', {
+  const sent = await request.post('/api/v1/tasks/thread-source/messages', {
     data: { prompt: 'Asked while away.' },
     headers: { 'Idempotency-Key': 'while-away' },
   });
@@ -184,7 +184,7 @@ test('a task that started another turn while away shows what it had, then goes o
   page.on('request', (made) => {
     if (new URL(made.url()).searchParams.has('_rsc')) routes.push(made.url());
   });
-  const thread = hold(page, (url) => url.pathname.endsWith(`/jobs/${job.id}/thread`));
+  const thread = hold(page, (url) => url.pathname.endsWith(`/tasks/${job.id}`));
   await row(page, 'source').click();
   await expect(page).toHaveURL(new RegExp(`/${job.id}$`));
   await expect(reply(page, SAID.source)).toBeVisible();
@@ -202,7 +202,7 @@ test('a task that started another turn while away shows what it had, then goes o
 
 test('a link between tasks moves the page as a row does', async ({ page, request }) => {
   await write(request);
-  await page.route('**/api/v1/jobs/other/thread?*', async (route) => {
+  await page.route('**/api/v1/tasks/other?*', async (route) => {
     const response = await route.fetch();
     const forked_from = { job_id: 'source', title: NAMES.source };
     await route.fulfill({ response, json: { ...(await response.json()), forked_from } });
@@ -228,7 +228,7 @@ test('a section on its way and a task give way to each other, whichever is click
 }) => {
   await write(request);
   await page.route(
-    (url) => url.pathname === '/api/v1/sessions' && url.searchParams.get('archived') === 'true',
+    (url) => url.pathname === '/api/v1/tasks' && url.searchParams.get('archived') === 'true',
     (route) => route.fulfill({ json: { sessions: [], total: 0, next_cursor: null, projects: [] } }),
   );
   const section = hold(page, (url) => url.pathname === '/archived' && url.searchParams.has('_rsc'));
@@ -307,7 +307,7 @@ for (const [answer, status, heading] of [
 
     let refuse!: () => void;
     const refused = new Promise<void>((resolve) => (refuse = resolve));
-    await page.route(new RegExp(`/jobs/${id}`), async (route) => {
+    await page.route(new RegExp(`/(tasks|turns)/${id}`), async (route) => {
       await refused;
       await route.fulfill({ status, json: { detail: 'No such task' } });
     });
@@ -401,9 +401,9 @@ test('moving down the list reads nothing; resting reads one task, and the open n
   await page.goto('/source');
   await shows(page, 'source');
   // The page's own read, and the one after the change stream's first word, which may come first.
-  const read = 'GET /api/v1/jobs/source';
+  const read = 'GET /api/v1/turns/source';
   await expect.poll(() => api.filter((line) => line === read).length).toBeGreaterThan(1);
-  const reads = () => api.filter((line) => line.includes('/jobs/other')).sort();
+  const reads = () => api.filter((line) => /\/(tasks|turns)\/other/.test(line)).sort();
 
   const bounds = (await row(page, 'other').boundingBox())!;
   const x = bounds.x + bounds.width / 2;
@@ -413,14 +413,14 @@ test('moving down the list reads nothing; resting reads one task, and the open n
   expect(reads()).toEqual([]);
 
   const ahead = [
-    'GET /api/v1/jobs/other',
-    'GET /api/v1/jobs/other/thread/trajectory',
-    'GET /api/v1/jobs/other/thread?anchor=true',
+    'GET /api/v1/tasks/other/trajectory',
+    'GET /api/v1/tasks/other?anchor=true',
+    'GET /api/v1/turns/other',
   ];
   await row(page, 'other').hover();
   await expect.poll(reads).toEqual(ahead);
 
-  const again = hold(page, (url) => /\/jobs\/other($|\/thread$|\/thread\/)/.test(url.href));
+  const again = hold(page, (url) => /\/(tasks|turns)\/other($|\/trajectory$)/.test(url.href));
   await row(page, 'other').click();
   await shows(page, 'other');
   await expect(page.locator('[data-task-opening]')).toHaveCount(0);

@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 
 from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api._sensitive_routes import never_cached
+from cloud_agent.api._task_ids import TurnOfTask  # noqa: TC001 — FastAPI resolves it.
 from cloud_agent.api.deps import get_storage, require_store
 from cloud_agent.api.errors import typed_error
 from cloud_agent.file_activity.files import (
@@ -43,12 +44,12 @@ def _invalid(message: str) -> HTTPException:
 
 
 @router.get(
-    "/jobs/{job_id}/thread/files",
+    "/tasks/{task_id}/file-activity",
     response_model=FileActivityView,
     response_model_exclude_none=False,
 )
 async def get_file_activity(
-    job_id: str,
+    job_id: TurnOfTask,
     sort: SortKey = Query("active", description="active, lines, latest, path or name"),
     filter: FilterKey = Query("all", description="all, read, written, searched or images"),
     q: str = Query(
@@ -83,11 +84,11 @@ async def get_file_activity(
 
 
 @router.get(
-    "/jobs/{job_id}/thread/files/operations",
+    "/tasks/{task_id}/file-activity/operations",
     response_model=FileOperationsPage,
 )
 async def get_file_operations(
-    job_id: str,
+    job_id: TurnOfTask,
     path: str = Query(..., min_length=1, max_length=4096),
     cursor: str | None = Query(None, max_length=2048),
     limit: int = Query(DEFAULT_OPERATION_PAGE, ge=1, le=MAX_OPERATION_PAGE),

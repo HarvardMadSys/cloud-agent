@@ -72,7 +72,7 @@ async function serve(page: Page, owners?: string[]) {
       json: { ...(answerTo('sandboxes', 'few') as object), sandboxes: rows, total_count: 3 },
     }),
   );
-  await page.route(/\/api\/v1\/admin\/(runs|conversations)\?/, (route) => {
+  await page.route(/\/api\/v1\/admin\/(turns|tasks)\?/, (route) => {
     const query = new URL(route.request().url()).searchParams;
     const range = { since: query.get('since'), until: query.get('until') };
     const runs = NAMES.map((name, index) => turn(name, index, owners?.[index]));

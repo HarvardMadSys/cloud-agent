@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from cloud_agent.domain.read_receipts import READ_RECEIPT_BATCH_SIZE
 from cloud_agent.schemas.jobs import (
@@ -239,10 +239,14 @@ class AgentSessionArchiveResponse(BaseModel):
     sessions: list[AgentThreadArchiveResponse]
 
 
-class AgentThreadRenameRequest(BaseModel):
-    """An owner-selected title for the entire conversation."""
+class TaskChange(BaseModel):
+    """One change to a task: its title, whether it is archived, or whether it is pinned."""
 
-    title: str = Field(..., min_length=1, max_length=160)
+    model_config = ConfigDict(extra="forbid")
+
+    title: str | None = Field(None, min_length=1, max_length=160)
+    archived: bool | None = None
+    pinned: bool | None = None
 
     @field_validator("title", mode="before")
     @classmethod
@@ -250,19 +254,22 @@ class AgentThreadRenameRequest(BaseModel):
         """Validate the length of the trimmed title, including blank titles."""
         return value.strip() if isinstance(value, str) else value
 
+    @model_validator(mode="after")
+    def one_change(self) -> TaskChange:
+        """Each change commits by itself, so two in one request could end half done."""
+        if sum(value is not None for value in (self.title, self.archived, self.pinned)) != 1:
+            raise ValueError("send exactly one of title, archived and pinned")
+        return self
 
-class AgentThreadRenameResponse(BaseModel):
-    """The persisted title for the thread containing a requested job."""
+
+class TaskChanged(BaseModel):
+    """What the change saved; the fields it did not touch are null."""
 
     thread_id: str
-    title: str
-
-
-class AgentThreadPinResponse(BaseModel):
-    """Pin state for the thread containing a requested job."""
-
-    thread_id: str
-    pinned: bool
+    title: str | None = None
+    archived: bool | None = None
+    archived_at: str | None = None
+    pinned: bool | None = None
     pinned_at: str | None = None
 
 

@@ -4,15 +4,18 @@ from __future__ import annotations
 
 import secrets
 
+JOB_ID_PREFIX = "ajob_"
+THREAD_ID_PREFIX = "athr_"
+
 
 def new_job_id() -> str:
     """Generate a new agent job id."""
-    return f"ajob_{secrets.token_hex(8)}"
+    return f"{JOB_ID_PREFIX}{secrets.token_hex(8)}"
 
 
 def new_thread_id() -> str:
     """Generate a stable conversation id shared by a thread's runs."""
-    return f"athr_{secrets.token_hex(8)}"
+    return f"{THREAD_ID_PREFIX}{secrets.token_hex(8)}"
 
 
 def new_session_fork_id() -> str:

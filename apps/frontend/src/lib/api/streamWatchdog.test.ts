@@ -247,8 +247,8 @@ describe("a turn's stream", () => {
 
     await vi.advanceTimersByTimeAsync(50);
     expect(connections.map((connection) => connection.path)).toEqual([
-      '/v1/jobs/ajob_1/trajectory/stream?after=1.4',
-      '/v1/jobs/ajob_1/trajectory/stream?after=1.5',
+      '/v1/turns/ajob_1/trajectory/stream?after=1.4',
+      '/v1/turns/ajob_1/trajectory/stream?after=1.5',
     ]);
     expect(onRecord.mock.calls.map(([record]) => record.seq)).toEqual([5]);
 
@@ -312,8 +312,8 @@ describe("a terminal's stream", () => {
     expect(vi.getTimerCount()).toBe(1);
     await vi.advanceTimersByTimeAsync(100);
     expect(connections.map((connection) => connection.path)).toEqual([
-      '/v1/jobs/ajob_1/terminals/term_1/stream?after=7',
-      '/v1/jobs/ajob_1/terminals/term_1/stream?after=8',
+      '/v1/tasks/ajob_1/terminals/term_1/stream?after=7',
+      '/v1/tasks/ajob_1/terminals/term_1/stream?after=8',
     ]);
 
     controller.abort();

@@ -24,7 +24,7 @@ if TYPE_CHECKING:
     from cloud_agent.storage.assembly import Storage
 
 
-router = admin_router("/v1/admin/conversations")
+router = admin_router("/v1/admin/tasks")
 
 
 @router.get("", response_model=AdminConversationList)

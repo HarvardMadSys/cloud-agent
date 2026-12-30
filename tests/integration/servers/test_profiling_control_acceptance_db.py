@@ -388,7 +388,7 @@ async def test_start_collects_reads_a_real_sample_and_stop_ends_it(
         assert applied_state()["run_id"] == run_id
 
         async with httpx.AsyncClient(base_url=chain.base_url, cookies=chain.owner_cookie) as owner:
-            read = await owner.get(f"/v1/jobs/{chain.job_id}/files", params={"path": "README.md"})
+            read = await owner.get(f"/v1/tasks/{chain.job_id}/files", params={"path": "README.md"})
         assert read.status_code == 200, read.text
         metadata = read.json().get("profiling")
         assert metadata is not None, "the read must report the selection it was measured under"
@@ -453,7 +453,7 @@ async def test_start_collects_reads_a_real_sample_and_stop_ends_it(
         assert again.json()["revision"] == 2
 
         async with httpx.AsyncClient(base_url=chain.base_url, cookies=chain.owner_cookie) as owner:
-            after = await owner.get(f"/v1/jobs/{chain.job_id}/files", params={"path": "README.md"})
+            after = await owner.get(f"/v1/tasks/{chain.job_id}/files", params={"path": "README.md"})
         assert after.status_code == 200, after.text
         assert after.json().get("profiling") is None, (
             "a stopped experiment must not select anything, and must not report "
@@ -530,7 +530,7 @@ async def test_a_run_that_also_names_the_startup_goes_on_after_the_upgrade(
         base_url=control_chain.base_url, cookies=control_chain.owner_cookie
     ) as owner:
         read = await owner.get(
-            f"/v1/jobs/{control_chain.job_id}/files", params={"path": "README.md"}
+            f"/v1/tasks/{control_chain.job_id}/files", params={"path": "README.md"}
         )
     assert read.status_code == 200, read.text
     assert read.json()["profiling"]["fragment_recorded"] is True

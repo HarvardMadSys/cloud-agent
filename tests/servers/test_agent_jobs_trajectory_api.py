@@ -41,7 +41,7 @@ async def test_a_conversations_statistics_are_its_tokens_and_how_fast_they_were_
     )
     store.attempt_trajectories[job_id] = [trajectory_of(totals=ran), trajectory_of(id=101, no=2)]
 
-    response = await client.get(f"/v1/jobs/{job_id}/thread/stats")
+    response = await client.get(f"/v1/tasks/{job_id}/stats")
 
     assert response.status_code == 200, response.text
     assert response.json() == {
@@ -97,7 +97,9 @@ async def test_an_attempts_spans_have_what_was_measured_and_leave_out_what_was_n
         trajectory_of(retried, id=101, no=2),
     ]
 
-    response = await client.get(f"/v1/jobs/{job_id}/attempts/100/trajectory?kind=tool&kind=process")
+    response = await client.get(
+        f"/v1/turns/{job_id}/attempts/100/trajectory?kind=tool&kind=process"
+    )
 
     assert response.status_code == 200, response.text
     assert response.json() == {
@@ -149,7 +151,7 @@ async def test_an_attempts_spans_are_fenced_to_the_owned_job(
     store.attempt_trajectories[another] = [trajectory_of(id=999)]
 
     async def status(of: str) -> int:
-        path = f"/v1/jobs/{of}/attempts/999/trajectory?kind=tool"
+        path = f"/v1/turns/{of}/attempts/999/trajectory?kind=tool"
         return (await client.get(path)).status_code
 
     assert await status(another) == 200
@@ -170,7 +172,7 @@ async def test_spans_of_no_known_kind_or_attempt_are_not_read(
     read = AsyncMock()
     monkeypatch.setattr(store, "attempt", read)
 
-    response = await client.get(f"/v1/jobs/{job_id}/attempts/{asked}")
+    response = await client.get(f"/v1/turns/{job_id}/attempts/{asked}")
 
     assert response.status_code == 422
     read.assert_not_awaited()

@@ -174,6 +174,37 @@ class PostgresConversationQueries:
             )
         return bool(owned)
 
+    async def newest_turn_id(self, *, thread_id: str, user_id: str) -> str | None:
+        """The id of the newest turn of this owner's conversation; ``None`` if it is deleted."""
+        async with self._pool.acquire() as conn:
+            turn: str | None = await conn.fetchval(
+                """
+                SELECT j.id
+                FROM agent_threads t
+                JOIN agent_jobs j ON j.thread_id = t.id
+                WHERE t.id = $1 AND t.user_id = $2 AND t.deleted_at IS NULL
+                ORDER BY j.turn_no DESC LIMIT 1
+                """,
+                thread_id,
+                user_id,
+            )
+        return turn
+
+    async def owned_job_thread_id(self, *, job_id: str, user_id: str) -> str | None:
+        """The conversation of this owner's job; ``None`` if it is deleted."""
+        async with self._pool.acquire() as conn:
+            thread: str | None = await conn.fetchval(
+                """
+                SELECT t.id
+                FROM agent_jobs j
+                JOIN agent_threads t ON t.id = j.thread_id
+                WHERE j.id = $1 AND j.user_id = $2 AND t.deleted_at IS NULL
+                """,
+                job_id,
+                user_id,
+            )
+        return thread
+
     async def job_thread_id(self, job_id: str) -> str | None:
         """The conversation a job belongs to, deleted or not; ``None`` for no such job.
 

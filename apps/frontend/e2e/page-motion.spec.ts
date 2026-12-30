@@ -173,7 +173,7 @@ test('with reduced motion a toast fades where it stands, and Copy swaps at once'
 
 /** Hold the conversation's read for `wait` ms or until it is over. */
 async function slowTask(page: Page, wait: number | Promise<void>) {
-  await page.route('**/api/v1/jobs/other/thread**', async (route: Route) => {
+  await page.route('**/api/v1/tasks/other**', async (route: Route) => {
     if (typeof wait === 'number') await new Promise((resolve) => setTimeout(resolve, wait));
     else await wait;
     await route.continue();
@@ -263,8 +263,8 @@ const REPO = 'fixture/repository';
 /** The archive with `count` tasks in it, each answer held for `wait` ms or until it is over. */
 async function archive(page: Page, count: number, wait: number | Promise<void> = 0) {
   let left = Array.from({ length: count }, (_, index) => index + 1);
-  const job = await (await page.request.get('/api/v1/jobs/other')).json();
-  await page.route('**/api/v1/sessions?**', async (route) => {
+  const job = await (await page.request.get('/api/v1/turns/other')).json();
+  await page.route('**/api/v1/tasks?**', async (route) => {
     const url = new URL(route.request().url());
     if (typeof wait === 'number') await new Promise((resolve) => setTimeout(resolve, wait));
     else await wait;
@@ -284,7 +284,7 @@ async function archive(page: Page, count: number, wait: number | Promise<void> =
     });
   });
   for (const action of ['archive', 'delete']) {
-    await page.route(`**/api/v1/sessions/${action}`, async (route) => {
+    await page.route(`**/api/v1/tasks/${action}`, async (route) => {
       const { thread_ids: ids } = route.request().postDataJSON() as { thread_ids: string[] };
       left = left.filter((id) => !ids.includes(`archived-${id}`));
       await route.fulfill({

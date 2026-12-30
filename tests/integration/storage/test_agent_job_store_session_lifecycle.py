@@ -551,7 +551,7 @@ async def test_side_chat_follow_up_http_receipt_matches_retained_owner_read(
     app.dependency_overrides[get_owner_directory] = lambda: None
     monkeypatch.setattr(conversation_access, "require_entitled_repo", AsyncMock())
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        path = f"/v1/threads/{job['thread_id']}/messages"
+        path = f"/v1/tasks/{job['thread_id']}/messages"
         headers = {"Idempotency-Key": "side-receipt-contract"}
         body = {
             "prompt": "side question",

@@ -25,7 +25,7 @@ async def chat(api: Api, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     monkeypatch.setenv("AGENT_REPO_ALLOWLIST", f"{_FIRST},{_SECOND}")
     api.app.include_router(environments.router)
     project = await api.client.post(
-        "/v1/named-projects",
+        "/v1/projects",
         json={"name": "Checkout", "repositories": [{"repo": _FIRST}, {"repo": _SECOND}]},
     )
     assert project.status_code == 201, project.text
@@ -50,7 +50,7 @@ async def test_a_message_is_refused_before_it_is_accepted(api: Api, chat: dict[s
 async def test_the_environment_of_the_workspace_is_not_touched(
     api: Api, chat: dict[str, Any], action: str, body: dict[str, int] | None
 ) -> None:
-    refused = await api.client.post(f"/v1/jobs/{chat['id']}/thread/environment/{action}", json=body)
+    refused = await api.client.post(f"/v1/tasks/{chat['id']}/environment/{action}", json=body)
 
     assert refused.status_code == 403, refused.text
 

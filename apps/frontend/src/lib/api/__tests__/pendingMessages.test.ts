@@ -36,7 +36,7 @@ describe('pending messages api', () => {
     await submitThreadMessage('athr_1', { prompt: '\n  please add a test\nand docs  \n' });
 
     expect(fetchWithAuth).toHaveBeenCalledWith(
-      '/v1/threads/athr_1/messages',
+      '/v1/tasks/athr_1/messages',
       expect.objectContaining({
         body: JSON.stringify({ prompt: 'please add a test\nand docs' }),
       }),
@@ -253,7 +253,7 @@ describe('pending messages api', () => {
 
     expect(fetchWithAuth).toHaveBeenCalledTimes(1);
     expect(fetchWithAuth).toHaveBeenCalledWith(
-      '/v1/threads/athr_guarded/messages',
+      '/v1/tasks/athr_guarded/messages',
       expect.objectContaining({
         method: 'POST',
         headers: expect.objectContaining({ 'Idempotency-Key': options.requestId }),
@@ -363,7 +363,7 @@ describe('pending messages api', () => {
 
     expect(conflictCurrent(refused)).toEqual(current);
     expect(fetchWithAuth).toHaveBeenCalledWith(
-      '/v1/threads/athr_1/messages/apmsg_1',
+      '/v1/tasks/athr_1/messages/apmsg_1',
       expect.objectContaining({
         method: 'PATCH',
         body: JSON.stringify({ revision: 1, prompt: 'mine', state: 'queued' }),
@@ -381,9 +381,9 @@ describe('pending messages api', () => {
     await deletePendingMessage('athr_1', 'apmsg_1', 3);
     const resumed = await resumeThreadQueue('athr_1');
 
-    expect(fetchWithAuth.mock.calls[0][0]).toBe('/v1/threads/athr_1/messages/apmsg_1?revision=3');
+    expect(fetchWithAuth.mock.calls[0][0]).toBe('/v1/tasks/athr_1/messages/apmsg_1?revision=3');
     expect(fetchWithAuth.mock.calls[0][1]).toMatchObject({ method: 'DELETE' });
-    expect(fetchWithAuth.mock.calls[1][0]).toBe('/v1/threads/athr_1/queue/resume');
+    expect(fetchWithAuth.mock.calls[1][0]).toBe('/v1/tasks/athr_1/queue/resume');
     expect(resumed.job?.id).toBe('ajob_next');
   });
 });

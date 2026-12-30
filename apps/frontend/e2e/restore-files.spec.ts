@@ -16,7 +16,7 @@ const CHANGES = {
 /** The files' restores, which the page asks for and lists, as the service would keep them. */
 async function serveRestores(page: Page) {
   const restores: Record<string, unknown>[] = [];
-  await page.route(/\/v1\/jobs\/source\/files\/restore(s|\?.*)?$/, async (route) => {
+  await page.route(/\/v1\/tasks\/source\/files\/restore(s|\?.*)?$/, async (route) => {
     const request = route.request();
     if (request.url().endsWith('/restores')) return route.fulfill({ json: { restores } });
     if (request.method() === 'GET') return route.fulfill({ json: CHANGES });

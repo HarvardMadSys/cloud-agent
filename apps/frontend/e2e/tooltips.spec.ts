@@ -10,21 +10,21 @@ test.use({ viewport: { width: 884, height: 685 } });
 test.afterEach(noUnknownCalls);
 
 async function runningTask(page: Page, request: APIRequestContext) {
-  const job = await (await request.get('/api/v1/jobs/source')).json();
-  const thread = await (await request.get('/api/v1/jobs/source/thread')).json();
-  const queue = await (await request.get(`/api/v1/threads/${job.thread_id}/messages`)).json();
+  const job = await (await request.get('/api/v1/turns/source')).json();
+  const thread = await (await request.get('/api/v1/tasks/source')).json();
+  const queue = await (await request.get(`/api/v1/tasks/${job.thread_id}/messages`)).json();
   const running = { ...job, state: 'running', conversation_state: 'running' };
   const stops: string[] = [];
-  await page.route(/\/api\/v1\/jobs\/source(\?|$)/, (route) => route.fulfill({ json: running }));
-  await page.route(/\/api\/v1\/jobs\/source\/thread(\?|$)/, (route) =>
+  await page.route(/\/api\/v1\/turns\/source(\?|$)/, (route) => route.fulfill({ json: running }));
+  await page.route(/\/api\/v1\/tasks\/source(\?|$)/, (route) =>
     route.fulfill({ json: { ...thread, jobs: [running] } }),
   );
   const steerable = { ...queue, latest_job_state: 'running', mid_turn_input_supported: true };
-  await page.route(`**/api/v1/threads/${job.thread_id}/messages`, (route) => {
+  await page.route(`**/api/v1/tasks/${job.thread_id}/messages`, (route) => {
     if (route.request().method() !== 'GET') return route.continue();
     return route.fulfill({ json: steerable });
   });
-  await page.route('**/api/v1/jobs/source/cancel', (route) => {
+  await page.route('**/api/v1/turns/source/cancel', (route) => {
     stops.push(route.request().method());
     return route.fulfill({ json: { id: 'source', state: 'running', cancel_requested: true } });
   });

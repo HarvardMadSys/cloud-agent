@@ -114,7 +114,7 @@ A task that works in the same sandbox as the task it came from has a **Shared
 workspace** badge in its header, whose tooltip names that task; in a header of one row, or one of 26rem to 56rem, the badge shows
 only its icon. A fork copies its source's turns but not what was done in them,
 so its Trajectory reads that from the tasks that ran them:
-`GET /v1/jobs/{job_id}/thread/trajectory` for the turn it was forked from
+`GET /v1/tasks/{task_id}/trajectory` for the turn it was forked from
 (`fork_anchor_job_id`), then up a chain of forks, at most four tasks. The
 inherited steps come first, faded, above a divider that says **Forked from
 “title” at turn N** and links to that task. If an earlier task in the chain

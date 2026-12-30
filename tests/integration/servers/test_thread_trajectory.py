@@ -52,7 +52,7 @@ async def _send(api: Api, turn: dict[str, Any], *events: tuple[str, Any], start:
 
 
 async def _page(api: Api, job_id: str, **asked: Any) -> dict[str, Any]:
-    answer = await api.client.get(f"/v1/jobs/{job_id}/thread/trajectory", params=asked)
+    answer = await api.client.get(f"/v1/tasks/{job_id}/trajectory", params=asked)
     assert answer.status_code == 200, answer.text
     page: dict[str, Any] = answer.json()
     # The page is put together from stored text: it has the published fields, and no others.
@@ -64,7 +64,7 @@ async def _page(api: Api, job_id: str, **asked: Any) -> dict[str, Any]:
 
 async def _stream(api: Api, job_id: str, **asked: Any) -> list[tuple[str, str | None, Any]]:
     """What the stream of a turn that has ended says."""
-    answer = await api.client.get(f"/v1/jobs/{job_id}/trajectory/stream", **asked)
+    answer = await api.client.get(f"/v1/turns/{job_id}/trajectory/stream", **asked)
     assert answer.status_code == 200, answer.text
     assert answer.headers["content-type"].startswith("text/event-stream")
     assert answer.headers["cache-control"] == "no-cache, no-transform"
@@ -162,7 +162,7 @@ async def test_a_conversation_is_read_page_by_page_and_again_only_from_its_last_
 async def test_an_unchanged_page_is_not_sent_again(reads: Api) -> None:
     job = await reads.create()
     turn = await reads.start(job)
-    url = f"/v1/jobs/{job['id']}/thread/trajectory"
+    url = f"/v1/tasks/{job['id']}/trajectory"
     first = await reads.client.get(url)
     held = {"If-None-Match": first.headers["etag"]}
 
@@ -176,7 +176,7 @@ async def test_the_log_is_read_as_it_is_stored(reads: Api) -> None:
     job = await reads.create()
     turn = await reads.start(job)
     await _send(reads, turn, *_ANSWER)
-    url = f"/v1/jobs/{job['id']}/attempts/{turn['attempt_id']}/records"
+    url = f"/v1/turns/{job['id']}/attempts/{turn['attempt_id']}/records"
 
     records: list[dict[str, Any]] = []
     more = True
@@ -207,7 +207,14 @@ async def test_the_log_is_read_as_it_is_stored(reads: Api) -> None:
     assert own.json() == {"records": [], "has_more": False, "whole": True}
 
 
-@pytest.mark.parametrize("path", ["thread/trajectory", "attempts/1/records", "trajectory/stream"])
+@pytest.mark.parametrize(
+    "path",
+    [
+        "tasks/{turn}/trajectory",
+        "turns/{turn}/attempts/1/records",
+        "turns/{turn}/trajectory/stream",
+    ],
+)
 async def test_only_the_owner_reads_a_turn(reads: Api, path: str) -> None:
     job = await reads.create()
     turn = await reads.start(job)
@@ -216,29 +223,29 @@ async def test_only_the_owner_reads_a_turn(reads: Api, path: str) -> None:
     reads.app.dependency_overrides[authenticate_agent_owner] = lambda: signed_in
 
     for job_id in (job["id"], "ajob_none"):
-        answer = await reads.client.get(f"/v1/jobs/{job_id}/{path}")
+        answer = await reads.client.get("/v1/" + path.replace("{turn}", job_id))
         assert answer.status_code == 404
 
 
 @pytest.mark.parametrize(
     "asked",
     [
-        "thread/trajectory?after=-1",
-        "thread/trajectory?before=1.2",
-        "thread/trajectory?before=9999999999999999999.1.1",
-        "thread/trajectory?before=1.1.9999999999",
-        "thread/trajectory?limit=1001",
-        "attempts/0/records",
-        "attempts/1/records?after=2147483648",
-        "attempts/1/records?span=2147483648",
-        "attempts/1/records?limit=0",
-        "trajectory/stream?after=1",
-        "trajectory/stream?after=1.-1",
+        "tasks/{turn}/trajectory?after=-1",
+        "tasks/{turn}/trajectory?before=1.2",
+        "tasks/{turn}/trajectory?before=9999999999999999999.1.1",
+        "tasks/{turn}/trajectory?before=1.1.9999999999",
+        "tasks/{turn}/trajectory?limit=1001",
+        "turns/{turn}/attempts/0/records",
+        "turns/{turn}/attempts/1/records?after=2147483648",
+        "turns/{turn}/attempts/1/records?span=2147483648",
+        "turns/{turn}/attempts/1/records?limit=0",
+        "turns/{turn}/trajectory/stream?after=1",
+        "turns/{turn}/trajectory/stream?after=1.-1",
     ],
 )
 async def test_a_place_that_cannot_be_is_refused(reads: Api, asked: str) -> None:
     job = await reads.create()
-    answer = await reads.client.get(f"/v1/jobs/{job['id']}/{asked}")
+    answer = await reads.client.get("/v1/" + asked.replace("{turn}", job["id"]))
     assert answer.status_code == 422, answer.text
 
 
@@ -246,7 +253,7 @@ async def test_a_turn_that_has_not_begun_has_no_attempts(reads: Api) -> None:
     job = await reads.create()
     assert await _page(reads, job["id"]) == {"attempts": [], "next": None}
     for part in ("records", "trajectory?kind=tool"):
-        answer = await reads.client.get(f"/v1/jobs/{job['id']}/attempts/1/{part}")
+        answer = await reads.client.get(f"/v1/turns/{job['id']}/attempts/1/{part}")
         assert answer.status_code == 404
 
 
@@ -260,9 +267,9 @@ async def test_a_turn_whose_log_is_not_whole_says_so_until_it_is_made(reads: Api
         await forget_records(conn, attempt_id)
     await _send(reads, turn, *_ANSWER[2:], start=3)
     await reads.finish(turn)
-    url = f"/v1/jobs/{job['id']}/attempts/{attempt_id}/trajectory?kind=tool"
+    url = f"/v1/turns/{job['id']}/attempts/{attempt_id}/trajectory?kind=tool"
 
-    records = f"/v1/jobs/{job['id']}/attempts/{attempt_id}/records"
+    records = f"/v1/turns/{job['id']}/attempts/{attempt_id}/records"
 
     [log] = (await _page(reads, job["id"]))["attempts"]
     told = await _stream(reads, job["id"], params={"after": f"{attempt_id}.2"})

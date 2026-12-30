@@ -63,25 +63,25 @@ describe('admin runner host API client', () => {
   it('names a host by its escaped enrollment name in every action', async () => {
     await undrainAgentRunnerHost('host/a');
     expect(lastCall()).toMatchObject({
-      path: '/v1/admin/runner-hosts/host%2Fa/undrain',
+      path: '/v1/admin/hosts/host%2Fa/undrain',
       init: { method: 'POST' },
     });
     await forgetAgentRunnerHost('host/a');
     expect(lastCall()).toMatchObject({
-      path: '/v1/admin/runner-hosts/host%2Fa',
+      path: '/v1/admin/hosts/host%2Fa',
       init: { method: 'DELETE' },
     });
     await getAgentRunnerHostCapacityHistory('host/a', '6h');
-    expect(lastCall().path).toBe('/v1/admin/runner-hosts/host%2Fa/capacity-history?range=6h');
+    expect(lastCall().path).toBe('/v1/admin/hosts/host%2Fa/capacity-history?range=6h');
   });
 
   it('removes gently unless asked to end running work or leave sandboxes behind', async () => {
     await removeAgentRunnerHost('host-a');
-    expect(lastCall().path).toBe('/v1/admin/runner-hosts/host-a/remove');
+    expect(lastCall().path).toBe('/v1/admin/hosts/host-a/remove');
     await removeAgentRunnerHost('host-a', false, true);
-    expect(lastCall().path).toBe('/v1/admin/runner-hosts/host-a/remove?allow_unmoved=true');
+    expect(lastCall().path).toBe('/v1/admin/hosts/host-a/remove?allow_unmoved=true');
     await removeAgentRunnerHost('host-a', 'gone');
-    expect(lastCall().path).toBe('/v1/admin/runner-hosts/host-a/remove?force=true&reason=gone');
+    expect(lastCall().path).toBe('/v1/admin/hosts/host-a/remove?force=true&reason=gone');
   });
 
   it('sends null to return a setting to the default rather than leaving it out', async () => {
@@ -93,7 +93,7 @@ describe('admin runner host API client', () => {
     });
     await setActiveAgentRunnerHost(null);
     expect(lastCall()).toMatchObject({
-      path: '/v1/admin/runner-hosts/active',
+      path: '/v1/admin/hosts/active',
       body: { host: null },
     });
   });

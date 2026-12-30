@@ -62,7 +62,7 @@ NEVER: tuple[str, ...] = (
     "/v1/admin/operator-model-connections/{connection_id}/usage",
     "/v1/admin/admin-tokens",
     "/v1/admin/pgadmin",
-    "/v1/admin/conversations",
+    "/v1/admin/tasks",
     "/v1/admin/sandboxes/{sandbox_id}/history",
     # COMPAT(remove-after=2027-01-31): the history's former address is no longer served.
     "/v1/admin/sandboxes/{sandbox_id}/trajectory",
@@ -71,8 +71,8 @@ NEVER: tuple[str, ...] = (
 #: What a deployment does to each server while it replaces the control plane.
 _FENCE: frozenset[tuple[str, str]] = frozenset(
     {
-        ("POST", "/v1/admin/runner-hosts/{host}/drain"),
-        ("POST", "/v1/admin/runner-hosts/{host}/undrain"),
+        ("POST", "/v1/admin/hosts/{host}/drain"),
+        ("POST", "/v1/admin/hosts/{host}/undrain"),
     }
 )
 
@@ -82,11 +82,11 @@ _FENCE: frozenset[tuple[str, str]] = frozenset(
 #: where the admin pages save the same value with it. They run the same code as the pages.
 _SERVERS: frozenset[tuple[str, str]] = _FENCE | frozenset(
     {
-        ("POST", "/v1/admin/runner-hosts/enroll-token"),
-        ("PUT", "/v1/admin/runner-hosts/active"),
-        ("PUT", "/v1/admin/runner-hosts/{host}/slots"),
-        ("POST", "/v1/admin/runner-hosts/{host}/remove"),
-        ("DELETE", "/v1/admin/runner-hosts/{host}"),
+        ("POST", "/v1/admin/hosts/enroll-token"),
+        ("PUT", "/v1/admin/hosts/active"),
+        ("PUT", "/v1/admin/hosts/{host}/slots"),
+        ("POST", "/v1/admin/hosts/{host}/remove"),
+        ("DELETE", "/v1/admin/hosts/{host}"),
         ("POST", "/v1/admin/servers"),
         ("POST", "/v1/admin/servers/check"),
         ("DELETE", "/v1/admin/servers/{allocation_id}"),

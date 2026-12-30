@@ -194,7 +194,7 @@ async def test_an_approved_account_sets_up_its_own_model_and_runs_a_task_on_it(e
     assert config["model_connection_required"] is True
     assert config["default_model"] is None and config["default_model_connection_id"] is None
     refused = await client.post(
-        "/v1/jobs",
+        "/v1/tasks",
         json={"repo": None, "task_prompt": "fix it", "model": _MODEL, "runtime": "opencode"},
     )
     assert refused.status_code == 409
@@ -235,7 +235,7 @@ async def test_an_approved_account_sets_up_its_own_model_and_runs_a_task_on_it(e
     assert "opencode" in runtimes
 
     job = await client.post(
-        "/v1/jobs",
+        "/v1/tasks",
         json={
             "repo": None,
             "task_prompt": "fix it",
@@ -272,7 +272,7 @@ async def test_follow_ups_keep_their_personal_source_and_never_fall_back(env):
     connection_id = created.json()["id"]
     source = {"model": _MODEL, "model_connection_id": connection_id}
     job = await client.post(
-        "/v1/jobs",
+        "/v1/tasks",
         json=on_connection(
             {"repo": None, "task_prompt": "fix it", "runtime": "opencode", **source}
         ),
@@ -283,16 +283,16 @@ async def test_follow_ups_keep_their_personal_source_and_never_fall_back(env):
 
     # The same model id without its connection names no source, and nothing runs it.
     sourceless = await client.post(
-        f"/v1/threads/{thread_id}/messages", json={"prompt": "next", "model": _MODEL}
+        f"/v1/tasks/{thread_id}/messages", json={"prompt": "next", "model": _MODEL}
     )
     assert sourceless.status_code == 409, sourceless.text
     assert sourceless.json()["detail"]["error"]["type"] == "model_connection_required"
     # Waiting behind the running turn, with the source it was sent with.
     waiting = await client.post(
-        f"/v1/threads/{thread_id}/messages", json={"prompt": "next", **source}
+        f"/v1/tasks/{thread_id}/messages", json={"prompt": "next", **source}
     )
     assert waiting.status_code in (200, 201, 202), waiting.text
-    inherited = await client.post(f"/v1/threads/{thread_id}/messages", json={"prompt": "+"})
+    inherited = await client.post(f"/v1/tasks/{thread_id}/messages", json={"prompt": "+"})
     assert inherited.status_code in (200, 201, 202), inherited.text
     async with env.pool.acquire() as conn:
         rows = await conn.fetch(
@@ -311,7 +311,7 @@ async def test_follow_ups_keep_their_personal_source_and_never_fall_back(env):
     config = (await client.get("/v1/config")).json()
     assert config["model_connections"] == [] and config["model_connection_required"] is True
     refused = await client.post(
-        "/v1/jobs",
+        "/v1/tasks",
         json=on_connection({"repo": None, "task_prompt": "again", "runtime": "opencode", **source}),
     )
     assert refused.status_code == 400

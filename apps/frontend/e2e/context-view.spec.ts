@@ -28,15 +28,15 @@ async function open(page: Page) {
 
 /** Serves the task as one whose run is going, and collects the requests to stop it. */
 async function keepRunning(page: Page, request: APIRequestContext) {
-  const job = await (await request.get('/api/v1/jobs/source')).json();
-  const thread = await (await request.get('/api/v1/jobs/source/thread')).json();
+  const job = await (await request.get('/api/v1/turns/source')).json();
+  const thread = await (await request.get('/api/v1/tasks/source')).json();
   const running = { ...job, state: 'running', conversation_state: 'running' };
   const stops: string[] = [];
-  await page.route(/\/api\/v1\/jobs\/source(\?|$)/, (route) => route.fulfill({ json: running }));
-  await page.route(/\/api\/v1\/jobs\/source\/thread(\?|$)/, (route) =>
+  await page.route(/\/api\/v1\/turns\/source(\?|$)/, (route) => route.fulfill({ json: running }));
+  await page.route(/\/api\/v1\/tasks\/source(\?|$)/, (route) =>
     route.fulfill({ json: { ...thread, jobs: [running] } }),
   );
-  await page.route('**/api/v1/jobs/source/cancel', (route) => {
+  await page.route('**/api/v1/turns/source/cancel', (route) => {
     stops.push(route.request().method());
     return route.fulfill({ json: { id: 'source', state: 'running', cancel_requested: true } });
   });
@@ -89,7 +89,7 @@ test.describe('on a wide window', () => {
     await open(page);
     let answer = () => {};
     const asked = new Promise<void>((resolve) => (answer = resolve));
-    await page.route('**/thread/context/content/**', async (route) => {
+    await page.route('**/tasks/*/context/content/**', async (route) => {
       await asked;
       const text = 'a line\n'.repeat(40);
       const whole = { offset: 0, text, total_chars: text.length, truncated: false };

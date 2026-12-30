@@ -163,7 +163,7 @@ test('a PDF shows its pages with their fonts, and one past the limit is read who
     'fig.pdf': { content_base64: bytes.toString('base64'), size: bytes.length, binary: true },
     'paper.pdf': { content: null, size: 2_000_000, binary: false, truncated: true },
   });
-  await page.route('**/api/v1/jobs/source/files/download**', (route) =>
+  await page.route('**/api/v1/tasks/source/files/download**', (route) =>
     route.fulfill({ body: bytes, contentType: 'application/octet-stream' }),
   );
   expect(loaded.filter((path) => path.includes('pdf.worker'))).toEqual([]);
@@ -199,7 +199,7 @@ test('a PDF shows its pages with their fonts, and one past the limit is read who
 /** Answers Git's reads with `patch`, and each picture with an old and a new one. */
 async function changePictures(page: Page, paths: string[], patch: string) {
   const changes = paths.map((path) => ({ code: ' M', path }));
-  await page.route(/\/jobs\/source\/git(\/metadata)?(\?|$)/, (route) =>
+  await page.route(/\/tasks\/source\/git(\/metadata)?(\?|$)/, (route) =>
     route.fulfill({
       json: {
         available: true,
@@ -222,9 +222,9 @@ async function changePictures(page: Page, paths: string[], patch: string) {
     return url.pathname.endsWith('/git/file') ? old : PLOT;
   };
   for (const pattern of [
-    '**/jobs/source/git/file?*',
-    '**/jobs/source/files/download?*',
-    '**/jobs/source/files/image?*',
+    '**/tasks/source/git/file?*',
+    '**/tasks/source/files/download?*',
+    '**/tasks/source/files/image?*',
   ])
     await page.route(pattern, (route) =>
       route.fulfill({

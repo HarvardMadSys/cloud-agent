@@ -91,12 +91,14 @@ const OPERATIONS = [
 
 /** Serves the files and commands of the task `source`, over `routeContext`. */
 export async function routeCalls(page: Page) {
-  const thread = '**/api/v1/jobs/source/thread';
+  const thread = '**/api/v1/tasks/source';
   await page.route(`${thread}/context/commands**`, (route) =>
     route.fulfill({ json: commandsPage(COMMANDS, { attention: ATTENTION }) }),
   );
-  await page.route(`${thread}/files**`, (route) => route.fulfill({ json: filesPage(FILES) }));
-  await page.route(`${thread}/files/operations**`, (route) =>
+  await page.route(`${thread}/file-activity**`, (route) =>
+    route.fulfill({ json: filesPage(FILES) }),
+  );
+  await page.route(`${thread}/file-activity/operations**`, (route) =>
     route.fulfill({ json: operationsPage(OPERATIONS) }),
   );
 }

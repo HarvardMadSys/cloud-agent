@@ -93,7 +93,7 @@ class _Chat:
     job_id: str
 
     async def get(self, what: str, **params: str) -> httpx.Response:
-        return await self.client.get(f"/v1/jobs/{self.job_id}/{what}", params=params)
+        return await self.client.get(f"/v1/tasks/{self.job_id}/{what}", params=params)
 
     def delete(self, name: str) -> None:
         """GitHub no longer has the repository."""
@@ -195,7 +195,7 @@ async def test_a_path_that_leads_into_the_closed_folder_is_refused_as_that_repos
     read = await open_chat.get("files", **path)
     # As the editor opens and saves it.
     edited = await open_chat.get("files", **path, editing="true")
-    url = f"/v1/jobs/{open_chat.job_id}/files"
+    url = f"/v1/tasks/{open_chat.job_id}/files"
     saved = await open_chat.client.put(url, params=path, json={"content": "x"})
 
     for led in (read, edited, saved):
@@ -280,7 +280,7 @@ async def test_a_path_into_one_of_two_closed_folders_may_be_retried(
 async def test_saving_a_file_asks_for_the_repository_it_is_in(chat: Callable[..., Any]) -> None:
     open_chat = await chat("api", "web")
     open_chat.delete("web")
-    files = f"/v1/jobs/{open_chat.job_id}/files"
+    files = f"/v1/tasks/{open_chat.job_id}/files"
 
     api = await open_chat.client.put(files, params={"path": "api/a"}, json={"content": "x"})
     web = await open_chat.client.put(files, params={"path": "web/a"}, json={"content": "x"})
@@ -369,9 +369,7 @@ async def test_a_rename_tells_a_projects_owner_to_change_the_project(
     thread = open_chat.store.jobs[open_chat.job_id]["thread_id"]
 
     assert (await open_chat.get("files", path="web/index.html")).status_code == 200
-    refused = await open_chat.client.post(
-        f"/v1/threads/{thread}/messages", json={"prompt": "go on"}
-    )
+    refused = await open_chat.client.post(f"/v1/tasks/{thread}/messages", json={"prompt": "go on"})
 
     assert refused.status_code == 403
     assert "Edit the project 'Shop': replace 'owner/web' with 'owner/frontend'" in json.dumps(
@@ -388,7 +386,7 @@ async def test_a_repeated_restore_says_nothing_of_a_repository_that_was_lost_sin
 
     async def restore() -> httpx.Response:
         return await open_chat.client.post(
-            f"/v1/jobs/{open_chat.job_id}/files/restore", json={"request_id": _REQUEST}
+            f"/v1/tasks/{open_chat.job_id}/files/restore", json={"request_id": _REQUEST}
         )
 
     done = await restore()
@@ -417,7 +415,7 @@ async def test_the_list_of_restores_names_no_file_once_a_repository_was_lost(
         return restore["changes"]["goes"]
 
     done = await open_chat.client.post(
-        f"/v1/jobs/{open_chat.job_id}/files/restore", json={"request_id": _REQUEST}
+        f"/v1/tasks/{open_chat.job_id}/files/restore", json={"request_id": _REQUEST}
     )
     named = done.json()["changes"]["goes"]
     assert named["paths"]

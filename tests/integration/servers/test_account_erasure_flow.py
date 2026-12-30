@@ -125,7 +125,7 @@ async def _use_everything(api: Api, monkeypatch, email: str, team: Any) -> str:
     side_chat = await api.fork(first)
     goal = await api.create(model=MODEL, goal={"objective": "finish it", "max_rounds": 3})
     assert (await api.send(goal["thread_id"], "waits")).status_code == 201
-    stopped = await api.client.post(f"/v1/jobs/{goal['id']}/cancel")
+    stopped = await api.client.post(f"/v1/turns/{goal['id']}/cancel")
     assert stopped.status_code == 200, stopped.text
     async with api.pool.acquire() as conn, conn.transaction():
         await conn.execute(

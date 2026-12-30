@@ -29,13 +29,13 @@ const READ_AHEAD = new Set([
   '/v1/admin/compute-providers',
   '/v1/admin/configuration',
   '/v1/admin/configuration/history',
-  '/v1/admin/conversations',
+  '/v1/admin/tasks',
   '/v1/admin/database-backup',
   '/v1/admin/database/tables',
   '/v1/admin/operator-model-connections',
   '/v1/admin/overview',
   '/v1/admin/overview/security-checks',
-  '/v1/admin/runner-hosts',
+  '/v1/admin/hosts',
   '/v1/admin/sandboxes',
   '/v1/admin/servers',
   '/v1/admin/startups',
@@ -459,7 +459,7 @@ export function createFixture() {
     else if (api === '/v1/mcp/connections') json(res, { connections: [] });
     else if (api === '/v1/environments')
       json(res, { environments: [], globals: globalEnvironment, snapshots_enabled: false });
-    else if (api === '/v1/projects')
+    else if (api === '/v1/task-groups')
       json(res, {
         projects: [
           {
@@ -472,7 +472,7 @@ export function createFixture() {
           },
         ],
       });
-    else if (api === '/v1/conversations/read-receipts') {
+    else if (api === '/v1/read-receipts') {
       const changed = [];
       if (req.method === 'POST') {
         for (const receipt of (await body(req)).receipts) {
@@ -496,7 +496,7 @@ export function createFixture() {
         next_cursor: null,
         sync_cursor: req.method === 'POST' ? null : String(state.readRevision),
       });
-    } else if (api === '/v1/conversations')
+    } else if (api === '/v1/search/tasks')
       json(res, {
         conversations: [...state.jobs.values()].map((item) => ({
           job: item,
@@ -507,7 +507,7 @@ export function createFixture() {
         })),
         next_cursor: null,
       });
-    else if (api === '/v1/jobs' && req.method === 'POST') {
+    else if (api === '/v1/tasks' && req.method === 'POST') {
       const input = await body(req);
       const key = req.headers['idempotency-key'];
       const fingerprint = JSON.stringify(input);
@@ -541,7 +541,7 @@ export function createFixture() {
           res.end('{');
         } else json(res, value, 201);
       }
-    } else if (/^\/v1\/jobs\/[^/]+\/fork$/.test(api) && req.method === 'POST') {
+    } else if (/^\/v1\/turns\/[^/]+\/fork$/.test(api) && req.method === 'POST') {
       const source = state.jobs.get(api.split('/')[3]);
       const own = (await body(req)).workspace === 'own';
       const id = `fork-${state.forks.length + 1}`;
@@ -558,10 +558,10 @@ export function createFixture() {
       state.forks.push(value.id);
       if (state.delayFork) held.set('fork', { res, value });
       else json(res, value, 201);
-    } else if (/^\/v1\/jobs\/[^/]+$/.test(api)) {
+    } else if (/^\/v1\/turns\/[^/]+$/.test(api)) {
       const value = state.jobs.get(api.split('/').at(-1));
       json(res, value ?? { detail: 'Unknown job' }, value ? 200 : 404);
-    } else if (/^\/v1\/threads\/[^/]+\/messages$/.test(api) && req.method === 'POST') {
+    } else if (/^\/v1\/tasks\/[^/]+\/messages$/.test(api) && req.method === 'POST') {
       const threadId = api.split('/')[3];
       const input = await body(req);
       const key = req.headers['idempotency-key'];
@@ -602,7 +602,7 @@ export function createFixture() {
         commit();
         json(res, value, 201);
       }
-    } else if (/^\/v1\/threads\/[^/]+\/messages$/.test(api)) {
+    } else if (/^\/v1\/tasks\/[^/]+\/messages$/.test(api)) {
       const threadId = api.split('/')[3];
       const value = turnsOf(state.jobs, threadId).at(-1);
       json(res, {
@@ -613,11 +613,11 @@ export function createFixture() {
         latest_turn_no: value.turn_no,
         latest_job_state: value.state,
       });
-    } else if (/^\/v1\/mcp\/threads\/[^/]+\/bindings$/.test(api)) json(res, { bindings: [] });
-    else if (/^\/v1\/jobs\/[^/]+\/usage$/.test(api)) {
+    } else if (/^\/v1\/tasks\/[^/]+\/mcp-bindings$/.test(api)) json(res, { bindings: [] });
+    else if (/^\/v1\/turns\/[^/]+\/usage$/.test(api)) {
       const id = api.split('/')[3];
       json(res, usage(state.usage[id], state.usageSource[id]));
-    } else if (/^\/v1\/jobs\/[^/]+\/git\/metadata$/.test(api)) {
+    } else if (/^\/v1\/tasks\/[^/]+\/git\/metadata$/.test(api)) {
       const queued = state.jobs.get(api.split('/')[3])?.state === 'queued';
       const changes = queued ? [] : (state.changes[api.split('/')[3]] ?? []);
       json(res, {
@@ -627,7 +627,7 @@ export function createFixture() {
         changes,
         change_count: changes.length,
       });
-    } else if (/^\/v1\/jobs\/[^/]+\/git$/.test(api)) {
+    } else if (/^\/v1\/tasks\/[^/]+\/git$/.test(api)) {
       const changes = state.changes[api.split('/')[3]] ?? [];
       json(res, {
         available: true,
@@ -638,10 +638,10 @@ export function createFixture() {
         patch: changes.map(({ path }) => `diff --git a/${path} b/${path}`).join('\n'),
         commits: [],
       });
-    } else if (/\/thread$/.test(api) && !state.jobs.has(api.split('/')[3])) {
+    } else if (/^\/v1\/tasks\/[^/]+$/.test(api) && !state.jobs.has(api.split('/')[3])) {
       // A row a test lists by itself, whose conversation the task list reads ahead.
       json(res, { detail: 'Unknown job' }, 404);
-    } else if (/\/thread$/.test(api)) {
+    } else if (/^\/v1\/tasks\/[^/]+$/.test(api)) {
       const value = state.jobs.get(api.split('/')[3]);
       const jobs = turnsOf(state.jobs, value.thread_id);
       const thread = {
@@ -661,7 +661,7 @@ export function createFixture() {
         state.delayThread = false;
         held.set('thread', { res, value: thread });
       } else json(res, thread);
-    } else if (/\/thread\/trajectory$/.test(api)) {
+    } else if (/^\/v1\/tasks\/[^/]+\/trajectory$/.test(api)) {
       const value = state.jobs.get(api.split('/')[3]);
       const after = Number(url.searchParams.get('after') ?? 0);
       const attempts = attemptsOf(turnsOf(state.jobs, value?.thread_id))
@@ -678,7 +678,7 @@ export function createFixture() {
         ({ seq, no }) => seq > after && (spans.length === 0 || spans.includes(no)),
       );
       json(res, { records: asked, has_more: false, whole: true });
-    } else if (/\/thread\/environment$/.test(api))
+    } else if (/\/environment$/.test(api))
       json(res, {
         binding_id: 'binding-source',
         environment_id: null,
@@ -689,10 +689,10 @@ export function createFixture() {
         actions: [],
         steps: [],
       });
-    else if (/\/thread\/stats$/.test(api)) json(res, { detail: 'No stats' }, 404);
-    else if (/\/thread\/model-ttft$/.test(api)) json(res, { detail: 'No thread' }, 404);
+    else if (/\/stats$/.test(api)) json(res, { detail: 'No stats' }, 404);
+    else if (/\/model-ttft$/.test(api)) json(res, { detail: 'No thread' }, 404);
     // One that only passes through the tab may leave before or after this request.
-    else if (/\/thread\/context$/.test(api)) json(res, { detail: 'No context' }, 404);
+    else if (/\/tasks\/[^/]+\/context$/.test(api)) json(res, { detail: 'No context' }, 404);
     else if (/\/attempts\/\d+\/trajectory$/.test(api)) json(res, { detail: 'No attempt' }, 404);
     else if (state.files && /\/files$/.test(api) && req.method === 'GET') {
       const file = state.files[url.searchParams.get('path') ?? ''];
@@ -719,7 +719,7 @@ export function createFixture() {
     } else if (/\/terminals\/[^/]+\/stream$/.test(api)) {
       state.terminalStreams += 1;
       stream(req, res);
-    } else if (/^\/v1\/jobs\/[^/]+\/trajectory\/stream$/.test(api)) {
+    } else if (/^\/v1\/turns\/[^/]+\/trajectory\/stream$/.test(api)) {
       const id = api.split('/')[3];
       const [attempt, seq] = url.searchParams.get('after').split('.').map(Number);
       const records = attemptsOf([state.jobs.get(id)])
@@ -738,9 +738,9 @@ export function createFixture() {
           : undefined,
         changeStreams,
       );
-    else if (/^\/v1\/threads\/[^/]+\/questions$/.test(api) && req.method === 'GET')
+    else if (/^\/v1\/tasks\/[^/]+\/questions$/.test(api) && req.method === 'GET')
       json(res, { questions: [] });
-    else if (/^\/v1\/threads\/[^/]+\/side-chats$/.test(api) && req.method === 'GET')
+    else if (/^\/v1\/tasks\/[^/]+\/side-chats$/.test(api) && req.method === 'GET')
       json(res, { side_chats: [] });
     else if (/\/stream$/.test(api)) stream(req, res);
     else if (READ_AHEAD.has(api) && req.method === 'GET')

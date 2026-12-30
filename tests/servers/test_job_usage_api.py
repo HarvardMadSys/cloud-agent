@@ -39,7 +39,7 @@ def app(own_turn):
 
 async def _read(app: FastAPI, job_id: str = "ajob_1"):
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        return await client.get(f"/v1/jobs/{job_id}/usage")
+        return await client.get(f"/v1/turns/{job_id}/usage")
 
 
 @pytest.mark.asyncio

@@ -21,7 +21,7 @@ export type {
   TurnStorageIoResourcesApi,
 } from './agents';
 
-const RUNS = '/v1/admin/runs';
+const RUNS = '/v1/admin/turns';
 
 /** A run's state is one the client knows; its resources are read as a turn's are. */
 export type AdminRun = Omit<Sent<ApiSchemas['AdminRun']>, 'resource_summary' | 'state'> & {

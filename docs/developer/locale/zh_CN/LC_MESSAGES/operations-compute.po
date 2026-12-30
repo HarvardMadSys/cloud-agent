@@ -1053,11 +1053,11 @@ msgid ""
 "fence stays 30 minutes on a Host off the control plane's commit, "
 "`compute_host_release_blocked` alerts once per release. Release the fence"
 " from the deployment that drained the Host, or override it with `POST "
-"/v1/admin/runner-hosts/<host>/undrain?force=true`."
+"/v1/admin/hosts/<host>/undrain?force=true`."
 msgstr ""
 "Host 带有部署排空栅栏时，滚动升级会等待。如果栅栏在一台不在控制平面当前 commit 上的 Host 上持续 30 分钟，每个版本会发出一次"
 " `compute_host_release_blocked` 告警。请由排空这台 Host 的那次部署释放栅栏，或者用 `POST "
-"/v1/admin/runner-hosts/<host>/undrain?force=true` 强制解除。"
+"/v1/admin/hosts/<host>/undrain?force=true` 强制解除。"
 
 #: ../developer/operations-compute.md:366
 #, python-brace-format

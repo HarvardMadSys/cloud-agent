@@ -49,7 +49,7 @@ async def _upload(
 
 async def _stop(client: AsyncClient, job_id: str) -> None:
     """The owner presses Stop on the running turn."""
-    response = await client.post(f"/v1/jobs/{job_id}/cancel")
+    response = await client.post(f"/v1/turns/{job_id}/cancel")
     assert response.status_code == 200, response.text
     assert response.json()["state"] == "running"
     assert response.json()["cancel_requested"] is True
@@ -150,7 +150,7 @@ async def test_a_queued_stop_reaches_no_host(client: AsyncClient, monkeypatch):
     monkeypatch.setattr(sandbox_manager_routing, "_client_for", lambda _host: host)
     job_id = await _create_job(client)
 
-    response = await client.post(f"/v1/jobs/{job_id}/cancel")
+    response = await client.post(f"/v1/turns/{job_id}/cancel")
 
     assert response.status_code == 200
     assert response.json()["state"] == "cancelled"

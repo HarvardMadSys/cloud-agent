@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 from tests.unit.test_mcp_connections_api import _OWNER, FakeStore, _client, _seed
 
-_PATH = "/v1/mcp/threads/thread-1/bindings"
+_PATH = "/v1/tasks/thread-1/mcp-bindings"
 
 
 #: A connection whose server runs in the sandbox.

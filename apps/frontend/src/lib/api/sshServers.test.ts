@@ -109,7 +109,7 @@ describe('SSH server API client', () => {
     answer({ bindings });
     await expect(replaceSshThreadBindings('athr/1', ['assh/1'])).resolves.toEqual(bindings);
     expect(lastCall()).toMatchObject({
-      path: '/v1/ssh-servers/threads/athr%2F1/bindings',
+      path: '/v1/tasks/athr%2F1/ssh-bindings',
       init: { method: 'PUT' },
       body: { server_ids: ['assh/1'] },
     });

@@ -255,7 +255,7 @@ test.describe('beside the task list at 1,100px', () => {
 
   test('the running turns open as a list of just those', async ({ page }) => {
     await page.goto('/admin');
-    const asked = page.waitForRequest('**/api/v1/admin/runs?*');
+    const asked = page.waitForRequest('**/api/v1/admin/turns?*');
     await page.getByRole('link', { name: 'Turns running 14 of 68' }).click();
     expect(new URL((await asked).url()).searchParams.get('state')).toBe('running');
     await expect(page.getByRole('button', { name: 'Turns', pressed: true })).toBeVisible();

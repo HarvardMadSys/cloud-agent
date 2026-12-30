@@ -259,7 +259,7 @@ class AgentJobResponse(BaseModel):
     project_name: str | None = None
     repositories: list[ThreadRepositoryView] = Field(default_factory=list)
     task_prompt: str
-    #: Thread pages may preview wide fields; ``GET /jobs/{id}`` returns full detail.
+    #: Thread pages may preview wide fields; ``GET /v1/turns/{turn_id}`` returns full detail.
     thread_preview: bool = False
     title: str | None = None
     title_source: str | None = None
@@ -316,7 +316,7 @@ class AgentJobResponse(BaseModel):
     updated_at: str | None = None
     pinned_at: str | None = None
     archived_at: str | None = None
-    # The telemetry fields below are populated only by ``GET /jobs/{id}``: null elsewhere
+    # The telemetry fields below are populated only by ``GET /v1/turns/{turn_id}``: null elsewhere
     # means "not fetched".
     telemetry_attempt_id: int | None = None
     continuity_mode: Literal["hot", "warm_native"] | None = None

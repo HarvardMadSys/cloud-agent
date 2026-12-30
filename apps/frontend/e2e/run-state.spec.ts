@@ -160,7 +160,7 @@ test.describe('in a 1084px window', () => {
     await expect(page.getByRole('button', { name: /^Stop/ })).toBeVisible();
     await expect(sidebarIcon(page)).toHaveAccessibleName(/^Running/);
 
-    await page.route('**/api/v1/jobs/source/artifacts/images**', (route) =>
+    await page.route('**/api/v1/tasks/source/artifacts/images**', (route) =>
       route.fulfill({ json: { images: [], truncated: false } }),
     );
     const config = {
@@ -313,7 +313,7 @@ for (const { seconds, clock } of [
     };
     const config = { jobs: { source } };
     await configure(request, config);
-    await page.route('**/api/v1/jobs/source/artifacts/images**', (route) =>
+    await page.route('**/api/v1/tasks/source/artifacts/images**', (route) =>
       route.fulfill({ json: { images: [], truncated: false } }),
     );
     await page.goto('/source');

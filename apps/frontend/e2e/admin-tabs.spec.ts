@@ -114,7 +114,7 @@ test('no page shows what was there before a change, even while the change is bei
     answer = resolve;
   });
   let changed = false;
-  await page.route('**/api/v1/admin/runner-hosts/active', async (route) => {
+  await page.route('**/api/v1/admin/hosts/active', async (route) => {
     await answered;
     changed = true;
     await route.fulfill({ status: 503, json: { detail: 'Try again' } });

@@ -189,7 +189,7 @@ const ANSWERS: Record<string, unknown> = {
   '/v1/admin/overview': answerTo('overview', 'many'),
   '/v1/admin/overview/security-checks': answerTo('security', 'many'),
   '/v1/admin/servers': answerTo('servers', 'many'),
-  '/v1/admin/runner-hosts': answerTo('hosts', 'many'),
+  '/v1/admin/hosts': answerTo('hosts', 'many'),
   '/v1/admin/runtime-upgrades': answerTo('upgrades', 'many'),
   ...Object.fromEntries(
     ['claude-code', 'codex'].map((runtime) => [
@@ -197,7 +197,7 @@ const ANSWERS: Record<string, unknown> = {
       { runtime, versions: [], deprecated: null, error: null },
     ]),
   ),
-  '/v1/admin/runner-hosts/compute-000/capacity-history': answerTo('capacityHistory', 'many'),
+  '/v1/admin/hosts/compute-000/capacity-history': answerTo('capacityHistory', 'many'),
   '/v1/admin/compute-providers': answerTo('providers', 'many'),
   '/v1/admin/compute-connections': answerTo('connections', 'many'),
   '/v1/admin/compute-deployment-profiles': answerTo('setups', 'many'),
@@ -216,7 +216,7 @@ const ANSWERS: Record<string, unknown> = {
     write_failures: { count: 0, latest_at: null },
   },
   '/v1/admin/teams': { teams: [team], next_before: null },
-  '/v1/admin/conversations': sessions,
+  '/v1/admin/tasks': sessions,
   '/v1/admin/startups/summary': startupSummary(),
   '/v1/admin/startups': startupPage(),
   '/v1/admin/profiling-runs': {
@@ -257,12 +257,12 @@ const ANSWERS: Record<string, unknown> = {
     departed_member_count: 0,
   },
   '/v1/admin/teams/ateam_1/audit-events': { events: [], next_before: null },
-  '/v1/admin/conversations/thread_1': {
+  '/v1/admin/tasks/thread_1': {
     conversation: { ...sessions.conversations[1], title: LONG },
     turns: [{ ...turn, matches_filters: true, fork_source_job_id: null }],
     next_cursor: null,
   },
-  '/v1/admin/runs/ajob_1': TURN_DETAIL,
+  '/v1/admin/turns/ajob_1': TURN_DETAIL,
   '/v1/admin/sandboxes/sandbox-1': {
     sandbox,
     members: [],

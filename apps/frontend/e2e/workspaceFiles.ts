@@ -5,7 +5,7 @@ type File = { size: number; binary: boolean } & Record<string, unknown>;
 
 /** The Files pane of a task whose workspace holds `files`, by name. */
 export async function openFiles(page: Page, files: Record<string, File>) {
-  await page.route('**/api/v1/jobs/source/files**', (route) => {
+  await page.route('**/api/v1/tasks/source/files**', (route) => {
     const path = new URL(route.request().url()).searchParams.get('path') ?? '';
     const root = {
       source: 'workspace',

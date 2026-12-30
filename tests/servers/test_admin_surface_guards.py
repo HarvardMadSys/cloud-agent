@@ -104,14 +104,14 @@ def test_every_admin_route_authenticates_the_admin_gate(served_app):
     paths = {route.path for route in routes}
     assert paths, "the /admin routers are not mounted, or the walk cannot see them"
     for expected in (
-        "/v1/admin/runs",
-        "/v1/admin/runner-hosts",
+        "/v1/admin/turns",
+        "/v1/admin/hosts",
         "/v1/admin/audit-log",
         "/v1/admin/overview",
         "/v1/admin/overview/security-checks",
         "/v1/admin/overview/top-users",
         "/v1/admin/usage",
-        "/v1/admin/conversations",
+        "/v1/admin/tasks",
         "/v1/admin/accounts",
         "/v1/admin/account-mail",
     ):

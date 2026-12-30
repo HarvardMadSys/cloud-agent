@@ -676,12 +676,12 @@ async def test_a_chat_selects_only_its_owners_ready_servers(app, monkeypatch, re
         ready = await _ready(http, monkeypatch)
         pending = await _create(http, name="lab")
         chosen = await http.put(
-            f"{PATH}/threads/athr_mine/bindings",
+            "/v1/tasks/athr_mine/ssh-bindings",
             json={"server_ids": [ready["id"]]},
             headers=headers(),
         )
         refused = await http.put(
-            f"{PATH}/threads/athr_mine/bindings",
+            "/v1/tasks/athr_mine/ssh-bindings",
             json={"server_ids": [pending["id"]]},
             headers=headers(),
         )
@@ -691,14 +691,14 @@ async def test_a_chat_selects_only_its_owners_ready_servers(app, monkeypatch, re
             headers=headers(),
         )
         malformed = await http.put(
-            f"{PATH}/threads/athr_mine/bindings",
+            "/v1/tasks/athr_mine/ssh-bindings",
             json={"server_ids": ["not-a-uuid"]},
             headers=headers(),
         )
         cleared = await http.put(
-            f"{PATH}/threads/athr_mine/bindings", json={"server_ids": []}, headers=headers()
+            "/v1/tasks/athr_mine/ssh-bindings", json={"server_ids": []}, headers=headers()
         )
-        listed = await http.get(f"{PATH}/threads/athr_mine/bindings", headers=headers())
+        listed = await http.get("/v1/tasks/athr_mine/ssh-bindings", headers=headers())
 
     assert chosen.json() == {
         "bindings": [{"server_id": ready["id"], "name": "gpu", "status": "ready", "enabled": True}]

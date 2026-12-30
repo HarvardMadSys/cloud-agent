@@ -15,6 +15,7 @@ from cloud_agent.api._project_filter import (  # noqa: TC001 — FastAPI resolve
     TemporaryFilter,
 )
 from cloud_agent.api._sensitive_routes import never_cached
+from cloud_agent.api._task_ids import TurnOfTask  # noqa: TC001 — FastAPI resolves it.
 from cloud_agent.api.deps import get_storage, require_store
 from cloud_agent.api.errors import typed_error
 from cloud_agent.api.owner_usage import resolve_period, usage_unavailable
@@ -72,9 +73,9 @@ logger = get_logger(__name__)
 router = APIRouter(prefix="/v1", tags=["context"], dependencies=[Depends(never_cached)])
 
 
-@router.get("/jobs/{job_id}/thread/context", response_model=ThreadContextView)
+@router.get("/tasks/{task_id}/context", response_model=ThreadContextView)
 async def get_thread_context(
-    job_id: str,
+    job_id: TurnOfTask,
     user: dict[str, Any] = Depends(require_agent_owner),
     store: Storage | None = Depends(get_storage),
 ) -> ThreadContextView:
@@ -92,9 +93,9 @@ async def get_thread_context(
     )
 
 
-@router.get("/jobs/{job_id}/thread/context/timing", response_model=ThreadTiming)
+@router.get("/tasks/{task_id}/context/timing", response_model=ThreadTiming)
 async def get_thread_context_timing(
-    job_id: str,
+    job_id: TurnOfTask,
     user: dict[str, Any] = Depends(require_agent_owner),
     store: Storage | None = Depends(get_storage),
 ) -> ThreadTiming:
@@ -107,9 +108,9 @@ async def get_thread_context_timing(
     return await asyncio.to_thread(assemble_timing, attempts)
 
 
-@router.get("/jobs/{job_id}/thread/context/dna", response_model=DnaBands)
+@router.get("/tasks/{task_id}/context/dna", response_model=DnaBands)
 async def get_thread_context_dna(
-    job_id: str,
+    job_id: TurnOfTask,
     first: Annotated[DbBigint, Query(alias="from", ge=0)],
     last: Annotated[DbBigint, Query(alias="to", ge=0)],
     user: dict[str, Any] = Depends(require_agent_owner),
@@ -131,11 +132,11 @@ async def get_thread_context_dna(
 
 
 @router.get(
-    "/jobs/{job_id}/thread/context/commands",
+    "/tasks/{task_id}/context/commands",
     response_model=CommandExecutions,
 )
 async def get_thread_context_commands(
-    job_id: str,
+    job_id: TurnOfTask,
     filter: CommandFilter = Query(
         "all",
         description="all, failed, slow, or background; says what it means.",
@@ -201,9 +202,9 @@ def _span(job_id: str, span_id: str) -> tuple[int, int]:
     return span
 
 
-@router.get("/jobs/{job_id}/thread/context/requests/{span_id}", response_model=RequestComposition)
+@router.get("/tasks/{task_id}/context/requests/{span_id}", response_model=RequestComposition)
 async def get_request_composition(
-    job_id: str,
+    job_id: TurnOfTask,
     span_id: str,
     user: dict[str, Any] = Depends(require_agent_owner),
     store: Storage | None = Depends(get_storage),
@@ -222,9 +223,9 @@ async def get_request_composition(
     return await asyncio.to_thread(assemble_request, request)
 
 
-@router.get("/jobs/{job_id}/thread/context/content/{span_id}/{side}", response_model=CarriedContent)
+@router.get("/tasks/{task_id}/context/content/{span_id}/{side}", response_model=CarriedContent)
 async def get_carried_content(
-    job_id: str,
+    job_id: TurnOfTask,
     span_id: str,
     side: Side,
     offset: int = Query(0, ge=0, le=10_000_000),

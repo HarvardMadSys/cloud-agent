@@ -3,7 +3,7 @@ import { noUnknownCalls } from './fixture';
 import { expect, test } from './network-change';
 
 async function serveSource(page: Page, fields: Record<string, unknown>) {
-  await page.route(/\/api\/v1\/jobs\/source(\/thread)?(\?.*)?$/, async (route) => {
+  await page.route(/\/api\/v1\/turns\/source(\/thread)?(\?.*)?$/, async (route) => {
     const response = await route.fetch();
     const body = await response.json();
     const json = Array.isArray(body.jobs)

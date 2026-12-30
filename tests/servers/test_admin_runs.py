@@ -34,7 +34,7 @@ if TYPE_CHECKING:
     from cloud_agent.domain.trajectory import AttemptTrajectory
 
 ADMIN = {"Authorization": "Bearer admin-observations-test"}
-PREFIX = "/v1/admin/runs"
+PREFIX = "/v1/admin/turns"
 PATHS = [
     ("GET", PREFIX),
     ("GET", PREFIX + "/counts"),
@@ -148,7 +148,7 @@ async def test_admin_reads_another_owner_but_owner_routes_are_unchanged(setup):
     app, _queries, store, _ = setup
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         admin = await client.get(PREFIX + "/ajob_other", headers=ADMIN)
-        owner = await client.get("/v1/jobs/ajob_other/usage")
+        owner = await client.get("/v1/turns/ajob_other/usage")
     assert admin.status_code == 200
     assert admin.headers["cache-control"] == "no-store"
     assert owner.status_code == 404

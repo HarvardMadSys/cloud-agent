@@ -246,8 +246,8 @@ for (const { level, path, width } of [
     await page.setViewportSize({ width, height: 685 });
     await watch(page, row);
     await asAdministrator(page, {
-      '**/api/v1/admin/conversations?*': sessions,
-      '**/api/v1/admin/runs?*': level === 'Old turns' ? oldTurns : turns,
+      '**/api/v1/admin/tasks?*': sessions,
+      '**/api/v1/admin/turns?*': level === 'Old turns' ? oldTurns : turns,
     });
     await page.goto(path);
     await expect(page.locator(row)).toHaveCount(ROWS);

@@ -174,7 +174,7 @@ async function emptyArchive(page: Page) {
     answer = resolve;
   });
   await page.route(
-    (url) => url.pathname === '/api/v1/sessions' && url.searchParams.get('archived') === 'true',
+    (url) => url.pathname === '/api/v1/tasks' && url.searchParams.get('archived') === 'true',
     async (route) => {
       await answered;
       await route.fulfill({ json: { sessions: [], total: 0, next_cursor: null, projects: [] } });

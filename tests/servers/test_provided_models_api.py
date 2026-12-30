@@ -99,7 +99,7 @@ async def _create(store: _Store, **body: Any):
         **body,
     }
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://t") as client:
-        return await client.post("/v1/jobs", json=job)
+        return await client.post("/v1/tasks", json=job)
 
 
 async def test_an_owner_with_no_connection_of_their_own_can_start_at_once() -> None:

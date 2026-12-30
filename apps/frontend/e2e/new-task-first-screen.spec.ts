@@ -36,7 +36,7 @@ test.beforeEach(async ({ page }) => {
       },
     }),
   );
-  await page.route('**/api/v1/conversations?*', (route) =>
+  await page.route('**/api/v1/search/tasks?*', (route) =>
     route.fulfill({ json: { conversations: [], next_cursor: null } }),
   );
   await page.route('**/api/v1/environment-globals', (route) =>
@@ -104,7 +104,7 @@ test('the task box starts in the top two fifths of a laptop window, Run above th
 // Chromium focuses a link it clicks, and the sidebar stays mounted through the navigation, so the
 // link still has focus when the page is ready.
 test('the caret is in the box after the sidebar’s New task link', async ({ page }) => {
-  await page.route('**/api/v1/sessions?*', (route) =>
+  await page.route('**/api/v1/tasks?*', (route) =>
     route.fulfill({ json: { sessions: [], total: 0, next_cursor: null, projects: [] } }),
   );
   await page.setViewportSize(FIRST_SCREEN);

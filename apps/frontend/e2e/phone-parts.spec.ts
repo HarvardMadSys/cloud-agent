@@ -132,7 +132,7 @@ test('Escape closes the part, and does not stop the run', async ({ page, request
     jobs: { source: { state: 'running', conversation_state: 'running' } },
   });
   let stopped = false;
-  await page.route('**/api/v1/jobs/source/cancel', (route) => {
+  await page.route('**/api/v1/turns/source/cancel', (route) => {
     stopped = true;
     return route.fulfill({ json: { job_id: 'source', cancel_requested: true } });
   });

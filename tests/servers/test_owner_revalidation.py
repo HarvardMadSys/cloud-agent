@@ -373,10 +373,10 @@ async def test_every_route_a_session_can_reach_revalidates():
     # The walk is not answering an empty question: owner reads and writes from
     # surfaces mounted in different places are all in it.
     for expected in (
-        ("POST", "/v1/jobs"),
-        ("GET", "/v1/jobs/{job_id}"),
+        ("POST", "/v1/tasks"),
+        ("GET", "/v1/turns/{turn_id}"),
         ("GET", "/v1/mcp/connections"),
-        ("GET", "/v1/jobs/{job_id}/usage"),
+        ("GET", "/v1/turns/{turn_id}/usage"),
         ("GET", "/v1/skills"),
         ("POST", "/v1/uploads"),
     ):

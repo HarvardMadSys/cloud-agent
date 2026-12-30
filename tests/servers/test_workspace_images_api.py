@@ -114,9 +114,9 @@ async def test_an_image_comes_back_as_its_own_bytes_for_its_owner_only(
         transport=ASGITransport(app=_build_app(store)), base_url="http://t"
     ) as c:
         job_id, workspace_id, foreign = await _owned_and_foreign(c, store)
-        fetched = await c.get(f"/v1/jobs/{job_id}/files/image", params={"path": "shot.png"})
-        refused = await c.get(f"/v1/jobs/{foreign}/files/image", params={"path": "shot.png"})
-        traversal = await c.get(f"/v1/jobs/{job_id}/files/image", params={"path": "../shot.png"})
+        fetched = await c.get(f"/v1/tasks/{job_id}/files/image", params={"path": "shot.png"})
+        refused = await c.get(f"/v1/tasks/{foreign}/files/image", params={"path": "shot.png"})
+        traversal = await c.get(f"/v1/tasks/{job_id}/files/image", params={"path": "../shot.png"})
 
     assert fetched.status_code == 200
     assert fetched.content == _PNG
@@ -146,7 +146,7 @@ async def test_a_file_the_image_read_cannot_show_says_why(
         transport=ASGITransport(app=_build_app(store)), base_url="http://t"
     ) as c:
         job_id, _workspace_id, _foreign = await _owned_and_foreign(c, store)
-        response = await c.get(f"/v1/jobs/{job_id}/files/image", params={"path": "x"})
+        response = await c.get(f"/v1/tasks/{job_id}/files/image", params={"path": "x"})
 
     assert response.status_code == status
 
@@ -168,9 +168,9 @@ async def test_a_download_is_an_inert_attachment_for_its_owner_only(
     ) as c:
         job_id, workspace_id, foreign = await _owned_and_foreign(c, store)
         params = {"path": 'out/résumé "1".html'}
-        fetched = await c.get(f"/v1/jobs/{job_id}/files/download", params=params)
-        refused = await c.get(f"/v1/jobs/{foreign}/files/download", params=params)
-        traversal = await c.get(f"/v1/jobs/{job_id}/files/download", params={"path": "../a.html"})
+        fetched = await c.get(f"/v1/tasks/{job_id}/files/download", params=params)
+        refused = await c.get(f"/v1/tasks/{foreign}/files/download", params=params)
+        traversal = await c.get(f"/v1/tasks/{job_id}/files/download", params={"path": "../a.html"})
 
     assert fetched.status_code == 200
     assert fetched.content == page
@@ -203,7 +203,7 @@ async def test_a_file_that_cannot_be_downloaded_says_why(
         transport=ASGITransport(app=_build_app(store)), base_url="http://t"
     ) as c:
         job_id, _workspace_id, _foreign = await _owned_and_foreign(c, store)
-        response = await c.get(f"/v1/jobs/{job_id}/files/download", params={"path": "x"})
+        response = await c.get(f"/v1/tasks/{job_id}/files/download", params={"path": "x"})
 
     assert response.status_code == status
 
@@ -218,9 +218,9 @@ async def test_a_file_as_it_was_is_read_from_the_commit_the_diff_starts_at(
     ) as c:
         job_id, workspace_id, foreign = await _owned_and_foreign(c, store)
         store.jobs[job_id]["base_sha"] = "b" * 40
-        fetched = await c.get(f"/v1/jobs/{job_id}/git/file", params={"path": "a/plot.png"})
-        refused = await c.get(f"/v1/jobs/{foreign}/git/file", params={"path": "a/plot.png"})
-        traversal = await c.get(f"/v1/jobs/{job_id}/git/file", params={"path": "../x"})
+        fetched = await c.get(f"/v1/tasks/{job_id}/git/file", params={"path": "a/plot.png"})
+        refused = await c.get(f"/v1/tasks/{foreign}/git/file", params={"path": "a/plot.png"})
+        traversal = await c.get(f"/v1/tasks/{job_id}/git/file", params={"path": "../x"})
 
     assert fetched.status_code == 200
     assert fetched.content == _PNG
@@ -237,9 +237,9 @@ async def test_the_artifacts_screenshots_are_listed_since_a_time(store: FakeStor
         transport=ASGITransport(app=_build_app(store)), base_url="http://t"
     ) as c:
         job_id, workspace_id, foreign = await _owned_and_foreign(c, store)
-        listed = await c.get(f"/v1/jobs/{job_id}/artifacts/images", params={"since": "1800000000"})
-        refused = await c.get(f"/v1/jobs/{foreign}/artifacts/images")
-        negative = await c.get(f"/v1/jobs/{job_id}/artifacts/images", params={"since": -1})
+        listed = await c.get(f"/v1/tasks/{job_id}/artifacts/images", params={"since": "1800000000"})
+        refused = await c.get(f"/v1/tasks/{foreign}/artifacts/images")
+        negative = await c.get(f"/v1/tasks/{job_id}/artifacts/images", params={"since": -1})
 
     assert listed.status_code == 200
     assert listed.json() == {
@@ -268,7 +268,7 @@ async def test_a_workspace_that_was_never_made_is_a_conflict(store: FakeStorage,
         transport=ASGITransport(app=_build_app(store)), base_url="http://t"
     ) as c:
         job_id, _workspace_id, _foreign = await _owned_and_foreign(c, store)
-        response = await c.get(f"/v1/jobs/{job_id}/artifacts/images")
+        response = await c.get(f"/v1/tasks/{job_id}/artifacts/images")
 
     assert response.status_code == 409
     assert response.json()["detail"]["error"]["type"] == "workspace_unavailable"

@@ -80,7 +80,7 @@ async function routeBoxes(page: Page, boxes: ReturnType<typeof host>[]) {
       },
     }),
   );
-  await page.route('**/api/v1/admin/runner-hosts', (route) =>
+  await page.route('**/api/v1/admin/hosts', (route) =>
     route.fulfill({
       json: {
         hosts: boxes.map((box) => ({ ...box, ...heard })),
@@ -114,7 +114,7 @@ test('a server keeps its page, and the answer, when the host its address names i
     host({ host: name, labels, status: 'disabled' }),
   );
   await routeBoxes(page, boxes);
-  await page.route('**/api/v1/admin/runner-hosts/*', async (route) => {
+  await page.route('**/api/v1/admin/hosts/*', async (route) => {
     if (!route.request().url().endsWith('old%20host'))
       return route.fulfill({
         status: 409,

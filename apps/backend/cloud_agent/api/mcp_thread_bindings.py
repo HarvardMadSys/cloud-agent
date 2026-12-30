@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 
 from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api._sensitive_routes import never_cached
+from cloud_agent.api._task_ids import ThreadOfTask  # noqa: TC001 — FastAPI resolves it.
 from cloud_agent.api.deps import get_storage
 from cloud_agent.api.mcp_connections_shared import (
     CapabilityView,
@@ -30,7 +31,7 @@ if TYPE_CHECKING:
 
 logger = get_logger(__name__)
 
-router = APIRouter(prefix="/v1/mcp", tags=["agent-mcp"], dependencies=[Depends(never_cached)])
+router = APIRouter(prefix="/v1", tags=["agent-mcp"], dependencies=[Depends(never_cached)])
 
 
 class BindingResponse(BaseModel):
@@ -65,9 +66,9 @@ async def _require_thread(job_store: Storage, *, thread_id: str, user_id: str) -
     log_context.add(thread_id=thread_id)
 
 
-@router.get("/threads/{thread_id}/bindings", response_model=BindingsResponse)
+@router.get("/tasks/{task_id}/mcp-bindings", response_model=BindingsResponse)
 async def get_thread_bindings(
-    thread_id: str,
+    thread_id: ThreadOfTask,
     user: dict[str, Any] = Depends(require_agent_owner),
     store: Storage | None = Depends(get_storage),
 ) -> BindingsResponse:
@@ -79,9 +80,9 @@ async def get_thread_bindings(
     )
 
 
-@router.put("/threads/{thread_id}/bindings/{connection_id}", response_model=BindingsResponse)
+@router.put("/tasks/{task_id}/mcp-bindings/{connection_id}", response_model=BindingsResponse)
 async def update_thread_binding(
-    thread_id: str,
+    thread_id: ThreadOfTask,
     connection_id: int,
     body: McpBindingInput,
     user: dict[str, Any] = Depends(require_agent_owner),

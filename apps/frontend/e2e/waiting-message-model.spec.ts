@@ -55,7 +55,7 @@ async function openTask(page: Page, request: APIRequestContext) {
     last_error: null,
     ...taken.get(key),
   });
-  await page.route('**/api/v1/threads/thread-source/messages', async (route) => {
+  await page.route('**/api/v1/tasks/thread-source/messages', async (route) => {
     if (route.request().method() === 'POST') {
       const key = (await route.request().headerValue('Idempotency-Key'))!;
       const body = route.request().postDataJSON();

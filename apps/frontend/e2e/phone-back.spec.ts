@@ -287,11 +287,12 @@ test('spends one press on all that was closed in a new tab, which has no page be
 });
 
 test('does not go back to a task archived from the task list', async ({ page }) => {
-  await page.route('**/api/v1/jobs/source/archive', (route) =>
-    route.fulfill({
+  await page.route('**/api/v1/tasks/source', (route) => {
+    if (route.request().method() !== 'PATCH') return route.fallback();
+    return route.fulfill({
       json: { thread_id: 'thread-source', archived: true, archived_at: new Date().toISOString() },
-    }),
-  );
+    });
+  });
   await page.goto('/other');
   await openList(page);
   await list(page)

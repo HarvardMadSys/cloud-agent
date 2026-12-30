@@ -13,7 +13,7 @@ from cloud_agent.api.deps import get_owner_directory, get_storage
 from cloud_agent.app import install_admin_no_store
 from cloud_agent.domain.agent_access import AgentAccess
 
-PATH = "/v1/conversations/read-receipts"
+PATH = "/v1/read-receipts"
 
 
 @pytest.fixture

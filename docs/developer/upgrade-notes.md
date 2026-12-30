@@ -1794,6 +1794,34 @@ Before deploying, change what names an old path:
 - **Monitoring.** The `route` label of the request metrics has the new paths.
 - **Scripts** that call the API with an administrator token.
 
+### API paths name tasks and turns
+
+A conversation is a task in the API's paths, as in the web app, and each message
+the agent answers is a turn of it. The old paths answer 404. Database tables and
+the fields of answers keep their names, and so do the routes that hosts call.
+
+| Before, under `/v1` | Now |
+|---|---|
+| `GET /sessions`, `POST /jobs` | `GET /tasks`, `POST /tasks` |
+| `GET /jobs/{id}/thread` | `GET /tasks/{task_id}` |
+| `/jobs/{id}/archive`, `/pin` and `/title` | `PATCH /tasks/{task_id}` with one of `archived`, `pinned` and `title` |
+| `/jobs/{id}/files`, `/git`, `/terminals`, `/workspace/archive` and `/artifacts/images` | the same under `/tasks/{task_id}` |
+| `/jobs/{id}/thread/context`, `/environment`, `/stats` and `/trajectory` | the same under `/tasks/{task_id}` |
+| `/jobs/{id}/thread/files` | `/tasks/{task_id}/file-activity` |
+| `/jobs/{id}/thread/messages/{message_id}` | `/tasks/{task_id}/transcript/{message_id}` |
+| `/threads/{id}/…` | `/tasks/{task_id}/…` |
+| `/mcp/threads/{id}/bindings`, `/ssh-servers/threads/{id}/bindings` | `/tasks/{task_id}/mcp-bindings`, `/tasks/{task_id}/ssh-bindings` |
+| `GET /jobs`, `GET /jobs/{id}` | `GET /turns`, `GET /turns/{turn_id}` |
+| `/jobs/{id}/cancel`, `/fork`, `/usage`, `/attempts/…` and `/trajectory/stream` | the same under `/turns/{turn_id}` |
+| `GET /conversations`, `/conversations/read-receipts` | `GET /search/tasks`, `/read-receipts` |
+| `/named-projects`, `GET /projects` | `/projects`, `GET /task-groups` |
+| `/admin/runner-hosts`, `/admin/conversations`, `/admin/runs` | `/admin/hosts`, `/admin/tasks`, `/admin/turns` |
+
+`{task_id}` is the task's own id (`athr_…`) or the id of any of its turns
+(`ajob_…`), so links to a task go on working. A browser tab opened before the
+update must be reloaded. Before deploying, change a parent site's proxy and any
+script that names an old path.
+
 ## When a change needs a note here
 
 Describe it here in the same pull request:

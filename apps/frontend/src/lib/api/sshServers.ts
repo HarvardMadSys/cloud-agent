@@ -72,7 +72,7 @@ export async function deleteSshServer(current: SshServerApi): Promise<void> {
 export async function getSshThreadBindings(threadId: string): Promise<SshBindingApi[]> {
   return (
     await getJson<{ bindings: SshBindingApi[] }>(
-      `${SSH}/threads/${encodeURIComponent(threadId)}/bindings`,
+      `/v1/tasks/${encodeURIComponent(threadId)}/ssh-bindings`,
     )
   ).bindings;
 }
@@ -84,7 +84,7 @@ export async function replaceSshThreadBindings(
 ): Promise<SshBindingApi[]> {
   return (
     await requestJson<{ bindings: SshBindingApi[] }>(
-      `${SSH}/threads/${encodeURIComponent(threadId)}/bindings`,
+      `/v1/tasks/${encodeURIComponent(threadId)}/ssh-bindings`,
       jsonRequest('PUT', { server_ids: serverIds }),
     )
   ).bindings;

@@ -30,7 +30,7 @@ test.use({ viewport: PHONE, isMobile: true, hasTouch: true });
 test.beforeEach(async ({ page, request }) => {
   await page.addInitScript(() => localStorage.setItem('agents.locale', 'en'));
   await configure(request, { jobs: JOBS });
-  await page.route('**/v1/threads/*/questions', (route) => {
+  await page.route('**/v1/tasks/*/questions', (route) => {
     const asks = route.request().url().includes('asks');
     const question = {
       id: 'rounding',
@@ -170,7 +170,8 @@ test('an archive that is refused is said over the list, wherever that is scrolle
 }) => {
   await page.setViewportSize({ width: 390, height: 420 });
   let refused = false;
-  await page.route('**/v1/jobs/*/archive', (route) => {
+  await page.route('**/v1/tasks/*', (route) => {
+    if (route.request().method() !== 'PATCH') return route.fallback();
     if (refused) return route.fulfill({ json: { thread_id: 'x', archived: true } });
     refused = true;
     return route.fulfill({ status: 409, json: { detail: 'The task is still being saved.' } });
@@ -240,7 +241,7 @@ test('a search that was only touched is closed when the list opens again', async
 
 test('View options has the projects, New project and Archived', async ({ page }) => {
   // The archived tasks.
-  await page.route('**/api/v1/sessions?*', (route) =>
+  await page.route('**/api/v1/tasks?*', (route) =>
     route.fulfill({ json: { sessions: [], next_cursor: null } }),
   );
   await page.goto('/source');

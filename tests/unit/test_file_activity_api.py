@@ -38,7 +38,7 @@ def _client(calls: _Calls) -> AsyncClient:
     return AsyncClient(transport=ASGITransport(app=app), base_url="http://test")
 
 
-FILES = "/v1/jobs/job-1/thread/files"
+FILES = "/v1/tasks/job-1/file-activity"
 OPERATIONS = f"{FILES}/operations"
 
 

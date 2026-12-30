@@ -50,7 +50,7 @@ if TYPE_CHECKING:
 logger = get_logger(__name__)
 
 
-router = admin_router("/v1/admin/runs")
+router = admin_router("/v1/admin/turns")
 
 
 async def _run(store: Storage, job_id: str) -> dict[str, Any]:

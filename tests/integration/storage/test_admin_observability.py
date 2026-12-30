@@ -229,7 +229,7 @@ async def test_a_failed_turn_names_its_reason_and_never_its_message(
     app.dependency_overrides[get_storage] = lambda: ledger_store
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         response = await client.get(
-            f"/v1/admin/runs/{job['id']}",
+            f"/v1/admin/turns/{job['id']}",
             headers={"Authorization": "Bearer db-admin-observation-test"},
         )
     assert response.status_code == 200, response.text
@@ -280,11 +280,11 @@ async def test_admin_metadata_routes_hide_prompt_fallback_titles(
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         headers = {"Authorization": "Bearer db-admin-observation-test"}
         listing = await client.get(
-            "/v1/admin/runs",
+            "/v1/admin/turns",
             params={"since": START.isoformat(), "until": END.isoformat()},
             headers=headers,
         )
-        detail = await client.get(f"/v1/admin/runs/{job['id']}", headers=headers)
+        detail = await client.get(f"/v1/admin/turns/{job['id']}", headers=headers)
     for response in (listing, detail):
         assert response.status_code == 200, response.text
         assert "PRIVATE" not in response.text
@@ -323,7 +323,7 @@ async def test_run_status_filters_exact_states_before_pagination(
             seen = []
             for _ in range(len(states) + 1):
                 response = await client.get(
-                    "/v1/admin/runs",
+                    "/v1/admin/turns",
                     params=params,
                     headers={"Authorization": "Bearer db-admin-observation-test"},
                 )

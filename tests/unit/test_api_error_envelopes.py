@@ -202,7 +202,7 @@ async def test_an_unreadable_question_is_a_bad_gateway(monkeypatch: pytest.Monke
     async with AsyncClient(transport=transport) as to_host:
         manager = SandboxManagerClient("http://host", "token", client=to_host)
         answer = await _send(
-            _questions_app(monkeypatch, manager), "GET", "/v1/threads/thread-1/questions"
+            _questions_app(monkeypatch, manager), "GET", "/v1/tasks/thread-1/questions"
         )
 
     assert answer == (
@@ -220,7 +220,7 @@ async def test_a_stale_answer_says_the_question_expired(monkeypatch: pytest.Monk
     answer = await _send(
         _questions_app(monkeypatch, None),
         "POST",
-        "/v1/threads/thread-1/questions",
+        "/v1/tasks/thread-1/questions",
         json={
             "job_id": "job-2",
             "attempt_id": 41,
@@ -261,7 +261,7 @@ def _app_without_storage() -> FastAPI:
 @pytest.mark.parametrize(
     ("method", "path", "body", "expected"),
     [
-        ("GET", "/v1/admin/runner-hosts", None, _NO_DATABASE),
+        ("GET", "/v1/admin/hosts", None, _NO_DATABASE),
         ("GET", "/v1/admin/runtime-upgrades", None, _NO_DATABASE),
         (
             "POST",

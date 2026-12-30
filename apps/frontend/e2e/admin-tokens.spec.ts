@@ -132,7 +132,7 @@ const ENTRIES = [
     actor_label: null,
     target_type: 'admin_token',
     target_id: 'shared',
-    details: { method: 'GET', route: '/v1/admin/runner-hosts', window_s: 3600 },
+    details: { method: 'GET', route: '/v1/admin/hosts', window_s: 3600 },
   }),
   auditEntry(1, {
     action: 'agent.admin_token.create',
@@ -155,7 +155,7 @@ test.beforeEach(async ({ page }) => {
     }),
   );
   await new SettingsServer().route(page);
-  await page.route('**/api/v1/admin/runner-hosts', (route) =>
+  await page.route('**/api/v1/admin/hosts', (route) =>
     route.fulfill({
       json: {
         hosts: [],

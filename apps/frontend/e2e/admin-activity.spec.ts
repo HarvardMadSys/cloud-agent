@@ -114,10 +114,10 @@ async function asAdministrator(page: Page) {
     }),
   );
   await new SettingsServer().route(page);
-  await page.route('**/api/v1/admin/conversations?*', (route) =>
+  await page.route('**/api/v1/admin/tasks?*', (route) =>
     route.fulfill({ json: sessions(new URL(route.request().url()).searchParams.get('user_id')) }),
   );
-  await page.route('**/api/v1/admin/runs/counts?*', (route) => {
+  await page.route('**/api/v1/admin/turns/counts?*', (route) => {
     const query = new URL(route.request().url()).searchParams;
     return route.fulfill({
       json: {
@@ -146,10 +146,10 @@ async function asAdministrator(page: Page) {
       json: { accounts: accounts.filter((account) => ids.includes(account.id)) },
     });
   });
-  await page.route('**/api/v1/admin/runs/ajob_failed', (route) =>
+  await page.route('**/api/v1/admin/turns/ajob_failed', (route) =>
     route.fulfill({ json: failedTurn }),
   );
-  await page.route('**/api/v1/admin/runs/ajob_failed/attempts/7/trajectory', (route) =>
+  await page.route('**/api/v1/admin/turns/ajob_failed/attempts/7/trajectory', (route) =>
     route.fulfill({
       json: {
         attempt_id: 7,
@@ -245,7 +245,7 @@ for (const [from, to] of [
 
 test('the Overview’s addresses show exactly the turns it counted', async ({ page }) => {
   const asked: URLSearchParams[] = [];
-  await page.route('**/api/v1/admin/runs?*', (route) => {
+  await page.route('**/api/v1/admin/turns?*', (route) => {
     asked.push(new URL(route.request().url()).searchParams);
     return route.fulfill({
       json: { runs: [run], next_cursor: null, since: iso(now - 1), until: iso(now) },
@@ -268,7 +268,7 @@ test('the Overview’s addresses show exactly the turns it counted', async ({ pa
 });
 
 test('the period of an old window names both of its days', async ({ page }) => {
-  await page.route('**/api/v1/admin/runs?*', (route) =>
+  await page.route('**/api/v1/admin/turns?*', (route) =>
     route.fulfill({ json: { runs: [], next_cursor: null, since: iso(now - 1), until: iso(now) } }),
   );
   await page.setViewportSize({ width: 390, height: 760 });
@@ -286,7 +286,7 @@ test('Back from a turn is at its row again, in a list of several pages', async (
     id: at === 170 ? run.id : `ajob_${at}`,
     title: `Turn of task ${at}`,
   }));
-  await page.route('**/api/v1/admin/runs?*', (route) => {
+  await page.route('**/api/v1/admin/turns?*', (route) => {
     const from = Number(new URL(route.request().url()).searchParams.get('cursor') ?? 0);
     return route.fulfill({
       json: {
@@ -434,7 +434,7 @@ test('a turn that waits says why in one line, and leads to what it waits for', a
     slots: 8,
   };
   let wait: Record<string, unknown> | null = full;
-  await page.route('**/api/v1/admin/runs/ajob_failed', (route) =>
+  await page.route('**/api/v1/admin/turns/ajob_failed', (route) =>
     route.fulfill({
       json: {
         ...failedTurn,
@@ -492,7 +492,7 @@ function taskOfTurns() {
 
 test('the page of a task says the same of its newest turn', async ({ page }) => {
   const { turns, ...task } = taskOfTurns();
-  await page.route('**/api/v1/admin/conversations/thread_0', (route) =>
+  await page.route('**/api/v1/admin/tasks/thread_0', (route) =>
     route.fulfill({
       json: {
         ...task,
@@ -532,10 +532,10 @@ for (const phone of [false, true])
     );
 
     test('lead from a task to its turns, from turn to turn, and back', async ({ page }) => {
-      await page.route('**/api/v1/admin/conversations/thread_0', (route) =>
+      await page.route('**/api/v1/admin/tasks/thread_0', (route) =>
         route.fulfill({ json: taskOfTurns() }),
       );
-      await page.route('**/api/v1/admin/runs/ajob_failed', (route) =>
+      await page.route('**/api/v1/admin/turns/ajob_failed', (route) =>
         route.fulfill({
           json: {
             ...failedTurn,
@@ -546,7 +546,7 @@ for (const phone of [false, true])
       const turns = page.getByRole('table', { name: 'Turns' });
       // Opened by its address, the turn is there before the steps are, and they push nothing down.
       const { promise: held, resolve: answer } = Promise.withResolvers<void>();
-      await page.route('**/api/v1/admin/conversations/thread_0', async (route) => {
+      await page.route('**/api/v1/admin/tasks/thread_0', async (route) => {
         await held;
         await route.fallback();
       });
@@ -610,7 +610,7 @@ const WEEK = `since=${iso(now - 7 * 86_400_000)}&until=${iso(now)}`;
 /** Answers the turns of whatever window is asked for, and keeps what was asked. */
 async function serveTurns(page: Page, turn: object = run) {
   const asked: URLSearchParams[] = [];
-  await page.route('**/api/v1/admin/runs?*', (route) => {
+  await page.route('**/api/v1/admin/turns?*', (route) => {
     const query = new URL(route.request().url()).searchParams;
     asked.push(query);
     return route.fulfill({
@@ -694,7 +694,7 @@ test('hours pressed in the chart hold the turns, and an address keeps them', asy
 test('nothing moves as the counts arrive', async ({ page }) => {
   await serveTurns(page);
   const { promise: held, resolve: answer } = Promise.withResolvers<void>();
-  await page.route('**/api/v1/admin/runs/counts?*', async (route) => {
+  await page.route('**/api/v1/admin/turns/counts?*', async (route) => {
     await held;
     return route.fallback();
   });

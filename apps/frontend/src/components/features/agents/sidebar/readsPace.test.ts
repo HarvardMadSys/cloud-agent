@@ -32,7 +32,7 @@ function answered(count: number, fields: object = {}) {
   Observer.hear(
     Array.from({ length: count }, () => ({
       initiatorType: 'fetch',
-      name: `${location.origin}/v1/jobs/${(sentSoFar += 1)}`,
+      name: `${location.origin}/v1/turns/${(sentSoFar += 1)}`,
       responseEnd: startTime,
       responseStatus: 200,
       startTime,
@@ -101,7 +101,7 @@ it('counts a request once, also for a pace that hears of it again', () => {
   const startTime = Date.now() - performance.timeOrigin;
   const sent = Array.from({ length: PACE_REQUESTS / 2 }, (_, at) => ({
     initiatorType: 'fetch',
-    name: `${location.origin}/v1/jobs/${at}`,
+    name: `${location.origin}/v1/turns/${at}`,
     responseEnd: startTime,
     responseStatus: 200,
     startTime,

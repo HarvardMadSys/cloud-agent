@@ -94,7 +94,7 @@ async def _steerable(api: Api) -> None:
 
 async def _send_now(api: Api, thread_id: str, message: dict[str, Any]) -> Any:
     return await api.client.post(
-        f"/v1/threads/{thread_id}/messages/{message['id']}/send-now",
+        f"/v1/tasks/{thread_id}/messages/{message['id']}/send-now",
         json={"revision": message["revision"]},
     )
 
@@ -145,9 +145,9 @@ async def test_the_turn_takes_it_before_its_next_tool_call_and_it_is_not_sent_ag
     sandbox_manager = _SandboxManager()
     _route_input_to(monkeypatch, sandbox_manager)
     job, thread_id, running, waiting = await _waiting_behind_a_running_turn(api)
-    polled = await api.client.get(f"/v1/threads/{thread_id}/messages")
+    polled = await api.client.get(f"/v1/tasks/{thread_id}/messages")
     assert polled.json()["mid_turn_input_supported"] is True
-    assert (await api.client.get(f"/v1/jobs/{job['id']}")).json()[
+    assert (await api.client.get(f"/v1/turns/{job['id']}")).json()[
         "mid_turn_input_supported"
     ] is True
 
@@ -260,7 +260,7 @@ async def test_a_message_the_turn_accepted_and_never_took_is_back_in_the_queue(
     assert len(sandbox_manager.calls) == 1
 
     if ending == "cancelled":
-        await api.client.post(f"/v1/jobs/{job['id']}/cancel")
+        await api.client.post(f"/v1/turns/{job['id']}/cancel")
     await api.finish(running, ending)
 
     queue = await api.queue(thread_id)
@@ -304,7 +304,7 @@ async def test_send_now_with_nothing_running_is_an_ordinary_send(api, monkeypatc
     sandbox_manager = _SandboxManager()
     _route_input_to(monkeypatch, sandbox_manager)
     job, thread_id, running, waiting = await _waiting_behind_a_running_turn(api, "after the stop")
-    await api.client.post(f"/v1/jobs/{job['id']}/cancel")
+    await api.client.post(f"/v1/turns/{job['id']}/cancel")
     await api.finish(running, "cancelled")
     assert (await api.queue(thread_id))["queue_paused_reason"] == "stopped"
 
@@ -990,10 +990,10 @@ async def test_send_now_refuses_what_it_cannot_do_and_leaves_the_message_as_it_w
 
     # A turn being stopped takes nothing more.
     later = (await api.send(thread_id, "while it stops")).json()["pending"]
-    polled = await api.client.get(f"/v1/threads/{thread_id}/messages")
+    polled = await api.client.get(f"/v1/tasks/{thread_id}/messages")
     assert polled.json()["mid_turn_input_supported"] is True
-    await api.client.post(f"/v1/jobs/{job['id']}/cancel")
-    polled = await api.client.get(f"/v1/threads/{thread_id}/messages")
+    await api.client.post(f"/v1/turns/{job['id']}/cancel")
+    polled = await api.client.get(f"/v1/tasks/{thread_id}/messages")
     assert polled.json()["mid_turn_input_supported"] is False
     refused = await _send_now(api, thread_id, later)
     assert refused.status_code == 409

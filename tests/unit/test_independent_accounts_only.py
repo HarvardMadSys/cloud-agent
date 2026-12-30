@@ -66,9 +66,9 @@ async def test_the_app_serves_no_gateway_route():
         "/v1/session/login",
         "/v1/session/callback",
         "/v1/model-preference",
-        "/v1/jobs/{job_id}/attempts/{attempt_id}/messages/{message_id}/request",
-        "/v1/jobs/{job_id}/usage/refresh",
-        "/v1/jobs/{job_id}/thread/model-ttft",
+        "/v1/turns/{turn_id}/attempts/{attempt_id}/messages/{message_id}/request",
+        "/v1/turns/{turn_id}/usage/refresh",
+        "/v1/tasks/{task_id}/model-ttft",
     ):
         assert removed not in paths
     assert not [

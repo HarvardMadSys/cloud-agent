@@ -79,7 +79,7 @@ for (const width of [320, 393]) {
   }) => {
     await page.setViewportSize({ width, height: 720 });
     await run(request);
-    const task = hold(page, ({ pathname }) => pathname === '/api/v1/jobs/source/thread');
+    const task = hold(page, ({ pathname }) => pathname === '/api/v1/tasks/source');
     await page.goto('/source');
     await expect.poll(() => task.held.length).toBeGreaterThan(0);
     const empty = await box(bar(page));
@@ -102,7 +102,7 @@ for (const width of [320, 393]) {
     expect(await places(page)).toEqual(running);
     expect(await wide(page)).toBe(0);
 
-    await page.route('**/api/v1/jobs/source/artifacts/images**', (route) =>
+    await page.route('**/api/v1/tasks/source/artifacts/images**', (route) =>
       route.fulfill({ json: { images: [], truncated: false } }),
     );
     await configure(request, {
@@ -118,7 +118,7 @@ test('the bar of the next task stands where the last one’s was', async ({ page
   await page.goto('/source');
   await expect(messageBox(page)).toBeVisible();
   const before = await places(page);
-  const task = hold(page, ({ pathname }) => pathname === '/api/v1/jobs/other/thread');
+  const task = hold(page, ({ pathname }) => pathname === '/api/v1/tasks/other');
   await page.getByRole('button', { name: 'Expand task list', exact: true }).tap();
   await page.locator('#agents-sidebar').getByRole('link', { name: LONG }).tap();
   await expect(title(page)).toHaveText(LONG);
@@ -271,12 +271,12 @@ for (const locale of ['en', 'zh-CN'] as const) {
 
 test('Rename, Archive and Permanently delete work from the sheet', async ({ page }) => {
   const thread_id = 'thread-source';
-  await page.route('**/api/v1/jobs/source/title', (route) =>
-    route.fulfill({ json: { thread_id, ...route.request().postDataJSON() } }),
-  );
-  await page.route('**/api/v1/jobs/source/archive', (route) =>
-    route.fulfill({ json: { thread_id, archived: true, archived_at: ago(0) } }),
-  );
+  await page.route('**/api/v1/tasks/source', (route) => {
+    if (route.request().method() !== 'PATCH') return route.fallback();
+    const change = route.request().postDataJSON();
+    const archived_at = change.archived ? ago(0) : null;
+    return route.fulfill({ json: { thread_id, ...change, archived_at } });
+  });
   await page.goto('/source');
   await (await openTaskSheet(page)).getByRole('button', { name: 'Rename' }).tap();
   const field = page.getByRole('textbox', { name: 'Task name' });

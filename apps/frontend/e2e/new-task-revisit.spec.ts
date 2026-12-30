@@ -7,7 +7,7 @@ import { expect, test } from './network-change';
 
 /** The payload the router asks the server for to open a page. */
 const PAYLOAD = /[?&]_rsc=/;
-const CREATE = /\/v1\/jobs$/;
+const CREATE = /\/v1\/tasks$/;
 const READS = [
   '**/api/v1/config',
   '**/api/v1/skills',

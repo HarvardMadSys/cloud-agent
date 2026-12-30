@@ -374,11 +374,11 @@ async def test_a_connected_user_may_run_only_their_own_repos(store: FakeStorage,
             json={"code": "abc123", "state": "test-state-value-123456"},
         )
         mine = await client.post(
-            "/v1/jobs",
+            "/v1/tasks",
             json=on_connection({"repo": "acme/service", "task_prompt": "fix it", "model": "m"}),
         )
         theirs = await client.post(
-            "/v1/jobs",
+            "/v1/tasks",
             json=on_connection(
                 {"repo": "someone-else/private", "task_prompt": "exfiltrate", "model": "m"}
             ),
@@ -444,7 +444,7 @@ async def test_disconnecting_removes_the_entitlement(store: FakeStorage, monkeyp
         )
         await client.delete("/v1/integrations/github/connections/77")
         after = await client.post(
-            "/v1/jobs",
+            "/v1/tasks",
             json=on_connection({"repo": "acme/service", "task_prompt": "fix it", "model": "m"}),
         )
 
@@ -658,11 +658,11 @@ async def test_a_user_is_offered_only_the_repositories_they_can_push_to(
         )
         config = await client.get("/v1/config")
         mine = await client.post(
-            "/v1/jobs",
+            "/v1/tasks",
             json=on_connection({"repo": "acme/service", "task_prompt": "fix it", "model": "m"}),
         )
         secret = await client.post(
-            "/v1/jobs",
+            "/v1/tasks",
             json=on_connection({"repo": "acme/secret", "task_prompt": "read it", "model": "m"}),
         )
         branches = await client.get("/v1/branches", params={"repo": "acme/secret"})
@@ -695,7 +695,7 @@ async def test_a_token_github_refuses_is_forgotten_and_the_user_connects_again(
         )
         app_creds.refused_tokens.add("user-token-for-abc123")
         refused = await client.post(
-            "/v1/jobs",
+            "/v1/tasks",
             json=on_connection({"repo": "acme/service", "task_prompt": "fix it", "model": "m"}),
         )
         config = await client.get("/v1/config")
@@ -740,7 +740,7 @@ async def test_after_a_change_of_the_address_the_user_connects_again(
         former, app_creds.api_address = app_creds.api_address, "https://github.example.org/api/v3"
         moved = await seen(client)
         task = {"repo": "acme/service", "task_prompt": "fix it", "model": "m"}
-        refused = await client.post("/v1/jobs", json=on_connection(task))
+        refused = await client.post("/v1/tasks", json=on_connection(task))
         app_creds.api_address = former
         assert await seen(client) == before
         app_creds.api_address = "https://github.example.org/api/v3"
@@ -776,7 +776,7 @@ async def test_disconnecting_github_forgets_the_token_and_withdraws_the_authoriz
         removed = await client.delete("/v1/integrations/github")
         config = await client.get("/v1/config")
         after = await client.post(
-            "/v1/jobs",
+            "/v1/tasks",
             json=on_connection({"repo": "acme/service", "task_prompt": "fix it", "model": "m"}),
         )
 
@@ -975,7 +975,7 @@ async def test_reconnecting_keeps_only_the_installations_github_still_reports(
         )
         after = await client.get("/v1/config")
         lost = await client.post(
-            "/v1/jobs",
+            "/v1/tasks",
             json=on_connection({"repo": "acme/service", "task_prompt": "fix it", "model": "m"}),
         )
 
@@ -1031,7 +1031,7 @@ async def test_a_connection_with_no_token_is_made_again_before_anything_runs(
         config = await client.get("/v1/config")
         integrations = await client.get("/v1/integrations")
         refused = await client.post(
-            "/v1/jobs",
+            "/v1/tasks",
             json=on_connection({"repo": "acme/service", "task_prompt": "fix it", "model": "m"}),
         )
 
@@ -1271,7 +1271,7 @@ async def test_a_branch_is_pinned_to_a_commit_at_creation(store: FakeStorage, mo
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         created = await client.post(
-            "/v1/jobs",
+            "/v1/tasks",
             json=on_connection(
                 {
                     "repo": "owner/name",
@@ -1293,7 +1293,7 @@ async def test_a_branch_is_pinned_to_a_commit_at_creation(store: FakeStorage, mo
 async def test_reserved_base_ref_metadata_cannot_invent_a_branch(client: AsyncClient):
     """Without base_ref, caller metadata must not forge the Git panel's base branch."""
     created = await client.post(
-        "/v1/jobs",
+        "/v1/tasks",
         json=on_connection(
             {
                 "repo": "owner/name",
@@ -1325,7 +1325,7 @@ async def test_an_unresolvable_branch_is_refused_at_creation(store: FakeStorage,
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         created = await client.post(
-            "/v1/jobs",
+            "/v1/tasks",
             json=on_connection(
                 {
                     "repo": "owner/name",
@@ -1362,7 +1362,7 @@ async def test_a_base_ref_git_would_refuse_never_reaches_github(
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         created = await client.post(
-            "/v1/jobs",
+            "/v1/tasks",
             json=on_connection(
                 {
                     "repo": "owner/name",
@@ -1411,7 +1411,7 @@ async def _create_with_history_app(
     app.dependency_overrides[get_agent_app_credentials] = lambda: app_creds
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         return await client.post(
-            "/v1/jobs",
+            "/v1/tasks",
             json=on_connection(
                 {"repo": "owner/name", "task_prompt": "fix it", "model": "m", **fields}
             ),

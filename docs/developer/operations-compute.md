@@ -378,7 +378,7 @@ A rollout waits while a Host carries a deployment drain fence. If the fence
 stays 30 minutes on a Host off the control plane's commit,
 `compute_host_release_blocked` alerts once per release. Release the fence from
 the deployment that drained the Host, or override it with
-`POST /v1/admin/runner-hosts/<host>/undrain?force=true`.
+`POST /v1/admin/hosts/<host>/undrain?force=true`.
 
 When the registry in `AGENT_COMPUTE_SANDBOX_IMAGE_REPOSITORY` (default
 `ghcr.io/harvardmadsys/cloud-agent-sandbox`) holds `sandbox-<commit>` for this release, and the
