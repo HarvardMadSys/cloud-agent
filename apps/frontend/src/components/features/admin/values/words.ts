@@ -1,6 +1,7 @@
 import { amountInWords } from '@/lib/amounts';
 import { cachedRelativeTimeFormat } from '@/lib/intlCache';
 
+import { listDay } from '../dates';
 import type { Change, Rollout, Saved, SettingField, SettingValue, ValueRef } from './types';
 import { countOf, ENGLISH_VALUE_WORDS, type ValueWords } from './valueWords';
 
@@ -211,9 +212,10 @@ const AGO: [Intl.RelativeTimeFormatUnit, seconds: number][] = [
   ['minute', 60],
 ];
 
-/** `2 minutes ago`. */
+/** `2 minutes ago`, and after a week the day. */
 export function agoInWords(at: string, now = Date.now()): string {
   const seconds = (now - Date.parse(at)) / 1000;
+  if (seconds >= 7 * 86_400) return listDay(new Date(at), now);
   const [unit, size] = AGO.find(([, least]) => seconds >= least) ?? [];
   if (!unit || !size) return 'just now';
   return cachedRelativeTimeFormat('en', 'always', { numeric: 'always' }).format(

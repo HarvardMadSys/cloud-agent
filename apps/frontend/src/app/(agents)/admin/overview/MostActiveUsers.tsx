@@ -1,14 +1,16 @@
 'use client';
 
+import { windowTitle } from '@/components/features/admin/dates';
 import { Bone } from '@/components/ui/Bone';
 import { compactCount } from '@/lib/metricFormat';
 
 import { AccountName } from '../accountNames';
 import { EMPTY_VALUE } from '../console';
-import { dateTime, number } from '../shared';
+import { number } from '../shared';
 import type { PartRead } from '../useAdminRead';
 import { notFinal, reportedTokens } from '../usage/dashboard';
 import { LIST_ROW, NoTurns, NoTurnsOutline, OverviewPart } from './OverviewPart';
+import { saidOnce } from './attentionItem';
 import { USAGE_DAYS } from './present';
 import type { UsageRead } from './useOverview';
 
@@ -21,11 +23,10 @@ function AboutUsers({ read }: { read: UsageRead | null }) {
   return (
     <>
       <p>
-        {read
-          ? `Turns created from ${dateTime(read.filters.since)} to ${dateTime(read.filters.until)}`
-          : `Turns created in the last ${USAGE_DAYS} days`}
-        , and the input and output tokens their agents reported.
+        Turns created in the last {USAGE_DAYS} days, and the input and output tokens their agents
+        reported.
       </p>
+      {read && <p className="whitespace-pre-line">{saidOnce(windowTitle(read.filters))}</p>}
       {clauses.length > 0 && <p>Not final: {[...clauses, ...detail].join(', ')}.</p>}
     </>
   );
