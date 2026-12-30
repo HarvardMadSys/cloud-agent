@@ -166,17 +166,21 @@ test.describe('with a finger', () => {
       44,
     );
 
-    // Under a number, on one line and on two.
-    for (const key of ['min_hosts', 'max_hosts', 'renewal_policy.stop_new_groups_before_seconds']) {
+    // Under a number they reach into the next row, whose (i) keeps what it needs.
+    for (const [key, next] of [
+      ['max_hosts', 'scale_down_enabled'],
+      ['renewal_policy.extend_to_horizon_seconds', 'renewal_policy.move_out_before_seconds'],
+    ]) {
       const one = row(page, key);
-      const { top } = await box(one.getByRole('textbox'));
-      const from = (await box(one)).top;
-      await one.getByRole('textbox').fill('7');
+      const { height } = (await one.boundingBox())!;
+      await one.getByRole('textbox').fill('0');
       expect(await fingerHeight(one.getByRole('button', { name: /^Undo/ }))).toBeGreaterThanOrEqual(
         44,
       );
-      const now = (await box(one.getByRole('textbox'))).top - (await box(one)).top;
-      expect(now).toBeCloseTo(top - from, 0);
+      const about = row(page, next).getByRole('button', { name: /^About/ });
+      expect(await fingerHeight(about)).toBeGreaterThanOrEqual(32);
+      await one.getByRole('button', { name: /^Undo/ }).click();
+      expect((await one.boundingBox())!.height).toBe(height);
     }
 
     const project = row(page, 'cloudlab.project');

@@ -33,27 +33,27 @@ import {
  */
 const BESIDE = {
   row: 'grid-cols-[minmax(0,1fr)_auto] max-[899px]:gap-x-3',
-  control:
-    'items-end max-[899px]:max-w-[212px] max-[899px]:self-start [@media(pointer:coarse)]:self-start',
+  control: 'items-end max-[899px]:max-w-[212px] max-[899px]:self-start',
   controls: 'justify-end',
   refusal: 'max-w-[220px] max-[899px]:max-w-[196px] xl:max-w-[320px]',
 };
-/** On a phone the field goes under the name, and what is said of it under the field. */
 const UNDER = {
   row: SETTING_FIELD_ROW,
   control: 'items-end max-[899px]:items-start',
   controls: 'justify-end max-[899px]:justify-start',
   refusal: 'max-w-full max-[899px]:text-left',
 };
-/** The word that does something in the line under a name. A finger gets 44px over it. */
+
+/**
+ * The word that does something in the line under a name. A finger gets 44px over it, which lie over
+ * the top of the next row where this one is lower: no row gets higher as a value is entered.
+ */
 const LINK =
-  'ui-focus-ring shrink-0 rounded-sm font-medium text-accent hover:underline [@media(pointer:coarse)]:relative [@media(pointer:coarse)]:after:absolute [@media(pointer:coarse)]:after:-inset-x-3';
+  'ui-focus-ring shrink-0 rounded-sm font-medium text-accent hover:underline [@media(pointer:coarse)]:relative [@media(pointer:coarse)]:z-[1] [@media(pointer:coarse)]:after:absolute [@media(pointer:coarse)]:after:-inset-x-3 [@media(pointer:coarse)]:after:h-11';
 /** Those 44px go down from the line, since the (i) of the name is over it. */
-const LINK_UNDER = `${LINK} [@media(pointer:coarse)]:after:-bottom-7 [@media(pointer:coarse)]:after:top-0`;
-/** With the row's own padding, that room under a line that has such a word. */
-const ROOM_UNDER = '[@media(pointer:coarse)]:[&:has(button)]:mb-5';
-/** On both sides of it, where a phone has the line under the field. */
-const LINK_BELOW = `${LINK_UNDER} [@media(pointer:coarse)]:max-[899px]:after:-bottom-5 [@media(pointer:coarse)]:max-[899px]:after:-top-2`;
+const LINK_UNDER = `${LINK} [@media(pointer:coarse)]:after:top-0`;
+/** Over a field, where a phone has the line beside the name, they go up as well. */
+const LINK_BESIDE = `${LINK_UNDER} [@media(pointer:coarse)]:max-[899px]:after:-top-4`;
 
 /** What the line says: in full beside an amount, and beside a field unless it is a long text. */
 const IN_FULL = '[overflow-wrap:anywhere]';
@@ -100,7 +100,7 @@ function LineWithLink({
         type="button"
         aria-label={label}
         onClick={onPress}
-        className={over ? LINK_BELOW : LINK_UNDER}
+        className={over ? LINK_BESIDE : LINK_UNDER}
       >
         {does}
       </button>
@@ -114,7 +114,7 @@ interface LineProps {
   saved: Saved;
   unsaved: boolean;
   missing: boolean;
-  /** Whether a phone has the name over the field, and this line under it. */
+  /** Whether a phone has the name, with this line, over the field. */
   over: boolean;
   onReset: () => void;
   onUndo: () => void;
@@ -321,7 +321,7 @@ function RowPlace({ id, row, over }: { id: string; row: SettingRowProps; over: b
   return (
     <div
       id={`${id}-place`}
-      className={`text-xs leading-4 text-muted [overflow-wrap:anywhere] [@media(pointer:coarse)]:py-2 ${over ? 'max-[899px]:-mt-2 [@media(pointer:coarse)]:max-[899px]:-mt-3' : ''}`}
+      className={`text-xs leading-4 text-muted [overflow-wrap:anywhere] [@media(pointer:coarse)]:py-2 ${over ? 'max-[899px]:order-last max-[899px]:basis-full' : ''}`}
     >
       <Link
         href={href}
@@ -334,9 +334,6 @@ function RowPlace({ id, row, over }: { id: string; row: SettingRowProps; over: b
     </div>
   );
 }
-
-/** On a phone what follows stands under the line, which is under the field there. */
-const AFTER_LINE = 'col-span-full max-[899px]:order-2';
 
 /** What is wrong with the value, under its control. One line of it takes the row's own padding. */
 function Refusal({ id, className, children }: { id: string; className: string; children: string }) {
@@ -370,7 +367,7 @@ function RowName({
   /** A refusal stands under the control, beside the name. */
   refused: boolean;
   saved: Saved;
-  /** On a phone the name stands over the field and the line under it, so the field stays put. */
+  /** On a phone the name stands over the field, and the line beside it: it adds no height. */
   over: boolean;
 }) {
   const { field, link, onHistory, lastChange } = row;
@@ -379,8 +376,10 @@ function RowName({
   // Where it stood before the refusal, however long that is.
   else if (refused) place = `self-start max-[899px]:pt-0 ${line ? 'pt-0.5' : 'pt-2.5'}`;
   return (
-    <div className={`min-w-0 ${place} ${over ? 'max-[899px]:contents' : ''}`}>
-      <div className="leading-5">
+    <div
+      className={`min-w-0 ${place} ${over ? 'max-[899px]:flex max-[899px]:flex-wrap max-[899px]:items-baseline max-[899px]:gap-x-3' : ''}`}
+    >
+      <div className={`leading-5 ${over ? 'max-[899px]:max-w-[65%] max-[899px]:flex-none' : ''}`}>
         {/* The padding is the icon's room, so that it never stands on a line by itself. */}
         <label
           id={`${id}-name`}
@@ -404,7 +403,7 @@ function RowName({
       {line ? (
         <div
           id={`${id}-line`}
-          className={`min-w-0 text-xs leading-4 text-muted ${ROOM_UNDER} ${over ? 'flex items-baseline gap-1 max-[899px]:order-1 max-[899px]:-mt-1' : ''}`}
+          className={`min-w-0 text-xs leading-4 text-muted ${over ? 'flex items-baseline gap-1' : ''}`}
         >
           {line}
         </div>
@@ -453,7 +452,7 @@ function UnderRow({
   return (
     <>
       {refusal ? (
-        <Refusal id={`${id}-error`} className={`${AFTER_LINE} max-[899px]:text-left`}>
+        <Refusal id={`${id}-error`} className="col-span-full max-[899px]:text-left">
           {refusal}
         </Refusal>
       ) : null}
@@ -463,13 +462,13 @@ function UnderRow({
           needs={needs}
           quiet={quiet}
           onGo={onShow}
-          className={`${AFTER_LINE} mt-1.5 justify-self-end text-left text-xs leading-4 max-[899px]:justify-self-start ${quiet ? '' : '[@media(pointer:coarse)]:mt-2'}`}
+          className={`col-span-full mt-1.5 justify-self-end text-left text-xs leading-4 max-[899px]:justify-self-start ${quiet ? '' : '[@media(pointer:coarse)]:mt-7'}`}
         />
       ) : null}
       {warning ? (
         <p
           id={`${id}-warning`}
-          className={`${AFTER_LINE} mt-1 break-words text-right text-xs leading-4 text-status-warning max-[899px]:mt-0 max-[899px]:text-left`}
+          className="col-span-full mt-1 break-words text-right text-xs leading-4 text-status-warning max-[899px]:mt-0 max-[899px]:text-left"
         >
           {warning}
         </p>
@@ -477,7 +476,7 @@ function UnderRow({
       {note ? (
         <p
           id={`${id}-note`}
-          className={`${AFTER_LINE} mt-1 break-words text-right text-xs leading-4 text-muted max-[899px]:mt-0 max-[899px]:text-left`}
+          className="col-span-full mt-1 break-words text-right text-xs leading-4 text-muted max-[899px]:mt-0 max-[899px]:text-left"
         >
           {note}
         </p>
@@ -493,7 +492,7 @@ function SecretAgain({ id, secret, onShow }: Pick<SettingRowProps, 'id' | 'secre
   return (
     <p
       id={`${id}-secret`}
-      className={`${AFTER_LINE} mt-1 text-right text-xs leading-4 max-[899px]:mt-0 max-[899px]:text-left ${ROOM_UNDER}`}
+      className="col-span-full mt-1 text-right text-xs leading-4 max-[899px]:mt-0 max-[899px]:text-left"
     >
       <button type="button" onClick={() => onShow?.(secret)} className={LINK_UNDER}>
         {settings.enterAgain(secret.label)}
