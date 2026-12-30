@@ -171,6 +171,67 @@ async def test_records_that_the_database_refuses_cost_the_turn_nothing(
     assert log[0][1].data == {"records": 1}
 
 
+async def test_a_record_that_the_log_refuses_costs_no_other_of_its_upload(
+    job_store, job_pool, monkeypatch
+) -> None:
+    claim = await _claimed(job_store)
+    append, tries = turn_log.append_records, 0
+
+    async def refuse(conn, attempt_id, records, **kwargs):
+        nonlocal tries
+        tries += 1
+        if any(getattr(record, "output", None) == refused for record in records):
+            await conn.execute("SELECT 1 / 0")
+        return await append(conn, attempt_id, records, **kwargs)
+
+    monkeypatch.setattr(turn_log, "append_records", refuse)
+    refused = "777"
+    await _send(job_store, claim, 1, *(_text(no, str(no)) for no in range(1, 1001)))
+
+    kept = [str(no) for no in range(1, 1001) if no != 777]
+    log, _ = await _log(job_pool, claim)
+    assert [record.output for _, record in log[:-1]] == kept
+    assert (log[-1][1].name, log[-1][1].data) == ("records_lost", {"records": 1})
+    assert [row["content"] for row in await job_pool.fetch(TOLD)][1:] == kept
+    assert tries < 30
+
+
+async def test_a_fault_of_every_record_does_not_take_a_try_for_each(
+    job_store, job_pool, monkeypatch
+) -> None:
+    claim = await _claimed(job_store)
+    append, tries = turn_log.append_records, 0
+
+    async def refuse(conn, attempt_id, records, **kwargs):
+        nonlocal tries
+        tries += 1
+        if all(record.no < 0 for record in records):
+            return await append(conn, attempt_id, records, **kwargs)
+        raise KeyError("a fault of ours")
+
+    monkeypatch.setattr(turn_log, "append_records", refuse)
+    assert await _send(job_store, claim, 1, *(_text(no, "x") for no in range(1, 1001))) is False
+    [(_, lost)], _ = await _log(job_pool, claim)
+    assert lost.data == {"records": 1000}
+    assert tries < 100
+
+
+@pytest.mark.parametrize(
+    ("last", "told"), [(None, []), (2, []), (4, [{"uploads": 2}])], ids=["old host", "all", "end"]
+)
+async def test_the_end_of_a_turn_shows_that_its_last_uploads_never_came(
+    job_store, job_pool, last, told
+) -> None:
+    claim = await _claimed(job_store)
+    await _send(job_store, claim, 1, _text(1, "One."))
+    await _send(job_store, claim, 2, _text(2, "Two."))
+    assert await job_store.attempt_commands.transition(
+        job_id=claim["id"], **_fence(claim), to_state="failed", uploads=last
+    )
+    log, _ = await _log(job_pool, claim)
+    assert [record.data for _, record in log if record.no < 0] == told
+
+
 async def test_an_upload_is_not_lost_to_a_database_that_has_no_time_now(
     job_store, job_pool, monkeypatch
 ) -> None:

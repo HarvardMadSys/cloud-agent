@@ -270,9 +270,10 @@ def test_an_append_raises_what_the_sender_gave_up_on_once(monkeypatch):
     finally:
         control.close()
 
-    # Part 1 waited behind the refused upload; part 2 is the append that raised the refusal.
+    # Part 1 waited behind the refused upload, and was dropped with a number of its own; part 2 is
+    # the append that raised the refusal.
     assert plane.names() == [["part 0"], ["part 2"], ["part 3"]]
-    assert plane.numbers() == [1, 2, 3]
+    assert plane.numbers() == [1, 3, 4]
 
 
 def _given_up(control: ControlPlane) -> None:
@@ -393,7 +394,7 @@ def test_a_sender_that_stops_does_not_sit_out_a_long_rate_limit(monkeypatch):
     control = client_of(plane)
     try:
         with pytest.raises(httpx.HTTPStatusError):
-            control._upload(Batch([b"{}"], {}), lambda: clock.now >= 1)
+            control._upload(Batch(1, [b"{}"], {}), lambda: clock.now >= 1)
     finally:
         control.close()
 
@@ -712,8 +713,39 @@ def test_a_drain_that_was_given_up_on_still_ends_the_attempt(monkeypatch):
         control.close()
 
     assert plane.endpoints()[-1] == "finish"
+    assert plane.requests[-1][1]["uploads"] == 1
     assert plane.endpoints().count(RECORDS) > 2
     assert clock.now <= control_plane_client._UPLOAD_RETRY_BUDGET_S
+
+
+def test_what_is_dropped_unsent_leaves_a_gap_in_the_numbers():
+    """The control plane sees by it that something is missing, also at the end of the turn."""
+    asked, go_on = threading.Event(), threading.Event()
+
+    def refuse_the_first(_request: httpx.Request) -> int | None:
+        if asked.is_set():
+            return None
+        asked.set()
+        assert go_on.wait(WAIT_S)
+        return 422
+
+    plane = RecordPlane(refuse_the_first)
+    control = client_of(plane)
+    try:
+        control.append_event(part(0))
+        assert asked.wait(WAIT_S)
+        control.append_event(part(1))
+        go_on.set()
+        _given_up(control)
+        with pytest.raises(httpx.HTTPStatusError):
+            control.append_event(part(2))
+        control.finish("failed")
+    finally:
+        control.close()
+
+    assert plane.numbers() == [1, 3]
+    assert plane.names() == [["part 0"], ["part 2"]]
+    assert plane.requests[-1][1]["uploads"] == 3
 
 
 @pytest.mark.parametrize("refusals", [1, None], ids=["refused-once", "always-refused"])

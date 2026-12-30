@@ -64,6 +64,10 @@ _REFUSED: Final = (asyncpg.DataError, asyncpg.IntegrityConstraintViolationError)
 #: What it says when the same may go well later. An error of any other kind is a fault of ours.
 _NOT_NOW: Final = (asyncpg.PostgresError, asyncpg.InterfaceError, OSError)
 
+#: How often a refused upload is divided. The lease of the turn has to be renewed meanwhile, so a
+#: fault that every record has may not take a try for each.
+_MOST_TRIES: Final = 64
+
 
 class StoredUpload(NamedTuple):
     """The turn an upload is of, for what is left to tell once it is committed."""
@@ -131,6 +135,17 @@ def _as_event(notice: Notice) -> ReportedEvent:
     return ReportedEvent.now("lifecycle", {"phase": notice.name, **notice.data})
 
 
+async def note_missing_uploads(conn: Any, attempt_id: int, last: int) -> None:
+    """Say in the log that it lacks its end, if the host's upload ``last`` is not stored.
+
+    A later upload shows a gap before it, and only the end of the turn one that nothing followed.
+    The caller holds the attempt's row lock.
+    """
+    stored = await conn.fetchval("SELECT uploads FROM agent_attempts WHERE id = $1", attempt_id)
+    if stored is not None and stored < last:
+        await _add(conn, attempt_id, (), [records_lost(uploads=last - stored)])
+
+
 async def _add(
     conn: Any, attempt_id: int, records: Sequence[Record], notices: Sequence[Notice]
 ) -> list[Change]:
@@ -138,18 +153,46 @@ async def _add(
 
     Recording never fails a turn: what the log cannot hold is left out of it, which it then says.
     """
-    try:
-        async with conn.transaction():
-            own = await _own_records(conn, attempt_id, notices)
-            return await append_records(conn, attempt_id, [*own, *records])
-    except Exception as exc:
-        if isinstance(exc, _NOT_NOW) and not isinstance(exc, _REFUSED):
-            # The caller's transaction is run again, or its host sends the same once more.
-            raise
-        logger.exception("Records of attempt %s cannot be stored", attempt_id)
-    lost = await _own_records(conn, attempt_id, [records_lost(records=len(records) + len(notices))])
-    await append_records(conn, attempt_id, lost)
-    return []
+    own = await _own_records(conn, attempt_id, notices)
+    changes, refused = await _append_what_fits(conn, attempt_id, [*own, *records])
+    if refused:
+        lost = await _own_records(conn, attempt_id, [records_lost(records=refused)])
+        await append_records(conn, attempt_id, lost)
+    return changes
+
+
+async def _append_what_fits(
+    conn: Any, attempt_id: int, records: Sequence[Record]
+) -> tuple[list[Change], int]:
+    """Append ``records`` in order, and count those that the log refuses.
+
+    Of a part that is refused, each half is tried by itself, so that one bad record costs no other.
+    """
+    changes: list[Change] = []
+    refused = tries = 0
+    left = [records]
+    fault: Exception | None = None
+    while left:
+        part = left.pop()
+        tries += 1
+        try:
+            async with conn.transaction():
+                changes += await append_records(conn, attempt_id, part)
+        except Exception as exc:
+            if isinstance(exc, _NOT_NOW) and not isinstance(exc, _REFUSED):
+                # The caller's transaction is run again, or its host sends the same once more.
+                raise
+            fault = exc
+            middle = len(part) // 2
+            if middle and tries < _MOST_TRIES:
+                left += [part[middle:], part[:middle]]
+            else:
+                refused += len(part)
+    if fault is not None:
+        logger.error(
+            "%d records of attempt %s cannot be stored", refused, attempt_id, exc_info=fault
+        )
+    return changes, refused
 
 
 async def _own_records(conn: Any, attempt_id: int, notices: Sequence[Notice]) -> list[Record]:

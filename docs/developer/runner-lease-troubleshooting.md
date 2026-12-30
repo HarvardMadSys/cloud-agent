@@ -155,11 +155,12 @@ second to eight. It keeps its number, so the control plane stores it once. A
 lease that runs out during the retries ends the turn, as a 409 does. Once a
 renewal is answered, the control plane is back, and an upload that it still
 refuses 60 seconds later fails the turn before it settles. The runner then goes
-on to the next upload, which leaves a gap in the numbers. The control plane notes
-the gap in the turn's log as `records_lost`, and so it does a record that it
-cannot read. Past 1,000 queued records or 4 MiB the turn loop waits, so a CLI
-whose output cannot be recorded stops being read. `finish`, the release and
-terminal suspend and resume wait for the records queued before them.
+on to the next upload, which leaves a gap in the numbers. `finish` says which
+number was the last. The control plane notes what is missing in the turn's log
+as `records_lost`, and so it does a record that it cannot read or store. Past
+4,000 queued records or 4 MiB the turn loop waits, so a CLI whose output cannot
+be recorded stops being read. `finish`, the release and terminal suspend and
+resume wait for the records queued before them.
 
 A streaming turn therefore survives a control plane that is away for less than
 what is left of its lease. A renewal goes out every 30 seconds, so with the

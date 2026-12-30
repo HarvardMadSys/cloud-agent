@@ -1408,6 +1408,7 @@ def test_a_turn_can_end_with_a_reason_its_sandbox_printed():
             "state": "failed",
             "detail": "agent reported an error: cat\ufffd/proc/self/cmdline \ufffd",
             "base_sha": None,
+            "uploads": 0,
         }
     ]
 

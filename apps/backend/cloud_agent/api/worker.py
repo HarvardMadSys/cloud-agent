@@ -1288,6 +1288,7 @@ async def worker_finish(
             to_state=body.state,
             detail=body.detail,
             base_sha=body.base_sha,
+            uploads=body.uploads,
             goal_envelope=goal_envelope,
             terminals_left=terminals_left is not None,
         )

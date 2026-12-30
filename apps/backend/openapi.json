@@ -37214,6 +37214,20 @@
             "description": "succeeded|failed|cancelled",
             "title": "State",
             "type": "string"
+          },
+          "uploads": {
+            "anyOf": [
+              {
+                "maximum": 2147483647.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The number of the host's last upload of records, whether or not it arrived.",
+            "title": "Uploads"
           }
         },
         "required": [

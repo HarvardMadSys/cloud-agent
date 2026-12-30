@@ -2462,8 +2462,8 @@ msgid "**Update the control plane before the hosts.** A control plane of the rel
 msgstr "**先更新控制平面，再更新主机。** 上一版本的控制平面用 422 答复已更新主机的认领，所以在控制平面更新之前，这台主机不运行任何轮次。要把控制平面退回上一版本时，请先退回主机。"
 
 #: ../developer/upgrade-notes.md
-msgid "`0206_host_records` adds `agent_attempts.uploads`, and `source_attempt_id` and `source_span` with an index to `agent_thread_messages`. It rewrites no row and waits at most five seconds for the lock of each table. The index reads the table of messages through once, and no message can be added meanwhile. The control plane being replaced serves on it. The downgrade drops the columns: a turn whose host writes records then ends with its lease, and the logs of turns that are over stay."
-msgstr "`0206_host_records` 加入 `agent_attempts.uploads` 列，并为 `agent_thread_messages` 加入 `source_attempt_id` 和 `source_span` 列及一个索引。它不改写任何行，等待每张表的锁最多五秒。建立索引时会把消息表通读一遍，期间不能添加消息。被替换的控制平面可以在它之上继续服务。降级会删除这些列：主机自己写记录的轮次会随租约到期而结束，已经结束的轮次的日志会保留。"
+msgid "`0206_host_records` adds `agent_attempts.uploads`, and `source_attempt_id` and `source_span` with an index to `agent_thread_messages`. It rewrites no row and waits at most five seconds for the lock of each table. The index is built `CONCURRENTLY`, so that messages can be added meanwhile. If the build is interrupted, run the migration again. The control plane being replaced serves on it. The downgrade drops the columns: a turn whose host writes records then ends with its lease, and the logs of turns that are over stay."
+msgstr "`0206_host_records` 加入 `agent_attempts.uploads` 列，并为 `agent_thread_messages` 加入 `source_attempt_id` 和 `source_span` 列及一个索引。它不改写任何行，等待每张表的锁最多五秒。索引用 `CONCURRENTLY` 建立，期间仍可添加消息。如果建立中断，请重新运行迁移。被替换的控制平面可以在它之上继续服务。降级会删除这些列：主机自己写记录的轮次会随租约到期而结束，已经结束的轮次的日志会保留。"
 
 #: ../developer/upgrade-notes.md
 msgid "`agent_job_events`, `agent_attempt_resources`, `agent_tool_call_resources` and `agent_process_observations` get no rows for a turn whose host writes its log. A query of your own on them reads `agent_records` and `agent_spans` instead ([what attempts record](database-schema.md#what-attempts-record))."

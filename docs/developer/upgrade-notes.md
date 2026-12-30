@@ -1322,11 +1322,12 @@ control plane is updated. If you take the control plane back, take the hosts bac
 first.
 
 `0206_host_records` adds `agent_attempts.uploads`, and `source_attempt_id` and
-`source_span` with an index to `agent_thread_messages`. It rewrites no row and waits
-at most five seconds for the lock of each table. The index reads the table of
-messages through once, and no message can be added meanwhile. The control plane
-being replaced serves on it. The downgrade drops the columns: a turn whose host
-writes records then ends with its lease, and the logs of turns that are over stay.
+`source_span` with an index to `agent_thread_messages`. It rewrites no row and
+waits at most five seconds for the lock of each table. The index is built
+`CONCURRENTLY`, so that messages can be added meanwhile. If the build is
+interrupted, run the migration again. The control plane being replaced serves on
+it. The downgrade drops the columns: a turn whose host writes records then ends
+with its lease, and the logs of turns that are over stay.
 
 `agent_job_events`, `agent_attempt_resources`, `agent_tool_call_resources` and
 `agent_process_observations` get no rows for a turn whose host writes its log. A

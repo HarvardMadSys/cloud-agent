@@ -67,6 +67,7 @@ class LifecycleMixin(AttemptCommandsBase, AttemptCommands):
         to_state: str,
         detail: str | None = None,
         base_sha: str | None = None,
+        uploads: int | None = None,
         goal_envelope: GoalReportEnvelope | None = None,
         terminals_left: bool = False,
     ) -> bool:
@@ -86,6 +87,7 @@ class LifecycleMixin(AttemptCommandsBase, AttemptCommands):
                     state=to_state,
                     detail=detail,
                     base_sha=base_sha,
+                    uploads=uploads,
                     goal_report=goal_envelope,
                     terminals_left=terminals_left,
                 ),

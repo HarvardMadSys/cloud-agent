@@ -101,7 +101,7 @@ from cloud_agent.storage._sql.sandbox_transitions import (
     TRANSITION_MEMBERS_SQL,
 )
 from cloud_agent.storage._sql.trajectory_events import record_end
-from cloud_agent.storage._sql.turn_log import add_notice
+from cloud_agent.storage._sql.turn_log import add_notice, note_missing_uploads
 from cloud_agent.storage._sql.turn_tries import read_tries
 from cloud_agent_shared.sandbox_restore import (
     CHECKPOINT_INVALID_RELEASE_REASON,
@@ -130,6 +130,8 @@ class Finished:
     goal_report: GoalReportEnvelope | None = None
     #: The turn's terminals could not be resumed: the terminal replay does it later.
     terminals_left: bool = False
+    #: The number of the host's last upload of records. ``None``: it told of the turn in events.
+    uploads: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -253,6 +255,8 @@ async def end_turns(conn: Any, cause: Finished) -> Ended | None:
         if ending.detail != known.detail:
             await _write_detail(conn, job_id, ending)
         failed = await _fail_turns_behind(conn, ending, job_id=job_id, thread_id=thread_id)
+    if cause.uploads is not None:
+        await note_missing_uploads(conn, attempt_id, cause.uploads)
     closed = await conn.fetchrow(
         "UPDATE agent_attempts SET status = 'finished', finished_at = NOW() "
         "WHERE id = $1 AND status = 'running' RETURNING host_id",

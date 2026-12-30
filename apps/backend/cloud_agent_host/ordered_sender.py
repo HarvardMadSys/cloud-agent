@@ -34,6 +34,8 @@ _QUIET_S = 5.0
 class Batch(NamedTuple):
     """What one upload carries."""
 
+    #: Uploads are counted from 1, and the control plane stores each number once.
+    number: int
     #: Encoded, oldest first.
     records: list[bytes]
     #: What the control plane is to act on. Each is a state, so of two the later one counts.
@@ -65,6 +67,9 @@ class OrderedSender:
         #: When the oldest quiet record that waits goes by itself.
         self._quiet_until = 0.0
         self._thread: threading.Thread | None = None
+        # What is dropped before it was sent has a number too, so that the control plane sees that
+        # something is missing.
+        self._uploads = 0
         # Closing starts a new epoch, at which a thread of an older one stops.
         self._epoch = 0
         self._flushing = 0
@@ -147,6 +152,12 @@ class OrderedSender:
                 self._flushing -= 1
             self._raise_failure()
 
+    @property
+    def uploads(self) -> int:
+        """How many uploads it takes to have all that was queued, with those that failed."""
+        with self._state:
+            return self._uploads + bool(self._pending)
+
     def close(self) -> None:
         """Stop the sending thread at its next look, and drop what is still queued."""
         with self._state:
@@ -222,6 +233,7 @@ class OrderedSender:
                     self._failure = failure
                     if isinstance(failure, LeaseLost):
                         self.lease_lost = True
+                    self._uploads += bool(self._pending)
                     self._drop_pending()
                 idle = self._gone >= self._wanted
                 self._quiet_until = time.monotonic() + _QUIET_S
@@ -237,7 +249,8 @@ class OrderedSender:
 
     def _take_batch(self) -> tuple[Batch, int]:
         """What goes in the next upload, and how much of the queue that is."""
-        batch, taken, size = Batch([], {}), 0, 0
+        self._uploads += 1
+        batch, taken, size = Batch(self._uploads, [], {}), 0, 0
         while self._pending and taken < MAX_UPLOAD_RECORDS:
             record, news = self._pending[0]
             if batch.records and size + len(record) > MAX_UPLOAD_BYTES:

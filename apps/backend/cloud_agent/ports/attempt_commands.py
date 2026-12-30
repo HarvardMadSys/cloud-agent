@@ -191,6 +191,7 @@ class AttemptCommands(Protocol):
         to_state: str,
         detail: str | None = None,
         base_sha: str | None = None,
+        uploads: int | None = None,
         goal_envelope: GoalReportEnvelope | None = None,
         terminals_left: bool = False,
     ) -> bool:
@@ -204,6 +205,9 @@ class AttemptCommands(Protocol):
         stored with the terminal state *and* the scheduling obligation it
         implies, in one transaction: either the turn ended and the goal was told
         to look at itself, or neither happened and the finish is retried.
+
+        ``uploads`` is the number of the host's last upload of records: the log
+        says so if that one never came.
 
         ``terminals_left`` says that the turn's terminals could not be resumed:
         the terminal replay does it later.

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import base64
-import itertools
 import json
 import math
 import random
@@ -220,8 +219,6 @@ class ControlPlane:
         self._log = TurnLog(runtime)
         # The redactors' state, the log and the queue share one order under this.
         self._appending = threading.Lock()
-        # One attempt, one counter: the control plane stores each number once.
-        self._numbers = itertools.count(1)
         self._sender = OrderedSender(self._upload)
         self._upload_given_up = False
         # When the lease ends as far as this side knows, and when its last renewal was answered.
@@ -375,7 +372,7 @@ class ControlPlane:
         url = self._url("records")
         news = json.dumps(batch.news, ensure_ascii=False).encode()
         content = b'{"number":%d,"records":[%b],"turn":%b}' % (
-            next(self._numbers),
+            batch.number,
             b",".join(batch.records),
             news,
         )
@@ -651,6 +648,7 @@ class ControlPlane:
                 "context_status": context_status,
                 "native_session_id": native_session_id,
                 "base_sha": base_sha,
+                "uploads": self._sender.uploads,
                 **({"repository_bases": repository_bases} if repository_bases else {}),
                 "idle_timeout_seconds": idle_timeout_seconds,
                 "prompt_lost": prompt_lost,
@@ -812,6 +810,7 @@ class ControlPlane:
                 "state": state,
                 "detail": detail,
                 "base_sha": base_sha,
+                "uploads": self._sender.uploads,
                 **({"repository_bases": repository_bases} if repository_bases else {}),
             },
         )

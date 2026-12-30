@@ -1870,6 +1870,7 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
         to_state: str,
         detail: str | None = None,
         base_sha: str | None = None,
+        uploads: int | None = None,
         goal_envelope: Any | None = None,
         terminals_left: bool = False,
     ) -> bool:
