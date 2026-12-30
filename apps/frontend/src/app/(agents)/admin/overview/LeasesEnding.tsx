@@ -5,14 +5,15 @@ import Link from 'next/link';
 import { Bone } from '@/components/ui/Bone';
 import { EmptyState } from '@/components/ui/EmptyState';
 import type { ComputeOperation } from '@/lib/api/compute';
+import { HIGH_FILL, LEASE_FILL } from '@/design/colors/charts';
 
 import { SERVERS_HREF, serverHref } from '../serverName';
 import { timeTitle } from '../shared';
+import type { PartRead } from '../useAdminRead';
 import { OverviewPart } from './OverviewPart';
 import { DAY_MS, leaseLeft, leaseWeeks, soonestLeases } from './present';
 import { leaseNeedsAttention, leaseOutlook, type LeaseOutlook } from './serverAttention';
 import type { OverviewServer, OverviewServers } from './servers';
-import type { PartRead } from './useOverview';
 
 const ROWS = 5;
 
@@ -124,7 +125,7 @@ function LeaseRow({
       >
         <span
           data-lease-bar
-          className={`h-2 min-w-0.5 transition-[width,background-color] duration-gentle ease-spring-gentle ${share < 1 ? 'rounded-r-full' : ''} ${act ? 'bg-amber-600 dark:bg-amber-300' : 'bg-muted'}`}
+          className={`h-2 min-w-0.5 transition-[width,background-color] duration-gentle ease-spring-gentle ${share < 1 ? 'rounded-r-full' : ''} ${act ? HIGH_FILL : LEASE_FILL}`}
           style={{ width: `${share * 100}%` }}
         />
       </span>

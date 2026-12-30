@@ -17,7 +17,7 @@ import type { StepFilter } from './trajectoryNavigation';
 import type { TrajectoryLane } from './trajectory';
 import { formatDuration } from '@/lib/metricFormat';
 import { BreakMarkers, OverviewAxis, OverviewControls, OverviewGrid } from './OverviewParts';
-import { LANE_TONE } from './OverviewStrip';
+import { LANE_TONE } from '@/design/colors/trajectory';
 import { axisTicks } from './trajectoryAxis';
 import {
   nearestSpan,

@@ -32,7 +32,6 @@ import {
 import GitHubAppSetupCard, { GITHUB_APP_CATEGORY } from './GitHubAppSetupCard';
 import type { ReviewOutcome } from './ReviewChangesDialog';
 import SandboxDefaults from './SandboxDefaults';
-import { AdminTokensPanel } from './AdminTokens';
 import ComputeSettings from './ComputeSettings';
 import SandboxArchiveSettingsCard from './SandboxArchiveSettings';
 import { SettingsSearch } from './SettingsSearchPanel';
@@ -71,7 +70,6 @@ import '@/lib/i18n/dictionaries/providedModels';
 const OTHER_SETTINGS_TABS = [
   { id: 'compute', label: 'Compute' },
   { id: 'sandbox', label: 'Sandbox' },
-  { id: 'admin-tokens', label: 'Admin tokens' },
 ] as const;
 
 /** The tabs an address may ask for before the settings are read. */
@@ -597,7 +595,6 @@ function SettingsView({ onDenied }: { onDenied: () => void }) {
               )}
             </Below>
           </div>
-          <AdminTokensPanel selected={selectedTab === 'admin-tokens'} onAccessDenied={fail} />
           <div
             role="tabpanel"
             id="admin-settings-panel-compute"

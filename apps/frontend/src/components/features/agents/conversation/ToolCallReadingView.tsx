@@ -1,6 +1,6 @@
 'use client';
 
-import { CHANGE_INK, DIFF_LINE } from '@/components/features/agents/changeInks';
+import { CHANGE_INK, DIFF_LINE } from '@/design/colors/changes';
 import { useT } from '@/components/providers';
 import { changeDiff, lastLines, lineRangeText, type ToolCallReading } from './toolCallReading';
 import { CodeBox } from '@/components/ui/CodeBox';

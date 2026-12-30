@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any
 
 from cloud_agent_host.bounded_output import HeldOutput
 from cloud_agent_host.harness_event import LINE, HarnessEvent
+from cloud_agent_host.reply_preview import ReplyPreview
 from cloud_agent_host.runtimes.base import merged_mcp_server
 from cloud_agent_host.runtimes.events import (
     CONTEXT_TEXT_CHARS,
@@ -28,7 +29,6 @@ from cloud_agent_host.runtimes.events import (
     raw_payload,
     reported_compaction,
 )
-from cloud_agent_host.runtimes.preview import ReplyPreview
 
 if TYPE_CHECKING:
     from cloud_agent_host.runtimes.http_bridge.session import HttpAgentLiveTurn

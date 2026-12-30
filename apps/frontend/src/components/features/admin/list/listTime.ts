@@ -29,6 +29,16 @@ export function listDay(at: Date, now = Date.now(), locale: Locale = 'en'): stri
   return `${at.getDate()} ${MONTHS[at.getMonth()]}${another ? ` ${at.getFullYear()}` : ''}`;
 }
 
+/** `30 Sep 2026`, also in that year: for a text that is kept, or that decides something. */
+export const fullDay = (at: Date) => listDay(at, 0);
+
+/** A moment as its day where it is the start of that day for the reader, else with its clock. */
+export function fullMoment(value: string): string {
+  const at = new Date(value);
+  const clock = `${two(at.getHours())}:${two(at.getMinutes())}`;
+  return dayOf(at) === at.getTime() ? fullDay(at) : `${fullDay(at)}, ${clock}`;
+}
+
 /** A time in its two parts, the day null for today; null for a time that is missing. */
 function parts(value: string | number | null | undefined, now: number, locale: Locale) {
   const at = new Date(value ?? NaN);

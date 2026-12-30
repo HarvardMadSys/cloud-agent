@@ -11,6 +11,7 @@ import { ErrorText } from '@/components/ui/ErrorText';
 
 import { LINK_REACH, Notice, PAGE_STACK } from '../console';
 import { ADD_SERVER_HREF } from '../serverName';
+import type { PartRead } from '../useAdminRead';
 import { TEXT_LINK } from './compute-ui';
 import ComputeServerList, { type ComputeServerGroup } from './ComputeServerList';
 import InventoryUnread from './InventoryUnread';
@@ -19,9 +20,22 @@ import { removedServers } from './removedServers';
 import { RemovedServersDrawer } from './RemovedServersDrawer';
 import ServersHead from './ServersHead';
 import type { ServerLoad } from './serverLoad';
-import { isActive, useServerInventory } from './useServerInventory';
+import { currentServers, type ServerSummary } from './serverStatus';
+import { isActive, useServerInventory, type ServerInventory } from './useServerInventory';
 
 const NO_HOSTS: AgentRunnerHost[] = [];
+
+/** The servers of the list, once it has them. */
+function listedServers(
+  { inventory, serversFailed }: ServerInventory,
+  hostsPending: boolean,
+  serverGroups: ComputeServerGroup[] | undefined,
+): PartRead<ServerSummary[]> {
+  return {
+    data: inventory && !hostsPending ? currentServers(inventory, serverGroups) : null,
+    error: serversFailed ? 'The servers were not read' : null,
+  };
+}
 
 /** The list of servers, with the operations and those removed. Each server has its own page. */
 export default function ComputeResources({
@@ -32,6 +46,7 @@ export default function ComputeResources({
   serverGroups,
   header,
   banners,
+  figures,
   hosts = NO_HOSTS,
   onPool,
   hostsPending = false,
@@ -48,6 +63,8 @@ export default function ComputeResources({
   header?: (actions: ReactNode) => ReactNode;
   /** The page's own notices, shown under the heading row. */
   banners?: ReactNode;
+  /** The figures over the list, from the servers it shows. */
+  figures?: (servers: PartRead<ServerSummary[]>) => ReactNode;
   /** The pool's hosts, of which the removed ones are listed apart. */
   hosts?: AgentRunnerHost[];
   /** The pool that forgetting a host answered with. */
@@ -100,6 +117,7 @@ export default function ComputeResources({
         </Notice>
       )}
       <InventoryUnread inventory={inventory} />
+      {figures?.(listedServers(inventory, hostsPending, serverGroups))}
       <ComputeServerList
         loading={!drawn}
         removed={

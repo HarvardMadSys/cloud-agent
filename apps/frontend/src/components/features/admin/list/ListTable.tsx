@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { memo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
+import { About } from '@/components/ui/About';
 import { Bone } from '@/components/ui/Bone';
 import { Button } from '@/components/ui/Button';
 import { DATA_ROW, DATA_TABLE, DATA_TD, DATA_TH } from '@/components/ui/dataTable';
@@ -26,7 +27,7 @@ export interface ListColumn<Row> {
   label: string;
   /** The heading is for screen readers alone, as over a row's menu. */
   labelHidden?: boolean;
-  /** More about the heading, on hover. */
+  /** What its values are of, behind an (i) after the heading. */
   hint?: string;
   /** Where the column goes. Its value then stands under the row's name, or in its detail. */
   folds?: ListFold;
@@ -133,7 +134,8 @@ function Heading<Row>({ column, sort }: { column: ListColumn<Row>; sort?: ListSo
   return (
     <th
       scope="col"
-      title={hint}
+      // The (i) is not part of the name that a screen reader says with each cell.
+      aria-label={hint ? label : undefined}
       aria-sort={direction && (direction === 'asc' ? 'ascending' : 'descending')}
       className={`${DATA_TH} ${width} ${columnClass(column)}`}
     >
@@ -149,6 +151,12 @@ function Heading<Row>({ column, sort }: { column: ListColumn<Row>; sort?: ListSo
       ) : (
         <span className={labelHidden ? 'sr-only' : undefined}>{label}</span>
       )}
+      {hint ? (
+        // No taller than the words, so that these stay level with the other headings.
+        <About name={label} className="-my-1">
+          {hint}
+        </About>
+      ) : null}
     </th>
   );
 }
@@ -268,7 +276,7 @@ function Head<Row>({
     <thead>
       <tr className={EDGES}>
         {ticks ? (
-          <th scope="col" className={`${DATA_TH} ${TICK}`}>
+          <th scope="col" className={`${DATA_TH} ${TICK} [@media(pointer:coarse)]:h-[45px]`}>
             <Tick
               inHead
               label={words.selectAll}

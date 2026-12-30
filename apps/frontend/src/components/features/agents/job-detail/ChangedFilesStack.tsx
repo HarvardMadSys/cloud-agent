@@ -6,7 +6,7 @@ import { useT } from '@/components/providers';
 import { Select } from '@/components/ui/Select';
 import { useNearView } from '@/lib/useNearView';
 import type { AgentDiffFile } from '../types';
-import { CHANGE_INK } from '@/components/features/agents/changeInks';
+import { CHANGE_INK } from '@/design/colors/changes';
 
 /** Long enough for the files above to be drawn, and most of their reads to answer. */
 const SETTLE_MS = 1000;

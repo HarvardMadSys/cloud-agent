@@ -9,7 +9,7 @@ from tests.support.manager_members import MemberSupervisor
 from tests.support.sandbox_manager_stand_ins import session_descriptor
 
 from cloud_agent_host.container.chat_sandbox import ChatSandboxSpec
-from cloud_agent_host.resident_transport import ResidentLaunch
+from cloud_agent_host.launch.facets import ResidentLaunch
 from cloud_agent_shared.environment import BoundEnvironment, EnvironmentVariable
 from cloud_agent_shared.environment_snapshots import snapshot_object_key
 from cloud_agent_shared.kept_logins import KeptLogin, encode_login, login_digest

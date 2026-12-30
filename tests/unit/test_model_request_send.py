@@ -54,6 +54,9 @@ class _Provider:
             except OSError:
                 return
             self.connections += 1
+            # An answer that waits for the client to acknowledge the TLS session tickets is lost
+            # when the connection is closed on a request that was not read.
+            connection.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
             try:
                 if self.tls is not None:
                     connection = self.tls.wrap_socket(connection, server_side=True)

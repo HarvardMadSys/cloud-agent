@@ -41,9 +41,9 @@ from cloud_agent_host.archive.sandbox_checkpoints import SandboxCheckpointCaptur
 from cloud_agent_host.container.chat_sandbox import ChatSandboxManager
 from cloud_agent_host.container.chat_sandbox_listing import UnreadableSandbox
 from cloud_agent_host.container.sandbox import ContainerBackend, SandboxError
+from cloud_agent_host.launch.facets import ResidentLaunch
 from cloud_agent_host.manager_api.routing import bind, served_call, serves, streams
 from cloud_agent_host.refused_call import Refused
-from cloud_agent_host.resident_transport import ResidentLaunch
 from cloud_agent_host.sandbox_manager_client import (
     SandboxManagerClient,
     SandboxManagerError,

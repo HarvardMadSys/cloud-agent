@@ -9,7 +9,7 @@ import { getEventContent, type CommandExecutionApi } from '@/lib/api/agents';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import { formatDuration } from '@/lib/metricFormat';
 import { useAction } from '@/lib/useAction';
-import { CHIP } from '@/components/features/agents/chipInks';
+import { CHIP } from '@/design/colors/chips';
 import { Disclosing } from '@/components/ui/Disclosing';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { ShowMore } from '@/components/ui/ShowMore';

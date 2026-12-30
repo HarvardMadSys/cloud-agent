@@ -1,6 +1,6 @@
 /**
  * The motion tokens for the Web Animations API, which cannot read a CSS variable:
- * `styles/motionTokens.test.ts` keeps them equal to tokens.css.
+ * `design/tests/motionTokens.test.ts` keeps them equal to `design/tokens/motion.css`.
  */
 
 export const UI_DURATION_FAST_MS = 160;

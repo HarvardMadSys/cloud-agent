@@ -10,6 +10,7 @@ import asyncpg
 from cloud_agent.domain.host_pool import CLAIMABLE_STATUSES
 from cloud_agent.domain.reservation_refusals import HostNotOnline, ReservationForkInProgress
 from cloud_agent.domain.sandbox_group import DELETED_GROUP_STATES
+from cloud_agent.domain.turn_endings import CHECKPOINT_LOST
 from cloud_agent.ports.change_wakes import OwnerChange
 from cloud_agent.ports.sandbox import SandboxRepository
 from cloud_agent.storage._sql.compute_admission import lock_compute_entry
@@ -20,7 +21,6 @@ from cloud_agent.storage._sql.fences import (
     lock_running_attempt,
 )
 from cloud_agent.storage._sql.hosts import UNDELETED_GROUP_SQL
-from cloud_agent.storage._sql.jobs import fail_unrunnable_follow_ups
 from cloud_agent.storage._sql.rows import sandbox_row_to_dict
 from cloud_agent.storage._sql.sandbox import THREAD_SANDBOX_SOURCE
 from cloud_agent.storage._sql.sandbox_transitions import (
@@ -40,7 +40,7 @@ from cloud_agent.storage._sql.sandbox_transitions import (
     SETTLE_THREAD_SANDBOX_GROUP_SQL,
     SETTLE_THREAD_SANDBOX_MEMBERS_SQL,
 )
-from cloud_agent.storage._sql.turn_ledger import store_outcome
+from cloud_agent.storage._sql.turn_ledger import ContextLost, end_turns, store_outcome
 from cloud_agent.storage.repositories.sandbox._common import SandboxRepositoryBase
 from cloud_agent_shared.host_settings import (
     DEFAULT_RESIDENT_SLOTS,
@@ -785,9 +785,7 @@ class MemberLifecycleMixin(SandboxRepositoryBase, SandboxRepository):
             )
             if group_state == "lost" and not lost:
                 # Its checkpoint is invalid, so the queued turns behind this one can never run.
-                await fail_unrunnable_follow_ups(
-                    conn, thread_id=thread_id, cause="the sandbox could not be restored"
-                )
+                await end_turns(conn, ContextLost(thread_id, CHECKPOINT_LOST))
             if lost:
                 await conn.execute(
                     "UPDATE agent_attempts SET context_status = 'lost' "
@@ -795,7 +793,7 @@ class MemberLifecycleMixin(SandboxRepositoryBase, SandboxRepository):
                     attempt_id,
                     lease_generation,
                 )
-                await fail_unrunnable_follow_ups(conn, thread_id=thread_id)
+                await end_turns(conn, ContextLost(thread_id))
             current = await conn.fetchrow(
                 f"SELECT s.* FROM {THREAD_SANDBOX_SOURCE} WHERE s.thread_id = $1",
                 thread_id,

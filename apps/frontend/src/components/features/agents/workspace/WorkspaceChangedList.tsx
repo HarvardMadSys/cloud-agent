@@ -2,7 +2,7 @@
 
 import { useT } from '@/components/providers';
 import { RetryNotice } from '@/components/ui/RetryNotice';
-import { CHANGE_INK } from '@/components/features/agents/changeInks';
+import { CHANGE_INK } from '@/design/colors/changes';
 
 import type { AgentDiffFile } from '../types';
 import { FileGlyph } from './FileGlyph';
