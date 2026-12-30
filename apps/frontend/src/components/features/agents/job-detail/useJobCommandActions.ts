@@ -6,7 +6,10 @@ import { useT } from '@/components/providers';
 import { failure, say, type TranslationKey } from '@/lib/i18n/translate';
 import { isActiveJobState } from '../conversationJob';
 import type { ActionCommandName } from '../composer/composerCommands';
-import type { ComposerAction, ComposerActions } from '../goal/useGoalCommand';
+import type {
+  ComposerAction,
+  ComposerActions,
+} from '@/components/features/agents/composer/useGoalCommand';
 import { saveTaskLog } from '@/components/features/agents/taskLog';
 import type { AgentJob } from '../types';
 import type { JobDetailPanels } from './useJobDetailPanels';
