@@ -269,8 +269,9 @@ def _event(no: int, name: str, start: int, length: int = 0, **more: Any) -> Open
         pytest.param(
             [
                 _event(1, "turn_started", 0),
-                _event(2, "result", 100, agent=7),
-                _event(3, "error", 700),
+                _open(2, "tool", 10, 80),
+                _event(3, "result", 100, agent=2),
+                _event(4, "error", 700),
             ],
             700,
             id="a subagent's result does not end the turn",
