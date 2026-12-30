@@ -8,12 +8,12 @@ import { Fact, Facts } from '@/components/ui/Facts';
 import { Section } from '@/components/ui/Section';
 import { StatusText, type StatusTone } from '@/components/ui/StatusText';
 import type { AccountEntry, AccountTeam } from '@/lib/api/accounts';
-import type { SignupDomains } from '@/lib/api/accountAdmin';
 import type { TranslationKey } from '@/lib/i18n/translate';
 import { CopyId } from '../AccountCard';
 import { useAdminView } from '../adminKept';
 import { EMPTY_VALUE } from '../console';
-import { signupDomains } from '../reads/users';
+import { configuration } from '../reads/settings';
+import { listedDomains, onDomainList } from '../settings/domainEntries';
 import { Time } from '../shared';
 import { useAdminRead } from '../useAdminRead';
 import {
@@ -78,21 +78,15 @@ function Verification({ account }: { account: AccountEntry }) {
   );
 }
 
-/** Whether the list has a domain. A wildcard entry has the domains under it, and not itself. */
-export function onDomainList(domain: string, entries: SignupDomains['domains']): boolean {
-  return entries.some((entry) =>
-    entry.is_wildcard ? domain.endsWith(`.${entry.domain}`) : domain === entry.domain,
-  );
-}
-
 function Domain({ domain, onDenied }: { domain: string; onDenied: () => void }) {
   const t = useT();
-  // Where the list cannot be read, or is empty, there is only the domain to say.
-  const entries = useAdminRead(useAdminView(signupDomains), 0, onDenied).data?.domains;
+  // Where the list cannot be read now, or is empty, there is only the domain to say.
+  const { data: saved, stale } = useAdminRead(useAdminView(configuration), 0, onDenied);
+  const entries = saved && !stale ? listedDomains(saved) : [];
   return (
     <>
       <span className="[overflow-wrap:anywhere]">{domain}</span>{' '}
-      {entries?.length ? (
+      {entries.length ? (
         <span className="text-muted">
           {t(
             onDomainList(domain, entries)

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple, TypedDict
 
@@ -41,12 +42,33 @@ class ReportedEvent(NamedTuple):
         return cls(event_type, payload, occurred_at=datetime.now(UTC))
 
 
+@dataclass(frozen=True)
+class AppendedEvents:
+    """What ``Storage.attempt_commands.append_events`` stored, and whether to stop.
+
+    ``event_ids`` are the stored events' ids in the order given.
+    ``cancel_requested`` is the job's flag as the append's own transaction
+    read it: a runner uploads its events every few hundred milliseconds
+    while a turn's output flows, so the answer brings an owner's Stop well
+    before the next heartbeat does.
+    """
+
+    event_ids: list[int]
+    cancel_requested: bool
+
+
 #: Where a conversation stands, read from its newest turns.
 ConversationState = Literal["queued", "running", "idle", "failed"]
 #: Who asked for a turn: a person, or the conversation's goal.
 TurnSource = Literal["human", "goal"]
 #: An attempt as its fence names it: its job, its id and its lease generation.
 AttemptFence = tuple[str, int, int]
+#: Every outcome of ``Storage.attempt_commands.record_attempt_turn_summary``.
+#: ``stored`` and ``duplicate`` are success -- a retried post is the same
+#: snapshot said twice. ``conflict`` is a protocol violation that retrying
+#: cannot fix, and ``lease_lost`` is the fence every worker write shares: stop
+#: immediately.
+TurnSummaryWrite = Literal["stored", "duplicate", "conflict", "lease_lost"]
 
 
 class JobRow(TypedDict):
