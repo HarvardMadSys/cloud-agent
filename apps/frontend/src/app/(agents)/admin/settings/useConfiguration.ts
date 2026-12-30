@@ -6,7 +6,11 @@ import { useSignedInAccount } from '@/components/providers/AuthProvider';
 import type { Change, SettingField } from '@/components/features/admin/values/types';
 import { useValueEditor } from '@/components/features/admin/values/useValueEditor';
 import { idOf } from '@/components/features/admin/values/words';
-import { saveConfiguration, type Configuration } from '@/lib/api/adminConfiguration';
+import {
+  getRecentSaves,
+  saveConfiguration,
+  type Configuration,
+} from '@/lib/api/adminConfiguration';
 import { useMountedRef } from '@/lib/useMountedRef';
 import { usePoll } from '@/lib/usePoll';
 import { getErrorMessage } from '@/lib/utils/errors';
@@ -30,6 +34,8 @@ import { configurationSave } from './configurationSave';
 import { setupConfiguration } from './setupReads';
 
 const POLL_MS = 30_000;
+/** Among how many of the newest saves of a document one is looked for whose answer was lost. */
+const OWN_SAVES = 10;
 const NOTHING: Catalogue = {
   subjects: [],
   fields: [],
@@ -102,11 +108,19 @@ function useConfigurationRead(
   useAgainAfterChange(() => void load());
 
   const readAgain = useCallback(() => take(view.reread), [take, view]);
+  const ownChanges = useCallback(
+    async (document: string) =>
+      (await getRecentSaves(OWN_SAVES, document)).changes.filter(
+        ({ by }) => by?.actor_account_id === account,
+      ),
+    [account],
+  );
   const save = useMemo(
     () =>
       configurationSave({
         current: async () => latest.current ?? (await view.read()),
         readAgain,
+        ownChanges: recoveryToken ? undefined : ownChanges,
         send: async (change) => {
           // Undo is still on screen after setup is locked, and the token goes with setup.
           if (recoveryToken && !mounted.current) throw new Error('Setup is locked.');
@@ -122,7 +136,7 @@ function useConfigurationRead(
           }
         },
       }),
-    [account, view, readAgain, recoveryToken, mounted, onDenied],
+    [account, view, readAgain, ownChanges, recoveryToken, mounted, onDenied],
   );
 
   return {

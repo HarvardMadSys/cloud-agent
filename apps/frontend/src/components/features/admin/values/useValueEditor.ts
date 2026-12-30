@@ -15,6 +15,8 @@ import type {
   Refusal,
   Save,
   SavedAt,
+  SavedDocument,
+  SaveOutcome,
   SettingField,
   SettingValue,
   ValueRef,
@@ -115,6 +117,14 @@ function otherHalf(named: Refusal, unsaved: Unsaved[], fields: readonly SettingF
   );
 }
 
+type SaveMade = Extract<SaveOutcome, { saved: unknown }>;
+
+/** A save whose answer was lost, and the way to see whether it was made (`SaveOutcome`). */
+interface LostSave {
+  sent: Unsaved[];
+  look: () => Promise<SavedDocument[] | null>;
+}
+
 /** Whether this is the field of a secret that is open and still empty. */
 const isOpened = (field: SettingField, draft: SettingValue | null) =>
   field.kind === 'secret' && draft === '';
@@ -133,6 +143,7 @@ export function useValueEditor(options: ValueEditorOptions) {
   const [refused, setRefused] = useState<Record<string, Refusal>>({});
   const [conflicts, setConflicts] = useState<Record<string, Conflict>>({});
   const [reviewing, setReviewing] = useState(false);
+  const [lost, setLost] = useState<LostSave | null>(null);
   const sending = useAction();
   const sentNow = useRef<Unsaved[] | null>(null);
   const latest = useRef<{ options: ValueEditorOptions; unsaved: Unsaved[] }>({
@@ -364,17 +375,53 @@ export function useValueEditor(options: ValueEditorOptions) {
     if (refusedOne) latest.current.options.onShow?.(refusedOne.field);
   }, []);
 
+  /** After a save that was made. A change that was edited since it was sent stays. */
+  const finish = useCallback((sent: Unsaved[], { saved, warning }: SaveMade) => {
+    setDrafts((all) =>
+      Object.fromEntries(
+        Object.entries(all).filter(
+          ([id, { to }]) => !sent.some((one) => one.id === id && Object.is(one.change.to, to)),
+        ),
+      ),
+    );
+    if (warning === undefined) sayItIsSaved(sent, saved, latest.current.options.save);
+    else sayWithWarning(warning);
+  }, []);
+
+  // Each time the page has read the settings: the server may have been slow, or out of reach.
+  useEffect(() => {
+    if (!lost) return undefined;
+    let over = false;
+    const { sent, look } = lost;
+    look().then(
+      (saved) => {
+        if (over || !saved) return;
+        setLost(null);
+        clear();
+        finish(sent, { saved });
+      },
+      () => undefined,
+    );
+    return () => {
+      over = true;
+    };
+  }, [lost, savedOf, clear, finish]);
+
   const saveAll = (note: string) =>
     run(async () => {
       const sent = unsaved;
       sentNow.current = sent;
+      setLost(null);
       setRefused({});
       setConflicts({});
       const outcome = await save(
         sent.map(({ change }) => change),
         note,
       );
-      if ('failed' in outcome) throw new Error(outcome.failed);
+      if ('failed' in outcome) {
+        if (outcome.look) setLost({ sent, look: outcome.look });
+        throw new Error(outcome.failed);
+      }
       if ('conflicts' in outcome) setConflicts(byId(outcome.conflicts));
       else if ('refused' in outcome) {
         setRefused(byId(outcome.refused));
@@ -388,18 +435,8 @@ export function useValueEditor(options: ValueEditorOptions) {
           latest.current.options.onShow?.(broken);
         }
       } else {
-        // One edited since it was sent stays.
-        setDrafts((all) =>
-          Object.fromEntries(
-            Object.entries(all).filter(
-              ([id, { to }]) => !sent.some((one) => one.id === id && Object.is(one.change.to, to)),
-            ),
-          ),
-        );
+        finish(sent, outcome);
         setReviewing(false);
-        if (outcome.warning === undefined) {
-          sayItIsSaved(sent, outcome.saved, latest.current.options.save);
-        } else sayWithWarning(outcome.warning);
       }
     });
 
@@ -424,8 +461,11 @@ export function useValueEditor(options: ValueEditorOptions) {
     closeReview,
     save: saveAll,
     saving: sending.busy !== false,
-    /** Why nothing could be saved, where it was no single value's doing. */
-    failure: sending.error,
+    /**
+     * Why nothing could be saved, where it was no single value's doing. After a lost answer a
+     * question about one of the values says more.
+     */
+    failure: lost && unsaved.some(({ conflict }) => conflict) ? null : sending.error,
   };
 }
 

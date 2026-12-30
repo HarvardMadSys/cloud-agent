@@ -239,6 +239,10 @@ describe('saving settings', () => {
     send.mockRejectedValueOnce(new APIError('CONFLICT', 'The Terms come from a file.', 409));
     expect(await save([MINE], '')).toEqual({ failed: 'The Terms come from a file.' });
     send.mockRejectedValueOnce(new TypeError('Failed to fetch'));
-    expect(await save([MINE], '')).toEqual({ failed: 'Failed to fetch' });
+    // The save may have been made, so the editor may look again.
+    expect(await save([MINE], '')).toEqual({
+      failed: 'Failed to fetch',
+      look: expect.any(Function),
+    });
   });
 });
