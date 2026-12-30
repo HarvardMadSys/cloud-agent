@@ -13,7 +13,6 @@ import pytest
 
 from cloud_agent_host.archive import sandbox_archive_s3 as archive_s3
 from cloud_agent_host.archive.sandbox_archive_s3 import (
-    SandboxArchiveAlreadyExists,
     SandboxArchiveConfigError,
     SandboxArchiveDeadlineExceeded,
     SandboxArchiveReceipt,
@@ -30,10 +29,8 @@ from cloud_agent_shared.sandbox_archive_settings import (
 _ACCOUNT = "123456789012"
 _REGION = "us-east-1"
 _KMS_KEY = "arn:aws:kms:us-east-1:123456789012:key/12345678-1234-1234-1234-123456789abc"
-_NAMESPACE = "pool-east"
 _SANDBOX_ID = "sandbox-123"
 _GENERATION = 7
-_NAMESPACE_HASH = hashlib.sha256(_NAMESPACE.encode()).hexdigest()
 _SANDBOX_HASH = hashlib.sha256(_SANDBOX_ID.encode()).hexdigest()
 
 
@@ -165,17 +162,17 @@ def _policy(**overrides: Any) -> SandboxArchivePolicy:
     return SandboxArchivePolicy(**values)
 
 
-def _key(phase: str, *, generation: int = _GENERATION) -> str:
-    return f"cloud-agent/sandbox/v1/{_NAMESPACE_HASH}/{_SANDBOX_HASH}/g{generation}/{phase}.tar.gz"
+_CHECKPOINT_ID = "f" * 32
+_CHECKPOINT_KEY = f"cloud-agent/sandbox/v2/{_SANDBOX_HASH}/g{_GENERATION}/{_CHECKPOINT_ID}.oci.tar"
 
 
 def _matching_head(payload: bytes) -> dict[str, Any]:
     return {
         "ContentLength": len(payload),
-        "ContentType": "application/gzip",
+        "ContentType": "application/x-tar",
         "Metadata": {
-            "archive-phase": "initial",
-            "archive-format": "tar-gzip-v1",
+            "archive-phase": "checkpoint",
+            "archive-format": "oci-layer-archive-v1",
             "archive-size-bytes": str(len(payload)),
             "archive-sha256": hashlib.sha256(payload).hexdigest(),
         },
@@ -188,25 +185,22 @@ def _matching_head(payload: bytes) -> dict[str, Any]:
 def _upload(
     uploader: SandboxArchiveS3Uploader,
     *,
-    phase: Any,
-    body: io.BytesIO,
+    body: Any,
     size: int,
-    namespace: str = _NAMESPACE,
-    sandbox_id: str = _SANDBOX_ID,
-    generation: int = _GENERATION,
+    sha256: str | None = None,
     deadline: float | None = None,
 ) -> SandboxArchiveReceipt:
-    start = body.tell()
-    digest = hashlib.sha256(body.read()).hexdigest()
-    body.seek(start)
-    return uploader.upload(
-        namespace=namespace,
-        sandbox_id=sandbox_id,
-        generation=generation,
-        phase=phase,
+    if sha256 is None:
+        start = body.tell()
+        sha256 = hashlib.sha256(body.read()).hexdigest()
+        body.seek(start)
+    return uploader.upload_checkpoint(
+        sandbox_id=_SANDBOX_ID,
+        generation=_GENERATION,
+        checkpoint_id=_CHECKPOINT_ID,
         body=body,
         size=size,
-        sha256=digest,
+        sha256=sha256,
         deadline=deadline,
     )
 
@@ -224,10 +218,10 @@ def test_a_policy_with_another_bucket_sends_every_request_there() -> None:
     client = RecordingS3Client()
     uploader = SandboxArchiveS3Uploader(config, client=client)
     payload = b"compressed sandbox bytes"
-    receipt = _upload(uploader, phase="initial", body=io.BytesIO(payload), size=len(payload))
+    receipt = _upload(uploader, body=io.BytesIO(payload), size=len(payload))
 
     assert receipt.bucket == "example-archives"
-    assert receipt.key == _key("initial")
+    assert receipt.key == _CHECKPOINT_KEY
     buckets = {kwargs.get("Bucket") for _, kwargs in client.calls}
     assert buckets == {"example-archives"}
 
@@ -236,10 +230,8 @@ def test_a_policy_with_another_bucket_sends_every_request_there() -> None:
 def test_a_config_keeps_its_policy_without_the_access_key(missing: tuple[str, ...]) -> None:
     """The control plane signs every request, so the sandbox manager holds no key.
 
-    A live policy that still carries one, and the same policy read back from a
-    marker, which never records it, make the same config. An access-key policy
-    is not refused for lacking the KMS key and owner that only a policy
-    without one needs.
+    An access-key policy is not refused for lacking the KMS key and owner that
+    only a policy without one needs.
     """
     policy = _policy(
         **dict.fromkeys(missing, ""),
@@ -261,17 +253,17 @@ def test_single_upload_uses_opaque_generation_scoped_key_sha256_kms_and_expected
     uploader = SandboxArchiveS3Uploader(_config(), client=client)
     payload = b"compressed sandbox bytes"
 
-    receipt = _upload(uploader, phase="initial", body=io.BytesIO(payload), size=len(payload))
+    receipt = _upload(uploader, body=io.BytesIO(payload), size=len(payload))
 
     request = client.one_call("put_object")
     expected_checksum = base64.b64encode(hashlib.sha256(payload).digest()).decode("ascii")
     assert request == {
         "Bucket": "freeinference",
-        "Key": _key("initial"),
-        "ContentType": "application/gzip",
+        "Key": _CHECKPOINT_KEY,
+        "ContentType": "application/x-tar",
         "Metadata": {
-            "archive-phase": "initial",
-            "archive-format": "tar-gzip-v1",
+            "archive-phase": "checkpoint",
+            "archive-format": "oci-layer-archive-v1",
             "archive-size-bytes": str(len(payload)),
             "archive-sha256": hashlib.sha256(payload).hexdigest(),
         },
@@ -285,30 +277,11 @@ def test_single_upload_uses_opaque_generation_scoped_key_sha256_kms_and_expected
         "ChecksumSHA256": expected_checksum,
     }
     assert "ACL" not in request
-    assert receipt.phase == "initial"
     assert receipt.key == request["Key"]
-    assert _NAMESPACE not in receipt.key
     assert _SANDBOX_ID not in receipt.key
     assert receipt.sha256 == hashlib.sha256(payload).hexdigest()
     assert receipt.version_id == "version-1"
 
-    # Every final upload of a generation rewrites its one key, without
-    # IfNoneMatch; the next generation writes a key of its own.
-    final = _upload(uploader, phase="final", body=io.BytesIO(b"b"), size=1)
-    refreshed = _upload(uploader, phase="final", body=io.BytesIO(b"c"), size=1)
-    next_generation = _upload(
-        uploader,
-        phase="final",
-        body=io.BytesIO(b"d"),
-        size=1,
-        generation=_GENERATION + 1,
-    )
-
-    assert final.key == refreshed.key == _key("final")
-    assert next_generation.key == _key("final", generation=_GENERATION + 1)
-    assert next_generation.key != final.key
-    put_calls = [kwargs for name, kwargs in client.calls if name == "put_object"]
-    assert all("IfNoneMatch" not in later for later in put_calls[1:])
     assert not hasattr(uploader, "download")
     assert not hasattr(uploader, "delete")
     assert not hasattr(uploader, "restore")
@@ -329,7 +302,7 @@ def test_upload_requires_a_bounded_non_null_version_id(version_id: object) -> No
     uploader = SandboxArchiveS3Uploader(_config(), client=client)
 
     with pytest.raises(SandboxArchiveUploadError, match="VersionId"):
-        _upload(uploader, phase="final", body=io.BytesIO(b"x"), size=1)
+        _upload(uploader, body=io.BytesIO(b"x"), size=1)
 
 
 def test_completed_multipart_without_a_version_id_is_not_aborted() -> None:
@@ -350,9 +323,9 @@ def test_completed_multipart_without_a_version_id_is_not_aborted() -> None:
     )
 
     with pytest.raises(SandboxArchiveUploadError, match="VersionId"):
-        _upload(uploader, phase="final", body=io.BytesIO(b"xx"), size=2)
+        _upload(uploader, body=io.BytesIO(b"xx"), size=2)
 
-    assert client.one_call("complete_multipart_upload")["Key"] == _key("final")
+    assert client.one_call("complete_multipart_upload")["Key"] == _CHECKPOINT_KEY
     assert not [call for call in client.calls if call[0] == "abort_multipart_upload"]
 
 
@@ -362,11 +335,11 @@ def test_invalid_size_and_stream_length_never_reach_s3() -> None:
     uploader = SandboxArchiveS3Uploader(config, client=client)
 
     with pytest.raises(SandboxArchiveUploadError, match="size"):
-        _upload(uploader, phase="initial", body=io.BytesIO(b"x" * 9), size=9)
+        _upload(uploader, body=io.BytesIO(b"x" * 9), size=9)
     with pytest.raises(SandboxArchiveUploadError, match="ended"):
-        _upload(uploader, phase="initial", body=io.BytesIO(b"x"), size=2)
+        _upload(uploader, body=io.BytesIO(b"x"), size=2)
     with pytest.raises(SandboxArchiveUploadError, match="exceeds"):
-        _upload(uploader, phase="initial", body=io.BytesIO(b"xx"), size=1)
+        _upload(uploader, body=io.BytesIO(b"xx"), size=1)
 
     assert client.calls == []
 
@@ -423,7 +396,6 @@ def test_multipart_parts_are_sent_at_once_and_completed_in_order_with_checksums(
 
     receipt = _upload(
         _multipart_uploader(client, parts=3),
-        phase="final",
         body=io.BytesIO(payload),
         size=len(payload),
     )
@@ -456,7 +428,7 @@ def test_multipart_parts_are_sent_at_once_and_completed_in_order_with_checksums(
 
     completed = client.one_call("complete_multipart_upload")
     assert completed["ExpectedBucketOwner"] == _ACCOUNT
-    assert "IfNoneMatch" not in completed
+    assert completed["IfNoneMatch"] == "*"
     assert completed["MultipartUpload"] == {
         "Parts": [
             {"ETag": f'"part-{number}"', "PartNumber": number, "ChecksumSHA256": checksum}
@@ -502,9 +474,7 @@ def test_parts_beyond_the_workers_are_neither_read_nor_sent(
 
     client = CountingClient()
 
-    receipt = _upload(
-        _multipart_uploader(client, parts=4), phase="final", body=body, size=len(payload)
-    )
+    receipt = _upload(_multipart_uploader(client, parts=4), body=body, size=len(payload))
 
     assert client.most_in_flight == 2
     # Memory holds the parts in flight: the third is read once one finishes.
@@ -540,7 +510,6 @@ def test_no_part_starts_once_the_deadline_passes_with_parts_in_flight(
     with pytest.raises(SandboxArchiveDeadlineExceeded, match="deadline exceeded"):
         _upload(
             _multipart_uploader(client, parts=4, clock=lambda: now),
-            phase="final",
             body=io.BytesIO(payload),
             size=len(payload),
             deadline=1.0,
@@ -584,7 +553,6 @@ def test_a_failed_part_stops_later_parts_and_aborts_after_the_parts_in_flight(
     with pytest.raises(RuntimeError, match="simulated part failure"):
         _upload(
             _multipart_uploader(client, parts=4),
-            phase="final",
             body=io.BytesIO(payload),
             size=len(payload),
         )
@@ -602,11 +570,8 @@ def test_a_multipart_body_unlike_its_digest_is_refused_before_the_upload_begins(
     client = RecordingS3Client()
 
     with pytest.raises(SandboxArchiveUploadError, match="changed before upload"):
-        _multipart_uploader(client, parts=2).upload(
-            namespace=_NAMESPACE,
-            sandbox_id=_SANDBOX_ID,
-            generation=_GENERATION,
-            phase="final",
+        _upload(
+            _multipart_uploader(client, parts=2),
             body=io.BytesIO(payload),
             size=len(payload),
             sha256=hashlib.sha256(payload[::-1]).hexdigest(),
@@ -642,11 +607,8 @@ def test_a_part_that_changes_after_its_checksum_was_read_is_aborted_not_complete
     client = RewritingClient()
 
     with pytest.raises(SandboxArchiveUploadError, match="part 2 changed before upload"):
-        _multipart_uploader(client, parts=2).upload(
-            namespace=_NAMESPACE,
-            sandbox_id=_SANDBOX_ID,
-            generation=_GENERATION,
-            phase="final",
+        _upload(
+            _multipart_uploader(client, parts=2),
             body=body,
             size=len(payload),
             sha256=hashlib.sha256(payload).hexdigest(),
@@ -665,9 +627,7 @@ def test_a_spool_file_is_read_by_offset_without_moving_its_position(tmp_path) ->
     with (tmp_path / "spool").open("w+b") as spool:
         spool.write(payload)
         spool.seek(0)
-        receipt = _upload(
-            _multipart_uploader(client, parts=3), phase="final", body=spool, size=len(payload)
-        )
+        receipt = _upload(_multipart_uploader(client, parts=3), body=spool, size=len(payload))
         # Each worker read its own part with os.pread; no read moved the file.
         assert spool.tell() == 0
 
@@ -708,11 +668,8 @@ def test_a_spool_file_resized_after_the_upload_began_is_aborted_not_completed(
         spool.write(payload)
         spool.seek(0)
         with pytest.raises(SandboxArchiveUploadError, match=message):
-            _multipart_uploader(client, parts=3).upload(
-                namespace=_NAMESPACE,
-                sandbox_id=_SANDBOX_ID,
-                generation=_GENERATION,
-                phase="final",
+            _upload(
+                _multipart_uploader(client, parts=3),
                 body=spool,
                 size=len(payload),
                 sha256=hashlib.sha256(payload).hexdigest(),
@@ -758,7 +715,6 @@ def test_deadline_is_checked_before_and_after_a_single_s3_request() -> None:
     with pytest.raises(SandboxArchiveDeadlineExceeded, match="deadline exceeded"):
         _upload(
             uploader,
-            phase="final",
             body=io.BytesIO(b"x"),
             size=1,
             deadline=1.0,
@@ -769,7 +725,6 @@ def test_deadline_is_checked_before_and_after_a_single_s3_request() -> None:
     with pytest.raises(SandboxArchiveDeadlineExceeded, match="deadline exceeded"):
         _upload(
             uploader,
-            phase="final",
             body=io.BytesIO(b"x"),
             size=1,
             deadline=1.0,
@@ -777,51 +732,34 @@ def test_deadline_is_checked_before_and_after_a_single_s3_request() -> None:
     assert client.calls == []
 
 
-def test_initial_single_precondition_failure_is_a_distinct_idempotent_outcome() -> None:
-    payload = b"x"
-    client = RecordingS3Client(
-        put_error=PreconditionFailure(),
-        head_response=_matching_head(payload),
-    )
-    uploader = SandboxArchiveS3Uploader(_config(), client=client)
-
-    with pytest.raises(SandboxArchiveAlreadyExists) as excinfo:
-        _upload(uploader, phase="initial", body=io.BytesIO(payload), size=len(payload))
-
-    assert excinfo.value.bucket == "freeinference"
-    assert excinfo.value.key == _key("initial")
-    assert client.one_call("put_object")["IfNoneMatch"] == "*"
-    assert client.one_call("head_object") == {
-        "Bucket": "freeinference",
-        "Key": _key("initial"),
-        "ExpectedBucketOwner": _ACCOUNT,
-    }
-
-
-def test_initial_multipart_precondition_failure_aborts_and_is_idempotent() -> None:
+def test_a_multipart_precondition_failure_aborts_and_is_idempotent() -> None:
     payload = b"abc"
     client = RecordingS3Client(
         complete_error=PreconditionFailure(),
         head_response=_matching_head(payload),
     )
-    uploader = SandboxArchiveS3Uploader(
-        _config(
-            max_archive_bytes=MIN_MULTIPART_PART_BYTES,
-            multipart_threshold_bytes=1,
-            multipart_part_bytes=MIN_MULTIPART_PART_BYTES,
-        ),
-        client=client,
+
+    receipt = _upload(
+        _multipart_uploader(client, parts=1), body=io.BytesIO(payload), size=len(payload)
     )
 
-    with pytest.raises(SandboxArchiveAlreadyExists) as excinfo:
-        _upload(uploader, phase="initial", body=io.BytesIO(payload), size=len(payload))
-
-    assert excinfo.value.key == _key("initial")
+    assert receipt.key == _CHECKPOINT_KEY
+    assert receipt.version_id == "version-existing"
     assert client.one_call("complete_multipart_upload")["IfNoneMatch"] == "*"
-    assert client.one_call("abort_multipart_upload")["Key"] == _key("initial")
+    assert client.one_call("abort_multipart_upload")["Key"] == _CHECKPOINT_KEY
 
 
-def test_initial_single_conditional_conflict_rewinds_and_retries() -> None:
+def test_any_other_failure_of_a_write_is_raised_as_it_is() -> None:
+    error = RuntimeError("other S3 failure")
+    uploader = SandboxArchiveS3Uploader(_config(), client=RecordingS3Client(put_error=error))
+
+    with pytest.raises(RuntimeError) as excinfo:
+        _upload(uploader, body=io.BytesIO(b"x"), size=1)
+
+    assert excinfo.value is error
+
+
+def test_a_single_conditional_conflict_rewinds_and_retries() -> None:
     payload = b"retry the same bytes"
 
     class ConflictOnceClient(RecordingS3Client):
@@ -841,7 +779,6 @@ def test_initial_single_conditional_conflict_rewinds_and_retries() -> None:
 
     receipt = _upload(
         uploader,
-        phase="initial",
         body=io.BytesIO(payload),
         size=len(payload),
     )
@@ -853,7 +790,7 @@ def test_initial_single_conditional_conflict_rewinds_and_retries() -> None:
     assert receipt.sha256 == hashlib.sha256(payload).hexdigest()
 
 
-def test_initial_multipart_conditional_conflict_reinitiates_and_reuploads() -> None:
+def test_a_multipart_conditional_conflict_reinitiates_and_reuploads() -> None:
     payload = b"multipart retry"
 
     class ConflictOnceClient(RecordingS3Client):
@@ -886,7 +823,6 @@ def test_initial_multipart_conditional_conflict_reinitiates_and_reuploads() -> N
 
     _upload(
         uploader,
-        phase="initial",
         body=io.BytesIO(payload),
         size=len(payload),
     )
@@ -900,7 +836,7 @@ def test_initial_multipart_conditional_conflict_reinitiates_and_reuploads() -> N
     assert client.one_call("abort_multipart_upload")["UploadId"] == "upload-1"
 
 
-def test_initial_conditional_conflict_retry_count_is_bounded() -> None:
+def test_the_conditional_conflict_retry_count_is_bounded() -> None:
     class AlwaysConflictClient(RecordingS3Client):
         def put_object(self, **kwargs: Any) -> dict[str, Any]:
             self.calls.append(("put_object", kwargs))
@@ -910,7 +846,7 @@ def test_initial_conditional_conflict_retry_count_is_bounded() -> None:
     uploader = SandboxArchiveS3Uploader(_config(), client=client)
 
     with pytest.raises(ConditionalConflict):
-        _upload(uploader, phase="initial", body=io.BytesIO(b"x"), size=1)
+        _upload(uploader, body=io.BytesIO(b"x"), size=1)
 
     assert len([call for call in client.calls if call[0] == "put_object"]) == 3
 
@@ -924,7 +860,7 @@ def test_initial_conditional_conflict_retry_count_is_bounded() -> None:
         ("VersionId", None),
     ],
 )
-def test_initial_precondition_rejects_any_different_existing_object(
+def test_a_precondition_failure_rejects_any_different_existing_object(
     field: str,
     value: object,
 ) -> None:
@@ -941,49 +877,18 @@ def test_initial_precondition_rejects_any_different_existing_object(
     uploader = SandboxArchiveS3Uploader(_config(), client=client)
 
     with pytest.raises(SandboxArchiveUploadError, match="does not match this retry"):
-        _upload(uploader, phase="initial", body=io.BytesIO(payload), size=len(payload))
+        _upload(uploader, body=io.BytesIO(payload), size=len(payload))
 
 
-@pytest.mark.parametrize(
-    "phase, error",
-    [
-        ("initial", RuntimeError("other S3 failure")),
-        ("final", PreconditionFailure()),
-    ],
-)
-def test_only_an_initial_precondition_failure_gets_idempotent_outcome(
-    phase: str, error: Exception
-) -> None:
-    client = RecordingS3Client(put_error=error)
-    uploader = SandboxArchiveS3Uploader(_config(), client=client)
-
-    with pytest.raises(type(error)) as excinfo:
-        _upload(uploader, phase=phase, body=io.BytesIO(b"x"), size=1)
-
-    assert excinfo.value is error
-
-
-@pytest.mark.parametrize(
-    "overrides, message",
-    [
-        ({"namespace": ""}, "namespace"),
-        ({"sandbox_id": ""}, "sandbox id"),
-    ],
-)
-def test_invalid_archive_identity_never_reaches_s3(overrides: dict[str, Any], message: str) -> None:
+def test_a_missing_sandbox_id_never_reaches_s3() -> None:
     client = RecordingS3Client()
     uploader = SandboxArchiveS3Uploader(_config(), client=client)
-    identity: dict[str, Any] = {
-        "namespace": _NAMESPACE,
-        "sandbox_id": _SANDBOX_ID,
-        "generation": _GENERATION,
-    }
-    identity.update(overrides)
 
-    with pytest.raises(SandboxArchiveUploadError, match=message):
-        uploader.upload(
-            **identity,
-            phase="initial",
+    with pytest.raises(SandboxArchiveUploadError, match="sandbox id"):
+        uploader.upload_checkpoint(
+            sandbox_id="",
+            generation=_GENERATION,
+            checkpoint_id=_CHECKPOINT_ID,
             body=io.BytesIO(b"x"),
             size=1,
             sha256=hashlib.sha256(b"x").hexdigest(),
@@ -1009,12 +914,12 @@ def test_every_incomplete_multipart_path_attempts_abort(failure: str) -> None:
     )
 
     with pytest.raises(RuntimeError, match="simulated"):
-        _upload(uploader, phase="final", body=io.BytesIO(payload), size=len(payload))
+        _upload(uploader, body=io.BytesIO(payload), size=len(payload))
 
     aborted = client.one_call("abort_multipart_upload")
     assert aborted == {
         "Bucket": "freeinference",
-        "Key": _key("final"),
+        "Key": _CHECKPOINT_KEY,
         "UploadId": "upload-1",
         "ExpectedBucketOwner": _ACCOUNT,
     }
@@ -1035,7 +940,7 @@ def test_injected_s3_client_is_not_owned_or_closed() -> None:
 
     assert client.close_calls == 0
     with pytest.raises(SandboxArchiveUploadError, match="closed"):
-        _upload(uploader, phase="final", body=io.BytesIO(b"x"), size=1)
+        _upload(uploader, body=io.BytesIO(b"x"), size=1)
     assert client.calls == []
 
 
@@ -1054,7 +959,7 @@ def test_access_key_upload_uses_sse_s3_and_omits_the_bucket_owner() -> None:
     uploader = SandboxArchiveS3Uploader(config, client=client)
     payload = b"access-key archive"
 
-    _upload(uploader, phase="final", body=io.BytesIO(payload), size=len(payload))
+    _upload(uploader, body=io.BytesIO(payload), size=len(payload))
 
     request = client.one_call("put_object")
     assert request["ServerSideEncryption"] == "AES256"
@@ -1070,7 +975,7 @@ def test_the_access_key_never_reaches_the_s3_client() -> None:
         _config(aws_access_key_id=_ACCESS_KEY_ID, aws_secret_access_key=_SECRET_ACCESS_KEY),
         client=client,
     )
-    _upload(uploader, phase="final", body=io.BytesIO(b"x"), size=1)
+    _upload(uploader, body=io.BytesIO(b"x"), size=1)
 
     assert client.calls
     assert _ACCESS_KEY_ID not in repr(client.calls)
@@ -1078,34 +983,15 @@ def test_the_access_key_never_reaches_the_s3_client() -> None:
     assert uploader.config.aws_secret_access_key == ""
 
 
-_CHECKPOINT_ID = "f" * 32
-
-
-def _checkpoint_key(*, generation: int = _GENERATION) -> str:
-    return f"cloud-agent/sandbox/v2/{_SANDBOX_HASH}/g{generation}/{_CHECKPOINT_ID}.oci.tar"
-
-
-def _upload_checkpoint(uploader: SandboxArchiveS3Uploader, payload: bytes) -> SandboxArchiveReceipt:
-    return uploader.upload_checkpoint(
-        sandbox_id=_SANDBOX_ID,
-        generation=_GENERATION,
-        checkpoint_id=_CHECKPOINT_ID,
-        body=io.BytesIO(payload),
-        size=len(payload),
-        sha256=hashlib.sha256(payload).hexdigest(),
-    )
-
-
 def test_checkpoint_upload_writes_once_under_the_sandbox_not_the_host() -> None:
     payload = b"oci-archive"
     client = RecordingS3Client()
     uploader = SandboxArchiveS3Uploader(_config(), client=client)
 
-    receipt = _upload_checkpoint(uploader, payload)
+    receipt = _upload(uploader, body=io.BytesIO(payload), size=len(payload))
 
     put = client.one_call("put_object")
-    assert put["Key"] == _checkpoint_key()
-    assert _NAMESPACE_HASH not in put["Key"]
+    assert put["Key"] == _CHECKPOINT_KEY
     assert put["IfNoneMatch"] == "*"
     assert put["ContentType"] == "application/x-tar"
     assert put["Metadata"] == {
@@ -1115,40 +1001,26 @@ def test_checkpoint_upload_writes_once_under_the_sandbox_not_the_host() -> None:
         "archive-sha256": hashlib.sha256(payload).hexdigest(),
     }
     assert put["ServerSideEncryption"] == "aws:kms"
-    assert receipt.phase == "checkpoint"
-    assert receipt.key == _checkpoint_key()
+    assert receipt.key == _CHECKPOINT_KEY
     assert receipt.version_id == "version-1"
 
 
 def test_checkpoint_retry_after_a_lost_response_returns_the_existing_receipt() -> None:
     payload = b"oci-archive"
-    head = _matching_head(payload) | {
-        "ContentType": "application/x-tar",
-        "ETag": '"existing"',
-        "Metadata": {
-            "archive-phase": "checkpoint",
-            "archive-format": "oci-layer-archive-v1",
-            "archive-size-bytes": str(len(payload)),
-            "archive-sha256": hashlib.sha256(payload).hexdigest(),
-        },
-    }
-    client = RecordingS3Client(put_error=PreconditionFailure(), head_response=head)
+    client = RecordingS3Client(
+        put_error=PreconditionFailure(), head_response=_matching_head(payload)
+    )
     uploader = SandboxArchiveS3Uploader(_config(), client=client)
 
-    receipt = _upload_checkpoint(uploader, payload)
+    receipt = _upload(uploader, body=io.BytesIO(payload), size=len(payload))
 
-    assert receipt.key == _checkpoint_key()
+    assert receipt.key == _CHECKPOINT_KEY
     assert receipt.version_id == "version-existing"
-
-
-def test_checkpoint_retry_refuses_different_existing_bytes() -> None:
-    payload = b"oci-archive"
-    head = _matching_head(b"something else") | {"ContentType": "application/x-tar"}
-    client = RecordingS3Client(put_error=PreconditionFailure(), head_response=head)
-    uploader = SandboxArchiveS3Uploader(_config(), client=client)
-
-    with pytest.raises(SandboxArchiveUploadError, match="does not match"):
-        _upload_checkpoint(uploader, payload)
+    assert client.one_call("put_object")["IfNoneMatch"] == "*"
+    # It proves the object, then reads the receipt from it.
+    heads = [kwargs for name, kwargs in client.calls if name == "head_object"]
+    expected = {"Bucket": "freeinference", "Key": _CHECKPOINT_KEY, "ExpectedBucketOwner": _ACCOUNT}
+    assert heads == [expected, expected]
 
 
 @pytest.mark.parametrize("kind", ["checkpoint", "environment snapshot"])
@@ -1170,16 +1042,7 @@ def test_an_existing_object_found_after_the_deadline_is_not_accepted(kind: str) 
                 now = 2.0
             return response
 
-    head = _matching_head(payload) | {
-        "ContentType": "application/x-tar",
-        "Metadata": {
-            "archive-phase": "checkpoint",
-            "archive-format": "oci-layer-archive-v1",
-            "archive-size-bytes": str(len(payload)),
-            "archive-sha256": hashlib.sha256(payload).hexdigest(),
-        },
-    }
-    client = SlowHeadClient(put_error=PreconditionFailure(), head_response=head)
+    client = SlowHeadClient(put_error=PreconditionFailure(), head_response=_matching_head(payload))
     uploader = SandboxArchiveS3Uploader(_config(), client=client, clock=lambda: now)
     upload = {
         "body": io.BytesIO(payload),
@@ -1228,19 +1091,6 @@ def _snapshot_key() -> str:
     return f"cloud-agent/sandbox/env/v1/{_SNAPSHOT_OWNER}/{_SNAPSHOT_ID}.oci.tar"
 
 
-def _snapshot_head(payload: bytes) -> dict[str, Any]:
-    return _matching_head(payload) | {
-        "ContentType": "application/x-tar",
-        "ETag": '"existing"',
-        "Metadata": {
-            "archive-phase": "checkpoint",
-            "archive-format": "oci-layer-archive-v1",
-            "archive-size-bytes": str(len(payload)),
-            "archive-sha256": hashlib.sha256(payload).hexdigest(),
-        },
-    }
-
-
 def _upload_environment_snapshot(
     uploader: SandboxArchiveS3Uploader,
     payload: bytes,
@@ -1260,7 +1110,7 @@ def _upload_environment_snapshot(
 def test_environment_snapshot_retry_after_a_lost_response_returns_the_existing_receipt() -> None:
     payload = b"env-snapshot"
     client = RecordingS3Client(
-        put_error=PreconditionFailure(), head_response=_snapshot_head(payload)
+        put_error=PreconditionFailure(), head_response=_matching_head(payload)
     )
     uploader = SandboxArchiveS3Uploader(_config(), client=client)
 
@@ -1272,7 +1122,7 @@ def test_environment_snapshot_retry_after_a_lost_response_returns_the_existing_r
 
 def test_environment_snapshot_retry_refuses_different_existing_bytes() -> None:
     payload = b"env-snapshot"
-    head = _snapshot_head(b"something else")
+    head = _matching_head(b"something else")
     client = RecordingS3Client(put_error=PreconditionFailure(), head_response=head)
     uploader = SandboxArchiveS3Uploader(_config(), client=client)
 

@@ -27,10 +27,10 @@ TEST_BASELINE = {
     "tests/integration/storage/test_agent_job_store.py": 4636,
     "tests/integration/storage/test_compute_resources.py": 3568,
     "tests/integration/storage/test_host_pool_store.py": 2428,
-    "tests/unit/test_agent_sandbox_manager.py": 2535,
-    "tests/unit/test_chat_sandbox.py": 2522,
+    "tests/unit/test_agent_sandbox_manager.py": 2533,
+    "tests/unit/test_chat_sandbox.py": 2483,
     "tests/unit/test_host_pool_api.py": 2321,
-    "tests/unit/test_shared_session_supervisor.py": 4083,
+    "tests/unit/test_shared_session_supervisor.py": 3195,
 }
 
 

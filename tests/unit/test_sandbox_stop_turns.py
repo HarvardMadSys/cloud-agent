@@ -1,4 +1,4 @@
-"""Stops the control plane asks for: each stops its container when its archive can be uploaded."""
+"""Stops the control plane asks for: each stops its container when its checkpoint can be taken."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from httpx import ASGITransport, AsyncClient, Response
 from tests.support.archive_policy import hooked_supervisor
 from tests.support.sandbox_manager_stand_ins import manager_app
 from tests.unit.test_shared_session_supervisor import _Manager
-from tests.unit.test_shared_session_supervisor_archive_worker import (
+from tests.unit.test_stop_checkpoint_worker import (
     _groups,
     _idle_groups,
     _Uploads,
@@ -23,8 +23,8 @@ from tests.unit.test_shared_session_supervisor_archive_worker import (
 from cloud_agent_host.archive.sandbox_capture_gate import CaptureGate
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.session_lifecycle import SessionInTransition, SessionLeaseLost
-from cloud_agent_host.supervisor import final_archive_worker
-from cloud_agent_host.supervisor.final_archive_worker import FinalArchiveWorker
+from cloud_agent_host.supervisor import stop_checkpoint_worker
+from cloud_agent_host.supervisor.stop_checkpoint_worker import StopCheckpointWorker
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -38,9 +38,7 @@ class _Host:
 
     def __init__(self, upload: Callable[..., None], manager: _Manager | None = None) -> None:
         self.manager = manager or _Manager()
-        self.supervisor: SharedSessionSupervisor = hooked_supervisor(
-            self.manager, prepare_final=lambda *_args: None, stopped=upload
-        )
+        self.supervisor: SharedSessionSupervisor = hooked_supervisor(self.manager, stopped=upload)
         self.specs = _groups(4)
         _idle_groups(self.manager, self.supervisor, self.specs)
         self.requests = ThreadPoolExecutor(4)
@@ -74,8 +72,8 @@ def uploads() -> Iterator[_Uploads]:
     held.release.set()
 
 
-def test_each_archive_has_its_whole_time_when_several_sandboxes_stop() -> None:
-    """The host has one capture slot, and waiting for it counts against an archive's time."""
+def test_each_checkpoint_has_its_whole_time_when_several_sandboxes_stop() -> None:
+    """The host has one capture slot, and waiting for it counts against a checkpoint's time."""
     gate = CaptureGate()
     stored: list[str] = []
 
@@ -93,7 +91,7 @@ def test_each_archive_has_its_whole_time_when_several_sandboxes_stop() -> None:
     host.supervisor.quiesce()
 
     assert sorted(stored) == [spec.sandbox_id for spec in host.specs]
-    assert host.supervisor.shutdown_archive_candidate_count() == 0
+    assert host.supervisor.shutdown_candidate_count() == 0
 
 
 def test_a_chat_whose_stop_waits_still_takes_a_message(uploads: _Uploads) -> None:
@@ -123,11 +121,11 @@ def test_a_chat_whose_stop_waits_still_takes_a_message(uploads: _Uploads) -> Non
 def test_a_stop_that_gets_no_turn_leaves_its_container_up(
     monkeypatch: pytest.MonkeyPatch, uploads: _Uploads
 ) -> None:
-    monkeypatch.setattr(final_archive_worker, "_TURN_WAIT_S", 0.1)
+    monkeypatch.setattr(stop_checkpoint_worker, "_TURN_WAIT_S", 0.1)
     host = _Host(uploads)
     host.stop(host.specs[0]).result(10)
 
-    with pytest.raises(SessionInTransition, match="another shared sandbox is being archived"):
+    with pytest.raises(SessionInTransition, match="another shared sandbox is being stopped"):
         host.stop(host.specs[1]).result(10)
 
     assert host.specs[1].sandbox_id in host.running()
@@ -136,7 +134,7 @@ def test_a_stop_that_gets_no_turn_leaves_its_container_up(
 def test_a_container_that_does_not_stop_holds_up_the_others_for_a_moment(
     monkeypatch: pytest.MonkeyPatch, uploads: _Uploads
 ) -> None:
-    monkeypatch.setattr(final_archive_worker, "_TURN_HOLD_S", 0.2)
+    monkeypatch.setattr(stop_checkpoint_worker, "_TURN_HOLD_S", 0.2)
     stopping, answer = threading.Event(), threading.Event()
 
     class HungDocker(_Manager):
@@ -163,20 +161,20 @@ def test_a_container_that_does_not_stop_holds_up_the_others_for_a_moment(
     assert len(uploads.stored) == 4
 
 
-def test_the_finals_of_a_dead_thread_hold_up_no_stop(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_stops_of_a_dead_thread_hold_up_no_stop(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(threading, "excepthook", lambda _args: None)
     finished: list[Any] = []
 
-    def finish(final: Any) -> None:
-        finished.append(final)
-        if final == "ends the thread":
+    def finish(stop: Any) -> None:
+        finished.append(stop)
+        if stop == "ends the thread":
             raise SystemExit
 
-    worker = FinalArchiveWorker(finish)
+    worker = StopCheckpointWorker(finish)
     worker.hand_off("ends the thread")  # type: ignore[arg-type]
     assert worker._thread is not None
     worker._thread.join(10)
-    worker._unfinished += 1  # a final it did not reach
+    worker._unfinished += 1  # a stop it did not reach
 
     with worker.turn():
         worker.hand_off("next")  # type: ignore[arg-type]
@@ -230,7 +228,7 @@ async def test_a_stop_that_waits_does_not_hold_up_the_managers_shutdown(uploads:
         refused = await asyncio.wait_for(waiting, timeout=5)
 
     assert refused.status_code == 409
-    assert "another shared sandbox is being archived" in refused.text
+    assert "another shared sandbox is being stopped" in refused.text
     assert host.specs[1].sandbox_id in host.running()
     uploads.release.set()
     await asyncio.wait_for(closing, timeout=10)

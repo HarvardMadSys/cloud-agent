@@ -75,17 +75,17 @@ def test_a_field_the_message_already_names_is_not_repeated() -> None:
     with _text_logger("named") as (logger, stream):
         logger.warning(
             "sandbox discard refused: %s",
-            "barriers=stop_archive_pending status=409",
+            "barriers=stop_unfinished status=409",
             extra={
                 "event": "sandbox_discard_refused",
-                "barriers": ["stop_archive_pending"],
+                "barriers": ["stop_unfinished"],
                 "status": 409,
                 "detail": "left out of the summary",
             },
         )
     assert _line(stream) == (
         "test_log_text_formatter.named - WARNING - sandbox discard refused: "
-        "barriers=stop_archive_pending status=409 "
+        "barriers=stop_unfinished status=409 "
         'event=sandbox_discard_refused detail="left out of the summary"'
     )
 

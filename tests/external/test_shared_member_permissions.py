@@ -10,7 +10,6 @@ import json
 import os
 import select
 import subprocess
-import time
 import uuid
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
@@ -648,26 +647,3 @@ def test_a_sandbox_without_a_process_left_is_recognised_and_given_room(sandbox: 
     sandbox.manager.reap_after_member_cli(sandbox.spec, slot_id=1, **sandbox.member)
     assert sandbox.has_room()
     assert sandbox.command() == 0
-
-
-def test_a_sandbox_that_keeps_starting_processes_stops_with_its_final_archive_marked(
-    sandbox: _Sandbox,
-) -> None:
-    """No room lasts there, so the stop needs no program of its own in the sandbox."""
-    manager, spec = sandbox.manager, sandbox.spec
-    expected = {"expected_container_id": sandbox.container}
-    assert manager.markers.read_running_final_archive_marker(spec, **expected) is None
-    manager.markers.write_final_archive_marker(spec, b"earlier", **expected)
-    sandbox.fill("keeps starting")
-    deadline = time.monotonic() + 30
-    while sandbox.has_room():
-        assert time.monotonic() < deadline
-
-    assert sandbox.command() != 0
-    assert manager.markers.read_running_final_archive_marker(spec, **expected) == b"earlier"
-    manager.markers.write_final_archive_marker(spec, b"this stop", **expected)
-    assert manager.markers.read_running_final_archive_marker(spec, **expected) == b"this stop"
-    sandbox.docker("stop", "--time=1")
-
-    sandbox.current.running = False
-    assert manager.markers.read_final_archive_marker(spec, **expected) == b"this stop"

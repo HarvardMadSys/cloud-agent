@@ -24,7 +24,8 @@ from concurrent.futures import FIRST_COMPLETED, FIRST_EXCEPTION, ThreadPoolExecu
 from contextlib import nullcontext
 from dataclasses import dataclass, replace
 from functools import partial
-from typing import TYPE_CHECKING, Any, BinaryIO, Final, Literal, Protocol, cast
+from types import MappingProxyType
+from typing import TYPE_CHECKING, Any, BinaryIO, Final, Protocol, cast
 
 from cloud_agent_host.archive.sandbox_archive_ranges import (
     RANGED_DOWNLOAD_MIN_BYTES,
@@ -37,7 +38,6 @@ from cloud_agent_host.archive.sandbox_archive_ranges import (
 from cloud_agent_shared.environment_snapshots import snapshot_object_key
 from cloud_agent_shared.log_context import carry
 from cloud_agent_shared.sandbox_archive_keys import (
-    IMMUTABLE_PHASES,
     checkpoint_object_key,
     object_format,
     parse_archive_key,
@@ -45,7 +45,6 @@ from cloud_agent_shared.sandbox_archive_keys import (
 from cloud_agent_shared.sandbox_archive_settings import (
     MAX_ARCHIVE_BYTES,
     MAX_MULTIPART_PARTS,
-    SANDBOX_ARCHIVE_PREFIX,
     SandboxArchivePolicy,
 )
 
@@ -59,9 +58,12 @@ if TYPE_CHECKING:
 S3_CONNECT_TIMEOUT_S: Final = 5
 S3_READ_TIMEOUT_S: Final = 30
 S3_TOTAL_MAX_ATTEMPTS: Final = 2
-S3_INITIAL_CONFLICT_MAX_ATTEMPTS: Final = 3
+S3_CONFLICT_MAX_ATTEMPTS: Final = 3
 
-ArchivePhase = Literal["initial", "final", "checkpoint"]
+#: What a stored object says it is. An installation snapshot has a checkpoint's format.
+_KIND: Final = "checkpoint"
+#: Every key names a fresh id, so an object already there is this write's own.
+_WRITE_ONCE: Final[Mapping[str, str]] = MappingProxyType({"IfNoneMatch": "*"})
 _DOWNLOAD_CHUNK_BYTES: Final = 1024 * 1024
 # Parts of one multipart upload in flight at once. Each stays in memory until S3 answers it: 64 MiB
 # at the default part size, 512 MiB at the largest.
@@ -96,7 +98,7 @@ class SandboxArchiveAlreadyExists(SandboxArchiveUploadError):
     def __init__(self, *, bucket: str, key: str) -> None:
         self.bucket = bucket
         self.key = key
-        super().__init__(f"initial sandbox archive already exists at s3://{bucket}/{key}")
+        super().__init__(f"sandbox archive already exists at s3://{bucket}/{key}")
 
 
 class S3ArchiveClient(Protocol):
@@ -137,8 +139,7 @@ class S3ArchiveClient(Protocol):
 def archive_destination(policy: SandboxArchivePolicy) -> SandboxArchivePolicy:
     """The enabled policy an uploader serves, without the access key it may carry.
 
-    The control plane signs every request, so the key is never used here, and a
-    live policy equals the same one read back from a marker, which has no key.
+    The control plane signs every request, so the key is never used here.
     """
     if not policy.enabled:
         raise SandboxArchiveConfigError("sandbox archive policy is disabled")
@@ -149,7 +150,6 @@ def archive_destination(policy: SandboxArchivePolicy) -> SandboxArchivePolicy:
 class SandboxArchiveReceipt:
     """Integrity and S3 identity of a completed archive upload."""
 
-    phase: ArchivePhase
     bucket: str
     key: str
     size: int
@@ -192,39 +192,6 @@ class SandboxArchiveS3Uploader:
         """Make no further request; the client itself is left open for its giver."""
         with self._client_lock:
             self._client = None
-
-    def upload(
-        self,
-        *,
-        namespace: str,
-        sandbox_id: str,
-        generation: int,
-        phase: ArchivePhase,
-        body: BinaryIO,
-        size: int,
-        sha256: str,
-        deadline: float | None = None,
-    ) -> SandboxArchiveReceipt:
-        """Upload exactly ``size`` bytes with transfer and application checksums."""
-        return self._upload_object(
-            key=self._lifecycle_key(namespace, sandbox_id, generation, phase),
-            phase=phase,
-            body=body,
-            size=size,
-            sha256=sha256,
-            deadline=deadline,
-        )
-
-    @staticmethod
-    def _lifecycle_key(
-        namespace: str, sandbox_id: str, generation: int, phase: ArchivePhase
-    ) -> str:
-        return lifecycle_object_key(
-            namespace_sha256=_identity_hash("namespace", namespace),
-            sandbox_sha256=_identity_hash("sandbox id", sandbox_id),
-            generation=generation,
-            phase=phase,
-        )
 
     def upload_checkpoint(
         self,
@@ -440,7 +407,6 @@ class SandboxArchiveS3Uploader:
         try:
             return self._upload_object(
                 key=key,
-                phase="checkpoint",
                 body=body,
                 size=size,
                 sha256=sha256,
@@ -450,14 +416,11 @@ class SandboxArchiveS3Uploader:
             self._check_deadline(deadline)
             existing = self._get_client().head_object(**self._object_arguments(key))
             self._check_deadline(deadline)
-            if not self._matching_initial_head(
-                existing, size=size, digest=sha256, phase="checkpoint"
-            ):
+            if not self._matches(existing, size=size, digest=sha256):
                 raise SandboxArchiveUploadError(
                     f"existing {what} does not match this retry"
                 ) from None
             return self._receipt(
-                phase="checkpoint",
                 key=key,
                 size=size,
                 sha256=sha256,
@@ -468,7 +431,6 @@ class SandboxArchiveS3Uploader:
         self,
         *,
         key: str,
-        phase: ArchivePhase,
         body: BinaryIO,
         size: int,
         sha256: str,
@@ -486,7 +448,7 @@ class SandboxArchiveS3Uploader:
             raise SandboxArchiveUploadError(
                 f"archive would require more than {MAX_MULTIPART_PARTS} multipart chunks"
             )
-        attempts = S3_INITIAL_CONFLICT_MAX_ATTEMPTS if phase in IMMUTABLE_PHASES else 1
+        attempts = S3_CONFLICT_MAX_ATTEMPTS
         upload = (
             self._single_upload
             if size <= self.config.multipart_threshold_bytes
@@ -495,7 +457,6 @@ class SandboxArchiveS3Uploader:
         for attempt in range(1, attempts + 1):
             try:
                 return upload(
-                    phase=phase,
                     body=body,
                     size=size,
                     key=key,
@@ -541,16 +502,15 @@ class SandboxArchiveS3Uploader:
         self,
         *,
         key: str,
-        phase: ArchivePhase,
         size: int,
         digest: str,
     ) -> dict[str, Any]:
-        content_type, archive_format = object_format(phase)
+        content_type, archive_format = object_format(_KIND)
         return {
             **self._object_arguments(key),
             "ContentType": content_type,
             "Metadata": {
-                "archive-phase": phase,
+                "archive-phase": _KIND,
                 "archive-format": archive_format,
                 "archive-size-bytes": str(size),
                 "archive-sha256": digest,
@@ -561,7 +521,6 @@ class SandboxArchiveS3Uploader:
     def _single_upload(
         self,
         *,
-        phase: ArchivePhase,
         body: BinaryIO,
         size: int,
         key: str,
@@ -579,11 +538,10 @@ class SandboxArchiveS3Uploader:
             response = self._get_client().put_object(
                 **self._base_object_arguments(
                     key=key,
-                    phase=phase,
                     size=size,
                     digest=expected_digest,
                 ),
-                **_initial_write_condition(phase),
+                **_WRITE_ONCE,
                 Body=payload,
                 ContentLength=size,
                 ChecksumAlgorithm="SHA256",
@@ -592,9 +550,8 @@ class SandboxArchiveS3Uploader:
             self._check_deadline(deadline)
         except Exception as exc:
             self._check_deadline(deadline)
-            self._raise_if_matching_initial(
+            self._raise_if_already_stored(
                 exc,
-                phase=phase,
                 key=key,
                 size=size,
                 digest=expected_digest,
@@ -603,7 +560,6 @@ class SandboxArchiveS3Uploader:
             raise
         _require_checksum(response, checksum, "")
         return self._receipt(
-            phase=phase,
             key=key,
             size=size,
             sha256=expected_digest,
@@ -613,7 +569,6 @@ class SandboxArchiveS3Uploader:
     def _multipart_upload(
         self,
         *,
-        phase: ArchivePhase,
         body: BinaryIO,
         size: int,
         key: str,
@@ -629,7 +584,6 @@ class SandboxArchiveS3Uploader:
         created = client.create_multipart_upload(
             **self._base_object_arguments(
                 key=key,
-                phase=phase,
                 size=size,
                 digest=expected_digest,
             ),
@@ -638,7 +592,7 @@ class SandboxArchiveS3Uploader:
         upload_id = _required_response_string(created, "UploadId")
         completed = False
         try:
-            plan = self._upload_plan(key, upload_id, phase=phase, checksums=checksums, size=size)
+            plan = self._upload_plan(key, upload_id, checksums=checksums, size=size)
             with _planned(client, plan):
                 self._check_deadline(deadline)
                 parts = self._upload_parts(
@@ -656,16 +610,15 @@ class SandboxArchiveS3Uploader:
                         **self._object_arguments(key),
                         UploadId=upload_id,
                         MultipartUpload={"Parts": parts},
-                        **_initial_write_condition(phase),
+                        **_WRITE_ONCE,
                     )
                     # A committed upload cannot be aborted, even when the response arrives late.
                     completed = True
                     self._check_deadline(deadline)
                 except Exception as exc:
                     self._check_deadline(deadline)
-                    self._raise_if_matching_initial(
+                    self._raise_if_already_stored(
                         exc,
-                        phase=phase,
                         key=key,
                         size=size,
                         digest=expected_digest,
@@ -673,7 +626,6 @@ class SandboxArchiveS3Uploader:
                     )
                     raise
             return self._receipt(
-                phase=phase,
                 key=key,
                 size=size,
                 sha256=expected_digest,
@@ -719,7 +671,6 @@ class SandboxArchiveS3Uploader:
         key: str,
         upload_id: str,
         *,
-        phase: ArchivePhase,
         checksums: Sequence[str],
         size: int,
     ) -> list[tuple[str, dict[str, Any]]]:
@@ -738,7 +689,7 @@ class SandboxArchiveS3Uploader:
             )
             for number, checksum in enumerate(checksums, start=1)
         ]
-        calls.append(("complete_multipart_upload", {**upload, **_initial_write_condition(phase)}))
+        calls.append(("complete_multipart_upload", {**upload, **_WRITE_ONCE}))
         return calls
 
     def _upload_parts(
@@ -833,11 +784,10 @@ class SandboxArchiveS3Uploader:
             "ChecksumSHA256": checksum,
         }
 
-    def _raise_if_matching_initial(
+    def _raise_if_already_stored(
         self,
         exc: Exception,
         *,
-        phase: ArchivePhase,
         key: str,
         size: int,
         digest: str,
@@ -849,7 +799,7 @@ class SandboxArchiveS3Uploader:
         That upload may have become the object, when S3's answer to an earlier completion was lost.
         """
         unknown_upload = _is_unknown_upload(exc)
-        if phase not in IMMUTABLE_PHASES or not (unknown_upload or _is_precondition_failure(exc)):
+        if not (unknown_upload or _is_precondition_failure(exc)):
             return
         self._check_deadline(deadline)
         try:
@@ -860,29 +810,28 @@ class SandboxArchiveS3Uploader:
                 return
             raise
         self._check_deadline(deadline)
-        if not self._matching_initial_head(existing, size=size, digest=digest, phase=phase):
+        if not self._matches(existing, size=size, digest=digest):
             raise SandboxArchiveUploadError(
-                f"existing {phase} sandbox archive does not match this retry"
+                "existing sandbox archive does not match this retry"
             ) from exc
         raise SandboxArchiveAlreadyExists(bucket=self.config.bucket, key=key) from exc
 
-    def _matching_initial_head(
+    def _matches(
         self,
         existing: Mapping[str, Any],
         *,
         size: int,
         digest: str,
-        phase: ArchivePhase = "initial",
     ) -> bool:
         metadata = existing.get("Metadata")
         try:
             _required_version_id(existing)
         except SandboxArchiveUploadError:
             return False
-        content_type, archive_format = object_format(phase)
+        content_type, archive_format = object_format(_KIND)
         return (
             isinstance(metadata, dict)
-            and metadata.get("archive-phase") == phase
+            and metadata.get("archive-phase") == _KIND
             and metadata.get("archive-format") == archive_format
             and metadata.get("archive-size-bytes") == str(size)
             and metadata.get("archive-sha256") == digest
@@ -899,20 +848,17 @@ class SandboxArchiveS3Uploader:
     def _receipt(
         self,
         *,
-        phase: ArchivePhase,
         key: str,
         size: int,
         sha256: str,
         response: Mapping[str, Any],
     ) -> SandboxArchiveReceipt:
         return SandboxArchiveReceipt(
-            phase=phase,
             bucket=self.config.bucket,
             key=key,
             size=size,
             sha256=sha256,
-            # Without a version nothing proves that replacing the deterministic final key kept the
-            # previous stop.
+            # What reads the object back or deletes it names this version.
             version_id=_required_version_id(response),
         )
 
@@ -931,10 +877,6 @@ def _validate_sha256(value: str) -> None:
         raise SandboxArchiveUploadError(
             "sandbox archive SHA-256 must be 64 lowercase hexadecimal characters"
         )
-
-
-def _initial_write_condition(phase: ArchivePhase) -> dict[str, str]:
-    return {"IfNoneMatch": "*"} if phase in IMMUTABLE_PHASES else {}
 
 
 def _checksum(chunk: bytes) -> str:
@@ -961,16 +903,6 @@ def _snapshot_key(owner: str, snapshot_id: str) -> str | None:
         return snapshot_object_key(owner, snapshot_id)
     except ValueError:
         return None
-
-
-def lifecycle_object_key(
-    *, namespace_sha256: str, sandbox_sha256: str, generation: int, phase: str
-) -> str:
-    """Return the key of one lifecycle point's archive: a host's sandbox, at one generation."""
-    return (
-        f"{SANDBOX_ARCHIVE_PREFIX}/v1/{namespace_sha256}/{sandbox_sha256}/"
-        f"g{generation}/{phase}.tar.gz"
-    )
 
 
 def _is_precondition_failure(exc: Exception) -> bool:

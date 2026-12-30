@@ -114,7 +114,7 @@ MAX_WORKSPACE_COMMANDS_PER_WORKSPACE = 4
 MAX_ENVIRONMENT_PREPARATIONS = 64
 #: Turns' own steps and reads of containers at once, of which a turn has one at a time.
 MAX_CONTAINER_STEPS = 64
-#: Requested group stops at once. The host has one capture slot for the final archives they store.
+#: Requested group stops at once. The host has one capture slot for the checkpoints they take.
 MAX_REQUESTED_STOPS = 8
 #: How long an ending sandbox manager waits for open requests before it cuts them. A terminal's
 #: stream has no end of its own, and the running sandboxes are stopped only after this wait.
@@ -255,7 +255,8 @@ def _lifespan(
                 archive_started = True
             else:
                 # With archives, reconciliation, which can stop and release containers, waits
-                # until the runner delivers the database's archive policy.
+                # until the runner delivers the database's archive policy: it says whether a stop
+                # gets a checkpoint.
                 context.supervisor_start()
             context.terminals.start()
             context.ephemeral_sign_ins.start()
@@ -329,7 +330,7 @@ async def _shut_down(
     if context.supervisor_start.ready:
         supervisor = context.supervisor
         if context.archive_controller is not None:
-            # Before any upload: the time this process has can end during one.
+            # Before any checkpoint: the time this process has can end during one.
             cleanup("shared_sandbox_stop_running", supervisor.stop_running_for_shutdown)
             cleanup("shared_supervisor_quiesce", supervisor.quiesce)
             cleanup(

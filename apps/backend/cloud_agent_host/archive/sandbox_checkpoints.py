@@ -26,7 +26,7 @@ from datetime import UTC, datetime
 from functools import partial
 from typing import IO, TYPE_CHECKING, Any, BinaryIO, Final, TypeVar, cast
 
-from cloud_agent_host.archive.sandbox_archive_bundle import BoundedDigestWriter
+from cloud_agent_host.archive.bounded_digest_writer import BoundedDigestWriter
 from cloud_agent_host.archive.sandbox_archive_s3 import (
     SandboxArchiveDownloadCut,
     SandboxArchiveDownloadError,

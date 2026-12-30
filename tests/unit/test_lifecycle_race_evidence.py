@@ -65,13 +65,8 @@ class _ThawingManager(_Manager):
 def _supervisor(manager: _Manager, archives: str) -> SharedChatSessionSupervisor:
     if archives == "disabled":
         return hooked_supervisor(manager)
-    # Final archives on, every hook succeeding: the competing stop finishes
-    # its final archive and clears ``stop_archive_pending``.
-    return hooked_supervisor(
-        manager,
-        prepare_final=lambda *_args: None,
-        stopped=lambda *_args: None,
-    )
+    # Every hook succeeds: the competing stop takes its checkpoint and finishes.
+    return hooked_supervisor(manager, stopped=lambda *_args: None)
 
 
 def test_a_group_found_running_is_never_labelled_at_or_below_its_sealed_checkpoint() -> None:

@@ -235,7 +235,7 @@ def test_only_a_request_that_was_sent_may_have_been_carried_out(failure, carried
     assert timeouts["connect"] == timeouts["pool"] == 10.0
 
 
-def test_clean_stop_allows_time_for_synchronous_final_archive():
+def test_clean_stop_allows_time_for_its_checkpoint():
     seen: list[httpx.Request] = []
 
     def handler(request: httpx.Request) -> httpx.Response:

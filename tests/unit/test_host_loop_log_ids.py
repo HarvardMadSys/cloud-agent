@@ -12,7 +12,7 @@ from tests.support.archive_policy import hooked_supervisor
 from tests.support.log_ids import ids_now
 from tests.support.supervisor_stand_ins import StandInManager
 from tests.unit.test_pre_task_subscription_sign_in import _FakeRunner
-from tests.unit.test_shared_session_supervisor_archive_worker import _groups, _idle_groups
+from tests.unit.test_stop_checkpoint_worker import _groups, _idle_groups
 
 from cloud_agent_host.ephemeral_sign_in import EphemeralSignInManager
 from cloud_agent_host.manager_api.terminal_manager import _TerminalManager
@@ -70,9 +70,10 @@ def test_a_stop_for_memory(host, monkeypatch, work):
     assert ids_now() == {}
 
 
-@pytest.mark.parametrize("fault", ["", "stop", "archive"])
+@pytest.mark.parametrize("fault", ["", "stop", "finish"])
 def test_the_network_guard(host, monkeypatch, fault):
-    """It stops the sandboxes it can by their record, any other by its container, then archives."""
+    """It stops the sandboxes it can by their record, any other by its container, then
+    finishes the stops."""
     host.manager.host_rule_failures = 2
     retained = replace(_groups(3)[2], sandbox_id="asbx_unknown")
     host.manager.items[retained.container_name] = replace(
@@ -80,8 +81,8 @@ def test_the_network_guard(host, monkeypatch, fault):
     )
     done: list[tuple[str, dict[str, Any]]] = []
 
-    def stop(_thread_id: str, *, defer_archive: bool = False, **_kwargs: object) -> None:
-        step = "stop" if defer_archive else "archive"
+    def stop(_thread_id: str, *, only_stop: bool = False, **_kwargs: object) -> None:
+        step = "stop" if only_stop else "finish"
         done.append((step, ids_now()))
         if step == fault:
             raise SandboxError(fault)
@@ -99,7 +100,7 @@ def test_the_network_guard(host, monkeypatch, fault):
         *(
             [("stop", one), ("exact", one), ("stop", other), ("exact", other)]
             if fault == "stop"
-            else [("stop", one), ("stop", other), ("archive", one), ("archive", other)]
+            else [("stop", one), ("stop", other), ("finish", one), ("finish", other)]
         ),
     ]
     assert ids_now() == {}

@@ -1,13 +1,10 @@
 """Set a test group's lifecycle by the flag names it had before ``GroupLifecycleState``.
 
 Tests describe a group's state as the wire and the logs name it --
-``stopping``, ``stop_archive_pending``, ``orphan_marker_unreadable`` -- and
-these helpers write the equivalent state directly, the way a test arranges
-any other field. A ``stopping`` group is stopped by a shutdown retry, the one
-holder that needs no lifecycle check, and an ``archive_request_id`` holds the
-stop for that request. ``stop_archive_blocked`` implies the final archive that
-is blocked, and ``orphan_marker_unreadable`` the orphan finalization it belongs
-to (I3 in the A2 spec).
+``starting``, ``stopping``, ``snapshotting`` -- and these helpers write the
+equivalent state directly, the way a test arranges any other field. A
+``stopping`` group is stopped by a shutdown retry, the one holder that needs no
+lifecycle check, and an ``archive_request_id`` holds the stop for that request.
 
 :func:`set_strict_checks` makes a violation fail the test that caused it; the
 unit tests' ``conftest.py`` turns it on for the whole session.
@@ -21,10 +18,8 @@ from typing import TYPE_CHECKING, Any
 from cloud_agent_host.supervisor.group_lifecycle_state import (
     START,
     ExclusiveHolder,
-    FinalArchive,
     GroupLifecycleState,
     Hold,
-    OrphanFinalization,
     RunLabel,
     StopHolder,
     _Checks,
@@ -43,12 +38,7 @@ FLAGS = frozenset(
         "start_failed",
         "container_lost",
         "archive_request_id",
-        "stop_archive_pending",
-        "stop_archive_blocked",
-        "stop_archive_members",
-        "orphan_finalization_pending",
-        "orphan_marker_unreadable",
-        "start_archive_completion_pending",
+        "unfinished_stop",
         "lifecycle_generation",
         "start_seq",
         "run_unfenced",
@@ -97,18 +87,8 @@ def apply_flags(life: GroupLifecycleState, **flags: Any) -> None:
         life.last_start_failed = bool(flags["start_failed"])
     if "container_lost" in flags:
         life.container_lost = bool(flags["container_lost"])
-    if {"stop_archive_pending", "stop_archive_blocked", "stop_archive_members"} & set(flags):
-        owed = life.final_archive
-        pending = flags.get("stop_archive_pending", life.final_archive_pending)
-        blocked = flags.get("stop_archive_blocked", life.final_archive_blocked)
-        members = flags.get("stop_archive_members", owed.members if owed is not None else None)
-        life.final_archive = FinalArchive(members or (), blocked) if pending or blocked else None
-    if {"orphan_finalization_pending", "orphan_marker_unreadable"} & set(flags):
-        unreadable = flags.get("orphan_marker_unreadable", life.orphan_marker_unreadable)
-        pending = flags.get("orphan_finalization_pending", life.orphan is not None) or unreadable
-        life.orphan = OrphanFinalization(bool(unreadable)) if pending else None
-    if "start_archive_completion_pending" in flags:
-        life.start_completion_pending = bool(flags["start_archive_completion_pending"])
+    if "unfinished_stop" in flags:
+        life.unfinished_stop = flags["unfinished_stop"]
     if "lifecycle_generation" in flags:
         life.generation = flags["lifecycle_generation"]
     run = life.run

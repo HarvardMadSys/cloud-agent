@@ -47,7 +47,6 @@ from cloud_agent_host.archive.sandbox_archive_presigned import (
 from cloud_agent_host.archive.sandbox_archive_s3 import (
     S3_CONNECT_TIMEOUT_S,
     S3_READ_TIMEOUT_S,
-    SandboxArchiveAlreadyExists,
     SandboxArchiveDownloadError,
     SandboxArchiveReceipt,
     SandboxArchiveS3Uploader,
@@ -61,7 +60,6 @@ from cloud_agent_shared.sandbox_archive_settings import MIB, MIN_MULTIPART_PART_
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
-NAMESPACE = "host-namespace"
 SANDBOX = "asbx_one"
 OWNER = owner_hash("user-1")
 SNAPSHOT_ID = "d" * 32
@@ -106,28 +104,24 @@ def archive(monkeypatch: pytest.MonkeyPatch) -> Iterator[Archive]:
         client.close()
 
 
-def _upload(archive: Archive, phase: str, body: bytes) -> SandboxArchiveReceipt:
-    return archive.uploader.upload(
-        namespace=NAMESPACE,
+def _upload(archive: Archive, body: bytes, checkpoint_id: str = "e" * 32) -> SandboxArchiveReceipt:
+    return archive.uploader.upload_checkpoint(
         sandbox_id=SANDBOX,
         generation=1,
-        phase=phase,  # type: ignore[arg-type]
+        checkpoint_id=checkpoint_id,
         body=io.BytesIO(body),
         size=len(body),
         sha256=hashlib.sha256(body).hexdigest(),
     )
 
 
-def test_an_initial_archive_is_written_once(
-    archive: Archive,
-) -> None:
-    body = b"initial bundle"
+def test_a_checkpoint_is_written_once(archive: Archive) -> None:
+    body = b"checkpoint"
 
-    receipt = _upload(archive, "initial", body)
-    with pytest.raises(SandboxArchiveAlreadyExists):
-        _upload(archive, "initial", body)
+    receipt = _upload(archive, body)
+    assert _upload(archive, body) == receipt
     with pytest.raises(SandboxArchiveUploadError, match="does not match"):
-        _upload(archive, "initial", b"another bundle")
+        _upload(archive, b"another one")
 
     stored = archive.s3.current(receipt.key)
     assert stored is not None and stored.body == body
@@ -142,6 +136,7 @@ def test_an_initial_archive_is_written_once(
     assert archive.signer.batches == [
         ["put_object"],
         ["put_object"],
+        ["head_object"],
         ["head_object"],
         ["put_object"],
         ["head_object"],
@@ -162,7 +157,7 @@ def test_a_large_archive_goes_in_parts_signed_a_window_at_a_time(
     monkeypatch.setattr(presigned, "SIGNING_WINDOW", 2)
     body = bytes(range(256)) * (11 * MIB // 256)
 
-    receipt = _upload(archive, "initial", body)
+    receipt = _upload(archive, body)
 
     stored = archive.s3.current(receipt.key)
     assert stored is not None and stored.body == body
@@ -282,7 +277,7 @@ def test_an_abandoned_retry_ends_its_multipart_upload(
     assert archive.s3.served[-1][0] == "abort_multipart_upload"
     assert archive.s3.versions.get(key) is None
     # Every other upload goes on.
-    assert _upload(archive, "final", body).size == len(body)
+    assert _upload(archive, body).size == len(body)
 
 
 def test_a_checkpoint_is_read_back_from_its_own_version_in_ranges(
@@ -446,7 +441,7 @@ def test_without_bucket_versioning_no_archive_is_written(
     archive.versioning.answer = answer
 
     with pytest.raises(ArchiveSigningError) as refused:
-        _upload(archive, "final", b"x" * size)
+        _upload(archive, b"x" * size)
 
     assert (refused.value.status, refused.value.error_type) == (status, error_type)
     assert (archive.s3.served, archive.s3.refused) == ([], [])
@@ -455,11 +450,11 @@ def test_without_bucket_versioning_no_archive_is_written(
 def test_an_archive_the_host_may_not_write_never_reaches_s3(archive: Archive) -> None:
     archive.store.holds = False
     with pytest.raises(ArchiveSigningError) as not_held:
-        _upload(archive, "final", b"not this host's")
+        _upload(archive, b"not this host's")
     archive.store.holds = True
     archive.store.row = None
     with pytest.raises(ArchiveSigningError) as removed:
-        _upload(archive, "final", b"a removed host's")
+        _upload(archive, b"a removed host's")
 
     assert (not_held.value.status, not_held.value.error_type) == (403, "archive_request_refused")
     assert removed.value.status == 401

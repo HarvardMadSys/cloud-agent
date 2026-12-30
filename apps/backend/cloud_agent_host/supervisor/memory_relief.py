@@ -30,7 +30,7 @@ if TYPE_CHECKING:
 
     from cloud_agent_host.supervisor.group_lifecycle_controller import (
         GroupLifecycleController,
-        StoppedFinal,
+        HandedOffStop,
     )
     from cloud_agent_host.supervisor.shared_session_state import (
         SharedSessionDescriptor,
@@ -89,7 +89,7 @@ class MemoryRelief:
         *,
         lifecycle: GroupLifecycleController,
         probe: MemoryProbe | None,
-        hand_off: Callable[[StoppedFinal], None],
+        hand_off: Callable[[HandedOffStop], None],
     ) -> None:
         self._state = state
         self._lifecycle = lifecycle
@@ -103,7 +103,7 @@ class MemoryRelief:
         self._fruitless: dict[str, _Fruitless] = {}
 
     def sweep(
-        self, hand_off: Callable[[StoppedFinal], None] | None
+        self, hand_off: Callable[[HandedOffStop], None] | None
     ) -> SharedSessionDescriptor | None:
         """Stop at most one sandbox, and give its memory time to come back."""
         if self._probe is None or not self._one.acquire(blocking=False):
@@ -183,7 +183,7 @@ class MemoryRelief:
     def _stop_longest_idle(
         self,
         room: MemoryRoom,
-        hand_off: Callable[[StoppedFinal], None] | None,
+        hand_off: Callable[[HandedOffStop], None] | None,
         *,
         idle_for: float = 0.0,
     ) -> SharedSessionDescriptor | None:

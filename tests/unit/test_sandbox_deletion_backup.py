@@ -34,6 +34,7 @@ from cloud_agent_host.member_manifest import SharedMemberManifest
 from cloud_agent_host.sandbox_manager import create_app
 from cloud_agent_host.session_lifecycle import SessionBusy, SessionLeaseLost
 from cloud_agent_host.supervisor import sandbox_deletion_backup as deletion_backup
+from cloud_agent_host.supervisor.group_lifecycle_state import StopCheckpoint
 from cloud_agent_host.supervisor.sandbox_deletion_backup import (
     ArchiveIdentity,
     SandboxDeletionBackupService,
@@ -653,32 +654,23 @@ def test_prepare_rejects_running_or_stale_identity(archive_setup, change):
     assert manager.exports == manager.removals == 0
 
 
-@pytest.mark.parametrize(
-    "flags",
-    [
-        ["stop_archive_pending"],
-        ["stop_archive_pending", "stop_archive_blocked"],
-        ["orphan_finalization_pending"],
-        ["start_archive_completion_pending"],
-    ],
-    ids=lambda flags: flags[-1],
-)
-def test_deletion_preserves_lifecycle_archive_fences(archive_setup, lifecycle_flags, flags):
+@pytest.mark.parametrize("unfinished", list(StopCheckpoint))
+def test_deletion_waits_until_the_stop_is_finished(archive_setup, lifecycle_flags, unfinished):
     manager, supervisor, service, identity, spec, _members = archive_setup
     group = supervisor.state.groups[spec.sandbox_id]
-    lifecycle_flags(group, **dict.fromkeys(flags, True))
-    with pytest.raises(SessionBusy, match="lifecycle archive"):
+    lifecycle_flags(group, unfinished_stop=unfinished)
+    with pytest.raises(SessionBusy, match="last operation must finish"):
         service.prepare(identity)
     assert manager.exports == 0
-    lifecycle_flags(group, **dict.fromkeys(flags, False))
+    lifecycle_flags(group, unfinished_stop=None)
     receipt = service.prepare(identity)
     _upload(service, identity, receipt)
-    # The lifecycle barrier is rechecked on receipt replay and commit, even
-    # though the matching admin request already holds its own admission fence.
-    lifecycle_flags(group, **dict.fromkeys(flags, True))
-    with pytest.raises(SessionBusy, match="lifecycle archive"):
+    # The barrier is rechecked on receipt replay and commit, even though the matching admin
+    # request already holds its own admission fence.
+    lifecycle_flags(group, unfinished_stop=unfinished)
+    with pytest.raises(SessionBusy, match="last operation must finish"):
         service.prepare(identity)
-    with pytest.raises(SessionBusy, match="lifecycle archive"):
+    with pytest.raises(SessionBusy, match="last operation must finish"):
         service.commit(identity, sha256=receipt["sha256"], size_bytes=receipt["size_bytes"])
     assert manager.removals == 0
 

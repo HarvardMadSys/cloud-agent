@@ -6,8 +6,6 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Protocol
 
 if TYPE_CHECKING:
-    from collections.abc import Collection
-
     from cloud_agent_host.archive.running_retry import RunningRetry
     from cloud_agent_host.archive.sandbox_archive_runtime import SandboxArchiveController
     from cloud_agent_host.archive.sandbox_checkpoints import CheckpointRestore
@@ -17,9 +15,9 @@ if TYPE_CHECKING:
 
 
 class GroupArchivePolicy(Protocol):
-    """The archive transitions that bracket one group's start and stop."""
+    """The checkpoint of each stop, and what a group is created from."""
 
-    def prepare_final(
+    def owe_checkpoint(
         self,
         spec: ChatSandboxSpec,
         inspection: ChatSandboxInspection,
@@ -27,25 +25,37 @@ class GroupArchivePolicy(Protocol):
         *,
         start_seq: int | None,
     ) -> None:
-        """Durably bind the next exact stop to the current policy, before Docker stop.
+        """Record before Docker stops the container what the checkpoint of this stop covers.
 
-        ``members`` and ``start_seq`` are what :meth:`stopped` will be given.
+        ``members`` and ``start_seq`` are what :meth:`take_checkpoint` will be given.
         """
         ...
 
-    def stopped(
+    def take_checkpoint(
         self,
         spec: ChatSandboxSpec,
         inspection: ChatSandboxInspection,
         members: tuple[SharedMemberManifest, ...],
         *,
         start_seq: int | None,
-        checkpoint_later: bool,
+        later: bool,
     ) -> None:
-        """Archive one clean stop; ``start_seq`` labels the run the stop ended.
+        """Checkpoint one clean stop; ``start_seq`` labels the run it ended. It never fails a stop.
 
-        ``checkpoint_later`` leaves its checkpoint to :meth:`retry_checkpoint`.
+        ``later`` leaves the checkpoint to :meth:`retry_checkpoint`.
         """
+        ...
+
+    def leave_checkpoint(self, spec: ChatSandboxSpec, inspection: ChatSandboxInspection) -> None:
+        """Leave to a retry what is on record of a container this manager found stopped."""
+        ...
+
+    def drop_checkpoint(self, spec: ChatSandboxSpec, inspection: ChatSandboxInspection) -> None:
+        """Take no checkpoint of the run that ends now."""
+        ...
+
+    def started(self, sandbox_id: str) -> None:
+        """Try the checkpoint of an earlier run no more: the container has started again."""
         ...
 
     def record_run(
@@ -63,22 +73,6 @@ class GroupArchivePolicy(Protocol):
         """
         ...
 
-    def invalidate_final(self, spec: ChatSandboxSpec, inspection: ChatSandboxInspection) -> None:
-        """Durably skip this lifecycle's archive."""
-        ...
-
-    def markerless_final(self, spec: ChatSandboxSpec, inspection: ChatSandboxInspection) -> bool:
-        """Fence a recovered markerless lifecycle; ``True`` once a marker authorizes it."""
-        ...
-
-    def prepare_start(self, spec: ChatSandboxSpec, inspection: ChatSandboxInspection) -> None:
-        """Arm the start fail-stop fence, which :meth:`started` clears."""
-        ...
-
-    def started(self, spec: ChatSandboxSpec, inspection: ChatSandboxInspection) -> None:
-        """Clear the start fence once the container is safely running."""
-        ...
-
     def restore_checkpoint(self, sandbox_id: str, restore: CheckpointRestore) -> str:
         """Load a moved group's checkpoint and name its local image."""
         ...
@@ -91,12 +85,6 @@ class GroupArchivePolicy(Protocol):
         self, spec: ChatSandboxSpec, inspection: ChatSandboxInspection
     ) -> int | None:
         """The start fence of this exact container's last run that has or owes a checkpoint."""
-        ...
-
-    def owes_only_checkpoint(
-        self, spec: ChatSandboxSpec, inspection: ChatSandboxInspection
-    ) -> bool:
-        """Whether a stopped container's final archive is stored, and its checkpoint is not yet."""
         ...
 
     def checkpoints_due(self) -> list[str]:
@@ -115,17 +103,6 @@ class GroupArchivePolicy(Protocol):
         """Have a due checkpoint that could not be begun tried again later, or give it up."""
         ...
 
-    def finals_waiting_for_space(self, container_ids: Collection[str]) -> frozenset[str]:
-        """Which of the host's containers a reconciliation leaves alone until the disk has room.
-
-        Asked once for each reconciliation, with every container of the host.
-        """
-        ...
-
-    def final_waits_for_space(self, container_id: str) -> bool:
-        """Whether this container's final archive waits until the disk has room."""
-        ...
-
     def forget(self, sandbox_id: str) -> None:
         """Drop what is kept for a sandbox whose container is gone."""
         ...
@@ -133,11 +110,11 @@ class GroupArchivePolicy(Protocol):
 
 @dataclass(frozen=True)
 class ControllerArchivePolicy:
-    """The dynamic archive controller, which owns every marker transition and checkpoint."""
+    """The dynamic archive controller, which owns every checkpoint."""
 
     controller: SandboxArchiveController
 
-    def prepare_final(
+    def owe_checkpoint(
         self,
         spec: ChatSandboxSpec,
         inspection: ChatSandboxInspection,
@@ -145,22 +122,32 @@ class ControllerArchivePolicy:
         *,
         start_seq: int | None,
     ) -> None:
-        """Write the pre-stop policy marker, and what the stop's checkpoint has to cover."""
-        self.controller.prepare_final(spec, inspection, members, start_seq=start_seq)
+        """Have the controller record it."""
+        self.controller.owe_checkpoint(spec, inspection, members, start_seq=start_seq)
 
-    def stopped(
+    def take_checkpoint(
         self,
         spec: ChatSandboxSpec,
         inspection: ChatSandboxInspection,
         members: tuple[SharedMemberManifest, ...],
         *,
         start_seq: int | None,
-        checkpoint_later: bool,
+        later: bool,
     ) -> None:
-        """Archive the clean stop, and checkpoint it under ``start_seq``."""
-        self.controller.queue_final(
-            spec, inspection, members, start_seq=start_seq, checkpoint_later=checkpoint_later
-        )
+        """Let the controller take it with the current policy."""
+        self.controller.take_checkpoint(spec, inspection, members, start_seq=start_seq, later=later)
+
+    def leave_checkpoint(self, spec: ChatSandboxSpec, inspection: ChatSandboxInspection) -> None:
+        """Read the controller's record of what is still owed."""
+        self.controller.leave_checkpoint(spec, inspection)
+
+    def drop_checkpoint(self, spec: ChatSandboxSpec, inspection: ChatSandboxInspection) -> None:
+        """Drop the controller's record."""
+        self.controller.drop_checkpoint(spec, inspection)
+
+    def started(self, sandbox_id: str) -> None:
+        """Forget when the controller was to try it again."""
+        self.controller.started(sandbox_id)
 
     def record_run(
         self,
@@ -172,22 +159,6 @@ class ControllerArchivePolicy:
     ) -> bool | None:
         """Have the controller record it as the checkpoint this run will owe."""
         return self.controller.record_run(spec, inspection, members, start_seq=start_seq)
-
-    def invalidate_final(self, spec: ChatSandboxSpec, inspection: ChatSandboxInspection) -> None:
-        """Write the skipped-final marker."""
-        self.controller.invalidate_final(spec, inspection)
-
-    def markerless_final(self, spec: ChatSandboxSpec, inspection: ChatSandboxInspection) -> bool:
-        """Let the controller fence the markerless lifecycle."""
-        return self.controller.prepare_markerless_final(spec, inspection)
-
-    def prepare_start(self, spec: ChatSandboxSpec, inspection: ChatSandboxInspection) -> None:
-        """Write the start fail-stop fence."""
-        self.controller.prepare_start(spec, inspection)
-
-    def started(self, spec: ChatSandboxSpec, inspection: ChatSandboxInspection) -> None:
-        """Clear the start fail-stop fence."""
-        self.controller.complete_start(spec, inspection)
 
     def restore_checkpoint(self, sandbox_id: str, restore: CheckpointRestore) -> str:
         """Load the checkpoint image with the current policy."""
@@ -203,12 +174,6 @@ class ControllerArchivePolicy:
         """Read the controller's checkpoint receipts and what is still owed."""
         return self.controller.checkpoint_start_seq(spec, inspection)
 
-    def owes_only_checkpoint(
-        self, spec: ChatSandboxSpec, inspection: ChatSandboxInspection
-    ) -> bool:
-        """Read the controller's record of what is still owed, and the final's marker."""
-        return self.controller.owes_only_checkpoint(spec, inspection)
-
     def checkpoints_due(self) -> list[str]:
         """Read them from the controller's record of what is still owed."""
         return self.controller.checkpoints_due()
@@ -216,7 +181,7 @@ class ControllerArchivePolicy:
     def retry_checkpoint(
         self, spec: ChatSandboxSpec, inspection: ChatSandboxInspection, retry: RunningRetry
     ) -> None:
-        """Let the controller take it with the policy its stop was bound to."""
+        """Let the controller take it with the current policy."""
         self.controller.retry_checkpoint(spec, inspection, retry)
 
     def checkpoint_not_begun(
@@ -224,14 +189,6 @@ class ControllerArchivePolicy:
     ) -> None:
         """Have the controller count it."""
         self.controller.checkpoint_not_begun(spec, container_id, error_type)
-
-    def finals_waiting_for_space(self, container_ids: Collection[str]) -> frozenset[str]:
-        """Read, and give the next turn to one of, the finals the controller found no room for."""
-        return self.controller.finals_waiting_for_space(container_ids)
-
-    def final_waits_for_space(self, container_id: str) -> bool:
-        """Read it from the finals the controller found no room for."""
-        return self.controller.final_waits_for_space(container_id)
 
     def forget(self, sandbox_id: str) -> None:
         """Drop the controller's owed checkpoint."""

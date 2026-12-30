@@ -19,6 +19,7 @@ from tests.unit.test_shared_session_supervisor import (
 from cloud_agent_host.container.chat_sandbox import ChatSandboxStatus
 from cloud_agent_host.environment.environment_preparation import EnvironmentPreparation
 from cloud_agent_host.supervisor import group_environment
+from cloud_agent_host.supervisor.group_lifecycle_state import StopCheckpoint
 from cloud_agent_shared.environment import BoundEnvironment
 
 _CONTAINER = "container-shared"
@@ -137,9 +138,9 @@ def _fall_through_cases():
         set_flags(supervisor.state.members["athr_source"], start_failed=True)
         return _ready(), lease.token
 
-    def archive_completion(manager, supervisor, lease):
+    def unfinished_stop(manager, supervisor, lease):
         group = supervisor.state.members["athr_source"]
-        set_flags(group, start_archive_completion_pending=True)
+        set_flags(group, unfinished_stop=StopCheckpoint.DONE)
         return _ready(), lease.token
 
     def container_lost(manager, supervisor, lease):
@@ -163,7 +164,7 @@ def _fall_through_cases():
         "replaced-under-the-name": replaced,
         "replaced-since-the-receipt": replaced_since_the_receipt,
         "failed-start": failed_start,
-        "archive-completion-pending": archive_completion,
+        "unfinished-stop": unfinished_stop,
         "container-lost": container_lost,
         "capturing-a-snapshot": capturing,
         "removed": removed,

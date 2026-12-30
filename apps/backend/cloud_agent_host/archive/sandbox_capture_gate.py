@@ -1,4 +1,4 @@
-"""The host-wide capture slots every archive, checkpoint and restore shares."""
+"""The host-wide capture slots every checkpoint, snapshot and restore shares."""
 
 from __future__ import annotations
 
@@ -20,8 +20,8 @@ class CaptureGate:
     """The host's capture slots, handed first to work a person is waiting on.
 
     A waiting ``urgent`` capture goes before any other; within each kind the earliest goes first. A
-    capture overtaken ``MAX_OVERTAKEN`` times goes next regardless, so a stream of new chats cannot
-    starve a stop's final archive.
+    capture overtaken ``MAX_OVERTAKEN`` times goes next regardless, so a stream of restores cannot
+    starve a stop's checkpoint.
 
     One urgent capture may also spool beside the ``capacity`` others while the worst cases of all of
     them (``spool_bytes`` each) fit ``spool_budget_bytes``, and the worst cases on each disk fit it.
@@ -91,11 +91,6 @@ class CaptureGate:
             if not slot.beside:
                 self._free += 1
             self._changed.notify_all()
-
-    def reserved_beside(self, slot: CaptureWaiter) -> int:
-        """The most every other running capture can spool."""
-        with self._changed:
-            return sum(held.spool_bytes for held in self._spooling if held is not slot)
 
     def _admit(self, waiter: CaptureWaiter) -> bool:
         if self._free and self._next() is waiter:

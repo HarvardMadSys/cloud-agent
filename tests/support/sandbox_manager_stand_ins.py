@@ -208,8 +208,20 @@ class ArchiveController:
     def close(self) -> None:
         self.events.append("archive.close")
 
-    def queue_final(self, *_args, **_kwargs) -> None:
-        self.events.append("archive.final")
+    def take_checkpoint(self, *_args, **_kwargs) -> None:
+        self.events.append("archive.checkpoint")
+
+    def owe_checkpoint(self, *_args, **_kwargs) -> None:
+        return
+
+    def leave_checkpoint(self, *_args, **_kwargs) -> None:
+        return
+
+    def drop_checkpoint(self, *_args, **_kwargs) -> None:
+        return
+
+    def started(self, _sandbox_id: str) -> None:
+        return
 
     def apply(self, settings):
         self.enabled = bool(settings["enabled"])
@@ -223,21 +235,6 @@ class ArchiveController:
             "running": True,
             "applied_revision": self.revision,
         }
-
-    def prepare_final(self, *_args, **_kwargs) -> None:
-        return
-
-    def invalidate_final(self, *_args, **_kwargs) -> None:
-        return
-
-    def prepare_start(self, *_args, **_kwargs) -> None:
-        return
-
-    def complete_start(self, *_args, **_kwargs) -> None:
-        return
-
-    def prepare_markerless_final(self, *_args, **_kwargs) -> bool:
-        return self.revision is not None and not self.enabled
 
 
 class SharedSupervisor:
@@ -292,10 +289,6 @@ class SharedSupervisor:
     def close(self):
         self.closed = True
         self.events.append("supervisor.close")
-
-    @property
-    def archive_markerless_prepare_hook(self):
-        return self.archive_policy.markerless_final
 
     def owns(self, thread_id: str) -> bool:
         return thread_id in self.threads

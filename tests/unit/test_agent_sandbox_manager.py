@@ -499,8 +499,6 @@ async def test_disabled_dynamic_policy_still_strictly_stops_on_clean_sandbox_man
         ) as client:
             await deliver_archive_policy(client, "sandbox-manager-secret")
         assert supervisor.started is True
-        assert supervisor.archive_markerless_prepare_hook is not None
-        assert supervisor.archive_markerless_prepare_hook(None, None) is True
 
     assert supervisor.shutdown_stopped is True
     assert events[-6:] == [

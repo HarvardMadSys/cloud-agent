@@ -125,24 +125,6 @@ class StandInManager:
     def network_for(self, _spec: ChatSandboxSpec) -> str:
         return "agent-net"
 
-    def read_stopped_final_archive_marker_optional(
-        self,
-        _spec: ChatSandboxSpec,
-        *,
-        expected_container_id: str,
-    ) -> bytes | None:
-        del expected_container_id
-        return None
-
-    def read_running_final_archive_marker(
-        self,
-        _spec: ChatSandboxSpec,
-        *,
-        expected_container_id: str,
-    ) -> bytes | None:
-        del expected_container_id
-        return None
-
     def start(
         self,
         spec: ChatSandboxSpec,

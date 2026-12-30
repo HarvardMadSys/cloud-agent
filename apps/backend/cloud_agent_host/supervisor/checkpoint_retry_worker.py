@@ -1,7 +1,7 @@
 """The thread that takes the checkpoints which stops still owe, giving way to whoever comes.
 
 One runs at a time, as every capture takes the host's one slot. It has that slot only while no
-stop wants it: none begins while the archive worker has a final or a stop in its turn, and one that
+stop wants it: none begins while the stop worker has a stop or lets one have its turn, and one that
 runs gives way when such work, or any other capture, comes. Until its turn comes a sandbox is not
 touched or marked in any way. While it runs, its group only names the retry
 (``GroupLifecycleState.checkpoint_retry``), which refuses no operation: a start abandons it and

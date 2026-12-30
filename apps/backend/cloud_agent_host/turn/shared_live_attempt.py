@@ -114,7 +114,6 @@ from cloud_agent_host.turn.turn_stream import (
 )
 from cloud_agent_host.turn.upload_import import import_uploads as _import_uploads
 from cloud_agent_shared.contract.manager_members import (
-    DISK_FULL,
     SETTLE,
     SettledSession,
     SharedSettleRequest,
@@ -127,7 +126,6 @@ from cloud_agent_shared.sandbox_restore import (
     RESTORE_FAILED_RELEASE_REASON,
 )
 from cloud_agent_shared.shared_protocol import (
-    DISK_FULL_RELEASE_REASON,
     SANDBOX_OUT_OF_PROCESSES,
     SANDBOX_STOPPED,
     SNAPSHOT_LOAD_UNANSWERED,
@@ -493,10 +491,8 @@ class _SharedLiveAttempt:
                 raise HandBack(SNAPSHOT_LOAD_UNANSWERED, SANDBOX_NOT_PREPARED) from exc
             if exc.status_code == 409:
                 # A conflict that lasts, a stale lease, or one that outlasted the retries.
-                full = exc.refusal == DISK_FULL
                 raise HandBack(
-                    DISK_FULL_RELEASE_REASON if full else "sandbox_busy",
-                    with_reason("sandbox busy", owner_text(exc)),
+                    "sandbox_busy", with_reason("sandbox busy", owner_text(exc))
                 ) from exc
             self.context_invalid = self._chat_is_gone(exc)
             raise

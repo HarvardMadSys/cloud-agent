@@ -18,7 +18,7 @@ def test_a_violation_names_itself_and_the_combination(caplog: pytest.LogCaptureF
     set_strict_checks(False)
     try:
         with life.condition, caplog.at_level(logging.WARNING, logger=_LOGGER):
-            life.settle_archive_locked()
+            life.checkpoint_settled_locked()
     finally:
         set_strict_checks(True)
 
