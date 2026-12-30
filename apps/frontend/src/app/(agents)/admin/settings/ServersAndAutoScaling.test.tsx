@@ -740,6 +740,29 @@ describe('Settings, Auto-scaling', () => {
     expect(await screen.findByText('Auto-scaling can add servers again')).toBeVisible();
   });
 
+  it('leads to the account whose token the pool waits for, and can be turned off before', async () => {
+    const waits = 'The pool adds and removes no servers until its account lab has its token again.';
+    const last_decision = { action: 'blocked', account: 'lab' };
+    vi.mocked(compute.getCloudLabAutoscaling).mockResolvedValue(
+      autoscalingPool(
+        { connection_id: 'lab' },
+        { blocker_code: 'account_needs_token', blocker_message: waits, last_decision },
+      ),
+    );
+    answer({ connections: [{ ...LAB, status: 'needs_token' }, KEY] });
+    await open(POOL, settingsServer(ON));
+    const pool = within(group('Pool'));
+    expect(await pool.findByText(waits)).toBeVisible();
+    expect(pool.getByRole('link', { name: 'Open the account' })).toHaveAttribute(
+      'href',
+      '/admin/settings/servers/cloud-accounts?edit=lab',
+    );
+    fireEvent.click(control('autoscaling.enabled'));
+    saveIn(await openReview());
+    await waitFor(() => expect(save).toHaveBeenCalled());
+    expect(save.mock.lastCall![0].documents[0].changes).toEqual({ enabled: false });
+  });
+
   it('says nothing of a pool that works or is off', async () => {
     await open(POOL, settingsServer(ON));
     expect(within(group('Pool')).queryByRole('button', { name: 'Try again' })).toBeNull();

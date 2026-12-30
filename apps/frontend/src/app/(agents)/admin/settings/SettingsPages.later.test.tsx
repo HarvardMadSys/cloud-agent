@@ -26,6 +26,7 @@ vi.mock('@/lib/api/adminSettings', () => ({
 }));
 vi.mock('@/lib/api/compute', async (original) => ({
   ...(await original<typeof import('@/lib/api/compute')>()),
+  getComputeServers: vi.fn(async () => Promise.reject(new Error('not part of this test'))),
   getComputeConnections: vi.fn(async () => Promise.reject(new Error('not part of this test'))),
   getComputeSetups: vi.fn(async () => Promise.reject(new Error('not part of this test'))),
   getComputeProviders: vi.fn(async () => Promise.reject(new Error('not part of this test'))),

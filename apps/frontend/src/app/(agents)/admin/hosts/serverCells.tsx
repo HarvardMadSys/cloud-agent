@@ -37,24 +37,26 @@ export function LiveState({ read }: { read: () => string }) {
 export interface ServerLease {
   expiresAt: string;
   nodes: number;
+  /** It is to renew itself, and nothing is asked for it until an administrator acts. */
+  waits?: boolean;
 }
 
-function LeaseEnd({ expiresAt }: { expiresAt: string }) {
+function LeaseEnd({ expiresAt, waits = false }: Omit<ServerLease, 'nodes'>) {
   const soon = useLiveClock(() => Date.parse(expiresAt) - Date.now() < LEASE_SOON_MS);
   const text = useLiveClock(() => leaseLeft(expiresAt, Date.now()));
   return (
-    <span className={soon ? 'text-status-warning' : ''} title={timeTitle(expiresAt)}>
+    <span className={soon || waits ? 'text-status-warning' : ''} title={timeTitle(expiresAt)}>
       {text}
     </span>
   );
 }
 
-/** When a lease ends, in amber once that is soon; `none` for a server without one. */
+/** When a lease ends, in amber once that is soon or it waits; `none` for a server without one. */
 export function Lease({ lease, none = 'None' }: { lease?: ServerLease; none?: string }) {
   if (!lease) return <span className="text-muted">{none}</span>;
   return (
     <span className="whitespace-nowrap">
-      <LeaseEnd expiresAt={lease.expiresAt} />
+      <LeaseEnd expiresAt={lease.expiresAt} waits={lease.waits} />
       {lease.nodes > 1 && <span className="text-muted"> · {lease.nodes} nodes</span>}
     </span>
   );

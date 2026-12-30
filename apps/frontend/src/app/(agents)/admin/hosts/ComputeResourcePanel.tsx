@@ -1,11 +1,29 @@
+import Link from 'next/link';
+
 import { Fact, Facts } from '@/components/ui/Facts';
 import { Section } from '@/components/ui/Section';
 import type { ComputeAllocation } from '@/lib/api/compute';
 
-import { EMPTY_VALUE } from '../console';
+import { EMPTY_VALUE, LIST_LINK } from '../console';
 import { Time } from '../shared';
 import { neverCreated, Reasons, WARNING_TEXT } from './compute-ui';
 import { addressOf, everyInterval } from './format';
+import { leaseOutlook, tokenNeededAt } from './lease';
+
+/** What its account's missing token means for the server, and where to enter it. */
+function TokenNeeded({ allocation }: { allocation: ComputeAllocation }) {
+  const account = tokenNeededAt(allocation);
+  if (!account) return null;
+  return (
+    <p className={`text-sm leading-6 ${WARNING_TEXT}`}>
+      {leaseOutlook(allocation, null, Date.now()) === 'accountNeedsToken' &&
+        'Its lease is not renewed until then. '}
+      <Link href={account} className={LIST_LINK}>
+        Open the account
+      </Link>
+    </p>
+  );
+}
 
 /** The resource that a server runs on, as its provider reports it. */
 export default function ComputeResourcePanel({
@@ -28,6 +46,7 @@ export default function ComputeResourcePanel({
       }
     >
       <Reasons reasons={allocation.blocked_reasons} />
+      <TokenNeeded allocation={allocation} />
       {needsDeployment && (
         <p className={`mt-3 ${WARNING_TEXT}`}>
           Agent not installed. Use Add server → Connect existing with this resource ID to deploy.

@@ -23,6 +23,7 @@ import {
   setDocumentHidden,
 } from '../poolTestFixtures';
 import { localMinute } from './extension';
+import type { ServerTab } from '../../serverName';
 import { openServer, serverShown } from './serverPageTestFixtures';
 
 const toast = vi.hoisted(() => ({ success: vi.fn(), remove: vi.fn() }));
@@ -63,7 +64,11 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-async function openLease(over: Partial<ComputeAllocation> = {}, page = 'resource-a') {
+async function openLease(
+  over: Partial<ComputeAllocation> = {},
+  page = 'resource-a',
+  tab: ServerTab = 'lease',
+) {
   answerPool(pool([host()]), [
     managed({
       expires_at: iso(ENDS),
@@ -71,7 +76,7 @@ async function openLease(over: Partial<ComputeAllocation> = {}, page = 'resource
       ...over,
     }),
   ]);
-  const shown = openServer(page, 'lease');
+  const shown = openServer(page, tab);
   await serverShown(NAME);
   return shown;
 }
@@ -120,6 +125,28 @@ describe('the facts of a lease', () => {
     // Nothing would be asked for this one anyway.
     await openLease(over);
     expect(fact('Renewal')).toHaveTextContent('Not automatic');
+  });
+
+  it('lead to the account whose token is needed before the lease is renewed again', async () => {
+    const waiting = {
+      ...automatic,
+      expires_at: iso(NOW + 30 * DAY),
+      connection_id: 'main',
+      blocked_reasons: [{ code: 'credential_address_changed', message: 'Enter it again.' }],
+    };
+    await openLease(waiting);
+    const renewal = fact('Renewal') as HTMLElement;
+    expect(renewal).toHaveTextContent('Paused, its CloudLab account needs its token again');
+    expect(renewal).toHaveClass('text-status-warning');
+    expect(within(renewal).getByRole('link', { name: 'Open the account' })).toHaveAttribute(
+      'href',
+      '/admin/settings/servers/cloud-accounts?edit=main',
+    );
+    cleanup();
+    await openLease(waiting, 'resource-a', 'overview');
+    expect(screen.getByText('Enter it again.')).toBeInTheDocument();
+    expect(screen.getByText(/Its lease is not renewed until then/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open the account' })).toBeInTheDocument();
   });
 
   it('claim neither a renewal nor a request that could not be read', async () => {

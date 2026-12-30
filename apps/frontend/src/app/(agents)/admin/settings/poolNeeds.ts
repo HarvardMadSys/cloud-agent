@@ -7,9 +7,15 @@ import type { ComputeConnection } from '@/lib/api/compute';
 
 import type { Catalogue } from './catalogue';
 import type { ServerChoices } from './choices';
-import { addAccountHref, CLOUD_ACCOUNTS, SERVER_SETUP, SSH_KEYS } from './servers/addresses';
+import {
+  addAccountHref,
+  CLOUD_ACCOUNTS,
+  editAccountHref,
+  SERVER_SETUP,
+  SSH_KEYS,
+} from './servers/addresses';
 import { CLOUDLAB_ADDRESS, ENCRYPTION_KEY } from './servers/missingKeys';
-import { setupsMissing, toDoFirst, unfitSetup } from './servers/references';
+import { needsToken, setupsMissing, toDoFirst, unfitSetup } from './servers/references';
 
 /**
  * What a provider has to be told of every server and may be saved empty, by the last part of the
@@ -53,7 +59,10 @@ function accountNeeded(account: string, provider: string, { connections }: Serve
   const label = 'Cloud accounts';
   if (account) {
     const message = unusable(connections, account);
-    return message ? { message, place: { label, href: CLOUD_ACCOUNTS }, unsure: true } : null;
+    if (!message) return null;
+    const waits = connections?.some((one) => one.id === account && needsToken(one));
+    const href = waits ? editAccountHref(account) : CLOUD_ACCOUNTS;
+    return { message, place: { label, href }, unsure: true };
   }
   const none = connections && !connections.some(({ provider_id }) => provider_id === provider);
   if (!none) return { message: 'Choose the one that auto-scaling uses.' };

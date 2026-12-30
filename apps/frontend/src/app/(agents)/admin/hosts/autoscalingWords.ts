@@ -4,6 +4,7 @@ import type { CloudLabAutoscalingMember, CloudLabAutoscalingSnapshot } from '@/l
 import { monotonicNow } from '@/lib/monotonicNow';
 
 import type { PoolAnswer } from '../reads/servers';
+import { editAccountHref } from '../settings/servers/addresses';
 import { ago, number } from '../shared';
 
 interface PoolState {
@@ -44,6 +45,8 @@ const HELD: Record<string, string> = {
 const text = (value: unknown) => (typeof value === 'string' ? value : '');
 
 const NEEDS_DECISION = 'Needs a decision';
+/** The token of its account was entered for another address of the provider. */
+const ACCOUNT_NEEDS_TOKEN = 'account_needs_token';
 
 /**
  * A step that the control plane refused when the controller took it, by its code: in short, and in
@@ -62,7 +65,7 @@ export const REFUSED: Record<string, [string, string]> = {
   ],
   autoscaling_connection_unverified: [
     'Account not verified',
-    'It cannot add a server: its cloud account, or the SSH key of all servers, is not verified. Test both in the settings.',
+    'It cannot add or remove a server: the server’s cloud account, or the SSH key of all servers, is not verified or needs its token again. Look at both in the settings.',
   ],
   autoscaling_disabled: ['It was turned off', 'It was turned off before it could add a server.'],
   autoscaling_member_not_found: [
@@ -106,6 +109,7 @@ export const REFUSED: Record<string, [string, string]> = {
 /** What an administrator has to act on first, or null if its own last step was refused. */
 function stoppedBy(code: string, decision: Record<string, unknown>): string | null {
   if (code === 'placement_pinned') return 'One server is chosen';
+  if (code === ACCOUNT_NEEDS_TOKEN) return 'Account needs token';
   if (code === 'failed_servers') {
     const failed = decision.failed_servers as { count?: number } | undefined;
     return failed?.count ? `${failed.count} servers failed` : 'Its servers failed';
@@ -167,6 +171,18 @@ export function poolState(pool: CloudLabAutoscalingSnapshot): PoolState {
   // Right after it is turned on, the last decision is still from when it was off.
   return DOING[text(action)] ?? { tone: 'success', state: 'On' };
 }
+
+/** The name of its account, if it waits for the token of that. */
+export const needsTokenOf = ({ policy, runtime }: CloudLabAutoscalingSnapshot): string =>
+  policy.enabled && runtime.blocker_code === ACCOUNT_NEEDS_TOKEN
+    ? text(runtime.last_decision.account)
+    : '';
+
+/** Where to enter the token that it waits for, if that is why it is stopped. */
+export const poolTokenAt = ({ policy, runtime }: CloudLabAutoscalingSnapshot): string | null =>
+  policy.enabled && runtime.blocker_code === ACCOUNT_NEEDS_TOKEN
+    ? editAccountHref(policy.connection_id)
+    : null;
 
 /** The controller's own sentence. For a refused step it has a general one, and a code. */
 function controllerReason({ runtime }: CloudLabAutoscalingSnapshot): string {

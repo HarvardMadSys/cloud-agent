@@ -48,6 +48,7 @@ from cloud_agent.providers.compute.compute_secrets import ComputeSecretStore
 from cloud_agent.storage.assembly import Storage
 from cloud_agent.workers.compute_resources import SHORT_KINDS, ComputeResourceWorker
 
+_PORTAL = "https://portal.example.org/v1"
 GIB = 1024**3
 RUN = contextvars.ContextVar("compute_world_run", default=None)
 
@@ -457,12 +458,13 @@ class World:
             monkeypatch,
             {
                 "compute.registration_url": "https://control.example.org/register",
-                "compute.cloudlab_api_url": "https://portal.example.org/v1",
+                "compute.cloudlab_api_url": _PORTAL,
             },
         )
+        await self.store.settings.seed_settings({"compute.cloudlab_api_url": _PORTAL})
         secrets = ComputeSecretStore(repo, key="x" * 32)
         self.provider = CloudLabProvider(
-            api_url=lambda: "https://portal.example.org/v1",
+            api_url=lambda: _PORTAL,
             resolver=secrets,
             client=httpx.AsyncClient(transport=httpx.MockTransport(self.portal.respond)),
         )

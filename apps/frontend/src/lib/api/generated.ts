@@ -5818,7 +5818,7 @@ export interface ApiSchemas {
   };
   /** What follows from a change, said before it is saved. It has one trigger: to or when. */
   SettingConsequence: {
-    /** What the page counts to say how much a change affects: the accounts it unlinks, or the saved credentials that go to the new address. */
+    /** What the page counts to say how much a change affects: the accounts it unlinks, the CloudLab accounts that need their token again unless it was entered for the new address, or the saved credentials that go to the new address. */
     count?: 'provider_links' | 'cloudlab_accounts' | 'github_tokens' | null;
     /** Absent where the page writes it from count. */
     text?: string | null;

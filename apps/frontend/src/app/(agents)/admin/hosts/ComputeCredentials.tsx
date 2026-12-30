@@ -112,6 +112,7 @@ export function CredentialFields({
   value,
   onChange,
   editing = false,
+  needed = false,
   suggestedName,
   layout = 'setting',
 }: {
@@ -119,6 +120,8 @@ export function CredentialFields({
   value: CredentialDraft;
   onChange: (value: CredentialDraft) => void;
   editing?: boolean;
+  /** The saved token is not used until it is entered again. */
+  needed?: boolean;
   suggestedName?: string;
   layout?: FieldLayout;
 }) {
@@ -155,7 +158,13 @@ export function CredentialFields({
             value={value.secret}
             onChange={(event) => onChange({ ...value, secret: event.target.value })}
             autoComplete="new-password"
-            placeholder={editing ? 'Leave blank to keep the current credential' : undefined}
+            placeholder={
+              needed
+                ? 'Enter the token again'
+                : editing
+                  ? 'Leave blank to keep the current credential'
+                  : undefined
+            }
           />
         )}
       </FormField>

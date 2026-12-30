@@ -38,6 +38,8 @@ export interface ServerEntry {
   load: ServerLoad | null;
   lease?: ServerLease;
   warning?: string;
+  /** Where the warning is dealt with, if that is not the server's own page. */
+  warningHref?: string;
   /** At least one of its hosts takes new sandboxes. */
   open: boolean;
   /** It is being created. */

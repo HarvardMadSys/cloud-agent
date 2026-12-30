@@ -119,6 +119,14 @@ describe("a server's card", () => {
       expect(shown.getByText(text)).toBeInTheDocument();
   });
 
+  it('leads from its warning to the account that it is about', () => {
+    const shown = within(card({ warning: 'Not renewed.', warningHref: '/accounts' }));
+    expect(shown.getByRole('link', { name: 'Open the account' })).toHaveAttribute(
+      'href',
+      '/accounts',
+    );
+  });
+
   it('marks a machine that is nearly full, and only that figure', () => {
     const shown = within(card());
     expect(shown.getByText('86%')).toHaveClass('text-status-warning');

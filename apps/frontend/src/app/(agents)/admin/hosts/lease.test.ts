@@ -54,6 +54,20 @@ describe('what becomes of a lease', () => {
     expect(outlook({ ...automatic, ...refusedAccount }, renewal())).toBe('refused');
   });
 
+  it('says first that its account needs its token, where the lease is to renew itself', () => {
+    const needsToken = {
+      blocked_reasons: [{ code: 'credential_address_changed', message: 'Enter it again.' }],
+    };
+    expect(outlook({ ...automatic, ...needsToken })).toBe('accountNeedsToken');
+    expect(outlook({ ...automatic, ...needsToken, expiration_known: false })).toBe(
+      'accountNeedsToken',
+    );
+    // Asking again would be refused as well until then.
+    expect(outlook({ ...automatic, ...needsToken }, renewal())).toBe('accountNeedsToken');
+    expect(outlook(needsToken)).toBe('ends');
+    expect(outlook({ ...automatic, ...needsToken, desired_state: 'absent' })).toBe('released');
+  });
+
   it('is unclear while its last renewal is in doubt', () => {
     const last = (over: Partial<ComputeOperation>) => outlook(automatic, renewal(over));
     expect(last({ state: 'unknown' })).toBe('unclear');
@@ -92,6 +106,7 @@ describe('what becomes of a lease', () => {
     expect(leaseNeedsAttention('ends', 3 * DAY)).toBe(true);
     expect(leaseNeedsAttention('ends', 4 * DAY)).toBe(false);
     expect(leaseNeedsAttention('refused', 9 * DAY)).toBe(true);
+    expect(leaseNeedsAttention('accountNeedsToken', 40 * DAY)).toBe(true);
     for (const outlook of ['accountRefused', 'endUnknown'] as const) {
       expect(leaseNeedsAttention(outlook, 3 * DAY)).toBe(true);
       expect(leaseNeedsAttention(outlook, 4 * DAY)).toBe(false);

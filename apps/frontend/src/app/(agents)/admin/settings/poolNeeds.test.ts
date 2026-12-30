@@ -109,7 +109,7 @@ describe('what auto-scaling needs before it can be on', () => {
     const accounts = [connection('lab', 'cloudlab', 'needs_token'), READ.connections![1]];
     const servers = { ...READ, connections: accounts } as unknown as ServerChoices;
     expect(needed({}, servers)).toEqual([
-      ['/admin/settings/servers/cloud-accounts', 'Enter the token of lab again.', true],
+      ['/admin/settings/servers/cloud-accounts?edit=lab', 'Enter the token of lab again.', true],
     ]);
   });
 

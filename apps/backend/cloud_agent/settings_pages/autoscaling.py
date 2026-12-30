@@ -105,6 +105,7 @@ PAGE = SettingsPage(
                     applies_to=None,
                     unit="seconds",
                     description="Turns must have waited this long before a server is added.",
+                    costs=True,
                 ),
                 POOL.setting(
                     "scale_down_idle_seconds",
@@ -112,6 +113,7 @@ PAGE = SettingsPage(
                     former_label="Scale-down idle (seconds)",
                     applies_to=None,
                     unit="seconds",
+                    costs=True,
                 ),
                 POOL.setting(
                     "cooldown_seconds",
@@ -119,6 +121,7 @@ PAGE = SettingsPage(
                     former_label="Decision cooldown (seconds)",
                     applies_to=None,
                     unit="seconds",
+                    costs=True,
                 ),
             ),
         ),

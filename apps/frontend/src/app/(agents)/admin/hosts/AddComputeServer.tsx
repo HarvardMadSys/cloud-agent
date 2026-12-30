@@ -43,6 +43,7 @@ import {
 } from '../servers/add/serverOffer';
 import { useChangedSettings } from '../servers/add/useChangedSettings';
 import { addAccountHref } from '../settings/servers/addresses';
+import { UNUSABLE } from '../settings/servers/references';
 import { SETTING_LABEL, SETTING_ROW } from '../settings/settingRows';
 import { CredentialNotes } from './ComputeCredentials';
 import {
@@ -224,7 +225,7 @@ function AccountField({
             ...(value ? [] : [{ value: '', label: 'Select…' }]),
             ...saved.map(({ id, name, status }) => ({
               value: id,
-              label: status === 'rejected' ? `${name} (refused)` : name,
+              label: UNUSABLE[status] ? `${name} (${UNUSABLE[status]})` : name,
             })),
           ]}
         />

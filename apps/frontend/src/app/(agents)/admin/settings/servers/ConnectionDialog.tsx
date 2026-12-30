@@ -110,6 +110,7 @@ export function ConnectionDialog({
           value={draft}
           onChange={setDraft}
           editing={connection !== undefined}
+          needed={connection?.status === 'needs_token'}
           suggestedName={suggested}
           layout="stacked"
         />

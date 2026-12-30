@@ -1,12 +1,14 @@
 'use client';
 
+import Link from 'next/link';
 import { useEffect, useRef } from 'react';
 
 import { Callout } from '@/components/ui/Callout';
 import { StatusText } from '@/components/ui/StatusText';
 
+import { LIST_LINK } from '../../console';
 import type { PoolRead } from '../../hosts/AutoscalingDrawer';
-import { poolReasons, poolState } from '../../hosts/autoscalingWords';
+import { poolReasons, poolState, poolTokenAt } from '../../hosts/autoscalingWords';
 import { TryAutoscalingAgain } from '../../hosts/TryAutoscalingAgain';
 import { ReadNotice } from '../../ReadNotice';
 
@@ -30,6 +32,7 @@ export function PoolStopped({
   }, [revision, retry]);
   const { tone, state } = pool ? poolState(pool) : { tone: 'neutral' as const, state: '' };
   const stopped = state === 'Stopped' || state === 'Not working';
+  const account = pool && poolTokenAt(pool);
   return (
     <>
       <ReadNotice
@@ -52,6 +55,13 @@ export function PoolStopped({
               {reason}
             </p>
           ))}
+          {account && (
+            <p className="mt-1 leading-5">
+              <Link href={account} className={LIST_LINK}>
+                Open the account
+              </Link>
+            </p>
+          )}
           <TryAutoscalingAgain pool={pool} onPool={replace} onAnswered={retry} />
         </Callout>
       ) : null}

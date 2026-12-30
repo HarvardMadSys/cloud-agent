@@ -173,6 +173,8 @@ class MemoryResources:
         old = self.connections.get(connection_id)
         if old and expected != old["revision"]:
             raise StorageConflict(ConflictCode.REVISION_CONFLICT)
+        if kwargs.get("status") is None:
+            kwargs["status"] = old["status"] if old else "unverified"
         row = {"id": connection_id, **kwargs, "revision": old["revision"] + 1 if old else 1}
         # As the table's default: the time the row was first saved.
         row["created_at"] = old.get("created_at") if old else datetime.now(UTC)
