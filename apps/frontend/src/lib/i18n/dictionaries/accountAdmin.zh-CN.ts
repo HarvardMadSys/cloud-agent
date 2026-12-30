@@ -422,7 +422,7 @@ export const accountAdminZhCN: Record<OwnKey, string> = {
   'adminAccounts.mail.whatPeople': '收件人',
   'adminAccounts.mail.everyone': '所有人',
   'adminAccounts.mail.audience': '{access}的用户',
-  'adminAccounts.mail.audienceHadAccess': '停用前有权限的用户',
+  'adminAccounts.mail.audienceHadAccess': '曾有权限的已停用用户',
   'adminAccounts.mail.audienceAccounts': '{who}（{accounts}）',
   'adminAccounts.mail.toCount': '{who}，{count} 人',
   'adminAccounts.mail.sentAt': '发送时间',
