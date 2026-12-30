@@ -51,7 +51,10 @@ export function AccountHead({ account, own }: { account: AccountEntry; own: bool
       <span className="inline-flex items-baseline gap-x-1">
         <StatusText tone={tone}>{label ? t(label) : status}</StatusText>
         {fewer && (
-          <About name={t('adminAccounts.column.access')} className="-my-1 self-center">
+          <About
+            name={t('adminAccounts.column.access')}
+            className="-my-1 self-center [@media(pointer:coarse)]:-mx-2"
+          >
             {t(fewer)}
           </About>
         )}
@@ -205,7 +208,10 @@ export function AccountFacts({ account }: { account: AccountEntry }) {
           label={
             <span className="inline-flex items-center gap-1">
               {t('adminAccounts.column.lastActive')}
-              <About name={t('adminAccounts.column.lastActive')} className="-my-1">
+              <About
+                name={t('adminAccounts.column.lastActive')}
+                className="-my-1 [@media(pointer:coarse)]:-ml-2"
+              >
                 {t('adminAccounts.lastActiveHint')}
               </About>
             </span>
