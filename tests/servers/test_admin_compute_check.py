@@ -16,6 +16,7 @@ from httpx import ASGITransport, AsyncClient
 from tests.servers.test_admin_compute import ADMIN, MemoryResources
 from tests.support.saved_settings import adopt_settings
 from tests.support.services import use_services
+from tests.support.storage import partial_storage
 
 from cloud_agent.api import admin_compute
 from cloud_agent.application.compute_resources import ComputeCommands
@@ -104,7 +105,7 @@ async def check_api(monkeypatch):
     machine = Machine()
     adopt_settings(monkeypatch, {"compute.observation_seconds": 75})
     commands = ComputeCommands(
-        repository=repo,
+        store=partial_storage(compute_resources=repo),
         # The real existing-SSH registration and bootstrap, over a fake transport.
         registry=build_registry(resolver=AsyncMock(), transport=machine),
         secrets=ComputeSecretStore(repo, key="test-compute-key-material" * 2),
