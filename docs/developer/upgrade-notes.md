@@ -1167,6 +1167,15 @@ earlier name never repeats that server's revisions. It writes each row of
 The downgrade restores the default 0 and keeps the revisions, and a later upgrade
 starts above every number in the rows and the audit records.
 
+`0211_lease_revision` adds `policy_revision` to `agent_compute_allocations` and
+starts it in the same way. It writes each row of the table once and waits at most
+five seconds for its lock. On each database connection of the control plane being
+replaced, one read of the servers after the migration can fail with
+`InvalidCachedStatementError`. The worker and the Servers page read again. The
+downgrade drops the column. While the release before runs beside this one, or
+after a rollback, a lease saved there does not raise `policy_revision`, so a
+save reviewed before it can replace that change without a conflict.
+
 A setting returned to its default is no longer stored, so it follows the default
 of a later release, also when the stored value already was the default. After a
 rollback, an earlier release cannot refresh the MCP directory while the **MCP
@@ -1347,6 +1356,27 @@ waits at most five seconds for the lock of each table. The index is built
 `CONCURRENTLY`, so that messages can be added meanwhile. If the build is
 interrupted, run the migration again. The control plane being replaced serves on
 it. The downgrade drops the columns.
+
+### A check before the old events can go
+
+A later release deletes the events and resource reports that logs were made of
+before hosts wrote them. This command makes each of those logs again and compares it
+with the stored one:
+
+```bash
+docker exec <project>-control-plane-1 python -m cloud_agent.deployment.check_trajectories
+```
+
+It changes nothing and can run beside the control plane. It also looks for each value of
+an event or a report in the log. For a log that differs it prints the attempt with the
+spans and the fields, but not what they say. The last line has the sums. The status is 1
+if a log differs, is still to be made or is of a turn that still runs. Then the events
+are needed, so report it before you update to the release that deletes them.
+
+After the update the control plane makes the logs of earlier turns again, in the
+background. They then have some values that were left out, such as the model that a
+Codex subagent was started with. Until that is done, the command counts these logs as
+still to be made.
 
 ### Hosts write the logs of their turns
 

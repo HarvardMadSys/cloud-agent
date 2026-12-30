@@ -24,7 +24,9 @@ from tests.unit.test_runner_host_service import (
     service as service,
 )
 
-from cloud_agent_host import runtime_downloads
+from cloud_agent_host.cli_versions import runtime_downloads
+from cloud_agent_host.cli_versions.runtime_downloads import RuntimeDownloads
+from cloud_agent_host.cli_versions.runtime_probe import ContainerBounds, ProbeResult
 from cloud_agent_host.container import runtime_images
 from cloud_agent_host.container.chat_sandbox_models import (
     CHAT_NAMESPACE_LABEL,
@@ -41,8 +43,6 @@ from cloud_agent_host.container.runtime_images import (
 )
 from cloud_agent_host.container.sandbox import RUNTIME_VERSION_LABEL_PREFIX
 from cloud_agent_host.member_setup import runtime_install, tree_copy
-from cloud_agent_host.runtime_downloads import RuntimeDownloads
-from cloud_agent_host.runtime_probe import ContainerBounds, ProbeResult
 from cloud_agent_host.service import host_service, runner_stop
 from cloud_agent_shared.errors import SandboxError
 from cloud_agent_shared.runtime_catalog import runtime_release

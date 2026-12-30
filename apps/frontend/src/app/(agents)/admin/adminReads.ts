@@ -123,14 +123,6 @@ export function useAdminSetupRead(): AdminSetupRead {
   return { setup: data, failed, retry: () => void refetch() };
 }
 
-const definitionsOf = (settings: AgentAdminSettings) => settings.definitions;
-
-/** Undefined until the settings are read, or when they cannot be. */
-export function useApplicationDefinitions(): AgentAdminSettings['definitions'] | undefined {
-  const query = adminSettingsQuery(useSignedInAccount());
-  return useQuery({ ...query, select: definitionsOf }, appQueryClient).data;
-}
-
 /** Undefined until the queue is read, or when it cannot be. */
 export function useAdminQueueStatus(): AdminQueueStatus | undefined {
   return useQuery(adminQueueQuery(useSignedInAccount()), appQueryClient).data;

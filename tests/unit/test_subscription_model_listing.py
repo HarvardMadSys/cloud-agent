@@ -243,7 +243,7 @@ def test_the_worker_reports_the_models_a_failed_start_carried_before_failing(mon
     from unittest.mock import Mock
 
     from cloud_agent_host.claimed_job import ClaimedJob
-    from cloud_agent_host.resident_launch_config import resident_launch
+    from cloud_agent_host.resident.resident_launch_config import resident_launch
     from cloud_agent_host.sandbox_manager_client import SandboxManagerError
     from cloud_agent_host.turn import shared_live_attempt
     from cloud_agent_host.turn.startup_stages import StartupStages

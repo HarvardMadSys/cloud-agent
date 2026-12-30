@@ -1,20 +1,17 @@
 import { describe, expect, it } from 'vitest';
 
-import type { AdminAuditLogEntry, HostSettingDefinition } from '@/lib/api/admin';
-import type { AdminSettingDefinition } from '@/lib/api/adminSettings';
+import type { AdminAuditLogEntry } from '@/lib/api/admin';
 import { auditEntry } from '@/test/adminOverview';
 
 import { recordNames } from '../audit/recordNames';
 import { recentChange } from './recentChange';
 
 const NAMES = {
-  hostSettings: [
-    { key: 'sandbox_memory_mib', label: 'Memory', unit: 'MiB' } as HostSettingDefinition,
-  ],
-  settings: [
+  definitions: [
+    { key: 'sandbox_memory_mib', label: 'Memory', unit: 'MiB' },
     { key: 'accounts.signup_enabled', label: 'Public sign-up' },
     { key: 'compute.max_servers', label: 'Most servers' },
-  ] as AdminSettingDefinition[],
+  ],
   records: recordNames(new Map([['compute-1', { name: 'hazel', allocationId: 'a-1' }]]), [
     { id: 'conn-key', name: 'Lab key', provider_id: 'existing_ssh' },
   ]),
@@ -50,18 +47,18 @@ describe('a recent change', () => {
   });
 
   it('says the unit of an amount, and which setting where two have one name', () => {
-    const settings = [
+    const definitions = [
       { key: 'email.region', label: 'Region' },
       { key: 'sms.region', label: 'Region' },
       { key: 'accounts.session_ttl_days', label: 'Sign in again after', unit: 'days' },
-    ] as AdminSettingDefinition[];
+    ];
     const changed = (key: string, previous: unknown, value: unknown) =>
       recentChange(
         auditEntry(1, {
           action: 'agent.settings.update',
           details: { changes: { [key]: { previous, value } } },
         }),
-        { ...NAMES, settings },
+        { ...NAMES, definitions },
       );
     expect(changed('sms.region', 'us-east-1', 'us-west-2').text).toBe(
       'Changed Region (sms.region)',

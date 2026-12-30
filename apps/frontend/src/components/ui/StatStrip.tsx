@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { Children, useId, type ReactNode } from 'react';
+import { Children, useId, type ReactNode, type Ref } from 'react';
 
 /**
  * A strip of headline figures (`Stat`), divided by hairlines. On a page it has no frame and starts
@@ -48,6 +48,7 @@ export function Stat({
   words = false,
   href,
   onOpen,
+  opener,
   title,
 }: {
   label: ReactNode;
@@ -57,6 +58,8 @@ export function Stat({
   words?: boolean;
   href?: string;
   onOpen?: () => void;
+  /** The button of `onOpen`. */
+  opener?: Ref<HTMLButtonElement>;
   /** What a link or button says under the pointer, such as the exact figure of a shortened one. */
   title?: string;
 }) {
@@ -84,7 +87,7 @@ export function Stat({
             {value}
           </Link>
         ) : onOpen ? (
-          <button {...pressed} type="button" aria-haspopup="dialog" onClick={onOpen}>
+          <button {...pressed} ref={opener} type="button" aria-haspopup="dialog" onClick={onOpen}>
             {value}
           </button>
         ) : (

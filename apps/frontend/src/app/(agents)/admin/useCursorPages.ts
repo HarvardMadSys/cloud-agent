@@ -34,7 +34,7 @@ interface CursorPagesOptions<Page extends CursorPage> {
   ) => Promise<Page>;
   merge: (previous: Page, next: Page) => Page;
   /** Called when a read is refused for lack of admin access. Memoize it. */
-  onDenied: () => void;
+  onDenied: (cause: unknown) => void;
   /**
    * Whether the first page is being read, told with the change itself, so a parent that keeps it
    * renders once with the rows, not again after them. Memoize it.
@@ -207,7 +207,7 @@ export function useCursorPages<Page extends CursorPage>({
           if (left) return null;
           if (accessDenied(e)) {
             setShown(null);
-            onDenied();
+            onDenied(e);
           } else setError(getErrorMessage(e));
           return null;
         },
@@ -253,7 +253,7 @@ export function useCursorPages<Page extends CursorPage>({
       }));
     } catch (e) {
       if (!controller.signal.aborted) {
-        if (accessDenied(e)) onDenied();
+        if (accessDenied(e)) onDenied(e);
         else setMoreError(getErrorMessage(e));
       }
     } finally {

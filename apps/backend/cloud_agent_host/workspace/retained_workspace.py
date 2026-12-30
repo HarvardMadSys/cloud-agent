@@ -18,7 +18,7 @@ from cloud_agent_host.container.chat_sandbox_models import MEMBER_UID_BASE, Sand
 from cloud_agent_host.container.environment_process import ACTION_UIDS, ENVIRONMENT_UIDS
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.guest_json import load_guest_json
-from cloud_agent_host.workspace_commands import log_command_failure
+from cloud_agent_host.workspace.workspace_commands import log_command_failure
 from cloud_agent_shared.contract.call import CONFLICT, UNAVAILABLE
 from cloud_agent_shared.contract.manager_workspaces import (
     FAILED,

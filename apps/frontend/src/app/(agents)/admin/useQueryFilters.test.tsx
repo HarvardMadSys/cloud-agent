@@ -192,7 +192,7 @@ describe('with a drawer', () => {
   });
 
   it('adds one as the list stops being about one thing, which Back returns to', async () => {
-    const aboutOf = ({ q }: List) => (q.startsWith('about:') ? q : null);
+    const aboutOf = ({ q }: List) => (q.startsWith('about:') ? [q] : []);
     goTo('q=about:elm');
     const page = renderHook(() => useQueryFilters(readList, writeList, drawerOf, aboutOf));
     const set = (next: Partial<List>) =>

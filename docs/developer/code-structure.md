@@ -79,21 +79,16 @@ CONTROL PLANE  cloud_agent/
                 tokens
 
 HOST  cloud_agent_host/
-  programs      archive_relay  candidate_check  claimed_job  control_plane_answers
-                control_plane_client  ephemeral_sign_in  manager_api  ordered_sender
-                question_change_signals  runner  runtime_downloads  runtime_probe
-                runtime_probe_model  sandbox_incident_routes  sandbox_manager
-                sandbox_manager_client  sandbox_manager_profiling_policy  service
-                source_prefetch  source_preparation  terminal_session  turn  turn_log
+  programs      archive_relay  candidate_check  claimed_job  cli_versions
+                control_plane_answers  control_plane_client  ephemeral_sign_in  manager_api
+                ordered_sender  question_change_signals  runner  sandbox_manager
+                sandbox_manager_client  service  source_prefetch  source_preparation
+                terminal_session  turn  turn_log
   supervisor    archive  member_manifest  supervisor
-  sessions      cli_connection  drivers  environment_preparation  environment_run  kept_logins
-                launch  launch_record  loopback_service  member_setup  model_passthrough
-                model_request_log  native_memories  native_process_input
-                platform_instructions  protocol_translator  resident_launch_config
-                resident_probe  resident_transport  retained_workspace  runtimes
-                sandbox_browser  sandbox_incidents  sandbox_mcp  setup  ssh_access
-                subscription_sign_in  workspace_commands  workspace_download  workspace_git
-                workspace_history
+  sessions      cli_connection  drivers  environment  kept_logins  launch  launch_record
+                loopback  member_setup  native_memories  native_process_input
+                platform_instructions  resident  runtimes  sandbox_browser  sandbox_incidents
+                sandbox_mcp  ssh_access  subscription_sign_in  workspace  workspace_history
   sandbox       container.chat_sandbox  container.chat_sandbox_create
                 container.chat_sandbox_exec  container.chat_sandbox_listing
                 container.chat_sandbox_members  container.chat_sandbox_observation
@@ -109,10 +104,9 @@ HOST  cloud_agent_host/
                 storage_attestation
   foundation    atomic_file  bounded_output  driver_errors  error_pages  github_relay_env
                 guest_json  harness_event  host_credential  line_guard  logging_utils  loops
-                normalized_event  operation_call  project_repositories  refused_call
-                reply_preview  request_meter  session_lifecycle  shared_client
-                shortened_record  stream_deltas  stream_redaction  unreadable_fields
-                upload_receipts
+                normalized_event  refused_call  reply_preview  request_meter
+                session_lifecycle  shared_client  shortened_record  stream_deltas
+                stream_redaction  unreadable_fields  upload_receipts
 ```
 
 | Program | Layer | What it holds |
@@ -322,30 +316,33 @@ The host package groups its modules by concern. Paths below are relative to
 | `archive/` | Sandbox archives, restorable checkpoints, the upload a deletion makes, and the S3 client whose requests the control plane signs |
 | `observe/` | The guest observer, member execution windows, tool windows, and Docker resource samples |
 | `member_setup/` | What the trusted host installs into a member before its CLI starts: plugins, MCP helpers, runtimes, trusted files |
-| `launch/`, `runtimes/`, `manager_api/` | Launch facets, the Agent CLI adapters, and the Sandbox Manager's HTTP layer |
+| `loopback/` | The service beside a member's CLI, which meters the CLI's requests and translates their protocol |
+| `workspace/` | Workspace files, Git views, downloads, and the commands behind them |
+| `resident/` | Live CLI processes in retained containers, and how each is launched and reused |
+| `environment/` | Repository environments: preparation, the group of a test or prebuild, and the setup script |
+| `cli_versions/` | Agent CLI versions downloaded on demand and their checks |
+| `launch/`, `runtimes/`, `manager_api/` | Launch facets, the Agent CLI adapters, and the Sandbox Manager's HTTP layer, with its copy of the profiling policy and what it measures of a call |
 
 The top level keeps the process entry points (`runner.py`,
 `sandbox_manager.py`, `archive_relay.py`, `candidate_check.py`, and the
 `host_capacity` and `storage_attestation` commands that deployment runs inside
 a runner) and the modules several packages share, such as `claimed_job.py`,
-`control_plane_client.py`, `drivers.py`, `resident_transport.py` and
-`session_lifecycle.py`:
+`control_plane_client.py`, `drivers.py` and `session_lifecycle.py`:
 
 | Top-level modules | Own |
 |---|---|
 | `drivers`, `driver_errors`, `harness_event`, `normalized_event`, `reply_preview`, `unreadable_fields`, `line_guard`, `cli_connection`, `native_process_input` | The Driver, Session and Turn contract, its errors and stream items, the events they become, what a CLI is connected to, and its stdin |
-| `resident_transport`, `launch_record`, `resident_launch_config`, `resident_probe`, `session_lifecycle` | Live CLI processes in retained containers, and how each is launched and reused |
+| `launch_record`, `session_lifecycle` | What each launch of a CLI records, and the calls about a group that the runner and the Sandbox Manager share |
 | `member_manifest` | What the supervisor and the archives keep of one member |
 | `claimed_job`, `control_plane_client`, `turn_log`, `ordered_sender`, `question_change_signals` | A turn's claim, its worker HTTP calls, and its log with the uploads of it |
-| `sandbox_manager_client`, `refused_call`, `sandbox_manager_profiling_policy`, `operation_call` | The runner's client for the Sandbox Manager, the manager's answer when it declines a call, its copy of the profiling policy, and what it measures of a call |
-| `runtime_downloads`, `runtime_probe`, `runtime_probe_model` | Agent CLI versions downloaded on demand and their checks |
-| `model_passthrough`, `protocol_translator`, `loopback_service`, `model_request_log`, `request_meter` | The loopback services beside a member's CLI: the request meter, the protocol translator and what they share |
+| `sandbox_manager_client`, `refused_call` | The runner's client for the Sandbox Manager, and the manager's answer when it declines a call |
+| `request_meter` | A member's model requests, as its loopback service reports them |
 | `subscription_sign_in`, `kept_logins`, `github_relay_env`, `ssh_access` | A member's vendor sign-in, its way to the GitHub relay, and its SSH servers |
 | `source_preparation`, `source_prefetch` | The trusted Git work that prepares the source of a chat or of an environment's test |
-| `environment_preparation`, `environment_run`, `setup`, `action_receipts` | Repository environments: preparation, the group of a test or prebuild, the setup script and manual commands |
-| `retained_workspace`, `workspace_git`, `workspace_commands`, `workspace_download`, `upload_receipts`, `terminal_session` | Workspace files, Git views, the commands behind them, downloads, which attachments a container has, and terminals |
+| `action_receipts` | What became of each manual command of an environment |
+| `upload_receipts`, `terminal_session` | Which attachments a container has, and terminals |
 | `sandbox_browser`, `sandbox_mcp`, `native_memories`, `platform_instructions` | The sandbox's browser and MCP servers, the notes a CLI keeps, and what the platform tells an agent |
-| `sandbox_incidents`, `sandbox_incident_routes`, `storage_admission` | Sandbox incidents, and refusing new sandboxes when storage is short |
+| `sandbox_incidents`, `storage_admission` | Sandbox incidents, and refusing new sandboxes when storage is short |
 | `host_credential`, `local_settings` | Where a host keeps the credential it enrolled with, and its own values for the settings |
 | `loops` | When each background loop of the Sandbox Manager last succeeded, and what is logged while one fails |
 | `stream_deltas`, `stream_redaction`, `bounded_output`, `shortened_record`, `error_pages`, `guest_json`, `atomic_file`, `logging_utils` | Merging and masking streamed text, bounded reads of what a sandbox writes, durable files and logging |
@@ -479,7 +476,7 @@ packages by itself:
 | `live.py` | The driver that opens a CLI's live session, and lookup of its launch steps |
 
 `drivers.py` holds the generic Driver, Session and Turn contract and the base
-classes the sessions share. `resident_transport.py` opens member processes and
+classes the sessions share. `resident/resident_transport.py` opens member processes and
 journals native Forks without branching on the CLI: each CLI's `member` module
 defines its launch steps (member config or private home, trusted helpers,
 plugin installer, where platform instructions go, Claude's commit
