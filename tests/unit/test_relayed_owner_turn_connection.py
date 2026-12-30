@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock
@@ -17,9 +18,10 @@ from cloud_agent.application.model_connections import (
     residency_credential,
 )
 from cloud_agent.domain.errors import Refused
+from cloud_agent.domain.model_connections import CONTEXT_LENGTH
 from cloud_agent.domain.model_sign_in import KEY_BASE_URL, KEY_SECRET
 from cloud_agent.tokens import ENV_SIGNING_SECRET, parse_residency_model_token
-from cloud_agent_shared.model_connections import MODEL_RELAY_CAPABILITY
+from cloud_agent_shared.model_connections import MODEL_CONTEXT_CAPABILITY, MODEL_RELAY_CAPABILITY
 
 pytestmark = pytest.mark.asyncio
 
@@ -136,6 +138,27 @@ async def test_without_a_secret_any_host_runs_it() -> None:
     access = await claim_model_connection(store, _job(), [])
     assert not access.relayed
     store.attempt_commands.release_claim.assert_not_awaited()
+
+
+async def test_the_claims_context_size_is_the_one_on_the_connection_it_runs_on() -> None:
+    """A second read could answer for a connection changed since the first."""
+
+    class Changing(_Connections):
+        reads = 0
+
+        async def get_model_connection(self, *, user_id, connection_id):
+            row = await super().get_model_connection(user_id=user_id, connection_id=connection_id)
+            self.reads += 1
+            row = copy.deepcopy(row)
+            row["model_checks"]["model-1"][CONTEXT_LENGTH] = 100_000 * self.reads
+            return row
+
+    connections = Changing()
+    access = await claim_model_connection(
+        _claim_store(connections), _job(), [MODEL_CONTEXT_CAPABILITY]
+    )
+    assert access.context_length == 100_000
+    assert connections.reads == 1
 
 
 # -- the residency -------------------------------------------------------------------
