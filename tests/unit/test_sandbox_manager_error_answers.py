@@ -180,7 +180,6 @@ _DELETION: dict[str, object] = {
     "archive_key": "key",
 }
 _STORED: dict[str, object] = {**_DELETION, "sha256": "a" * 64, "size_bytes": 1}
-_INITIAL: dict[str, object] = {**_identity(), "token": "lease", "preparation_id": "ajob_1"}
 _FORK: dict[str, object] = {
     **_identity(),
     "operation_id": "op1",
@@ -279,20 +278,6 @@ ROUTES = (
         {**_LEASE, "prompt": "hi", "model": "glm-5.1"},
         "start_turn",
         _ALL_THREE,
-    ),
-    Route(
-        "POST",
-        f"{_MEMBER}/archive-initial/status",
-        _INITIAL,
-        "capture_initial_archive",
-        _SANDBOX_VALUE,
-    ),
-    Route(
-        "POST",
-        f"{_MEMBER}/archive-initial",
-        {**_INITIAL, "base_sha": "a" * 40},
-        "capture_initial_archive",
-        _SANDBOX_VALUE,
     ),
     *(
         Route(

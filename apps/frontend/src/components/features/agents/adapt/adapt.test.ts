@@ -69,6 +69,12 @@ describe('owner failure wording', () => {
     expect(other.failureCause).toBeUndefined();
   });
 
+  it('shows what to do about an unreadable repository as the host wrote it', () => {
+    const detail =
+      "Git cannot read this task's repository. The files were left as they are: repair the repository in the terminal and send the message again, or start a new task.";
+    expect(ownerFailureMessage(detail)).toBe(detail);
+  });
+
   it("shows the agent's own reason for failing, not the end of its output", () => {
     const cases: [string, string][] = [
       [

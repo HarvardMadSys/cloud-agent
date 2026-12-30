@@ -168,7 +168,7 @@ def test_an_older_activation_that_takes_its_lease_later_is_ended_too(
     owner, name = (
         (sessions._registration, "register_manifest")
         if during == "registration"
-        else (sessions._lifecycle, "start_and_prove")
+        else (sessions._lifecycle, "start_group")
     )
     step = getattr(owner, name)
     older: list[SharedSessionLease] = []

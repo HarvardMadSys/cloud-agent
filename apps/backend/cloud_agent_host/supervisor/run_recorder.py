@@ -153,10 +153,8 @@ def _runs_on_locked(group: _Group) -> bool:
         group.inspection.running
         and life.start is None
         and life.stop is None
-        and life.orphan is None
         and not life.container_lost
-        and not life.final_archive_pending
-        and not life.final_archive_blocked
+        and life.unfinished_stop is None
     )
 
 

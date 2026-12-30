@@ -113,8 +113,9 @@ PAGE = SettingsPage(
                         "Sandboxes deleted from now on leave no copy.", to=False
                     ),
                     description=(
-                        "Keeps a first and a last copy of each sandbox in S3. While off, a deleted "
-                        "task's sandbox is removed without a copy. Servers hold no S3 credential: "
+                        "Keeps checkpoints, environment snapshots and the sandboxes of deleted "
+                        "tasks in S3. While off, a deleted task's sandbox is removed without a "
+                        "copy, and none can move to another server. Servers hold no S3 credential: "
                         "the control plane signs each of their requests."
                     ),
                     guide="operations.md#sandbox-archives",
@@ -132,7 +133,7 @@ PAGE = SettingsPage(
                     document="sandbox-archive",
                     default=True,
                     description=(
-                        "Each clean stop also keeps a copy to restore the sandbox from, on another "
+                        "Each clean stop keeps a copy to restore the sandbox from, on another "
                         "server too. Each stop takes longer."
                     ),
                 ),

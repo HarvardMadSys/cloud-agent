@@ -8,7 +8,6 @@ stream the prompt, and settle both sides.
 from __future__ import annotations
 
 import contextlib
-import re
 import threading
 import time
 from dataclasses import replace
@@ -52,6 +51,7 @@ from cloud_agent_host.service.attempt_lease import (
 from cloud_agent_host.source_preparation import (
     GitSourcePrefetch,
     SourceRequest,
+    WorkspaceUnreadable,
     WorktreeError,
     _choose_environment_snapshot,
     _resident_base_ready,
@@ -113,7 +113,6 @@ from cloud_agent_host.turn.turn_stream import (
 )
 from cloud_agent_host.turn.upload_import import import_uploads as _import_uploads
 from cloud_agent_shared.contract.manager_members import (
-    DISK_FULL,
     SETTLE,
     SettledSession,
     SharedSettleRequest,
@@ -126,7 +125,6 @@ from cloud_agent_shared.sandbox_restore import (
     RESTORE_FAILED_RELEASE_REASON,
 )
 from cloud_agent_shared.shared_protocol import (
-    DISK_FULL_RELEASE_REASON,
     SANDBOX_OUT_OF_PROCESSES,
     SANDBOX_STOPPED,
     SNAPSHOT_LOAD_UNANSWERED,
@@ -325,9 +323,8 @@ class _SharedLiveAttempt:
         self.base_sha: str | None = None  # until the workspace is prepared or resumed
         self.repository_bases: dict[str, str] = {}
         self.imported_base: str | None = None
-        self.recovered_initial = False
         self.kept_prepared = False  # found the tree an unadmitted earlier turn prepared
-        self.workspace_prepared = False  # prepared one here
+        self.sandbox_is_new = False  # nobody but this chat's runners can have used it
         self.binary_found: bool | None = None  # until the container was asked
         self.sandbox_full = False  # it had no process left for this turn
 
@@ -364,7 +361,7 @@ class _SharedLiveAttempt:
             self._mark_running,
             self._prepare_workspace,
             self._import_thread_uploads,
-            self._record_initial_archive,
+            self._report_checkout,
             self._preflight_runtime,
             self._prepare_agent,
             self._start_resident,
@@ -421,8 +418,8 @@ class _SharedLiveAttempt:
         """Start preparing a new chat's source, then acquire the group from the sandbox manager."""
         job, spec = self.job, self.spec
         if not self.has_context:
-            # Cannot touch the sandbox: its initial archive marker still has to
-            # be probed, and may make this source unnecessary.
+            # Cannot touch the sandbox: it may hold the workspace an earlier turn prepared, which
+            # makes this source unnecessary.
             self.source = GitSourcePrefetch(
                 SourceRequest.for_job(job),
                 uid=self.manager.backend.uid,
@@ -493,10 +490,8 @@ class _SharedLiveAttempt:
                 raise HandBack(SNAPSHOT_LOAD_UNANSWERED, SANDBOX_NOT_PREPARED) from exc
             if exc.status_code == 409:
                 # A conflict that lasts, a stale lease, or one that outlasted the retries.
-                full = exc.refusal == DISK_FULL
                 raise HandBack(
-                    DISK_FULL_RELEASE_REASON if full else "sandbox_busy",
-                    with_reason("sandbox busy", owner_text(exc)),
+                    "sandbox_busy", with_reason("sandbox busy", owner_text(exc))
                 ) from exc
             self.context_invalid = self._chat_is_gone(exc)
             raise
@@ -534,6 +529,7 @@ class _SharedLiveAttempt:
         """Record the running group, announce the turn, and hold the workspace's terminals."""
         job, lease = self.job, self.lease
         self.begin_stage("sandbox_running")
+        prepared_workspace.mark_new_sandbox(self)
         self.running = self._ask(
             "sandbox_running_retry",
             lambda: self.control.mark_chat_sandbox_running(
@@ -572,48 +568,9 @@ class _SharedLiveAttempt:
         if self.has_context:
             self._resume_workspace()
         else:
-            self._prepare_first_workspace()
+            self._prepare_new_workspace()
         if not self.repository_bases:
             self.repository_bases = missing_repository_bases(self.job.repositories, self.retained)
-
-    def _prepare_first_workspace(self) -> None:
-        # A container this acquire created holds no marker it wrote.
-        if self.startup_container_action != "create":
-            self._resolve_initial_archive()
-        if not self.recovered_initial:
-            self._prepare_new_workspace()
-
-    def _resolve_initial_archive(self) -> None:
-        # A previous activation may have committed the initial archive and died
-        # before returning its receipt. Resolve that marker before anything
-        # alters the prepared bytes it names.
-        supervisor, token = self._acquired()
-        self.begin_stage("initial_archive_status")
-        initial_status = supervisor.initial_archive_status(
-            self.spec,
-            thread_id=self.job.thread_id,
-            token=token,
-            members=self.manifest,
-            expected_container_id=str(self.lease["container_id"]),
-            preparation_id=self.job.job_id,
-        )
-        enabled, prepared, stored = (
-            initial_status.get(key) for key in ("enabled", "prepared", "stored")
-        )
-        recovered_base = initial_status.get("base_sha")
-        if (
-            enabled is prepared is stored is True
-            and isinstance(recovered_base, str)
-            and re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", recovered_base)
-        ):
-            self.base_sha = recovered_base
-            self.recovered_initial = True
-            self.reused_workspace = True
-            if self.source is not None:
-                self.source.discard()
-                self.source = None
-        elif not (isinstance(enabled, bool) and prepared is False and stored is False):
-            raise SandboxError("sandbox manager returned an invalid initial archive status")
 
     def _prepare_new_workspace(self) -> None:
         job, spec = self.job, self.spec
@@ -650,16 +607,17 @@ class _SharedLiveAttempt:
             )
         self.reused_workspace = False
         self.begin_stage("workspace_permissions")
-        if not self._needs_binary():
+        if self._needs_binary():
+            # The preflight's question about PATH, which nothing from here to there changes: asked
+            # now, its exec costs the turn no time of its own.
+            self.binary_found, _ = run_beside(
+                self._has_binary,
+                lambda: self.manager.files.prepare_shared_workspace(spec),
+                name="turn-binary-check",
+            )
+        else:
             self.manager.files.prepare_shared_workspace(spec)
-            return
-        # The preflight's question about PATH, which nothing from here to there changes: asked now,
-        # its exec costs the turn no time of its own.
-        self.binary_found, _ = run_beside(
-            self._has_binary,
-            lambda: self.manager.files.prepare_shared_workspace(spec),
-            name="turn-binary-check",
-        )
+        prepared_workspace.finish(self)
 
     def _needs_binary(self) -> bool:
         """Whether this turn may start a CLI that its container must hold on PATH.
@@ -681,23 +639,29 @@ class _SharedLiveAttempt:
         if not self.native_session_id:
             self.context_invalid = True
             raise SandboxError("shared chat has no native Agent CLI session locator")
-        if not _resident_base_ready(CHAT_WORKDIR, job, self.retained):
-            self.imported_base = import_retained_base(
-                request=SourceRequest.for_job(job),
-                files=self.manager.files,
-                spec=self.spec,
-                backend=self.retained,
-                max_bytes=source_import_max_bytes(self.settings),
-                stop=_TurnOver(self._cancelled),
-            )
-            if not _resident_base_ready(CHAT_WORKDIR, job, self.retained):
-                self.context_invalid = True
-                raise SandboxError("shared chat cannot resolve its pinned base commit")
-            self._lifecycle(
-                "base_imported", base_sha=self.imported_base, workspace_head_preserved=True
-            )
+        self.bring_base()
         self.base_sha = job.base_sha or _retained_head(self.retained, job.repositories)
         self.reused_workspace = True
+
+    def bring_base(self) -> None:
+        """Import the commit that the chat is pinned to, if its workspace lacks it."""
+        job = self.job
+        if _resident_base_ready(CHAT_WORKDIR, job, self.retained):
+            return
+        self.imported_base = import_retained_base(
+            request=SourceRequest.for_job(job),
+            files=self.manager.files,
+            spec=self.spec,
+            backend=self.retained,
+            max_bytes=source_import_max_bytes(self.settings),
+            stop=_TurnOver(self._cancelled),
+        )
+        if not _resident_base_ready(CHAT_WORKDIR, job, self.retained):
+            if not self.has_context:
+                raise WorkspaceUnreadable
+            self.context_invalid = True
+            raise SandboxError("shared chat cannot resolve its pinned base commit")
+        self._lifecycle("base_imported", base_sha=self.imported_base, workspace_head_preserved=True)
 
     def _import_thread_uploads(self) -> None:
         """Import the thread's uploads, before the turn is admitted.
@@ -713,23 +677,17 @@ class _SharedLiveAttempt:
                 control=self.control,
                 files=self.manager.files,
                 spec=self.spec,
-                # A recovered baseline already holds the earlier thread uploads; a
-                # replacement first turn can still add files of its own.
-                fresh_container=not (
-                    self.has_context or self.recovered_initial or self.kept_prepared
-                ),
+                # A kept workspace already holds the earlier thread uploads; a replacement first
+                # turn can still add files of its own.
+                fresh_container=not (self.has_context or self.kept_prepared),
                 container_id=str(self.lease["container_id"]),
             ),
         )
         if imported_uploads:
             self._lifecycle("uploads_imported", files=imported_uploads, path=CHAT_UPLOADS_DIR)
 
-    def _record_initial_archive(self) -> None:
-        """Capture a new chat's prepared workspace, then report the checkout."""
-        if self.recovered_initial:
-            self._lifecycle("initial_archive", enabled=True, stored=True, recovered=True)
-        elif not self.has_context:
-            self._capture_initial_archive()
+    def _report_checkout(self) -> None:
+        """Report the workspace the turn starts from."""
         # Nothing was cloned, so the owner is not told "repository ready".
         cloned = self.job.repo is not None or self.job.repositories
         kind: dict[str, Any] = {} if cloned else {"temporary": True}
@@ -740,42 +698,6 @@ class _SharedLiveAttempt:
             storage="docker_writable_layer",
             workspace_shared=True,
             **kind,
-        )
-
-    def _capture_initial_archive(self) -> None:
-        # The workspace is complete, and no resident CLI or prompt exists yet.
-        # The sandbox manager owns S3 access; the runner never holds cloud credentials.
-        assert self.base_sha is not None  # the workspace is prepared
-        supervisor, token = self._acquired()
-        self.begin_stage("initial_archive")
-        initial_archive = supervisor.capture_initial_archive(
-            self.spec,
-            thread_id=self.job.thread_id,
-            token=token,
-            members=self.manifest,
-            expected_container_id=str(self.lease["container_id"]),
-            preparation_id=self.job.job_id,
-            base_sha=self.base_sha,
-            new_container=self.startup_container_action == "create",
-            # The bundle durable on the host fixes the bytes; S3 can follow.
-        )
-        archive_enabled = initial_archive.get("enabled")
-        archive_stored = initial_archive.get("stored")
-        upload = initial_archive.get("upload")
-        # Not stored: its upload follows, or the workspace is too large to archive.
-        unstored = archive_stored is False and upload in ("pending", "skipped")
-        if not (
-            (archive_enabled is False and archive_stored is False and not unstored)
-            or (archive_enabled is True and (archive_stored is True or unstored))
-        ):
-            raise SandboxError("sandbox manager returned an invalid initial archive receipt")
-        # A stored initial archive is what recovers this tree; else the marker does.
-        self.workspace_prepared = archive_enabled is False or upload == "skipped"
-        self._lifecycle(
-            "initial_archive",
-            enabled=archive_enabled,
-            stored=archive_stored,
-            **({"upload": upload} if unstored else {}),
         )
 
     def _preflight_runtime(self) -> int | None:
@@ -1284,7 +1206,6 @@ class _SharedLiveAttempt:
         return 2
 
     def _end_without_lease(self) -> int:
-        self.workspace_prepared = False  # no marker without the lease
         self.startup.leave()
         self.failure_detail = "attempt lease lost during shared live execution"
         return 3
@@ -1341,8 +1262,6 @@ class _SharedLiveAttempt:
         self._end_startup()
         unheard = self.admission_asked and not self.turn_admitted
         goes_on = (lost or unheard) and can_go_on(self)
-        if self.workspace_prepared and not (lost or self.turn_admitted or self.heart.lease_lost):
-            prepared_workspace.leave_from(self)  # still under the lease
         report = partial(tell_control_plane, self, lost=lost, goes_on=goes_on, detail=detail)
         # Only the control plane knows if an unheard turn was admitted. Without its answer the
         # sandbox manager is not told that the turn settled.

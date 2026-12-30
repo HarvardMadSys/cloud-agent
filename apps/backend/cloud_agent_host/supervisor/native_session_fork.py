@@ -149,7 +149,6 @@ class ForkService:
         """
         with self._state.lock:
             group, source = self._state.member(source_thread_id)
-        self._lifecycle.recover_start_archive_completion(group)
         with self._state.lock:
             self._require_source_locked(group, source, "before fork admission")
             if operation_id in self._ended:

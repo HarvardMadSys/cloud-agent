@@ -25,7 +25,11 @@ from cloud_agent_host.container.sandbox import ContainerBackend, SandboxError
 from cloud_agent_host.runtimes import get_runtime
 from cloud_agent_host.sandbox_manager_client import SandboxManagerError
 from cloud_agent_host.source_preparation import RepositoryNotFetched, WorktreeError
-from cloud_agent_host.turn import group_reservation, shared_live_attempt
+from cloud_agent_host.turn import (
+    group_reservation,
+    prepared_workspace,
+    shared_live_attempt,
+)
 from cloud_agent_shared.environment import BoundEnvironment
 from cloud_agent_shared.git.source_cancellation import check_source_stop
 from cloud_agent_shared.secret_redaction import SecretRedactor
@@ -71,6 +75,10 @@ class Source:
         archive.write(_ARCHIVE)
 
 
+#: The commit of a workspace that a first turn keeps, where the chat names none.
+PREPARED_AT = "d" * 40
+
+
 def _prefetch_threads() -> list[threading.Thread]:
     return [thread for thread in threading.enumerate() if thread.name == "source-prefetch"]
 
@@ -99,6 +107,7 @@ def _run_turn(
     imported: list[tuple[Any, str, bytes]] = []
     manager = Mock()
     manager.backend = backend
+    manager.markers.found_workspace.return_value = "unfinished"
     manager.files.import_archive.side_effect = lambda spec, path, archive: imported.append(
         (spec, path, archive.read())
     )
@@ -110,6 +119,7 @@ def _run_turn(
         shared_live_attempt, "RetainedChatBackend", lambda *_args, **_kwargs: retained
     )
     monkeypatch.setattr(shared_live_attempt, "_resident_base_ready", lambda *_args: True)
+    monkeypatch.setattr(prepared_workspace, "prepared_commit", lambda *_args: PREPARED_AT)
     monkeypatch.setattr(shared_live_attempt, "runtime_version_unavailable", lambda *_args: None)
     control = Mock(spec=control_plane_client.ControlPlane, redactor=SecretRedactor({}))
     control.mark_chat_sandbox_running.return_value = {}
@@ -142,15 +152,6 @@ def _run_turn(
         return lease
 
     supervisor.acquire_shared.side_effect = acquire
-    supervisor.initial_archive_status.return_value = {
-        "enabled": False,
-        "prepared": False,
-        "stored": False,
-    }
-    supervisor.capture_initial_archive.return_value = {
-        "enabled": False,
-        "stored": False,
-    }
     supervisor.ensure_shared_resident.return_value = {
         "context_status": "live" if has_context else "new",
         "process_generation": 1,

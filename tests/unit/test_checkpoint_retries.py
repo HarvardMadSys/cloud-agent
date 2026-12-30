@@ -60,13 +60,12 @@ class _Outage:
         self._began = node.bucket.began
         monkeypatch.setattr(node.bucket, "began", self.began)
 
-    def began(self, phase: str, retry: RunningRetry | None = None) -> None:
-        if phase == "checkpoint":
-            self.uploads += 1
-            if self.left:
-                self.left -= 1
-                raise _restarting()
-        self._began(phase, retry)
+    def began(self, retry: RunningRetry | None = None) -> None:
+        self.uploads += 1
+        if self.left:
+            self.left -= 1
+            raise _restarting()
+        self._began(retry)
 
 
 def _reconcile(host: _Host, *, after_s: float = 0.0) -> None:
@@ -106,7 +105,7 @@ def test_a_longer_fault_leaves_the_checkpoint_to_the_same_manager(
     outage = _Outage(node, monkeypatch, left=_UPLOADS)
     host = node.manager()
     _idle_stop_after_files(host, _spec())
-    assert (node.state(), node.checkpoints()) == ("uploaded", 0)
+    assert node.checkpoints() == 0
 
     _reconcile(host, after_s=_FIRST_DELAY_S - 1)
     assert outage.uploads == _UPLOADS
@@ -213,7 +212,6 @@ def test_uploading_again_keeps_the_hosts_capture_slot_for_a_limited_time(
     uploader = _SlowUploader(now, upload_s=upload_s)
     service = SandboxArchiveService(
         cast("Any", None),
-        namespace="pool-east",
         uploader=cast("SandboxArchiveS3Uploader", uploader),
         capture_slots=CaptureGate(1),
         clock=lambda: now[0],

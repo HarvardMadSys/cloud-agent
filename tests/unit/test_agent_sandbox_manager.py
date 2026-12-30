@@ -58,7 +58,7 @@ from cloud_agent_host.container.sandbox import (
 from cloud_agent_host.drivers import TurnResult
 from cloud_agent_host.environment.environment_run import environment_run_spec
 from cloud_agent_host.launch.facets import ResidentLaunch
-from cloud_agent_host.manager_api import archives as archives_mod, workspaces as workspaces_mod
+from cloud_agent_host.manager_api import workspaces as workspaces_mod
 from cloud_agent_host.manager_api.terminal_manager import (
     MAX_TERMINAL_SESSIONS_PER_WORKSPACE,
     _TerminalManager,
@@ -404,70 +404,6 @@ async def test_environment_cancel_takes_the_supervisor_lock_off_the_event_loop()
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("path", "extra"),
-    [
-        ("/shared-sandboxes/athr_source/archive-initial/status", {}),
-        (
-            "/shared-sandboxes/athr_source/archive-initial",
-            {"base_sha": "a" * 40},
-        ),
-    ],
-)
-async def test_initial_archive_routes_return_only_sanitized_failure_diagnostics(
-    monkeypatch: pytest.MonkeyPatch,
-    path: str,
-    extra: dict[str, object],
-) -> None:
-    archive = ArchiveController([])
-    supervisor = SharedSupervisor(archive_policy=ControllerArchivePolicy(archive))  # type: ignore[arg-type]
-    unsafe = "https://s3.invalid/private-object?credential=secret s3://private-bucket/private-key"
-    failure = SandboxError(unsafe)
-    safe = (
-        "archive failure (phase=initial, type=ClientError, code=AccessDenied, status=403); "
-        "archive failure (phase=fail_stop_final, type=ClientError, code=SlowDown, status=503)"
-    )
-    observed: list[BaseException] = []
-
-    def fail_capture(*_args, **_kwargs):
-        raise failure
-
-    def safe_detail(error: BaseException) -> str:
-        observed.append(error)
-        return safe
-
-    supervisor.capture_initial_archive = fail_capture  # type: ignore[attr-defined]
-    monkeypatch.setattr(archives_mod, "archive_failure_http_detail", safe_detail)
-    app = create_app(
-        backend=ProcessBackend(acknowledged_unsafe=True),
-        token="sandbox_manager-secret",
-        shared_session_supervisor=supervisor,  # type: ignore[arg-type]
-        sandbox_archive_controller=archive,  # type: ignore[arg-type]
-    )
-    payload = {
-        **_identity(),
-        "token": "lease-token",
-        "preparation_id": "ajob_initial",
-        **extra,
-    }
-
-    async with AsyncClient(
-        transport=ASGITransport(app=app), base_url="http://sandbox_manager"
-    ) as client:
-        await deliver_archive_policy(client, "sandbox_manager-secret")
-        response = await client.post(
-            path,
-            headers={"X-Agent-Workspace-Token": "sandbox_manager-secret"},
-            json=payload,
-        )
-
-    assert response.status_code == 503
-    assert response.json() == {"detail": safe}
-    assert unsafe not in response.text
-    assert observed == [failure]
-
-
-@pytest.mark.asyncio
 async def test_sandbox_manager_lifespan_preflights_without_a_host_worktree(monkeypatch):
     supervisor = SharedSupervisor()
     backend = ProcessBackend(acknowledged_unsafe=True)
@@ -563,8 +499,6 @@ async def test_disabled_dynamic_policy_still_strictly_stops_on_clean_sandbox_man
         ) as client:
             await deliver_archive_policy(client, "sandbox-manager-secret")
         assert supervisor.started is True
-        assert supervisor.archive_markerless_prepare_hook is not None
-        assert supervisor.archive_markerless_prepare_hook(None, None) is True
 
     assert supervisor.shutdown_stopped is True
     assert events[-6:] == [

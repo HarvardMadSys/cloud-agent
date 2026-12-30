@@ -27,11 +27,11 @@ from cloud_agent_host.runtimes.acp.session import AcpSession
 from cloud_agent_host.runtimes.claude.session import ClaudeCodeLiveSession
 from cloud_agent_host.runtimes.pi.session import PiRpcSession
 from cloud_agent_host.supervisor import sandbox_deletion_backup, workspace_history
-from cloud_agent_host.supervisor.final_archive_worker import FinalArchiveWorker
 from cloud_agent_host.supervisor.group_environment import GroupEnvironmentPreparation
 from cloud_agent_host.supervisor.group_lifecycle_controller import GroupLifecycleController
 from cloud_agent_host.supervisor.shared_session_recovery import SharedSessionRecovery
 from cloud_agent_host.supervisor.shared_session_supervisor import SharedChatSessionSupervisor
+from cloud_agent_host.supervisor.stop_checkpoint_worker import StopCheckpointWorker
 from cloud_agent_host.terminal_session import _TerminalSession
 from cloud_agent_shared.log_context import LogIds, bind
 
@@ -98,7 +98,7 @@ def _network(seen: _Seen) -> None:
 
 def _shutdown_stop(seen: _Seen) -> None:
     controller: Any = SimpleNamespace(
-        stop_if_idle=seen, _shutdown_finals=SimpleNamespace(append=None)
+        stop_if_idle=seen, _shutdown_stops=SimpleNamespace(append=None)
     )
     assert GroupLifecycleController._stop_at_once(controller, [("athr_1", 1)]) == []
 
@@ -339,10 +339,10 @@ def _guest_observer(seen: _Seen) -> None:
 _CHECK: Any = SimpleNamespace(spec=_SPEC)
 
 
-def _final_archive(seen: _Seen) -> None:
-    supervisor: Any = SimpleNamespace(_lifecycle=SimpleNamespace(finish_stopped_final=seen))
-    finish = functools.partial(SharedChatSessionSupervisor._finish_final, supervisor)
-    FinalArchiveWorker(finish).hand_off(SimpleNamespace(check=_CHECK))  # type: ignore[arg-type]
+def _stopped_group(seen: _Seen) -> None:
+    supervisor: Any = SimpleNamespace(_lifecycle=SimpleNamespace(finish_handed_off_stop=seen))
+    finish = functools.partial(SharedChatSessionSupervisor._finish_stop, supervisor)
+    StopCheckpointWorker(finish).hand_off(SimpleNamespace(check=_CHECK))  # type: ignore[arg-type]
 
 
 def _recovery(seen: _Seen) -> None:
@@ -354,7 +354,6 @@ def _recovery(seen: _Seen) -> None:
         _CHECK,
         None,  # type: ignore[arg-type]
         discovered=False,
-        read_marker=False,
         background=True,
     )
 
@@ -372,7 +371,7 @@ def _recovery(seen: _Seen) -> None:
         # What they work on is the sandbox, which several conversations can share.
         (_first_launch, _SANDBOX),
         (_guest_observer, _SANDBOX),
-        (_final_archive, _SANDBOX),
+        (_stopped_group, _SANDBOX),
         (_recovery, _SANDBOX),
     ],
 )
