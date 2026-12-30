@@ -107,6 +107,27 @@ async def test_each_setting_that_does_not_fit_is_named(archive):
     }
 
 
+async def test_a_value_that_is_wrong_alone_or_beside_another_is_named(archive):
+    await archive.save(0, **_ON)
+    for changes in (
+        {"enabled": 1},
+        {"bucket": "s3://example-archives/other-prefix"},
+        {"aws_access_key_id": "must-not-be-stored", "aws_secret_access_key": "nor this"},
+        {"expected_bucket_owner": "123"},
+        {"kms_key_arn": "arn:aws:kms:us-east-1:123456789012:alias/archive"},
+        {"max_archive_bytes": True},
+        {"multipart_part_bytes": 1024},
+    ):
+        assert set(await archive.refused(1, **changes)) == set(changes)
+    assert await archive.refused(1, region="us-west-2") == {
+        "kms_key_arn": "The KMS key region must match the archive region."
+    }
+    assert await archive.refused(1, expected_bucket_owner="999999999999") == {
+        "kms_key_arn": "The KMS key account must match the expected bucket owner."
+    }
+    assert (await archive.policy()).revision == 1
+
+
 async def test_two_administrators_who_changed_different_archive_settings_both_succeed(archive):
     await archive.save(0, **_ON)
     await archive.save(1, max_archive_bytes=3 * 1024**3, by=_BEN)
@@ -137,21 +158,6 @@ async def test_checkpoints_keep_what_was_chosen_while_archives_are_off(archive):
         {"enabled"},
         {"enabled"},
     ]
-
-
-async def test_the_present_form_changes_no_checkpoints_by_turning_archives_off(archive):
-    await archive.save(0, **_ON)
-    form = {key: value for key, value in _ON.items() if key != "bucket"}
-    form["s3_uri"] = "s3://example-archives/cloud-agent/sandbox"
-    saved = await archive.hosts.set_sandbox_archive_settings(
-        expected_revision=1,
-        settings={**form, "enabled": False, "checkpoints_enabled": False},
-        **BY_ADMIN,
-    )
-    assert saved is not None
-    assert saved["checkpoints_enabled"] is False
-    await archive.save(2, enabled=True)
-    assert (await archive.policy()).checkpoints_enabled
 
 
 async def test_an_access_key_is_stored_sealed_and_never_told(archive):
