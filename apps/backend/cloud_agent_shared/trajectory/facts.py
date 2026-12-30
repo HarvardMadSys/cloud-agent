@@ -126,7 +126,7 @@ FACTS: Final[Mapping[str, Check]] = {
     # It returned to the model after this long, and its work went on. ``returned_exact``: the sandbox
     # measured that time.
     "returned_ms": is_count,
-    # The model took this long to write the call, before it started.
+    # The model took this long to write it: a call, before that started, or a text sent in pieces.
     "written_ms": is_count,
     "returned_exact": _flag,
     # What its processes used is not all: one ran during other calls too, or did not end.

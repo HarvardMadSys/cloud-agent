@@ -20,6 +20,7 @@ import { ConnectionDialog } from '../../settings/servers/ConnectionDialog';
 import { AdminRequired } from '../../shared';
 import { AccountState } from './AccountState';
 import { NeededFirst, useMissingSetup } from './NeededFirst';
+import { keptDraft } from './serverDraft';
 import { useServerChoices, type ServerConnections } from './useServerChoices';
 
 const LOADING = <LoadingLine>Loading…</LoadingLine>;
@@ -41,15 +42,14 @@ function ServerForm({
 }) {
   const router = useRouter();
   const account = useSignedInAccount();
-  const setup = useMissingSetup(data, onDenied);
+  const [observeOnly, setObserveOnly] = useState(() => keptDraft(account).observeOnly);
+  const setup = useMissingSetup(data, observeOnly, onDenied);
   const drawn = useDrawn(setup.known);
   return (
     <>
       {!drawn && LOADING}
       <div hidden={!drawn}>
         <AddComputeServer
-          // What one account typed is not the next one's.
-          key={account}
           catalog={data.catalog}
           connections={data.connections}
           reread={connections.reread}
@@ -59,6 +59,7 @@ function ServerForm({
           accountState={(chosen) => (
             <AccountState account={chosen} connections={connections} onEdit={onEdit} />
           )}
+          onObserveOnly={setObserveOnly}
           onOperation={() => router.push(OPERATIONS_HREF)}
         />
       </div>
@@ -68,6 +69,7 @@ function ServerForm({
 
 /** Adds a server of every kind, and makes first what one still lacks. */
 export default function AddServerPage() {
+  const account = useSignedInAccount();
   const connections = useServerChoices();
   const [editing, setEditing] = useState<ComputeConnection | null>(null);
   const [denied, setDenied] = useState(false);
@@ -80,7 +82,8 @@ export default function AddServerPage() {
       <PageHeader title="Add server" back={<BackLink href={SERVERS_HREF}>Servers</BackLink>} />
       <ReadNotice error={error} stale={stale} onRetry={retry} />
       {data ? (
-        <ServerForm {...{ data, connections, onDenied }} onEdit={setEditing} />
+        // What one account typed is not the next one's.
+        <ServerForm key={account} {...{ data, connections, onDenied }} onEdit={setEditing} />
       ) : (
         !error && LOADING
       )}

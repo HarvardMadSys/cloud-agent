@@ -13,7 +13,10 @@ import {
 import { MENU_ACTIONS, MENU_DIVIDER, MENU_POSITIONED, MENU_ROW } from '@/components/ui/menuStyles';
 import { PopupChevron } from '@/components/ui/PopupChevron';
 import { usePopupMenu } from '@/components/ui/usePopupMenu';
-import { accountPlanName, quotaSummaryWindow } from '@/lib/subscriptionQuotaFormat';
+import {
+  accountPlanName,
+  quotaSummaryWindow,
+} from '@/components/features/agents/subscriptionQuotaFormat';
 import { SubscriptionMark } from '../SubscriptionMark';
 import type { QuotaItem } from './SubscriptionDock';
 
