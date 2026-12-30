@@ -113,7 +113,7 @@ test.describe('beside the task list at 1,100px', () => {
       new RegExp(`^The first applied ${at}:\\d\\d UTC$`),
     );
     await expect(lines.nth(2).getByRole('link')).toHaveAccessibleDescription(
-      new RegExp(`^Turns created from ${at} to ${at}$`),
+      new RegExp(`^Turns created from ${at}:\\d\\d UTC to ${at}:\\d\\d UTC$`),
     );
     await lines.nth(1).getByRole('link').click();
     await expect(page).toHaveURL(/\/admin\/servers\/alloc-maple$/);
