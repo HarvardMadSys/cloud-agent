@@ -7,6 +7,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { useT } from '@/components/providers';
+import { LiveDot } from '@/components/ui/LiveDot';
 import type { Translator } from '@/lib/i18n/translate';
 import { ActivityIcon } from '../conversation/ActivityWindow';
 import type { ActivityOverview } from '../conversation/activityOverview';
@@ -145,12 +146,7 @@ function Figures({
       aria-label={t('threadStats.region')}
       className="flex min-w-0 items-center gap-1.5 px-1.5 max-sm:hidden"
     >
-      {live ? (
-        <span
-          aria-hidden="true"
-          className="h-1.5 w-1.5 shrink-0 ui-pulse rounded-full bg-status-info motion-reduce:animate-none"
-        />
-      ) : null}
+      {live ? <LiveDot size="sm" /> : null}
       {openContext ? (
         <button
           type="button"

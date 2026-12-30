@@ -17,13 +17,13 @@ from tests.unit.test_agent_sandbox_manager import _resident_launch, _runner_clie
 from tests.unit.test_shared_session_supervisor import _Manager, _members, _spec, _TransportFactory
 
 from cloud_agent.domain.execution import ReportedEvent
-from cloud_agent.domain.trajectory_events import EventReader
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.runtimes.registry import agent_clis
 from cloud_agent_host.sandbox_manager_client import SandboxManagerError
 from cloud_agent_host.turn import turn_stream
 from cloud_agent_shared import operation_profiling
 from cloud_agent_shared.contract.manager_start import MAX_STAGES_HEADER_CHARS, StagesHad
+from cloud_agent_shared.trajectory.events.reader import EventReader
 from cloud_agent_shared.trajectory.stages import MAX_STAGES, STAGE, STAGE_NAMES, StageLog
 
 HOST = Path(__file__).parents[2] / "apps" / "backend" / "cloud_agent_host"

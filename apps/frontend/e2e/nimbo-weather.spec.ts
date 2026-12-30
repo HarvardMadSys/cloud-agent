@@ -141,7 +141,7 @@ test('New task stays up, and Nimbo plays, without the parts of it that cannot be
 });
 
 for (const width of [320, 390]) {
-  test(`the heading makes way for what Nimbo says and keeps its place, ${width} px wide`, async ({
+  test(`what Nimbo says lies over the heading, which stays as it is, ${width} px wide`, async ({
     page,
   }) => {
     await page.setViewportSize({ width, height: 700 });
@@ -153,8 +153,8 @@ for (const width of [320, 390]) {
     const place = await heading.boundingBox();
     await nimbo.click();
     await expect(page.getByRole('group', { name: 'Nimbo' })).toBeVisible();
-    // Still a heading to a screen reader, and in the same place.
-    await expect(heading).toHaveCSS('opacity', '0');
+    await settled(page.locator('body'));
+    await expect(heading).toHaveCSS('opacity', '1');
     expect(await heading.boundingBox()).toEqual(place);
     await page.keyboard.press('Escape');
     await expect(heading).toHaveCSS('opacity', '1');
