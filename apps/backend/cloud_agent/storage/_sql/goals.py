@@ -39,27 +39,27 @@ ROUNDS_USED_SQL = f"{SPENT_ROUNDS_SQL} AS goal_rounds_used"
 #: per statement, and no order of separate writes satisfies them all.
 #:
 #: ``$2`` objective, ``$3`` max_rounds or ``NULL``, ``$4`` the identity to
-#: mint, ``$5`` the state to leave the goal in, ``$6`` force a fresh identity (a
-#: goal that had already completed, set again), ``$7`` the sentence a paused
-#: edit leaves behind, ``$8`` whether the request said anything about the bound.
+#: mint, ``$5`` the state to leave the goal in, ``$6`` the sentence a paused
+#: edit leaves behind, ``$7`` whether the request said anything about the bound.
 #:
-#: ``$8`` false leaves the bound alone, so an edit of the objective does not
+#: ``$7`` false leaves the bound alone, so an edit of the objective does not
 #: delete it; true with ``$3`` ``NULL`` lifts it.
 #:
 #: A new objective mints a new ``goal_id``, so rounds spent on the old one do not
-#: count. The revision moves on every accepted write, so a queued round carrying
-#: an older one is discarded.
+#: count. So does a completed goal that is set again, or an old report would look
+#: current. The revision moves on every accepted write, so a queued round
+#: carrying an older one is discarded.
 SET_GOAL_SQL = """
 UPDATE agent_threads
 SET goal_objective = $2,
-    goal_max_rounds = CASE WHEN $8 THEN $3 ELSE goal_max_rounds END,
-    goal_id = CASE WHEN $6 OR goal_id IS NULL OR goal_objective IS DISTINCT FROM $2
+    goal_max_rounds = CASE WHEN $7 THEN $3 ELSE goal_max_rounds END,
+    goal_id = CASE WHEN goal_id IS NULL OR goal_objective IS DISTINCT FROM $2
                         OR goal_state = 'complete'
                    THEN $4 ELSE goal_id END,
     goal_state = $5,
     goal_pause_reason = CASE WHEN $5 = 'active' THEN NULL ELSE COALESCE(goal_pause_reason, 'user') END,
     goal_pause_detail = CASE WHEN $5 = 'active' THEN NULL
-                             ELSE COALESCE(goal_pause_detail, $7) END,
+                             ELSE COALESCE(goal_pause_detail, $6) END,
     goal_completion_basis = NULL,
     goal_completed_by_job_id = NULL,
     goal_created_at = COALESCE(goal_created_at, NOW()),
