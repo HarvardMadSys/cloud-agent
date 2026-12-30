@@ -18,6 +18,8 @@ export interface SettingWords {
   key: string;
   default: string;
   changed: string;
+  /** What a server still uses in place of the value. */
+  inUseNow: string;
   ownValueOn: string;
   inUseOn: string;
   useDefault: string;
@@ -193,6 +195,7 @@ export const ENGLISH_VALUE_WORDS: ValueWords = {
     key: 'Key',
     default: 'Default',
     changed: 'Changed',
+    inUseNow: 'In use now',
     ownValueOn: 'Own value on',
     inUseOn: 'In use on',
     useDefault: 'Use default',

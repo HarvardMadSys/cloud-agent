@@ -45,15 +45,6 @@ export function formatRate(value: number | null | undefined): string {
   return finiteMetric(value) === null ? 'Unavailable' : `${formatBytes(value)}/s`;
 }
 
-export function formatDuration(seconds: number | null): string {
-  if (seconds === null || !Number.isFinite(seconds)) return 'Unavailable';
-  const value = Math.max(0, Math.floor(seconds));
-  if (value < 60) return `${value}s`;
-  if (value < 3600) return `${Math.floor(value / 60)}m ${value % 60}s`;
-  if (value < 86400) return `${Math.floor(value / 3600)}h ${Math.floor((value % 3600) / 60)}m`;
-  return `${Math.floor(value / 86400)}d ${Math.floor((value % 86400) / 3600)}h`;
-}
-
 export function sampleFreshness(sandbox: AdminSandbox, observedAtMs: number, nowMs: number) {
   const usage = sandbox.resource_usage;
   const initialAge = finiteMetric(usage?.age_seconds);

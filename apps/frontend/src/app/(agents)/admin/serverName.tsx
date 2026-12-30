@@ -16,6 +16,9 @@ export const asksForAutoScaling = (query: Query) => query?.has(AUTO_SCALING) ?? 
 
 /** The tabs of a server's page, by the last part of its address; the first has none. */
 export type ServerTab = 'overview' | 'settings' | 'lease' | 'history';
+export const SERVER_TABS: readonly ServerTab[] = ['overview', 'settings', 'lease', 'history'];
+/** Whether a tab has settings to change. */
+export const hasSettings = (tab: ServerTab) => tab === 'settings' || tab === 'lease';
 
 /**
  * One server's page. `id` is what the control plane knows the server by, or any of its hosts, which

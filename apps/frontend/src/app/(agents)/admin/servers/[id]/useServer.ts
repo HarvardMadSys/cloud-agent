@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 
 import type { RunnerPool } from '../../hosts/useRunnerPool';
 import type { ServerInventory } from '../../hosts/useServerInventory';
@@ -12,11 +12,17 @@ export function useServer(
   inventory: ServerInventory,
 ): OneServer | null {
   const before = useRef<OneServer | null>(null);
-  const servers = inventory.inventory && withPool(inventory.inventory, pool.hosts);
+  const { hosts } = pool;
+  const { inventory: read } = inventory;
   const groups = pool.pool === null ? undefined : pool.servers;
-  let server: OneServer | null = null;
-  for (const name of namesOf(id, before.current, pool.hosts))
-    server ??= findServer(name, servers, groups);
+  // The same object until something is read, for what is worked out from it.
+  const server = useMemo(() => {
+    const servers = read && withPool(read, hosts);
+    let found: OneServer | null = null;
+    for (const name of namesOf(id, before.current, hosts))
+      found ??= findServer(name, servers, groups);
+    return found;
+  }, [id, read, hosts, groups]);
   useEffect(() => {
     before.current = server ?? before.current;
   });

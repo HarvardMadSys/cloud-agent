@@ -7,11 +7,10 @@ import {
   listAdminAuditLog,
   removeAgentRunnerHost,
   setActiveAgentRunnerHost,
-  setAgentRunnerHostSettings,
-  setAgentRunnerHostSlots,
   setAgentRuntimeVersion,
   undrainAgentRunnerHost,
 } from './admin';
+import { getSettingHistory } from './adminConfiguration';
 import { fetchWithAuth } from './client';
 import { lastCall } from './responseTestSupport';
 
@@ -37,9 +36,6 @@ describe('admin runner host API client', () => {
     await setAgentRuntimeVersion('claude-code', null);
     await forgetAgentRunnerHost('host/a');
     await undrainAgentRunnerHost('host/a');
-    await setAgentRunnerHostSlots('host/a', 8);
-    await setAgentRunnerHostSlots('host/a', null);
-    await setAgentRunnerHostSettings('host/a', { idle_timeout_seconds: null });
     await removeAgentRunnerHost('host/a');
     await removeAgentRunnerHost('host/a', 'gone', true);
     await listAdminAuditLog();
@@ -88,10 +84,9 @@ describe('admin runner host API client', () => {
   });
 
   it('sends null to return a setting to the default rather than leaving it out', async () => {
-    await setAgentRunnerHostSlots('host-a', null);
-    expect(lastCall()).toMatchObject({ init: { method: 'PUT' }, body: { slots: null } });
     await setAgentRuntimeVersion('codex', null);
     expect(lastCall()).toMatchObject({
+      init: { method: 'PUT' },
       path: '/admin/agent/runtime-versions',
       body: { runtime: 'codex', version: null },
     });
@@ -99,11 +94,6 @@ describe('admin runner host API client', () => {
     expect(lastCall()).toMatchObject({
       path: '/admin/agent/runner-hosts/active',
       body: { host: null },
-    });
-    await setAgentRunnerHostSettings('host/a', { idle_timeout_seconds: null });
-    expect(lastCall()).toMatchObject({
-      path: '/admin/agent/runner-hosts/host%2Fa/settings',
-      body: { settings: { idle_timeout_seconds: null } },
     });
   });
 
@@ -128,6 +118,27 @@ describe('admin runner host API client', () => {
     await listAdminAuditLog({ target: { type: 'host', id: 'rtx6000b' } });
     expect(lastCall().path).toBe('/admin/agent/audit-log?target_type=host&target_id=rtx6000b');
   });
+
+  it.each([
+    ['server', { host: 'runner-a' }, 'host=runner-a'],
+    ['lease', { allocation_id: 'allocation-1' }, 'allocation_id=allocation-1'],
+  ])(
+    'asks for one setting by the %s it is of, as the history does',
+    async (document, of, asked) => {
+      vi.mocked(fetchWithAuth).mockImplementation(
+        async () => new Response(JSON.stringify({ entries: [], changes: [], next_before: null })),
+      );
+      const setting = { document, key: 'enabled', ...of };
+      await listAdminAuditLog({ setting });
+      expect(lastCall().path).toBe(
+        `/admin/agent/audit-log?document=${document}&setting=enabled&${asked}`,
+      );
+      await getSettingHistory(setting, { limit: 1 });
+      expect(lastCall().path).toBe(
+        `/admin/agent/configuration/history?document=${document}&key=enabled&${asked}&limit=1`,
+      );
+    },
+  );
 
   it('sends text, an action and a time range as their own parameters', async () => {
     vi.mocked(fetchWithAuth).mockImplementation(
