@@ -30,6 +30,7 @@ from cloud_agent_host.container.docker_engine import (
     API_VERSION,
     DEFAULT_SOCKET,
     DockerEngine,
+    DockerTimedOut,
     engine_from_env,
     run_docker,
 )
@@ -261,6 +262,23 @@ def test_a_daemon_that_does_not_answer_in_time_fails_as_the_cli_would(daemon, mo
 
     with pytest.raises(SandboxError, match="Docker lifecycle command failed"):
         run_docker(["docker", "container", "inspect", "chat-1"], timeout=0.2, engine=daemon.engine)
+
+
+@pytest.mark.parametrize("through", ["api", "cli"])
+def test_only_an_answer_that_did_not_come_in_time_is_a_timeout(daemon, tmp_path, through):
+    """The network guard tells a container Docker has locked from one it cannot read."""
+    daemon.state.delay = 2.0
+    docker = tmp_path / "docker"
+    docker.write_text("#!/bin/sh\nexec sleep 60\n")
+    docker.chmod(0o755)
+    engine = daemon.engine if through == "api" else None
+
+    with pytest.raises(DockerTimedOut):
+        run_docker([str(docker), "container", "inspect", "chat-1"], timeout=0.2, engine=engine)
+
+    with pytest.raises(SandboxError) as unstarted:
+        run_docker([str(tmp_path / "none"), "container", "inspect", "chat-1"], timeout=5)
+    assert not isinstance(unstarted.value, DockerTimedOut)
 
 
 _HOSTS_ARCHIVE = "abc123/archive?path=%2Fetc%2Fhosts"
