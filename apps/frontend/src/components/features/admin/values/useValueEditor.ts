@@ -8,7 +8,8 @@ import { useAction } from '@/lib/useAction';
 
 import { questionAt, type Question } from './conflicts';
 import { focusAfterToast } from './focusSetting';
-import { sayItIsSaved, sayWithWarning } from './savedMessage';
+import { sayItIsSaved } from './savedMessage';
+import { sayWithWarning } from './saveWarning';
 import type {
   Change,
   Conflict,

@@ -14,6 +14,7 @@ import toast from 'react-hot-toast';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { ToastProvider } from '@/components/providers/ToastProvider';
+import { UI_DURATION_EXIT_MS } from '@/lib/motion';
 import { deferred } from '@/test/deferred';
 
 import { openReview, saveBar, saveIn } from './editingTestHelpers';
@@ -678,6 +679,41 @@ describe('Undo after a save', () => {
       { document: 'settings', key: 'longest', from: 10_800, to: 14_400, revision: 2 },
     ]);
     expect(screen.getByRole('textbox', { name: 'Running turns' })).toHaveValue('4');
+  });
+
+  it('is offered for the last save alone', async () => {
+    editor();
+    for (const turns of ['8', '9']) {
+      type('Running turns', turns);
+      const dialog = await openReview();
+      saveIn(dialog);
+      await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    }
+    fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+    await screen.findByText('Changed back');
+    expect(screen.getByRole('textbox', { name: 'Running turns' })).toHaveValue('8');
+  });
+
+  it('says that it is done where the answer comes as the message with Undo goes', async () => {
+    const server = editor();
+    type('Running turns', '8');
+    saveIn(await openReview());
+    await screen.findByText('1 setting saved');
+    const answer = deferred<SaveOutcome>();
+    server.save.mockReturnValueOnce(answer.promise);
+    vi.useFakeTimers();
+    try {
+      fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+      await act(async () => {
+        answer.resolve({ saved: [{ document: 'settings', revision: 3 }] });
+        await vi.advanceTimersByTimeAsync(0);
+        // Before the page has drawn the answer.
+        vi.advanceTimersByTime(UI_DURATION_EXIT_MS);
+      });
+      expect(screen.getByText('Changed back')).toBeVisible();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('is not offered where a secret was replaced, not even for the rest', async () => {
