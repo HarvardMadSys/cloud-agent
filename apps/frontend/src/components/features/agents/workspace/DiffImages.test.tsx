@@ -101,7 +101,8 @@ describe('DiffImages', () => {
     vi.mocked(downloadAgentJobFile).mockResolvedValue(blobOf(source));
     render(<DiffImages jobId="job" picture={{ before: null, after: 'a.svg' }} version="1" />);
     const image = await screen.findByRole('img', { name: 'a.svg after the change' });
-    expect(image.getAttribute('src')).toMatch(/^data:image\/svg\+xml/);
+    expect(image).toHaveAttribute('sandbox', '');
+    expect(image.getAttribute('srcdoc')).toMatch(/<img alt="" src="data:image\/svg\+xml/);
     expect(screen.queryByText('Before')).not.toBeInTheDocument();
     expect(URL.createObjectURL).not.toHaveBeenCalled();
   });
@@ -116,6 +117,13 @@ describe('DiffImages', () => {
     expect(screen.getByText('This image could not be shown.')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name }));
     expect(await screen.findByRole('img')).toBeInTheDocument();
+  });
+
+  it('says when a side holds no drawing, whatever its name', async () => {
+    vi.mocked(downloadAgentJobFile).mockResolvedValue(blobOf('<svg width="9"/>'));
+    render(<DiffImages jobId="job" picture={{ before: null, after: 'a.svg' }} version="1" />);
+    expect(await screen.findByText('This image could not be shown.')).toBeInTheDocument();
+    expect(screen.queryByRole('img')).not.toBeInTheDocument();
   });
 
   it('says that an image is in Git LFS, where reading it again would not help', async () => {
