@@ -112,4 +112,5 @@ const originalOf = (base?: VariableEdit) => ({
   original_name: base?.original_name,
   original_secret: base?.original_secret,
   original_value: base?.original_value,
+  original_empty: base?.original_empty,
 });

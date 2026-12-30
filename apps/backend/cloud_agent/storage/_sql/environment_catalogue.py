@@ -93,7 +93,9 @@ def public_environment(
                 "value": None
                 if variable["secret"]
                 else cipher().decrypt(variable["value_ciphertext"]),
-                "is_set": True,
+                # An empty value is saved and reaches a task as an empty variable, which can
+                # hide a personal global one. A Secret's reader learns of it only here.
+                "is_set": variable["value_bytes"] > 0,
                 "updated_at": variable["updated_at"],
             }
             for variable in stored_variables
