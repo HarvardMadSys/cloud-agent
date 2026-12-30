@@ -1,7 +1,7 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import toast from 'react-hot-toast';
 
 import { LeaveQuestion } from '@/components/features/admin/values/LeaveQuestion';
@@ -47,7 +47,9 @@ export default function NewSetupPage() {
   const [bundle, setBundle] = useState<File | null>(null);
   const [files, setFiles] = useState<Record<string, string>>({});
   const { busy, error, run } = useAction();
-  const sending = busy !== false;
+  const [saved, setSaved] = useState(false);
+  // Until the page has gone, so that nothing is saved twice.
+  const sending = busy !== false || saved;
   // They are kept nowhere else, since there are keys among them.
   const entered = [
     ...(Object.keys(NAMES) as (keyof typeof NAMES)[])
@@ -56,7 +58,11 @@ export default function NewSetupPage() {
     ...(bundle ? [BUNDLE] : []),
     ...TUNNELS.filter(([name]) => files[name]).map(([, label]) => label),
   ];
-  const { leave, stay } = useLeaveGuard(entered.length > 0);
+  const { leave, stay } = useLeaveGuard(!saved && entered.length > 0);
+  // An effect, since the guard lets go only once `saved` is drawn, and a full load would meet it.
+  useEffect(() => {
+    if (saved) router.push(SERVER_SETUP);
+  }, [saved, router]);
 
   const field = (key: keyof typeof EMPTY) => ({
     required: true,
@@ -79,7 +85,7 @@ export default function NewSetupPage() {
       timeout_seconds: 3600,
     });
     toast.success('Setup saved');
-    router.push(SERVER_SETUP);
+    setSaved(true);
   };
 
   return (
@@ -92,7 +98,7 @@ export default function NewSetupPage() {
         className="max-w-[736px] space-y-9"
         onSubmit={(event) => {
           event.preventDefault();
-          if (bundle) void run(() => save(bundle));
+          if (bundle && !saved) void run(() => save(bundle));
         }}
       >
         <fieldset disabled={sending} className="m-0 min-w-0 space-y-9 border-0 p-0">
@@ -186,7 +192,7 @@ export default function NewSetupPage() {
           </Button>
         </div>
       </form>
-      {leave ? <LeaveQuestion names={entered} onStay={stay} onLeave={leave} /> : null}
+      {leave && !saved ? <LeaveQuestion names={entered} onStay={stay} onLeave={leave} /> : null}
     </ServerSettingsPage>
   );
 }

@@ -103,3 +103,44 @@ it('asks before what was entered is left, by a link or a reload, and keeps none 
   expect(followed).toHaveBeenCalledTimes(2);
   link.remove();
 });
+
+it('lets go of a setup once it is saved, and not where it was refused', async () => {
+  vi.mocked(saveComputeDeploymentProfile)
+    .mockRejectedValueOnce(new Error('The bundle holds another revision.'))
+    .mockResolvedValueOnce({} as never);
+  /** Whether the browser may leave the page without asking. */
+  const leaves = () => window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
+  // As the router does where it loads the whole page.
+  const left: boolean[] = [];
+  router.push.mockImplementationOnce(() => void left.push(leaves()));
+  render(<NewSetupPage />);
+  fireEvent.change(screen.getByLabelText('MCP private key'), { target: { value: 'a pasted key' } });
+  fireEvent.change(screen.getByLabelText('Release bundle'), {
+    target: { files: [new File(['bundle'], 'release.tar.gz')] },
+  });
+  const form = screen.getByRole('button', { name: 'Save setup' }).closest('form')!;
+  const cancel = screen.getByRole('link', { name: 'Cancel' });
+  const followed = vi.fn((event: MouseEvent) => event.preventDefault());
+  cancel.addEventListener('click', followed);
+
+  fireEvent.submit(form);
+  await screen.findByRole('alert');
+  expect(leaves()).toBe(false);
+  fireEvent.click(cancel);
+  // It may be answered while the question is open.
+  await screen.findByRole('dialog', { name: 'Leave without saving?' });
+  expect(router.push).not.toHaveBeenCalled();
+
+  fireEvent.submit(form);
+  await waitFor(() => expect(router.push).toHaveBeenCalledTimes(1));
+  expect(left).toEqual([true]);
+  expect(leaves()).toBe(true);
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  expect(followed).not.toHaveBeenCalled();
+  fireEvent.click(cancel);
+  expect(followed).toHaveBeenCalledTimes(1);
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  fireEvent.submit(form);
+  await waitFor(() => expect(screen.getByLabelText('MCP private key')).toBeDisabled());
+  expect(saveComputeDeploymentProfile).toHaveBeenCalledTimes(2);
+});
