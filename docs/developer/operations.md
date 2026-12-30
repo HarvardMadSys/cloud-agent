@@ -1068,6 +1068,8 @@ manager or unknown activity keeps stopping refused, and the question shows the
 recovery step. The request is audited and shown as pending until a host
 observation confirms the stop, so an offline host cannot complete it, and new
 turns wait meanwhile. Stopping neither deletes the container nor frees its disk.
+When the host has already stopped the container itself, the question says so, and
+its next heartbeats [record the stop](#the-idle-clock-and-safety-watchdogs).
 
 ### Deleting a sandbox
 
@@ -3805,11 +3807,14 @@ without affecting the others. Closing a terminal by hand counts as activity, and
 a running container found with no attempt or deadline gets one fresh 30-minute
 window. A terminal that cannot be closed no longer counts as activity: once the
 container is idle, stopping it ends the terminal. A sandbox manager that
-restarts while a terminal is open stops the container under it. The control
-plane records that stop at once when a heartbeat brings a receipt that covers
-the group ([Restorable checkpoints](#restorable-checkpoints)). Without one, the
-sandbox gets the same window: unless it is used again, the control plane keeps
-it as running until the window ends and then records it as stopped.
+restarts while a terminal is open stops the container under it.
+
+A host also stops containers itself, when it
+[runs short of memory](#when-a-server-runs-short-of-memory) or is updated. The
+control plane records such a stop at once when a heartbeat brings a receipt that
+covers the group ([Restorable checkpoints](#restorable-checkpoints)). Without one,
+it records the stop once heartbeats have reported the container stopped for 45
+seconds, normally with the third, and nothing has used the sandbox meanwhile.
 
 #### Lost attempt leases
 
