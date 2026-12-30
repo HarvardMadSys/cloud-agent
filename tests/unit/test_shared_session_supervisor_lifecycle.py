@@ -1070,10 +1070,6 @@ class _RotatingJournalManager(_Manager):
         payload = bytes(self.journal[cursor.offset :])
         return payload, cursor.offset + len(payload)
 
-    def rotate_journal(self, *, new_size: int = 0) -> None:
-        self.journal = bytearray(new_size)
-        self.journal_ino += 1
-
     def append_journal(self, payload: bytes) -> None:
         self.journal.extend(payload)
 

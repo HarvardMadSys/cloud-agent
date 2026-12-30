@@ -199,6 +199,18 @@ async def terminate_owner_access(
         return await _stop_work(storage, user_id, record, open_for)
 
 
+async def terminate_or_defer(storage: Storage, user_id: str, generation: int) -> None:
+    """:func:`terminate_owner_access` after an answer; the enforcement pass retries a failure."""
+    try:
+        await terminate_owner_access(storage, user_id, generation=generation)
+    except Exception:
+        logger.warning(
+            "agent_owner_access_termination_deferred",
+            exc_info=True,
+            extra={"event": "agent_owner_access_termination_deferred", "user_id": user_id},
+        )
+
+
 def _alert_when_stalled(
     storage: Storage, user_id: str, generation: int, attempt: TerminationAttempt
 ) -> None:

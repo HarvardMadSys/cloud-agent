@@ -49,7 +49,6 @@ from cloud_agent_shared.model_connections import runtime_protocol
 from cloud_agent_shared.plugins import supported_plugin_runtimes
 from cloud_agent_shared.runtime_catalog import (
     registered_runtimes,
-    runtime_reasoning_efforts,
     runtimes_supporting_mcp,
 )
 
@@ -177,7 +176,6 @@ async def get_agent_config(
         disabled_model_connections=sum(
             1 for row in model_connections if not row.get("enabled") and usable_runtimes(row)
         ),
-        runtime_reasoning_efforts=runtime_reasoning_efforts(),
         default_model=connection_default[0] if connection_default else None,
         default_model_connection_id=connection_default[1] if connection_default else None,
         model_connections_enabled=model_connections_enabled(),
@@ -272,9 +270,9 @@ async def _listed_subscription_models(
 
 
 async def _named_projects_for_user(store: Storage | None, user_id: str) -> list[Any]:
-    """The owner's active named projects; none when the store does not carry them."""
-    projects = getattr(store, "projects", None)
-    list_fn = getattr(projects, "list_named_projects", None)
-    if list_fn is None:
+    """The owner's active named projects; none without a store."""
+    if store is None:
         return []
-    return [_project_response(row) for row in await list_fn(user_id=user_id)]
+    return [
+        _project_response(row) for row in await store.projects.list_named_projects(user_id=user_id)
+    ]

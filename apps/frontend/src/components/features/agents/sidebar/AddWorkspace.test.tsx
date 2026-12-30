@@ -132,7 +132,6 @@ describe('add workspace picker', () => {
       repo: 'owner/new-repo',
       web_url: 'https://github.com/owner/new-repo',
       accessible: true,
-      default_branch: 'main',
     });
     vi.mocked(listRepoBranches).mockResolvedValue({
       default: 'main',

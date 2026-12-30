@@ -5,6 +5,7 @@ import { pause, reconnectDelay, retryAfterMs } from '../reconnect';
 import type { Sent } from '../sent';
 import { splitFrames, type SseFrame } from '../sse';
 import { STREAM_IDLE_TIMEOUT_MS, watchConnection, type WatchedConnection } from '../streamWatchdog';
+import { toBase64 } from '@/lib/base64';
 import { APIError } from '@/lib/utils/errors';
 
 export type AgentTerminalApi = Sent<ApiSchemas['AgentTerminalSessionResponse']>;
@@ -193,12 +194,6 @@ function terminalPath(jobId: string, terminalId: string): string {
 
 const MAX_TERMINAL_INPUT_BYTES = 64 * 1024;
 
-function bytesToBase64(bytes: Uint8Array): string {
-  let binary = '';
-  for (const byte of bytes) binary += String.fromCharCode(byte);
-  return btoa(binary);
-}
-
 function byteChunks(encoded: Uint8Array, maximum: number): Uint8Array[] {
   if (encoded.byteLength === 0) return [];
   const chunks: Uint8Array[] = [];
@@ -240,7 +235,7 @@ export async function writeAgentTerminalInput(
   for (const chunk of byteChunks(encoded, maximum)) {
     await requestOk(
       `${terminalPath(jobId, terminalId)}/input`,
-      jsonRequest('POST', { data: bytesToBase64(chunk) }),
+      jsonRequest('POST', { data: toBase64(chunk) }),
     );
   }
 }

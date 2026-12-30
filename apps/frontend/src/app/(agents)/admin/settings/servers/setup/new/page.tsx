@@ -10,13 +10,13 @@ import { Button, buttonClass } from '@/components/ui/Button';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { FormField } from '@/components/ui/FormField';
 import { Section } from '@/components/ui/Section';
+import { toBase64 } from '@/lib/base64';
 import { saveComputeDeploymentProfile } from '@/lib/api/compute';
 import { useAction } from '@/lib/useAction';
 import Link from 'next/link';
 
 import { SERVER_SETUP } from '../../addresses';
 import { ServerSettingsPage } from '../../ServerSettingsPage';
-import { encode } from './encode';
 
 const INPUT = 'ui-input w-full';
 const CODE = 'ui-input ui-input-code w-full';
@@ -80,7 +80,7 @@ export default function NewSetupPage() {
       files: Object.fromEntries(
         TUNNELS.map(([name]) => [`.compute-secrets/${name}`, files[name] ?? '']),
       ),
-      source_bundle_base64: await encode(release),
+      source_bundle_base64: toBase64(new Uint8Array(await release.arrayBuffer())),
       install_prerequisites: true,
       timeout_seconds: 3600,
     });

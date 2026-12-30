@@ -63,8 +63,8 @@ def _refused(status: int, error_type: str, message: str, token_id: str | None) -
     return typed_error(status, error_type, message)
 
 
-def _token_store(storage: Any) -> Storage:
-    if getattr(storage, "admin_tokens", None) is None:
+def _token_store(storage: Storage | None) -> Storage:
+    if storage is None:
         raise typed_error(503, "unavailable", "Admin tokens require a configured database.")
     return storage
 
@@ -218,8 +218,7 @@ async def note_shared_token_use(request: Request, storage: Any) -> None:
         "window_s": SHARED_USE_WINDOW_S,
     }
     recorded = False
-    has_tokens = getattr(storage, "admin_tokens", None) is not None
-    if has_tokens and _due(request, _client(address, agent_hash)):
+    if storage is not None and _due(request, _client(address, agent_hash)):
         recorded = await _record_shared_use(request, storage, address, agent_hash, details)
     if recorded or request.method not in READS:
         _alert(address, details)
