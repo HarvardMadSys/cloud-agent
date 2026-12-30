@@ -7,11 +7,11 @@ import type { ReactNode } from 'react';
 import toast from 'react-hot-toast';
 import { afterEach, expect, it } from 'vitest';
 
+import './editingTestHelpers';
 import { Editor, field, saver } from './editorTestFixture';
 import { ENGLISH_REVIEW_WORDS } from './reviewWords';
 import { SettingRow } from './SettingRow';
 import type { SaveOutcome, SettingField } from './types';
-import './ValueReview';
 import { ENGLISH_VALUE_WORDS, ValueWordsProvider } from './valueWords';
 
 afterEach(() => {
