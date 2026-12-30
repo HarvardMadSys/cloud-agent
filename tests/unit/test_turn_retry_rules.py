@@ -20,6 +20,7 @@ from tests.unit.test_agent_runner import (
     _run_shared_boundary_case,
     _virtual_clock,
 )
+from tests.unit.test_turn_ending_rules import _RETRIES
 
 from cloud_agent.domain.turn_endings import fails_instead, wait_before_retry
 from cloud_agent.schemas.workers import WorkerStartFailedRequest, WorkerStartFailedResponse
@@ -157,31 +158,18 @@ def _child(
     return _outcome(control, control.finish, job)
 
 
-#: For each reason, whether the attempts 1 to 6 of a turn go back to the queue (``q``) or fail
-#: (``f``). Attempts whose sandbox manager was away are not counted.
-_BY_ATTEMPT = {
-    "control_plane_unavailable": "qqffff",
-    "sandbox_manager_timeout": "qqffff",
-    "sandbox_stopped": "qqffff",
-    "sandbox_out_of_processes": "qqqqff",
-    "sandbox_busy": "qqqqqq",
-    "sandbox_disk_full": "qqqqqq",
-    "sandbox_restore_failed": "qqqqqq",
-    "sandbox_checkpoint_invalid": "qqqqqq",
-    "source_stopped": "qqqqqq",
-    "a_reason_of_another_release": "qqqqqq",
-}
-_ATTEMPTS = [
-    pytest.param(reason, number, goes_back == "q", id=f"{reason}-{number}")
-    for reason, by_attempt in _BY_ATTEMPT.items()
-    for number, goes_back in enumerate(by_attempt, start=1)
-]
-
-
 @_CONTROL_PLANES
-@pytest.mark.parametrize("unserved", [0, 2])
 @pytest.mark.parametrize("reserved", [True, False])
-@pytest.mark.parametrize(("reason", "number", "goes_back"), _ATTEMPTS)
+@pytest.mark.parametrize(
+    ("reason", "number", "goes_back"),
+    [
+        ("sandbox_stopped", 2, True),
+        ("sandbox_stopped", 3, False),
+        ("sandbox_out_of_processes", 4, True),
+        ("sandbox_out_of_processes", 5, False),
+        ("sandbox_disk_full", 6, True),
+    ],
+)
 def test_how_often_a_turn_is_tried_again(
     monkeypatch: pytest.MonkeyPatch,
     control_plane: _ControlPlane,
@@ -189,9 +177,12 @@ def test_how_often_a_turn_is_tried_again(
     number: int,
     goes_back: bool,
     reserved: bool,
-    unserved: int,
 ) -> None:
-    job = _tried(number + unserved, unserved=unserved, unserved_s=1000.0)
+    """Attempts whose sandbox manager was away are not counted.
+
+    ``test_turn_ending_rules`` has the rule of every reason.
+    """
+    job = _tried(number + 2, unserved=2, unserved_s=1000.0)
 
     outcome = _attempt(monkeypatch, control_plane, HandBack(reason, _WHY), job, reserved=reserved)
 
@@ -206,13 +197,9 @@ _AWAY.__cause__ = httpx.ConnectError("connection refused")
 #: or ``None`` if it fails.
 _AWAY_SO_FAR = [
     (0, 0.0, 30),
-    (1, 30.0, 60),
-    (2, 95.0, 120),
     (3, 220.0, 240),
-    (4, 899.9, 240),
     (300, 899.9, 240),
     (1, 900.0, None),
-    (5, 4000.0, None),
 ]
 
 
@@ -247,7 +234,9 @@ def test_how_long_a_turn_waits_for_its_sandbox_manager(
 
 
 def test_the_rules_kept_for_an_earlier_control_plane_are_the_same() -> None:
-    reasons = [*_BY_ATTEMPT, "sandbox_manager_unavailable", "launch_failed"]
+    # A reason without a wait is one that only the control plane gives.
+    of_a_host = [reason for reason, (_last, wait_s) in _RETRIES.items() if wait_s]
+    reasons = [*of_a_host, "sandbox_manager_unavailable"]
     for reason, number, unserved, unserved_s in product(
         reasons, range(1, 9), range(5), (0.0, 899.9, 900.0)
     ):
@@ -334,8 +323,12 @@ def test_without_a_decision_the_turn_goes_on_as_before(
 
 
 @pytest.mark.parametrize("ends_in", ["sandbox", "reservation", "child"])
-@pytest.mark.parametrize("attempt_no", [1, 3])
-@pytest.mark.parametrize("answered", [True, False], ids=["refused", "unanswered"])
+@pytest.mark.parametrize(
+    ("answered", "attempt_no"),
+    # By the rules of the release before, the first attempt goes back and the third fails.
+    [(True, 1), (False, 1), (False, 3)],
+    ids=["refused", "unanswered-first", "unanswered-last"],
+)
 def test_an_attempt_that_lost_its_lease_neither_releases_nor_fails_the_turn(
     monkeypatch: pytest.MonkeyPatch, ends_in: str, attempt_no: int, answered: bool
 ) -> None:

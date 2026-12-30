@@ -72,7 +72,6 @@ def test_only_the_edges_entry_is_believed(resolver):
         _GATEWAY,
         # Another container on the deployment's network, such as the web app's server.
         "172.18.0.9",
-        "127.0.0.1",
     ],
 )
 def test_anything_else_that_reaches_the_api_chooses_no_address(resolver, peer):

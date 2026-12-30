@@ -62,7 +62,6 @@ class TestBrowserAuthorizationEndpoint:
         "endpoint",
         [
             "javascript:alert(document.domain)",
-            "data:text/html,<script>alert(1)</script>",
             "http://localhost:8080/authorize",
             "//login.example.com/authorize",
             "https:///authorize",

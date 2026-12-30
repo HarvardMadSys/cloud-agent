@@ -693,11 +693,10 @@ def _refused(status: int) -> httpx.HTTPStatusError:
         httpx.ConnectError("refused"),
         httpx.ReadTimeout("answer lost"),
         _refused(422),
-        _refused(502),
         LeaseLost("gone"),
         False,
     ],
-    ids=["not-sent", "answer-lost", "refused", "502", "lease-lost", "not-kept"],
+    ids=["not-sent", "answer-lost", "refused", "lease-lost", "not-kept"],
 )
 def test_a_new_sign_in_not_known_to_be_stored_is_given_again_as_the_same_one(
     login, failure

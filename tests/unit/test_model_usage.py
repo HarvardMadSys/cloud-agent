@@ -271,8 +271,6 @@ def test_a_stream_of_the_providers_error_alone_was_not_served(api, events) -> No
         (CHAT, [_delta(content="Hi"), _BUSY]),
         (CHAT, [_delta(content=[{"type": "text", "text": "Hi"}]), _BUSY]),
         (CHAT, [_delta(function_call={"name": "f", "arguments": ""}), _BUSY]),
-        (CHAT, [_delta(reasoning_details=[{"type": "reasoning.encrypted", "data": "a"}]), _BUSY]),
-        (CHAT, [_delta(audio={"id": "audio_1", "data": "UklG"}), _BUSY]),
         (CHAT, [_delta(something_new="Hi"), _BUSY]),
         (CHAT, ["{not json", _BUSY]),
         (

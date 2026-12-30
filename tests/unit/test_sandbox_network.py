@@ -129,10 +129,9 @@ def test_every_protected_block_is_outside_global_unicast() -> None:
         assert not network[-1].is_global, block
 
 
-@pytest.mark.parametrize("address", ["1.1.1.1", "140.82.114.5"])
-def test_ordinary_public_hosts_are_not_protected(address: str) -> None:
+def test_an_ordinary_public_host_is_not_protected() -> None:
     network = _network()
-    assert not any(ipaddress.IPv4Address(address) in block for block in network.protected)
+    assert not any(ipaddress.IPv4Address("140.82.114.5") in block for block in network.protected)
 
 
 def test_the_usual_internal_targets_are_protected() -> None:

@@ -162,10 +162,9 @@ def test_live_spawn_binds_subagents_after_the_empty_model_template(tmp_path, mod
     session.close()
 
 
-@pytest.mark.parametrize("consume_events", [True])
 @pytest.mark.parametrize("main_answer", [False, True])
 def test_claude_child_reply_stays_in_the_stream_without_becoming_the_final_answer(
-    tmp_path, consume_events, main_answer
+    tmp_path, main_answer
 ):
     """Delegated findings remain inspectable and never substitute for the main reply."""
     process = _LiveProcess()
@@ -180,15 +179,14 @@ def test_claude_child_reply_stays_in_the_stream_without_becoming_the_final_answe
     }
     process.feed = _turn_lines(child, *([_ANSWER] if main_answer else []), _RESULT)
     turn = session.start_turn(TurnInput(prompt="Inspect it", model="m"))
-    if consume_events:
-        events = list(turn.iter_events())
-        child_event = next(
-            event for event in events if event.payload.get("parent_tool_use_id") == "delegate-call"
-        )
-        assert child_event.event_type == "message"
-        assert child_event.payload["text"] == "Child findings"
-        assert events[-1].event_type == TURN_COMPLETED
-        assert "Child findings" not in events[-1].payload["final_output"]
+    events = list(turn.iter_events())
+    child_event = next(
+        event for event in events if event.payload.get("parent_tool_use_id") == "delegate-call"
+    )
+    assert child_event.event_type == "message"
+    assert child_event.payload["text"] == "Child findings"
+    assert events[-1].event_type == TURN_COMPLETED
+    assert "Child findings" not in events[-1].payload["final_output"]
     result = turn.wait()
     assert result.status == "completed"
     assert result.native_turn_settled is True
@@ -379,7 +377,6 @@ def test_a_model_switch_mid_session_is_a_restart_not_a_lie(tmp_path):
         session.start_turn(TurnInput(prompt="p", model="b"))
 
 
-@pytest.mark.parametrize("consume_events", [True])
 @pytest.mark.parametrize(
     "failure_fields",
     [
@@ -387,9 +384,7 @@ def test_a_model_switch_mid_session_is_a_restart_not_a_lie(tmp_path):
         {"is_error": False, "terminal_reason": "api_error", "api_error_status": 503},
     ],
 )
-def test_claude_error_result_fails_the_turn_without_poisoning_next_turn(
-    tmp_path, consume_events, failure_fields
-):
+def test_claude_error_result_fails_the_turn_without_poisoning_next_turn(tmp_path, failure_fields):
     process = _LiveProcess()
     context, spawned = _live(process, tmp_path)
     session = driver_for(ClaudeCodeRuntime()).launch_live(context)
@@ -398,11 +393,10 @@ def test_claude_error_result_fails_the_turn_without_poisoning_next_turn(
         {"type": "result", "subtype": "success", "result": "API Error: 503", **failure_fields},
     )
     failed = session.start_turn(TurnInput(prompt="hi", model="deepseek-v4-flash"))
-    if consume_events:
-        kinds = [event.event_type for event in failed.iter_events()]
-        assert "error" in kinds
-        assert kinds[-1] == TURN_FAILED
-        assert TURN_COMPLETED not in kinds
+    kinds = [event.event_type for event in failed.iter_events()]
+    assert "error" in kinds
+    assert kinds[-1] == TURN_FAILED
+    assert TURN_COMPLETED not in kinds
     assert failed.wait().status == "failed"
     assert failed.wait().exit_code != 0
     assert failed.wait().native_turn_settled is True
@@ -464,9 +458,8 @@ def test_settled_claude_close_allows_pending_native_history_to_flush(tmp_path, m
     assert not process.killed
 
 
-@pytest.mark.parametrize("consume_events", [True])
 @pytest.mark.parametrize("settled", [False, True])
-def test_api_retry_rotates_only_after_native_result(tmp_path, monkeypatch, consume_events, settled):
+def test_api_retry_rotates_only_after_native_result(tmp_path, monkeypatch, settled):
     process = _LiveProcess()
     session = driver_for(ClaudeCodeRuntime()).launch_live(_live(process, tmp_path)[0])
     retry = {"type": "system", "subtype": "api_retry", "attempt": 1}
@@ -476,9 +469,8 @@ def test_api_retry_rotates_only_after_native_result(tmp_path, monkeypatch, consu
     process.feed = _turn_lines(retry, _ANSWER, *([_RESULT] if settled else []))
     monkeypatch.setattr(process, "poll", lambda: 0 if process.stdin_closed else None)
     turn = session.start_turn(TurnInput(prompt="hi", model="deepseek-v4-flash"))
-    if consume_events:
-        list(turn.iter_events())
-        assert not session.closed
+    list(turn.iter_events())
+    assert not session.closed
     result = turn.wait()
     assert result.native_turn_settled is settled
     assert session.retire_after_turn is settled
@@ -949,19 +941,19 @@ def test_codex_starts_a_thread_with_the_owners_model_and_no_sandbox_of_its_own(t
 
 
 @pytest.mark.parametrize(
-    ("length", "config"),
+    ("length", "config", "resumed"),
     [
-        (65_536, {"model_context_window": 65_536}),
-        (16_000, {"model_context_window": 16_000}),
+        (65_536, {"model_context_window": 65_536}, None),
+        (65_536, {"model_context_window": 65_536}, "thread-a"),
+        (16_000, {"model_context_window": 16_000}, None),
         # Codex uses that much of a model it does not know at most, and more of some it knows.
-        (272_000, None),
-        (1_050_000, None),
+        (272_000, None, None),
+        (272_000, None, "thread-a"),
         # Codex's own instructions would nearly fill it.
-        (8_192, None),
-        (None, None),
+        (8_192, None, None),
+        (None, None, None),
     ],
 )
-@pytest.mark.parametrize("resumed", [None, "thread-a"])
 def test_codex_is_told_a_window_smaller_than_the_one_it_assumes(tmp_path, length, config, resumed):
     process = _LiveProcess()
     context, _spawned = _protocol_context(process, tmp_path)

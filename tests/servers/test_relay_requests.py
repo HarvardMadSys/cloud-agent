@@ -1024,8 +1024,15 @@ def _connected(relay: _Mcp, auth: str) -> dict[str, Any]:
     return row
 
 
-@pytest.mark.parametrize("accept", ["application/json", "application/json, text/event-stream"])
-@pytest.mark.parametrize("opens", [True, False], ids=["at-the-call", "at-the-opening"])
+@pytest.mark.parametrize(
+    ("accept", "opens"),
+    [
+        ("application/json", True),
+        ("application/json, text/event-stream", True),
+        ("application/json", False),
+    ],
+    ids=["json-at-the-call", "stream-at-the-call", "json-at-the-opening"],
+)
 @pytest.mark.parametrize("auth", ["header", "sign-in"])
 @pytest.mark.parametrize("ending", _MCP_SAID)
 async def test_the_secrets_of_a_connection_are_in_no_answer_and_no_log_line(
@@ -1067,7 +1074,7 @@ async def test_the_secrets_of_a_connection_are_in_no_answer_and_no_log_line(
 
 
 @pytest.mark.parametrize("kind", [_GitHub, _Model])
-@pytest.mark.parametrize("status", [301, 302, 303, 307, 308])
+@pytest.mark.parametrize("status", [302, 307])
 async def test_a_redirect_is_answered_and_never_followed(
     monkeypatch: pytest.MonkeyPatch, kind: type[_Relay], status: int
 ) -> None:

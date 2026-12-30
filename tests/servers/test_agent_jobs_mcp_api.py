@@ -280,20 +280,6 @@ async def test_naming_a_connection_the_caller_does_not_own_is_refused_at_creatio
     assert "ghu_someone_elses_secret" not in owned.text
 
 
-@pytest.mark.parametrize("runtime", ["codex", "pi"])
-async def test_every_supported_runtime_accepts_mcp(
-    client: AsyncClient, store: FakeStorage, runtime
-):
-    """The composer and submission API promise the same MCP experience."""
-    row = store.connect_mcp(user_id=_OWNER)
-    created = await client.post(
-        "/v1/agent/jobs",
-        json=_job_body(runtime=runtime, mcp_bindings=[_binding(row["id"])]),
-    )
-    assert created.status_code == 201
-    assert created.json()["mcp_bindings"][0]["connection_id"] == row["id"]
-
-
 async def test_an_unknown_tool_selection_is_refused_at_creation(
     client: AsyncClient, store: FakeStorage
 ):

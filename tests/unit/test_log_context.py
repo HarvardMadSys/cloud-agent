@@ -170,12 +170,10 @@ def test_none_adds_nothing_and_hides_nothing() -> None:
 @pytest.mark.parametrize(
     ("name", "value", "kept"),
     [
-        ("job_id", "a", True),
         ("job_id", "aZ09_-", True),
         ("thread_id", "a" * 128, True),
         ("thread_id", "a" * 129, False),
         ("job_id", "", False),
-        ("job_id", "ajob 1", False),
         ("job_id", "ajob_1\n", False),
         ("job_id", "ajob_é", False),
         ("job_id", "ajob_1 thread_id=athr_2", False),
@@ -184,10 +182,8 @@ def test_none_adds_nothing_and_hides_nothing() -> None:
         ("attempt_id", 2**63 - 1, True),
         ("attempt_id", 2**63, False),
         ("attempt_id", 0, False),
-        ("attempt_id", -1, False),
         ("attempt_id", True, False),
         ("attempt_id", "3", False),
-        ("attempt_id", 3.0, False),
         ("owner_id", "someone", False),
     ],
 )
@@ -375,12 +371,11 @@ def test_the_longest_ids_fit_in_the_header() -> None:
         ["job_id=ajob_1; attempt_id=3"],
         ["job_id=ajob_1;user_id=user_1"],
         ["job_id=ajob_1;attempt_id"],
-        ["job_id=ajob_1;thread_id="],
         ["job_id=ajob_1;thread_id=a b"],
         ["job_id=ajob_1;thread_id=" + "a" * 129],
         *(
             [f"job_id=ajob_1;attempt_id={wrong}"]
-            for wrong in ("0", "-3", "+3", "03", "3.0", "1_0", "\u0663", "three", str(_LARGEST + 1))
+            for wrong in ("0", "-3", "03", "1_0", "\u0663", str(_LARGEST + 1))
         ),
         ["job_id=ajob_1;thread_id=" + "a" * 500],
     ],

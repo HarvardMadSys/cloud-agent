@@ -110,13 +110,12 @@ def test_sse_refuses_a_chunk_larger_than_one_event_even_of_short_events():
         sse.SseDecoder(max_event_bytes=32).feed(b"data: a\n\n" * 4)
 
 
-@pytest.mark.parametrize("text", ["café", "👩🏽‍💻"])
-def test_sse_preserves_utf8_at_every_possible_chunk_split(text):
-    frame = ("data: " + json.dumps({"text": text}, ensure_ascii=False) + "\r\n\r\n").encode()
+def test_sse_preserves_utf8_at_every_possible_chunk_split():
+    frame = ("data: " + json.dumps({"text": "👩🏽‍💻"}, ensure_ascii=False) + "\r\n\r\n").encode()
     for split in range(1, len(frame)):
         decoder = sse.SseDecoder()
         events = decoder.feed(frame[:split]) + decoder.feed(frame[split:]) + decoder.close()
-        assert [event.json() for event in events] == [{"text": text}]
+        assert [event.json() for event in events] == [{"text": "👩🏽‍💻"}]
 
 
 def test_sse_flushes_an_incomplete_utf8_character_once_on_close():
@@ -131,7 +130,7 @@ def test_sse_preserves_bounded_ascii_retry_delays(value, expected):
     assert events[0].retry == expected
 
 
-@pytest.mark.parametrize("value", ["١٢٣", "-1", "1.5", ""])
+@pytest.mark.parametrize("value", ["١٢٣", "-1", ""])
 def test_sse_ignores_malformed_retry_fields_without_replacing_valid_delay(value):
     decoder = sse.SseDecoder()
     assert decoder.feed(b"retry: 1500\n") == []

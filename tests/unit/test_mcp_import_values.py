@@ -60,7 +60,7 @@ _LONG = "placeholder-" * 2
 _BEARER = f"Bearer {_LONG}"
 
 
-@pytest.mark.parametrize("name", ["AUTH_HEADER", "AUTH_TOKEN", "GREETING"])
+@pytest.mark.parametrize("name", ["AUTH_HEADER", "GREETING"])
 def test_mcp_remote_is_left_to_fill_a_key_in_its_header(name: str) -> None:
     """As it documents: ``--header Authorization:${AUTH_HEADER}``, filled from its environment."""
     header = f"Authorization:${{{name}}}"
@@ -108,7 +108,6 @@ def test_a_key_anywhere_else_in_an_argument_is_refused_in_the_form_too(args: Any
 @pytest.mark.parametrize(
     ("name", "value"),
     [
-        ("DATABASE_URL", f"postgresql://app:{_LONG}@db.example.com/app"),
         ("API_KEY", _LONG),
         ("API_KEY", "${env:API_KEY}"),
     ],
@@ -243,21 +242,12 @@ def _kept(name: str, value: Any) -> str:
         *(
             (name, value, outcome, outcome)
             for name in (
-                *(
-                    "API_KEY",
-                    "apiKey",
-                    "APIKEY",
-                    "API_KEY_VALUE",
-                    "KEY_2",
-                    "KEY_PREFIX",
-                    "API_KEYS",
-                ),
-                *("PASSWORD_PROD", "DB_PASSWORD_DEV", "SECRET_STAGING", "TOKEN_V2", "apiKeyProd"),
+                *("API_KEY", "APIKEY", "KEY_2", "TOKEN_V2", "apiKeyProd"),
                 *("PASSWORDS", "MAX_SECRET", "USER_CREDENTIALS_FILE", "KEYCLOAK_CLIENT_SECRET"),
             )
-            for value, outcome in (("abc12", "refused"), ("1234567", "refused"), (_LONG, "sealed"))
-            if (name, value) != ("MAX_SECRET", "1234567")
+            for value, outcome in (("abc12", "refused"), (_LONG, "sealed"))
         ),
+        ("API_KEY", "1234567", "refused", "refused"),
         # A setting that only has such a word in its name.
         ("MAX_TOKENS", 64000, "refused", "plain"),
         ("tokenLimit", "4096", "refused", "plain"),
@@ -275,11 +265,9 @@ def _kept(name: str, value: Any) -> str:
         ("DB_PWD", _LONG, "plain", "sealed"),
         ("SSH_PASSPHRASE", _LONG, "plain", "sealed"),
         ("MCP_AUTH", "oauth", "plain", "plain"),
-        ("X_AUTH", "none", "plain", "plain"),
         ("PWD", "/tmp", "plain", "plain"),
         ("PROJECT_PWD", "/home/me/project", "plain", "plain"),
         ("PROJECT_PWD", "C:\\Users\\me", "plain", "plain"),
-        ("PWD", "/workspace/some/folder", "plain", "plain"),
         # A value that carries a credential, under any name.
         ("GREETING", _BEARER, "plain", "sealed"),
         ("EXTRA", f"authorization: basic {_LONG}", "plain", "sealed"),

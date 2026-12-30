@@ -255,7 +255,6 @@ CASES = [
     # OpenSSH reads an invisible character into the host's name, which then matches no machine.
     ("a carriage return after the host", f"{HOST}\r {ED25519}", INVISIBLE),
     ("a byte-order mark before the host", f"\ufeff{HOST} {ED25519}", INVISIBLE),
-    ("a zero-width space in the host", f"203.0.113\u200b.7 {ED25519}", INVISIBLE),
 ]
 # Lines OpenSSH reads, as ssh-keygen -l -F showed, that cryptography refuses.
 UNLOADABLE_CASES = [

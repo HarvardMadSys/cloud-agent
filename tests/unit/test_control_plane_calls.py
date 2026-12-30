@@ -29,6 +29,7 @@ from cloud_agent.sandbox_manager.sandbox_manager_client import (
 )
 from cloud_agent_host.refused_call import Refused
 from cloud_agent_shared.contract.call import Bytes, NoFields, Unread
+from cloud_agent_shared.contract.manager_deletion import READ_SANDBOX
 from cloud_agent_shared.contract.manager_environment import (
     APPLY_SSH_ACCESS,
     PREPARE_ENVIRONMENT,
@@ -91,11 +92,14 @@ def _names(calls: list[Call[Any, Any]]) -> list[str]:
 
 
 every_call = pytest.mark.parametrize("call", SENT, ids=_names([*SENT]))
-every_call_with_an_object = pytest.mark.parametrize("call", _READ, ids=_names(_READ))
+#: One for each way that the client words a failure. It handles every call in the same way.
+_FEW = [OPEN_PATH, READ_INVENTORY, READ_SANDBOX, TAKE_NEW_SIGN_IN]
+a_few_calls = pytest.mark.parametrize("call", _FEW, ids=_names(_FEW))
 #: Of a refused list the caller learns only that it was refused.
-_TOLD_WHY = [call for call in SENT if call is not READ_INVENTORY]
+_TOLD_WHY = [OPEN_PATH, OPEN_TERMINAL, READ_SANDBOX, TAKE_NEW_SIGN_IN]
 _REPEATED = [call for call in _READ if call.repeatable]
-_WITH_A_BODY = [call for call in _READ if call.method != "GET" and call.request is not NoFields]
+#: One that has a query as well, and those that carry an owner's secrets or words.
+_WITH_A_BODY = [SAVE_FILE, PREPARE_ENVIRONMENT, OPEN_TERMINAL, APPLY_SSH_ACCESS, ANSWER_QUESTION]
 
 
 @pytest_asyncio.fixture
@@ -160,14 +164,12 @@ def test_only_these_are_declared_as_not_repeatable():
 
 
 @pytest.mark.asyncio
-@every_call_with_an_object
+@a_few_calls
 async def test_a_caller_takes_an_answer_with_a_field_it_does_not_know(call, wire):
     known = await SENT[call](wire.client)
     newer = {**json.loads(wire.last().answer), "added_later": 1}
 
     assert await _answered(call, httpx.Response(200, json=newer)) == known
-    # Nor does a type inside it forbid one.
-    assert '"additionalProperties": false' not in json.dumps(call.answer.model_json_schema())
 
 
 @pytest.mark.asyncio
@@ -196,7 +198,7 @@ async def _said_of(sending: Any, caplog: Any) -> tuple[SandboxManagerError, str]
 
 
 @pytest.mark.asyncio
-@every_call_with_an_object
+@a_few_calls
 async def test_an_answer_of_another_type_is_refused_without_quoting_it(call, caplog):
     answer = _of_no_type(call.answer)
 

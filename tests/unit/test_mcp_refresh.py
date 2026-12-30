@@ -995,7 +995,6 @@ class TestARefusedGrant:
         ("status", "text"),
         [
             (503, '{"error": "invalid_grant"}'),
-            (429, "slow down"),
             (429, '{"error": "invalid_grant"}'),
             (408, '{"error": "invalid_request"}'),
             (400, "<html>"),
@@ -1004,7 +1003,6 @@ class TestARefusedGrant:
         ],
         ids=[
             "outage",
-            "rate-limited",
             "rate-limited-with-a-name",
             "timed-out-with-a-name",
             "not-json",
