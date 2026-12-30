@@ -3,11 +3,15 @@
 from __future__ import annotations
 
 import json
+import random
 import time
+from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
 from cloud_agent.domain.user_text import CREDENTIAL, holds_typed_credential
+from cloud_agent.memory import agent_memory
 from cloud_agent.memory.agent_memory import (
     TASK_CONTEXT_LIMIT,
     AgentMemoryInvalid,
@@ -193,6 +197,84 @@ def test_project_memories_are_kept_first_within_the_limit():
     assert kept["user"][0]["id"] == "u0"
     assert 0 < len(kept["user"]) < 30
     assert prompt == prompt_with_agent_memories("fix it", kept)
+
+
+def _fitted_by_encoding_each_time(memories: dict[str, Any]) -> dict[str, Any]:
+    """The plain way to fit: encode the whole document again for every memory."""
+    kept: dict[str, list[Any]] = {"project": [], "user": []}
+    around = len(agent_memory._TASK_HEADER) + len(agent_memory._TASK_FOOTER)
+    for scope in ("project", "user"):
+        for memory in memories.get(scope) or []:
+            entry = {"id": memory["id"], "content": memory["content"]}
+            candidate = {**kept, scope: [*kept[scope], entry]}
+            if around + len(agent_memory._task_memories(memories, **candidate)) > (
+                TASK_CONTEXT_LIMIT
+            ):
+                break
+            kept = candidate
+    named = memories.get("project_id")
+    extra = {} if named is None else {"project_id": named}
+    return {"repo": memories.get("repo"), **extra, **kept}
+
+
+def test_fitting_keeps_what_encoding_the_whole_document_each_time_keeps():
+    """To the character: escapes, wide characters, absent scopes and entries over the limit."""
+    rng = random.Random(20261230)
+    pieces = ["a", "word ", '"', "\\", "\n", "\x00", "\x7f", "\u2028", "记住", "é", "😀", "\ud83d"]
+    sizes = [0, 1, 40, 240, 1_000, 5_000, TASK_CONTEXT_LIMIT + 1]
+    cut = 0
+
+    def scope() -> list[dict[str, Any]] | None:
+        if rng.random() < 0.1:
+            return None
+        return [
+            {
+                "id": f"mem_{rng.randrange(10 ** rng.randrange(1, 12))}",
+                "content": "".join(
+                    rng.choices(pieces, k=rng.choices(sizes, [1, 1, 4, 8, 2, 1, 1])[0])
+                ),
+                "origin": "manual",
+            }
+            for _ in range(rng.randrange(31))
+        ]
+
+    for _ in range(150):
+        memories: dict[str, Any] = {"project": scope(), "user": scope()}
+        if rng.random() < 0.1:
+            del memories[rng.choice(["project", "user"])]
+        if rng.random() < 0.8:
+            memories["repo"] = rng.choice([None, "owner/api", 'o"wner/é'])
+        if rng.random() < 0.5:
+            memories["project_id"] = rng.choice([None, "proj_1"])
+        expected = _fitted_by_encoding_each_time(memories)
+        kept = fit_task_memories(memories)
+        assert json.dumps(kept) == json.dumps(expected)
+        cut += len(kept["user"]) < len(memories.get("user") or [])
+    assert 0 < cut < 150, "some documents are cut and some are not"
+
+
+@pytest.mark.parametrize("spare", [-1, 0, 1])
+def test_a_memory_fits_up_to_the_limit_and_not_a_character_past_it(spare):
+    def length(content: str) -> int:
+        return len(prompt_with_agent_memories("", _scope(["first"], ["second", content])))
+
+    room = TASK_CONTEXT_LIMIT - length("")
+    kept = fit_task_memories(_scope(["first"], ["second", "x" * (room - spare)]))
+    assert len(kept["user"]) == (1 if spare < 0 else 2)
+
+
+def test_fitting_encodes_each_memory_about_once(monkeypatch):
+    encoded = 0
+
+    def counting(*args: Any, **kwargs: Any) -> str:
+        nonlocal encoded
+        text = json.dumps(*args, **kwargs)
+        encoded += len(text)
+        return text
+
+    monkeypatch.setattr(agent_memory, "json", SimpleNamespace(dumps=counting))
+    fit_task_memories(_scope(["x" * 240] * 30, ["y" * 240] * 30))
+    assert 0 < encoded <= 2 * TASK_CONTEXT_LIMIT
 
 
 class _Switch:

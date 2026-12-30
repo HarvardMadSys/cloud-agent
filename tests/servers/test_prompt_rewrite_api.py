@@ -10,7 +10,7 @@ from unittest.mock import AsyncMock
 import httpx
 import pytest
 from fastapi import FastAPI
-from tests.support.owners import SESSIONS, use_session_secret
+from tests.support.owners import SESSIONS, DirectorySessions, use_session_secret
 
 from cloud_agent.api import prompt_rewrite
 from cloud_agent.api.deps import get_owner_directory, get_storage
@@ -44,7 +44,9 @@ def app(monkeypatch):
         _PROVIDED: {"model-a": ModelPrices(input=1_000_000, output=2_000_000)}
     }
     storage = SimpleNamespace(
-        local_accounts=SESSIONS, model_connections=AsyncMock(), operator_models=operator_models
+        local_accounts=DirectorySessions(directory),
+        model_connections=AsyncMock(),
+        operator_models=operator_models,
     )
     application.dependency_overrides[get_owner_directory] = lambda: directory
     application.dependency_overrides[get_storage] = lambda: storage
