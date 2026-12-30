@@ -83,11 +83,6 @@ const RULES: { name: string; use: string; pattern: RegExp; allowed: Record<strin
       // Not converted yet.
       'app/(agents)/admin/': 'its pages',
       'components/features/admin/': 'its pages',
-      'components/features/agents/context/commands/CommandRow.tsx': 'the ways to its step and run',
-      'components/features/agents/context/dashboard/SelectedRequest.tsx':
-        'the ways to its step and run',
-      'components/features/agents/trajectory/TrajectoryToolbar.tsx':
-        'Download log, and the range that it clears',
       // The shared parts themselves.
       'components/ui/Button.tsx': 'the button',
       'components/ui/IconButton.tsx': 'an icon alone',

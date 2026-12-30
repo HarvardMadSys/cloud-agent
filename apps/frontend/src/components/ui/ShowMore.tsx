@@ -6,13 +6,13 @@ import { buttonClass } from './Button';
 
 const LOOK = {
   /** Words alone, after a text or inside a line. */
-  text: 'ui-press-wide inline-flex min-h-7 items-center rounded font-sans text-[12px] font-medium text-secondary ready:hover:text-foreground [@media(pointer:coarse)]:min-h-11',
+  text: buttonClass('text'),
   /** A bordered button, which ends a list. */
   button: buttonClass('secondary'),
   /** The same, small. */
   compact: buttonClass('secondary', 'compact'),
   /** The list's last row, all of it the button. `className` gives its height, inset and text. */
-  row: '-outline-offset-2 flex w-full items-center text-left font-medium text-secondary transition-colors ready:hover:bg-surface-hover ready:hover:text-foreground motion-reduce:transition-none [@media(pointer:coarse)]:min-h-11',
+  row: 'ui-focus-ring -outline-offset-2 flex w-full items-center text-left font-medium text-secondary transition-colors ready:hover:bg-surface-hover ready:hover:text-foreground motion-reduce:transition-none [@media(pointer:coarse)]:min-h-11',
 };
 
 /** Focuses the first row of `list` that is not one of `old`, unless the reader went elsewhere. */
@@ -79,7 +79,7 @@ export function ShowMore({
         pressed.current = shown ? { in: shown, rows: [...shown.children] } : null;
         onClick();
       }}
-      className={`ui-focus-ring ui-button-held ${LOOK[look]} ${className}`.trimEnd()}
+      className={`ui-button-held ${LOOK[look]} ${className}`.trimEnd()}
     >
       {children}
     </button>
