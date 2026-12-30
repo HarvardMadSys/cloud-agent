@@ -25,18 +25,14 @@ import { ComposerFrame } from './composerFrame';
 import { RepositoryPicker } from './RepositoryPicker';
 import { RunButton } from './RunButton';
 import { TaskRunSettings } from './RunSettings';
-import {
-  ComposerOptionsButton,
-  ComposerOptionsPanel,
-  useComposerOptions,
-} from '../job-detail/ComposerOptions';
+import { ComposerOptionsButton, ComposerOptionsPanel, useComposerOptions } from './ComposerOptions';
 import { DeferredCreateRepositoryDialog } from './DeferredCreateRepositoryDialog';
 import { ComposerPlusMenu } from './ComposerPlusMenu';
 import { useContextCommandDialog } from '../context/ContextCommandDialog';
 import { useAttachments } from '../attachments/useAttachments';
 import { useFileDrop } from '../attachments/useFileDrop';
 import { takesGoals } from '../goal/takesGoals';
-import { useGoalCommand } from '../goal/useGoalCommand';
+import { useGoalCommand } from './useGoalCommand';
 import { mcpBlockedReason, useComposerMcp } from '../mcp/useComposerMcp';
 import { useComposerSsh } from '../ssh/useComposerSsh';
 import { NEW_TASK_DRAFT, readNewTaskDraft } from './newTaskDraft';
