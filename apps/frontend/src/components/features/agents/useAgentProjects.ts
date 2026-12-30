@@ -18,6 +18,7 @@ export type SidebarProject = Omit<AgentProjectApi, 'repo'> & { repo: string };
 export function useAgentProjects(
   archived = false,
   enabled = true,
+  read = listAgentProjects,
 ): {
   projects: SidebarProject[];
   loading: boolean;
@@ -46,12 +47,12 @@ export function useAgentProjects(
   );
 
   useEffect(() => {
-    let cancelled = false;
+    const request = new AbortController();
     const requestGeneration = generation.current;
-    const current = () => !cancelled && requestGeneration === generation.current;
+    const current = () => !request.signal.aborted && requestGeneration === generation.current;
     if (!enabled) return;
     unanswered.current = false;
-    listAgentProjects(archived)
+    read(archived, request.signal)
       .then((api) => {
         if (!current()) return;
         setProjects(
@@ -71,10 +72,8 @@ export function useAgentProjects(
         setError(failure(cause, 'sidebar.projectsFailed'));
         setLoading(false);
       });
-    return () => {
-      cancelled = true;
-    };
-  }, [archived, tick, enabled]);
+    return () => request.abort();
+  }, [archived, tick, enabled, read]);
 
   return { projects, loading, error, reload };
 }

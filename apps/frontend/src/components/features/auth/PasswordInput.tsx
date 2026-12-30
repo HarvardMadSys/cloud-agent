@@ -1,5 +1,6 @@
 'use client';
 
+import '@/lib/i18n/dictionaries/accounts';
 import { forwardRef, useState, type InputHTMLAttributes } from 'react';
 
 import { useT } from '@/components/providers/LocaleProvider';

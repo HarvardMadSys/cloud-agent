@@ -1,9 +1,6 @@
 import type { environmentEn } from './environment';
 
 export const environmentZhCN: Record<keyof typeof environmentEn, string> = {
-  'environment.title': '环境',
-  'environment.configure': '配置环境',
-  'environment.new': '新建环境',
   'environment.loading': '正在加载…',
   'environment.loadFailed': '环境加载失败。仍然可以用仓库默认环境运行任务，或者重试。',
   'environment.versionLabel': '版本 {revision}',
