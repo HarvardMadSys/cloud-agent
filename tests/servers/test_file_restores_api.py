@@ -31,6 +31,7 @@ from cloud_agent_shared.contract.manager_files import (
     SAVE_FILE,
     RestoreRequest,
 )
+from cloud_agent_shared.contract.manager_sessions import REGISTER_GROUP
 from cloud_agent_shared.contract.manager_workspaces import RUNS_NOT_ENDED
 from cloud_agent_shared.shared_protocol import LOST_RUN_CLEANUP_CAPABILITY
 
@@ -112,9 +113,11 @@ class _Host(AnswersCalls):
     def with_start_fence(self, count_start: Any):
         return fenced(self, count_start)
 
-    async def register_shared_sandbox(self, _sandbox: dict[str, Any]):
+    @answers(REGISTER_GROUP)
+    async def registered(self, asked: Asked) -> dict[str, Any]:
         if self.unreachable is not None:
             raise self.unreachable
+        return await super().register(asked)
 
     def _answered(self, *call: str) -> dict[str, Any]:
         self.calls.append(call)

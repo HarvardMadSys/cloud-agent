@@ -9,18 +9,42 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from tests.support.control_plane_wire import ControlPlaneWire
 from tests.support.sandbox_manager_stand_ins import manager_app, session_descriptor
-from tests.support.session_requests import GROUP, MEMBERS, QUESTIONS, RUNNING, SessionSupervisor
-
-from cloud_agent.sandbox_manager.sandbox_manager_client import (
-    SandboxManagerError,
-    identity_from_row,
+from tests.support.session_requests import (
+    GROUP,
+    IDENTITY,
+    QUESTIONS,
+    RUNNING,
+    SENT_FORK,
+    SOURCE_LAUNCH,
+    TARGET_LAUNCH,
+    SessionSupervisor,
 )
+from tests.support.workspace_manager import CHAT, asks
+
+from cloud_agent.sandbox_manager.sandbox_commands import fork_session, register_group
+from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
 from cloud_agent_host.container.chat_sandbox_models import RetainedChatLost
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.drivers import DriverError
 from cloud_agent_host.manager_api.context import FORK_FAILED, WORKSPACE_UNAVAILABLE
 from cloud_agent_host.session_lifecycle import SessionBusy, SessionInTransition
 from cloud_agent_host.supervisor.workspace_copy import CopyRequest
+from cloud_agent_shared.contract.manager_members import RESIDENCY_LOST, SharedResidencyLostRequest
+from cloud_agent_shared.contract.manager_sessions import (
+    ANSWER_QUESTION,
+    END_FORK,
+    GIVE_INPUT,
+    READ_QUESTIONS,
+    STOP_TURN,
+    SharedForkCopy,
+    SharedForkEndRequest,
+    SharedForkPrompt,
+    SharedForkRequest,
+    SharedInputRequest,
+    SharedQuestionAnswerRequest,
+    SharedQuestionsRequest,
+    SharedStopTurnRequest,
+)
 from cloud_agent_shared.environment import BoundEnvironment, environment_payload
 from cloud_agent_shared.fork_prompt import ForkPrompt
 from cloud_agent_shared.interrupted_runs import NumberedTurns
@@ -28,38 +52,12 @@ from cloud_agent_shared.interrupted_runs import NumberedTurns
 if TYPE_CHECKING:
     from tests.support.workspace_manager import Send
 
-CHAT = "athr_source"
 ONE = f"/shared-sandboxes/{CHAT}"
 LATER = "attempt:5"
-IDENTITY = {
-    **{"sandbox_id": "asbx_shared", "generation": 3, "origin_thread_id": CHAT},
-    **{"runtime_id": "codex", "runtime_version": "0.145.0", "sandbox_image_digest": "sha256:image"},
-    **{"expected_container_id": "container-shared", "resident_slot_capacity": 8},
-    **{"memory_limit": "4g", "cpu_limit": "2", "disk_limit_mib": 16384, "stop_timeout_s": 10},
-    **{"members": MEMBERS, "start_seq": 27},
-}
 ENVIRONMENT = environment_payload(BoundEnvironment(binding_id="bind-1", setup_script="make"))
-SOURCE_LAUNCH: dict[str, Any] = {
-    **{"runtime_id": "codex", "runtime_version": "0.145.0", "model": "gpt-5", "plugins": []},
-    **{"reasoning_effort": None, "mcp_server_ids": [], "mcp_base_url": "", "mcp_credential": ""},
-    **{"native_session_id": "native-source", "credential": "the-key"},
-    **{"inference_base_url": "https://models.example/v1", "inference_protocol": "responses"},
-    **{"inference_source": f"mconn_{'a' * 32}@1", "slot_id": 0, "residency_generation": 8},
-}
-TARGET_LAUNCH = {
-    **SOURCE_LAUNCH,
-    **{"native_session_id": None, "slot_id": 1, "residency_generation": 1},
-}
 FORK = {
     **{"operation_id": "fork-1", "source_native_session_id": "native-source"},
     **{"source_native_turn_no": 2, "target_thread_id": "athr_child", "target_slot_id": 1},
-}
-SENT_FORK = {
-    **IDENTITY,
-    **{"operation_id": "fork-1", "source_native_session_id": "native-source"},
-    **{"source_native_turn_no": 2, "latest_native_turn_no": None, "interrupted_to": 0},
-    **{"interrupted_after": 0, "prompt": None, "target_thread_id": "athr_child"},
-    **{"target_slot_id": 1, "source_launch": SOURCE_LAUNCH, "target_launch": TARGET_LAUNCH},
 }
 PROMPT = {
     **{"length": 9, "sha256": "b" * 64, "nth": 1, "of": 2},
@@ -120,40 +118,38 @@ class Asked:
     steps: list[tuple[Any, ...]]
     body: dict[str, Any] | None = None
     timeout_s: float = 30.0
-    #: What the client's caller gets, if that is not the answer.
-    returned: Any = None
 
 
-def _fork(**changed: Any) -> Send:
-    asked = {
-        **FORK,
-        **{"identity": identity_from_row(GROUP, members=MEMBERS), "numbered": None, "prompt": None},
-        **{"source_launch": SOURCE_LAUNCH, "target_launch": TARGET_LAUNCH, **changed},
-    }
-    return lambda host: host.fork_shared_session(CHAT, **asked)
+def _fork(*, plugins: bool = False, **changed: Any) -> Send:
+    asked = SharedForkRequest.model_construct(**{**SENT_FORK, **changed})
+    return lambda host: fork_session(host, CHAT, asked, plugins=plugins)
 
 
 def _end(operation_id: str) -> Send:
-    return lambda host: host.end_shared_fork(
-        CHAT, operation_id=operation_id, target_thread_id="athr_child"
-    )
+    ended = SharedForkEndRequest(operation_id=operation_id, target_thread_id="athr_child")
+    return asks(END_FORK, ended)
+
+
+def _stop(owner: str) -> Send:
+    return asks(STOP_TURN, SharedStopTurnRequest(owner=owner))
 
 
 def _say(owner: str) -> Send:
-    return lambda host: host.inject_shared_input(
-        CHAT, owner=owner, message_id="msg-1", text="Now „this“."
-    )
+    said = SharedInputRequest(owner=owner, message_id="msg-1", text="Now „this“.")
+    return asks(GIVE_INPUT, said)
 
 
 def _reply(**reply: Any) -> Send:
-    return lambda host: host.answer_shared_question(CHAT, request_id="request-one", **reply)
+    return asks(ANSWER_QUESTION, SharedQuestionAnswerRequest(request_id="request-one", **reply))
 
 
+CLOSE = asks(RESIDENCY_LOST, SharedResidencyLostRequest(generation=7))
+READ = asks(READ_QUESTIONS, SharedQuestionsRequest(owner=RUNNING))
 REGISTERED = ("register_manifest", CHAT, "container-shared")
 SAID = {"message_id": "msg-1", "text": "Now „this“."}
 ASKED = {
     "register the group": Asked(
-        lambda host: host.register_shared_sandbox(GROUP),
+        lambda host: register_group(host, GROUP),
         "POST",
         f"{ONE}/register",
         {"ok": True, "sandbox_id": "asbx_shared", "member_count": 2},
@@ -169,7 +165,6 @@ ASKED = {
         [("end_fork", CHAT, "fork-1", "athr_child")],
         body={"operation_id": "fork-1", "target_thread_id": "athr_child"},
         timeout_s=20,
-        returned=True,
     ),
     "end a Fork that a request still works on": Asked(
         _end("fork-busy"),
@@ -179,19 +174,18 @@ ASKED = {
         [("end_fork", CHAT, "fork-busy", "athr_child")],
         body={"operation_id": "fork-busy", "target_thread_id": "athr_child"},
         timeout_s=20,
-        returned=False,
     ),
     "close a member's process": Asked(
-        lambda host: host.shared_residency_lost(CHAT, generation=7),
+        CLOSE,
         "POST",
         f"{ONE}/residency-lost",
         STATE,
         [("residency_lost", CHAT, 7)],
         body={"generation": 7},
-        timeout_s=60,
+        timeout_s=10,
     ),
     "stop the turn": Asked(
-        lambda host: host.stop_shared_turn(CHAT, owner=RUNNING),
+        _stop(RUNNING),
         "POST",
         f"{ONE}/stop-turn",
         {"interrupted": True},
@@ -200,7 +194,7 @@ ASKED = {
         timeout_s=5,
     ),
     "stop a turn that does not run": Asked(
-        lambda host: host.stop_shared_turn(CHAT, owner=LATER),
+        _stop(LATER),
         "POST",
         f"{ONE}/stop-turn",
         {"interrupted": False},
@@ -225,7 +219,7 @@ ASKED = {
         body={"owner": LATER, **SAID},
     ),
     "read the questions": Asked(
-        lambda host: host.pending_shared_questions(CHAT, owner=RUNNING),
+        READ,
         "GET",
         f"{ONE}/questions?owner=attempt%3A4",
         {"questions": QUESTIONS},
@@ -276,6 +270,11 @@ async def test_a_request_and_its_answer(manager, asked):
     returned = await asked.send(manager.wire.client)
 
     (exchange,) = manager.wire.exchanges
+    if asked.steps == [REGISTERED]:
+        # Its caller needs no more than that it was done.
+        assert returned is None
+    else:
+        assert returned.model_dump(exclude_unset=True) == asked.answer
     typed = {} if asked.body is None else {"content-type": "application/json"}
     assert (exchange.method, exchange.path) == (asked.method, asked.path)
     assert exchange.body.decode() == ("" if asked.body is None else _json(asked.body))
@@ -283,7 +282,6 @@ async def test_a_request_and_its_answer(manager, asked):
     assert exchange.timeout_s == asked.timeout_s
     assert (exchange.status, exchange.answered_as) == (200, {"content-type": "application/json"})
     assert exchange.answer.decode() == _json(asked.answer)
-    assert returned == (asked.answer if asked.returned is None else asked.returned)
     assert manager.supervisor.calls == asked.steps
 
 
@@ -311,23 +309,25 @@ COUNTED = {"latest_native_turn_no": 6, "interrupted_to": 1, "interrupted_after":
 FORKS = {
     "in the same sandbox": Forked(_fork()),
     "of a chat whose turns are counted": Forked(
-        _fork(numbered=NumberedTurns(6, 1, 2)), body=COUNTED, numbered=NumberedTurns(6, 1, 2)
+        _fork(**COUNTED), body=COUNTED, numbered=NumberedTurns(6, 1, 2)
     ),
     "found by its prompt": Forked(
-        _fork(prompt=ForkPrompt(**PROMPT)), body={"prompt": PROMPT}, prompt=ForkPrompt(**PROMPT)
+        _fork(prompt=SharedForkPrompt(**PROMPT)),
+        body={"prompt": PROMPT},
+        prompt=ForkPrompt(**PROMPT),
     ),
     "with files of its own": Forked(
-        _fork(copy_to=OWN_FILES),
+        _fork(copy_to=SharedForkCopy(**OWN_FILES)),
         body={"copy_to": OWN_FILES},
         copied=COPIED,
         timeout_s=600,
         copy=CopyRequest(**OWN_FILES),
     ),
     "with plugins and an environment": Forked(
-        _fork(**WITH_PLUGINS), body=WITH_PLUGINS, timeout_s=960
+        _fork(plugins=True, **WITH_PLUGINS), body=WITH_PLUGINS, timeout_s=960
     ),
     "with all of these": Forked(
-        _fork(copy_to=OWN_FILES, **WITH_PLUGINS),
+        _fork(plugins=True, copy_to=SharedForkCopy(**OWN_FILES), **WITH_PLUGINS),
         body={**WITH_PLUGINS, "copy_to": OWN_FILES},
         copied=COPIED,
         timeout_s=1380,
@@ -376,29 +376,33 @@ class Declined:
     status: int
     sentence: str
     #: The headers of the answer besides its type.
-    named: dict[str, str] = field(default_factory=dict)
+    named: dict[str, str] = field(default_factory=lambda: {"x-refusal": "unavailable"})
 
 
-READABLE = {"x-sandbox-owner-readable": "1"}
+def _named(code: str) -> dict[str, str]:
+    """The headers of a refusal whose sentence an owner may read."""
+    return {"x-refusal": code, "x-sandbox-owner-readable": "1"}
+
+
 STOPPING = SessionInTransition("it is stopping")
-IN_TRANSITION = {"x-sandbox-conflict": "transition", **READABLE}
 DECLINED = {
     "a group that stops": Declined(
-        lambda host: host.register_shared_sandbox(GROUP),
+        lambda host: register_group(host, GROUP),
         *(STOPPING, 409, "it is stopping"),
-        named=IN_TRANSITION,
+        named=_named("transition"),
     ),
     "a group that another chat's container is": Declined(
-        lambda host: host.register_shared_sandbox(GROUP),
+        lambda host: register_group(host, GROUP),
         *(ValueError("another container"), 422, WORKSPACE_UNAVAILABLE),
+        named={"x-refusal": "invalid"},
     ),
     "a Fork while the source works": Declined(
         _fork(),
         *(SessionBusy("it is busy"), 409, "it is busy"),
-        named={"x-sandbox-conflict": "busy", **READABLE},
+        named=_named("busy"),
     ),
     "a Fork of a session that is gone": Declined(
-        _fork(), RetainedChatLost("it is lost"), 410, "it is lost", named=READABLE
+        _fork(), RetainedChatLost("it is lost"), 410, "it is lost", named=_named("gone")
     ),
     "a Fork that the agent fails": Declined(
         _fork(), DriverError("the-key is wrong"), 503, FORK_FAILED
@@ -407,19 +411,18 @@ DECLINED = {
         _end("fork-1"), SandboxError("docker no"), 503, "docker no"
     ),
     "a process that is not closed": Declined(
-        lambda host: host.shared_residency_lost(CHAT, generation=7),
+        CLOSE,
         *(SandboxError("docker no"), 503, "docker no"),
-        named={"x-refusal": "unavailable"},
     ),
     "a stop that the agent does not take": Declined(
-        lambda host: host.stop_shared_turn(CHAT, owner=RUNNING),
+        _stop(RUNNING),
         *(DriverError("no pipe"), 503, "no pipe"),
     ),
     "a message to a group that stops": Declined(
-        _say(RUNNING), STOPPING, 409, "it is stopping", named=IN_TRANSITION
+        _say(RUNNING), STOPPING, 409, "it is stopping", named=_named("transition")
     ),
     "questions that the agent does not tell": Declined(
-        lambda host: host.pending_shared_questions(CHAT, owner=RUNNING),
+        READ,
         *(DriverError("no pipe"), 503, "no pipe"),
     ),
     "an answer that the agent does not take": Declined(
@@ -450,7 +453,7 @@ async def test_a_request_that_is_refused(manager, declined):
 async def test_a_group_without_a_member_is_not_registered(manager):
     for row in ({**GROUP, "group_members": []}, {**GROUP, "origin_thread_id": None}):
         with pytest.raises(SandboxManagerError) as refused:
-            await manager.wire.client.register_shared_sandbox(row)
+            await register_group(manager.wire.client, row)
         assert (refused.value.status_code, refused.value.message) == (
             502,
             "The shared sandbox manifest is incomplete.",

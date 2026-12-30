@@ -17,6 +17,7 @@ from fastapi import FastAPI
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
 from cloud_agent_host.manager_api.routing import serves, streams
 from cloud_agent_shared.contract.call import Bytes, Lines
+from cloud_agent_shared.contract.manager_sessions import REGISTER_GROUP
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -94,6 +95,12 @@ class AnswersCalls:
     async def require_reachable(self) -> None:
         """The host answers its health check."""
 
+    @answers(REGISTER_GROUP)
+    async def register(self, asked: Asked) -> dict[str, Any]:
+        """The host is told of a chat's group before most requests about the chat."""
+        group = asked.request
+        return {"ok": True, "sandbox_id": group.sandbox_id, "member_count": len(group.members)}
+
     def _method(self, call: Call[Any, Any]) -> Callable[..., Any]:
         for kind in type(self).__mro__:
             for name, member in vars(kind).items():
@@ -141,7 +148,7 @@ class HostOf(AnswersCalls):
         self._answers = answers
 
     def _method(self, call: Call[Any, Any]) -> Callable[..., Any]:
-        return self._answers[call]
+        return self._answers.get(call) or super()._method(call)
 
 
 def app_of(call: Call[Any, Any], answer: Callable[[], Any]) -> FastAPI:

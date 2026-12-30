@@ -13,6 +13,7 @@ from tests.support.agent_jobs import (
 from tests.support.archive_policy import hooked_supervisor
 from tests.support.db import waiting_on as _waiting_on
 from tests.support.follow_ups import append_follow_up
+from tests.support.host_calls import AnswersCalls, Asked, answers
 from tests.support.sandbox_restores import (
     ARCHIVE_HOST as _ARCHIVE_HOST,
     BASE as _BASE,
@@ -30,6 +31,7 @@ from tests.support.sandbox_restores import (
     state as _state,
 )
 from tests.support.session_forks import refused_fork
+from tests.support.session_requests import REGISTERED
 from tests.unit.test_sandbox_restore import _RestoringManager
 
 from cloud_agent.api.errors import as_http_exception
@@ -49,6 +51,7 @@ from cloud_agent.storage._sql.compute_admission import host_compute_admission
 from cloud_agent_host.archive.sandbox_checkpoints import CheckpointRestore
 from cloud_agent_host.container.chat_sandbox import ChatSandboxSpec
 from cloud_agent_host.member_manifest import SharedMemberManifest
+from cloud_agent_shared.contract.manager_sessions import REGISTER_GROUP
 from cloud_agent_shared.sandbox_manager_wire import member_manifest
 from cloud_agent_shared.sandbox_restore import (
     INVALID_REPORTS_OF_ONE_HOST,
@@ -705,7 +708,7 @@ async def test_a_request_made_for_an_earlier_generation_counts_no_start(
     assert counted is not None and counted["start_seq"] == group["start_seq"]
 
 
-class _HostManager:
+class _HostManager(AnswersCalls):
     """The sandbox manager of the group's host, which may not answer."""
 
     def __init__(
@@ -717,11 +720,13 @@ class _HostManager:
         #: The start fence the last request named; the host labels its run with it.
         self.start_seq: int | None = None
 
-    async def register_shared_sandbox(self, _sandbox: dict[str, Any]) -> None:
+    @answers(REGISTER_GROUP)
+    async def registers(self, _asked: Asked) -> dict[str, Any]:
         if self._meanwhile is not None:
             await self._meanwhile()
         if not self._answers:
             raise SandboxManagerError(503, "The shared chat supervisor is temporarily unavailable.")
+        return REGISTERED
 
     def with_start_fence(self, count_start: Callable[[], Awaitable[int | None]]) -> Any:
         self._count_start = count_start

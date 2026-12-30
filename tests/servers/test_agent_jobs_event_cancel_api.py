@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 import pytest
+from tests.support.host_calls import AnswersCalls, Asked, answers
 
 # Imported pytest fixtures are intentionally named by test parameters.
 # ruff: noqa: F811
@@ -18,6 +19,7 @@ from tests.support.jobs import (  # noqa: F401 - shared pytest fixtures
 
 from cloud_agent.sandbox_manager import sandbox_manager_routing
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
+from cloud_agent_shared.contract.manager_sessions import STOP_TURN
 
 if TYPE_CHECKING:
     from httpx import AsyncClient, Response
@@ -94,7 +96,7 @@ async def test_a_lost_lease_is_still_refused_once_the_owner_asked_to_stop(
     assert store.events == []
 
 
-class _Host:
+class _Host(AnswersCalls):
     """The sandbox manager of the host running the turn, recording each Stop."""
 
     def __init__(self, failure: Exception | None = None) -> None:
@@ -104,8 +106,9 @@ class _Host:
     async def health(self) -> None:
         """It takes the control plane's credential."""
 
-    async def stop_shared_turn(self, thread_id: str, *, owner: str) -> dict[str, bool]:
-        self.stops.append((thread_id, owner))
+    @answers(STOP_TURN)
+    async def stop(self, asked: Asked) -> dict[str, bool]:
+        self.stops.append((asked.path["thread_id"], asked.request.owner))
         if self.failure is not None:
             raise self.failure
         return {"interrupted": True}
