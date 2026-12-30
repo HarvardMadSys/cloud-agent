@@ -280,7 +280,7 @@ def test_a_turn_whose_prompt_was_admitted_leaves_no_tree(monkeypatch):
 
 
 def test_a_turn_that_fails_before_its_tree_is_prepared_leaves_none(monkeypatch):
-    from cloud_agent_host.turn.source_preparation import WorktreeError
+    from cloud_agent_host.source_preparation import WorktreeError
 
     turn = _run_turn(
         monkeypatch,

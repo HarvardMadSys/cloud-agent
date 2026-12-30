@@ -20,7 +20,7 @@ from tests.unit.test_acp_session import (
 )
 
 from cloud_agent_host.drivers import DriverError, TurnInput, TurnResult
-from cloud_agent_host.runtimes.events import ERROR, MESSAGE
+from cloud_agent_host.normalized_event import ERROR, MESSAGE
 from cloud_agent_host.subscription_sign_in import SubscriptionSignInRequired
 from cloud_agent_shared.subscriptions import SIGN_IN_REQUIRED
 

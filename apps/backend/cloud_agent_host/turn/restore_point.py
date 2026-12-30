@@ -7,8 +7,8 @@ import threading
 from typing import TYPE_CHECKING
 
 from cloud_agent_host.control_plane_client import RestorePoint
+from cloud_agent_host.local_settings import host_setting
 from cloud_agent_host.sandbox_manager_client import SandboxManagerError
-from cloud_agent_host.service.local_settings import host_setting
 
 if TYPE_CHECKING:
     from cloud_agent_host.turn.shared_live_attempt import _SharedLiveAttempt

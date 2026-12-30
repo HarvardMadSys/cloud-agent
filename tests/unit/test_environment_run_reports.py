@@ -8,7 +8,7 @@ from contextlib import contextmanager
 import httpx
 import pytest
 
-from cloud_agent_host import environment_tests
+from cloud_agent_host.service import environment_tests
 from cloud_agent_shared.secret_redaction import SecretRedactor
 
 _DOWN = httpx.ConnectError("the control plane restarts")

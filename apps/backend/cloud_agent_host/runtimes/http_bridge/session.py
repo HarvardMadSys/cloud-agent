@@ -17,7 +17,7 @@ from cloud_agent_host.drivers import (
     question_choices,
 )
 from cloud_agent_host.harness_event import LINE, HarnessEvent
-from cloud_agent_host.runtimes import (
+from cloud_agent_host.normalized_event import (
     ERROR,
     LIFECYCLE,
     MESSAGE,
@@ -29,9 +29,9 @@ from cloud_agent_host.runtimes import (
     cut_by_runner,
     one_of,
     raw_payload,
+    reported_compaction,
 )
 from cloud_agent_host.runtimes.context_snapshot import bridge_report
-from cloud_agent_host.runtimes.events import reported_compaction
 from cloud_agent_host.runtimes.http_bridge.parts import (
     ContextRecords,
     RunningOutput,

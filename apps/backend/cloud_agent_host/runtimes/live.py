@@ -1,7 +1,6 @@
 """The driver that opens a CLI's live session, and the CLI's launch steps.
 
-Not part of the API of :mod:`cloud_agent_host.runtimes`: the sessions build on
-:mod:`cloud_agent_host.drivers`, which imports that API.
+Not part of the API of :mod:`cloud_agent_host.runtimes`, which the sessions import.
 """
 
 from __future__ import annotations

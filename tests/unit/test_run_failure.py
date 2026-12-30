@@ -17,17 +17,17 @@ from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.drivers import DriverError
 from cloud_agent_host.sandbox_manager_client import SandboxManagerClient, SandboxManagerError
 from cloud_agent_host.session_lifecycle import OWNER_READABLE_HEADER
+from cloud_agent_host.source_preparation import (
+    CheckoutTooLarge,
+    RepositoryNotFetched,
+    WorktreeError,
+)
 from cloud_agent_host.turn.run_failure import (
     AGENT_NOT_STARTED,
     SANDBOX_NOT_PREPARED,
     UNEXPECTED,
     log_hidden_cause,
     owner_text,
-)
-from cloud_agent_host.turn.source_preparation import (
-    CheckoutTooLarge,
-    RepositoryNotFetched,
-    WorktreeError,
 )
 from cloud_agent_shared.contract.manager_members import SETTLE
 from cloud_agent_shared.environment import BoundEnvironment
