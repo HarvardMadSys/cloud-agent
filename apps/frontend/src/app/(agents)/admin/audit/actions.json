@@ -365,6 +365,11 @@
     "kind": "change"
   },
   {
+    "action": "agent.compute.autoscaling.retry",
+    "category": "servers",
+    "kind": "change"
+  },
+  {
     "action": "agent.compute.operation.retry",
     "category": "servers",
     "kind": "change"

@@ -48,7 +48,7 @@ export function TurnFacts({
 }) {
   const { run } = detail;
   const facts: [string, ReactNode][] = [
-    ['User', <AccountName key="user" id={run.user_id} />],
+    ['User', <AccountName key="user" id={run.user_id} stacked />],
     ['Repository', <WorkplaceFact key="repository" of={run} />],
     ['Agent', agentName(run.runtime)],
     ['Model', run.model],

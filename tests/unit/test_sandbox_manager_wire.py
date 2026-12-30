@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import fields
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock
 
+import httpx
 import pytest
 from tests.support.owners import CONNECTION_ID, connection_row
+from tests.support.session_requests import fork_receipt
 
 from cloud_agent.application import session_fork
 from cloud_agent.sandbox_manager.sandbox_manager_client import (
@@ -16,9 +19,9 @@ from cloud_agent.sandbox_manager.sandbox_manager_client import (
     identity_from_row,
 )
 from cloud_agent_host.container.chat_sandbox import ChatSandboxSpec
-from cloud_agent_host.manager_api.models import SharedForkRequest
 from cloud_agent_host.member_manifest import SharedMemberManifest
 from cloud_agent_host.sandbox_manager_client import _group_identity
+from cloud_agent_shared.contract.manager_sessions import SharedForkRequest
 from cloud_agent_shared.contract.manager_start import SharedSandboxIdentityRequest
 from cloud_agent_shared.fork_prompt import ForkPrompt, fork_prompt
 from cloud_agent_shared.sandbox_manager_wire import MEMBER_FIELDS, member_manifest
@@ -168,15 +171,21 @@ def fork_bodies(monkeypatch) -> list[dict[str, Any]]:
     """Every body a Fork sends the Sandbox Manager to fork, through the real client."""
     monkeypatch.setenv("AGENT_SOURCE_CONTROL_ENCRYPTION_KEY", "fork-wire-encryption-key")
     bodies: list[dict[str, Any]] = []
-    sandbox_manager = SandboxManagerClient("http://sandbox_manager", "secret")
 
-    async def request(method, thread_id, action, *, json=None, timeout=None):
+    def answer(request: httpx.Request) -> httpx.Response:
+        _, _, thread_id, action = request.url.path.split("/")
+        sent = json.loads(request.content)
         if action == "register":
-            return {"ok": True}
-        bodies.append(json)
-        return {"operation_id": json["operation_id"]}
+            known = {"ok": True, "sandbox_id": sent["sandbox_id"], "member_count": 1}
+            return httpx.Response(200, json=known)
+        bodies.append(sent)
+        return httpx.Response(200, json=fork_receipt(thread_id, sent))
 
-    monkeypatch.setattr(sandbox_manager, "_shared_sandbox_request", request)
+    sandbox_manager = SandboxManagerClient(
+        "http://sandbox_manager",
+        "secret",
+        client=httpx.AsyncClient(transport=httpx.MockTransport(answer)),
+    )
     monkeypatch.setattr(
         session_fork, "sandbox_manager_for_job", AsyncMock(return_value=sandbox_manager)
     )

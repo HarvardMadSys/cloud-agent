@@ -9,10 +9,12 @@ from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
+from tests.support.host_calls import Asked, HostOf, member_state
 from tests.support.storage import OneFake, partial_storage
 
 from cloud_agent.workers import attempts as attempts_module
 from cloud_agent.workers.attempts import _cleanup_failed_session_fork, reap_expired_attempts
+from cloud_agent_shared.contract.manager_members import RESIDENCY_LOST, SharedResidencyLostRequest
 
 pytestmark = pytest.mark.asyncio
 
@@ -28,7 +30,8 @@ def _failed_fork(number: int) -> dict[str, Any]:
 
 async def test_one_failing_fork_cleanup_does_not_strand_the_ones_after_it(monkeypatch) -> None:
     """A finalize that raises and a sandbox manager that cannot be found are each contained."""
-    sandbox_manager = SimpleNamespace(shared_residency_lost=AsyncMock(return_value={}))
+    closed = AsyncMock(return_value=member_state())
+    sandbox_manager = HostOf({RESIDENCY_LOST: closed})
 
     async def sandbox_manager_for_job(_store: Any, job_id: str | None) -> Any:
         if job_id == "ajob_2":
@@ -62,7 +65,8 @@ async def test_one_failing_fork_cleanup_does_not_strand_the_ones_after_it(monkey
             await task
 
     inner.finalize_session_fork.assert_awaited_once_with(operation_id="afork_1")
-    sandbox_manager.shared_residency_lost.assert_awaited_once_with("athr_3", generation=3)
+    closing = SharedResidencyLostRequest(generation=3)
+    closed.assert_awaited_once_with(Asked("", closing, path={"thread_id": "athr_3"}))
 
 
 async def test_a_fork_whose_host_never_answers_is_abandoned_promptly(monkeypatch) -> None:
@@ -70,10 +74,10 @@ async def test_a_fork_whose_host_never_answers_is_abandoned_promptly(monkeypatch
     monkeypatch.setattr(attempts_module, "RESIDENCY_CLEANUP_TIMEOUT_S", 0.05)
     gone = asyncio.Event()
 
-    async def never_answers(_thread_id: str, *, generation: int) -> None:
+    async def never_answers(_asked: Asked) -> None:
         await gone.wait()
 
-    sandbox_manager = SimpleNamespace(shared_residency_lost=never_answers)
+    sandbox_manager = HostOf({RESIDENCY_LOST: never_answers})
 
     async def sandbox_manager_for_job(_store: Any, _job_id: str | None) -> Any:
         return sandbox_manager

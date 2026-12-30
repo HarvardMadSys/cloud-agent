@@ -1,5 +1,6 @@
 import { listAdminAuditLog } from '@/lib/api/admin';
 
+import { namesRead } from '../accountNames';
 import { adminKept } from '../adminKept';
 import { auditFiltersFromQuery, auditQuery } from '../audit/filters';
 
@@ -15,5 +16,7 @@ export const auditLog = adminKept('audit', async (signal, query: string) => {
 /** One entry, which a link opens before the list has come to it. Null where the log has none. */
 export const auditEntry = adminKept('audit-entry', async (signal, id: number) => {
   const { entries } = await listAdminAuditLog({ actors: 'all', before: id + 1, limit: 1 }, signal);
-  return { entry: entries.find((entry) => entry.id === id) ?? null };
+  const entry = entries.find((one) => one.id === id) ?? null;
+  await namesRead([entry?.actor_account_id, entry?.target_user_id]);
+  return { entry };
 });

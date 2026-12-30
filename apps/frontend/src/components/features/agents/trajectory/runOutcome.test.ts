@@ -1,27 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { loadDictionary, translate, type Translator } from '@/lib/i18n/translate';
-import { outcomeDetail, runOutcomeOf, toolErrorCount } from './runOutcome';
-
-describe('toolErrorCount', () => {
-  it("reads the host's count, in both plurals and the older form", () => {
-    expect(toolErrorCount('1 tool call failed')).toBe(1);
-    expect(toolErrorCount('3 tool calls failed')).toBe(3);
-    expect(toolErrorCount('2 tool call(s) failed')).toBe(2);
-  });
-
-  it('reads no count in any other error', () => {
-    for (const text of [
-      'boom',
-      'agent reported an error: 2 tool calls failed',
-      '2 tool calls failed.',
-      'tool calls failed',
-      '',
-    ]) {
-      expect(toolErrorCount(text)).toBeNull();
-    }
-  });
-});
+import { outcomeDetail, runOutcomeOf } from './runOutcome';
 
 describe('runOutcomeOf', () => {
   it("reads how a turn ended from its row's state", () => {

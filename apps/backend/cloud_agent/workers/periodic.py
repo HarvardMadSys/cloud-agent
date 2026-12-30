@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -70,15 +71,24 @@ async def run_now_and_every(
         await asyncio.sleep(interval_seconds)
 
 
-async def run_every(interval_seconds: float, *passes: Pass) -> None:
+async def run_every(
+    interval_seconds: float, *passes: Pass, wake: asyncio.Event | None = None
+) -> None:
     """Wait ``interval_seconds``, run each pass in turn, and repeat until cancelled.
+
+    ``wake`` cuts the wait short. Set during a round, it asks for another one after it.
 
     A pass that fails does not keep the ones after it from running. The round is recorded as
     successful only when none did.
     """
     succeeded = pass_recorder()
     while True:
-        await asyncio.sleep(interval_seconds)
+        if wake is None:
+            await asyncio.sleep(interval_seconds)
+        else:
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(wake.wait(), interval_seconds)
+            wake.clear()
         results = [await run() for run in passes]
         if all(results):
             succeeded()

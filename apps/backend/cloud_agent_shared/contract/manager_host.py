@@ -6,7 +6,15 @@ from typing import Annotated, Any, Final
 
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field
 
-from cloud_agent_shared.contract.call import CONFLICT, INVALID, UNAVAILABLE, Call
+from cloud_agent_shared.contract.call import (
+    CONFLICT,
+    INVALID,
+    UNAVAILABLE,
+    Call,
+    ProvedCount,
+    ProvedFlag,
+    ProvedText,
+)
 from cloud_agent_shared.contract.manager_members import CONFLICTS, GONE, MemberState
 from cloud_agent_shared.host_loops import HostLoopReport, read_loop_report
 from cloud_agent_shared.sandbox_manager_wire import (  # noqa: TC001 — Pydantic resolves the types.
@@ -141,6 +149,28 @@ class Inventory(BaseModel):
     loops: Annotated[HostLoopReport, BeforeValidator(read_loop_report)] = Field(
         default_factory=dict
     )
+
+
+class HeldSandbox(BaseModel):
+    """The part of :class:`ListedSandbox`, or :class:`AsideContainer`, that says what a host holds.
+
+    It is held whatever else is wrong with it, so only its name has to be readable.
+    """
+
+    sandbox_id: str = Field(..., min_length=1)
+    origin_thread_id: ProvedText = None
+    generation: ProvedCount = None
+    container_id: ProvedText = None
+    running: ProvedFlag = None
+    terminal_count: ProvedCount = None
+
+
+class HeldSandboxes(BaseModel):
+    """The part of :class:`Inventory` that the control plane reads."""
+
+    sandboxes: list[HeldSandbox]
+    unreadable: list[Any] = Field(default_factory=list)
+    aside: list[HeldSandbox] = Field(default_factory=list)
 
 
 APPLY_PROFILING_POLICY: Final = Call(

@@ -30,6 +30,7 @@ class ConflictCode(StrEnum):
     AUTOSCALING_MEMBER_NOT_IDLE = "autoscaling_member_not_idle"
     AUTOSCALING_MEMBER_NOT_RETIRABLE = "autoscaling_member_not_retirable"
     AUTOSCALING_MINIMUM_CAPACITY = "autoscaling_minimum_capacity"
+    AUTOSCALING_NOTHING_TO_RETRY = "autoscaling_nothing_to_retry"
     AUTOSCALING_OPERATION_IN_FLIGHT = "autoscaling_operation_in_flight"
     AUTOSCALING_PLACEMENT_PINNED = "autoscaling_placement_pinned"
     AUTOSCALING_PROFILE_IN_USE = "autoscaling_profile_in_use"

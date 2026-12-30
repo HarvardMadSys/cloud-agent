@@ -1,11 +1,11 @@
-"""The reads behind the metrics endpoint's queue, turn and Host values.
+"""The reads behind the private metrics endpoint's queue, turn and Host values.
 
 What counts in a background queue is defined beside that queue's claim.
 """
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, override
+from typing import TYPE_CHECKING
 
 from cloud_agent.domain.host_pool import HOST_DISABLED, HOST_DRAINING, HOST_ONLINE
 from cloud_agent.domain.metrics import (
@@ -17,7 +17,6 @@ from cloud_agent.domain.metrics import (
     QueueFigures,
     TurnProgress,
 )
-from cloud_agent.ports.metrics import MetricsQueries
 from cloud_agent.storage._sql.environment_claims import ENVIRONMENT_RUN_FIGURES_SQL
 from cloud_agent.storage._sql.fork_queue import FORK_FIGURES_SQL
 from cloud_agent.storage._sql.host_slots import slots_beside_turns
@@ -182,21 +181,20 @@ def _successes(row: asyncpg.Record) -> HostSuccesses:
     )
 
 
-class PostgresMetricsQueries(MetricsQueries):
+class PostgresMetricsQueries:
     """Read what the metrics endpoint exposes, without taking any lock."""
 
     def __init__(self, pool: asyncpg.Pool) -> None:
         """Read through the caller's pool, whose own usage is reported too."""
         self._pool = pool
 
-    @override
     def pool_usage(self) -> PoolUsage:
+        """How much of the connection pool is taken now. Asks the database nothing."""
         return PoolUsage(
             in_use=self._pool.get_size() - self._pool.get_idle_size(),
             size=self._pool.get_max_size(),
         )
 
-    @override
     async def read_deployment(
         self,
         *,
@@ -205,6 +203,21 @@ class PostgresMetricsQueries(MetricsQueries):
         max_running_turns_per_user: int = 0,
         running_turn_exceptions: bool = False,
     ) -> DeploymentReading:
+        """The queue, the Hosts and the turns' progress, from one snapshot.
+
+        Args:
+            since: From when created turns and first attempts are reported;
+                ``None`` reports unfinished turns alone, with no waits.
+            followed: Turns to report whatever became of them. One that no
+                longer exists is left out.
+            max_running_turns_per_user: The deployment's cap on running turns,
+                ``0`` for no limit, from ``turns.max_running_per_user``. A turn
+                its owner's cap holds back does not wait for a Host: it is not
+                in the queue's count or age, and no wait begins before its
+                owner was last at the cap.
+            running_turn_exceptions: Whether an account may have a cap of its
+                own, which replaces the deployment's.
+        """
         queue_sql, turns_sql = _QUEUE_SQL, _TURNS_SQL
         cap: tuple[int, ...] = ()
         if max_running_turns_per_user or running_turn_exceptions:
@@ -238,10 +251,16 @@ class PostgresMetricsQueries(MetricsQueries):
             successes=tuple(_successes(row) for row in successes),
         )
 
-    @override
     async def read_background_queues(
         self, *, max_queued_turns_per_user: int = 0
     ) -> tuple[QueueFigures, ...]:
+        """One for each :class:`~cloud_agent.domain.metrics.BackgroundQueue`, an empty one too.
+
+        Args:
+            max_queued_turns_per_user: The most turns one user may have queued,
+                ``0`` for no limit, from ``turns.max_queued_per_user``. A goal's
+                wakeup that this limit holds back waits and is not due.
+        """
         rows = await self._pool.fetch(BACKGROUND_QUEUES_SQL, max_queued_turns_per_user)
         return tuple(
             QueueFigures(

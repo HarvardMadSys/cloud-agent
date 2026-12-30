@@ -135,6 +135,9 @@ class ComputeDocument(Document):
         return refusals
 
     async def _scales(self, conn: Any) -> bool:
+        pool = self.beside.get("autoscaling")
+        if pool is not None:
+            return bool(pool.after.get("enabled"))
         return bool(
             await conn.fetchval("SELECT enabled FROM agent_cloudlab_autoscaling_policy WHERE id")
         )
@@ -197,16 +200,7 @@ class ComputeDocument(Document):
             self.revision - after,
         )
         return [
-            Record(
-                record.revision,
-                {
-                    self.former_names.get((row["action"], key), key): change
-                    for key, change in record.changes.items()
-                },
-                record.by,
-                record.at,
-            )
-            for row in rows
-            for record in read_records([row])
+            record
+            for record in read_records(rows, self.former_names)
             if after < record.revision <= self.revision
         ]

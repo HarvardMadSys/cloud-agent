@@ -299,9 +299,6 @@ async def test_a_chat_s_workspace_stays_open_after_its_repository_was_renamed(
         def with_start_fence(self, count_start):
             return fenced(self, count_start)
 
-        async def register_shared_sandbox(self, _sandbox):
-            return None
-
         @answers(OPEN_PATH)
         async def files(self, asked):
             return {

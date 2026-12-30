@@ -50,9 +50,8 @@ import type { NimboMood } from './NimboArt';
  *    that `informs` waits for neither the silence nor a line that does not inform, which it
  *    replaces, and is said with "Nimbo talks" off too. One that `answers` a choice does not wait
  *    for them either.
- *  - The bubble is above the task box and beside Nimbo, where the heading is. Text it would lie
- *    on makes way for as long as it is open (`useSpeaksInPlace.ts`). A line has room for about 70
- *    characters, which are two lines.
+ *  - The bubble is above the task box and beside Nimbo, and lies over the heading, which stays as
+ *    it is. A line has room for about 70 characters, which are two lines.
  */
 
 export interface NimboReaction {

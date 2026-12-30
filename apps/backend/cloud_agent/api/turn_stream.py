@@ -141,7 +141,7 @@ async def stream_turn_trajectory(
     last record. 429 when the account holds too many streams.
     """
     trajectory_store = require_store(store)
-    await _require_owned_job(trajectory_store.conversation_queries, job_id, user)
+    await _require_owned_job(trajectory_store, job_id, user)
     slot = STREAM_SLOTS.acquire(str(user["user_id"]))
     place = (_place(last_event_id) if last_event_id else None) or _place(after) or LogPlace()
 

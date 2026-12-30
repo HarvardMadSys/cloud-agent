@@ -9,7 +9,7 @@ from unittest.mock import AsyncMock
 import pytest
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import JSONResponse
-from httpx import ASGITransport, AsyncClient
+from httpx import ASGITransport, AsyncClient, MockTransport, Response
 from tests.support.refusals import raises_http
 
 from cloud_agent.api import (
@@ -32,7 +32,10 @@ from cloud_agent.application.model_connection_save import VerificationRefused
 from cloud_agent.application.model_sign_in import SignInLimitReached
 from cloud_agent.domain import conversation_refusals as refusals
 from cloud_agent.relays.mcp import relay as mcp_relay
-from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
+from cloud_agent.sandbox_manager.sandbox_manager_client import (
+    SandboxManagerClient,
+    SandboxManagerError,
+)
 
 _NO_DATABASE = {
     "detail": {
@@ -195,10 +198,12 @@ async def _send(app: FastAPI, method: str, path: str, **kwargs: Any) -> tuple[in
 
 
 async def test_an_unreadable_question_is_a_bad_gateway(monkeypatch: pytest.MonkeyPatch) -> None:
-    manager = SimpleNamespace(pending_shared_questions=AsyncMock(return_value={}))
-    answer = await _send(
-        _questions_app(monkeypatch, manager), "GET", "/v1/agent/threads/thread-1/questions"
-    )
+    transport = MockTransport(lambda _request: Response(200, json={}))
+    async with AsyncClient(transport=transport) as to_host:
+        manager = SandboxManagerClient("http://host", "token", client=to_host)
+        answer = await _send(
+            _questions_app(monkeypatch, manager), "GET", "/v1/agent/threads/thread-1/questions"
+        )
 
     assert answer == (
         502,

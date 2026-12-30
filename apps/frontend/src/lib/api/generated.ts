@@ -2329,15 +2329,6 @@ export interface ApiSchemas {
     old_password?: string | null;
     phone_code?: string | null;
   };
-  /** A setting that says where a secret is sent, and that somebody else changed. */
-  ChangedDestination: {
-    at: string;
-    by: string;
-    /** In the document of the secret. */
-    key: string;
-    /** What it is now: of a secret whether it is set. */
-    value: string | number | boolean;
-  };
   /** Some files, by path from ``/workspace``. The count covers those not listed too. */
   ChangedFiles: {
     count?: number;
@@ -2346,19 +2337,24 @@ export interface ApiSchemas {
   /**
    * A setting of the save that somebody else changed since the review.
    *
-   * A secret is one as well when somebody changed where it is sent.
+   * A secret is one as well when somebody changed where it is sent. A save that leaves auto-scaling
+   * on has one when somebody changed any other setting of auto-scaling.
    */
   ChangedSetting: {
+    /** Of a save that leaves auto-scaling on, the other settings of auto-scaling that were changed, whether it is on first. They are named once, at the changed setting that was reviewed longest ago: at enabled, or else the first, among several. Also the defaults that the save would store, for auto-scaling that is turned on or changes its provider, and for a setting that returns to its default. Those that the save sets itself are not among them. */
+    also_changed?: ApiSchemas['RelatedChange'][] | null;
     at?: string | null;
-    /** Who changed it. Absent when no record says so, and for a secret that nobody changed itself. */
+    /** Who changed it. Absent when no record says so, and when only the settings under destinations or also_changed were changed. */
     by?: string | null;
+    /** Present where such a default was changed, or no record says whether one was: the revision of the defaults now. A save that takes them names it as defaults_revision. */
+    defaults_revision?: number | null;
     /** Of a secret, the settings that say where it is sent and that were changed. Those that the save sets itself are not among them. */
-    destinations?: ApiSchemas['ChangedDestination'][] | null;
-    document: 'application' | 'servers' | 'server' | 'sandbox-archive' | 'compute';
+    destinations?: ApiSchemas['RelatedChange'][] | null;
+    document: 'application' | 'servers' | 'server' | 'sandbox-archive' | 'compute' | 'autoscaling';
     /** The server, for the document server. */
     host?: string | null;
     key: string;
-    /** The revision of the document that has this value: a save that keeps its own value names it for this setting under reviewed. */
+    /** The revision of the document that has this value: a save that keeps its own value names it for this setting under reviewed. The save's other settings of this document were compared up to it as well, so it holds for each that is not in this answer. */
     revision: number;
     /** What it is now, saved or default: of a secret whether it is set, and null on one server that has no value of its own. */
     value: string | number | boolean | null;
@@ -2908,7 +2904,7 @@ export interface ApiSchemas {
   /** What administrators can configure, in the order the admin pages show it, and its values. */
   ConfigurationResponse: {
     /** All but server: one server's values are in the answer of the pool. */
-    documents: Partial<Record<'application' | 'servers' | 'server' | 'sandbox-archive' | 'compute', ApiSchemas['DocumentState']>>;
+    documents: Partial<Record<'application' | 'servers' | 'server' | 'sandbox-archive' | 'compute' | 'autoscaling', ApiSchemas['DocumentState']>>;
     pages: ApiSchemas['SettingsPageView'][];
     setup: ApiSchemas['SetupState'];
   };
@@ -3296,7 +3292,9 @@ export interface ApiSchemas {
   DocumentChanges: {
     /** The new value of each changed setting. null returns one to its default, or on one server to the value for every server. */
     changes: Record<string, unknown>;
-    document: 'application' | 'servers' | 'server' | 'sandbox-archive' | 'compute';
+    /** The revision of the document that default_from names, as its values were reviewed: the oldest, where that was at several. A save that stores one of these defaults without it is a conflict: one that turns auto-scaling on, changes its provider or returns such a setting to its default. */
+    defaults_revision?: number | null;
+    document: 'application' | 'servers' | 'server' | 'sandbox-archive' | 'compute' | 'autoscaling';
     /** The server, for the document server and no other. */
     host?: string | null;
     /** The same of single settings of changes, for each that was reviewed at another revision. */
@@ -5302,11 +5300,23 @@ export interface ApiSchemas {
   };
   /** A setting whose value cannot be saved, or the other half of a pair that does not fit. */
   RefusedSetting: {
-    document: 'application' | 'servers' | 'server' | 'sandbox-archive' | 'compute';
+    document: 'application' | 'servers' | 'server' | 'sandbox-archive' | 'compute' | 'autoscaling';
     /** The server, for the document server. */
     host?: string | null;
     key: string;
     message: string;
+  };
+  /** A setting that somebody else changed, and that a setting of the save was reviewed with. */
+  RelatedChange: {
+    at: string;
+    by: string;
+    /** Another one than the setting's where the default was changed: what the save would store for the setting of the same key. */
+    document: 'application' | 'servers' | 'server' | 'sandbox-archive' | 'compute' | 'autoscaling';
+    key: string;
+    /** What it was when it was reviewed: of a secret whether it was set. */
+    previous?: string | number | boolean | null;
+    /** What it is now: of a secret whether it is set. */
+    value: string | number | boolean;
   };
   /** Release only the automated drain owned by this opaque token. */
   ReleaseHostDrainFenceRequest: {
@@ -5665,7 +5675,7 @@ export interface ApiSchemas {
   SavedDocumentView: {
     /** What the save changed. A setting that already was what the save makes it is not among them: there is nothing to take back. */
     changes: ApiSchemas['RecordedSetting'][];
-    document: 'application' | 'servers' | 'server' | 'sandbox-archive' | 'compute';
+    document: 'application' | 'servers' | 'server' | 'sandbox-archive' | 'compute' | 'autoscaling';
     /** The server, for the document server. */
     host?: string | null;
     revision: number;
@@ -5790,7 +5800,7 @@ export interface ApiSchemas {
   SettingChange: {
     at?: string | null;
     by?: ApiSchemas['AdminAuditActor'] | null;
-    document: 'application' | 'servers' | 'server' | 'sandbox-archive' | 'compute';
+    document: 'application' | 'servers' | 'server' | 'sandbox-archive' | 'compute' | 'autoscaling';
     /** Why previous cannot be saved again. null when it can. */
     final?: string | null;
     /** The server, for the document server. */
@@ -5842,10 +5852,13 @@ export interface ApiSchemas {
     /** A text of entries separated by commas. */
     comma_separated?: boolean;
     consequence?: ApiSchemas['SettingConsequence'] | null;
+    /** What it is now, where default_from has a value. */
     default: string | number | boolean;
+    /** The document whose setting of the same key the default is. A save that changes both takes the new value. The default is stored when a save uses it, and stays then. */
+    default_from?: 'compute' | null;
     description?: string | null;
     /** The settings that are stored and saved together with it. */
-    document: 'application' | 'servers' | 'sandbox-archive' | 'compute';
+    document: 'application' | 'servers' | 'sandbox-archive' | 'compute' | 'autoscaling';
     /** The name the admin pages showed before, a search word. */
     former_label?: string | null;
     /** The guide section that explains the setting, as page.md#section. */
@@ -5865,7 +5878,7 @@ export interface ApiSchemas {
     /** Of such a text: the first entry is tried first. */
     ordered?: boolean;
     /** What a text names; empty is any of them. */
-    refers_to?: 'server' | 'ssh-key' | null;
+    refers_to?: 'server' | 'ssh-key' | 'account' | 'server-setup' | null;
     /** Its environment variable and more words that a search finds it by. */
     search_words?: string | null;
     /** Write-only: its value is never read back. */

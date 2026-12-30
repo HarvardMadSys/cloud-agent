@@ -141,12 +141,15 @@ _STORAGE_ERRORS: dict[ConflictCode, str] = {
         "Pause autoscaling and resolve any running acquisition before changing this connection."
     ),
     ConflictCode.AUTOSCALING_PLACEMENT_PINNED: (
-        "Set host placement to Automatic before enabling or running autoscaling."
+        "Set the server for new sandboxes to Any server before auto-scaling is on."
     ),
     ConflictCode.AUTOSCALING_RUNTIME_CONFLICT: (
         "Autoscaling state changed; the controller will retry from a fresh snapshot."
     ),
     ConflictCode.AUTOSCALING_DISABLED: "Autoscaling is paused.",
+    ConflictCode.AUTOSCALING_NOTHING_TO_RETRY: (
+        "There is nothing to try again: no server of the pool failed since it last started anew."
+    ),
     ConflictCode.AUTOSCALING_ACQUIRE_BLOCKED: (
         "A previous autoscaling acquisition needs administrator attention."
     ),

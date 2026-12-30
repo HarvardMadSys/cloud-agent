@@ -39,6 +39,8 @@ MAX_FILE_WRITE_BYTES: Final = (
 #: How long a Git read waits: the longest that an administrator may let one run on the host, and a
 #: little more for its answer to arrive.
 _GIT_READ_S: Final = HOST_SETTINGS_BY_KEY["workspace_command_timeout_s"].maximum + 10.0
+#: What the workspace's history names a restore point.
+RESTORE_POINT: Final = r"^[0-9a-f]{16}$"
 
 
 class WorkspaceFileRequest(BaseModel):

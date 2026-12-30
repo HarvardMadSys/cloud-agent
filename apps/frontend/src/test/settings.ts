@@ -112,7 +112,7 @@ export function settingsServer(states: States = {}, documents: Record<string, ob
         const destinations = (value === null ? [] : (sentTo ?? [])).flatMap((place) => {
           const moved = place in changes ? undefined : changeOf(document, place, reviewed);
           const { value: now } = stateOf(document, place) ?? {};
-          return moved ? [{ key: place, value: now!, ...moved }] : [];
+          return moved ? [{ document, key: place, value: now!, ...moved }] : [];
         });
         if (!itself && !destinations.length) return [];
         const state = stateOf(document, key);

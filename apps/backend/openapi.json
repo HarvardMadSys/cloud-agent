@@ -13922,51 +13922,6 @@
         "title": "ChangePasswordRequest",
         "type": "object"
       },
-      "ChangedDestination": {
-        "description": "A setting that says where a secret is sent, and that somebody else changed.",
-        "properties": {
-          "at": {
-            "format": "date-time",
-            "title": "At",
-            "type": "string"
-          },
-          "by": {
-            "title": "By",
-            "type": "string"
-          },
-          "key": {
-            "description": "In the document of the secret.",
-            "title": "Key",
-            "type": "string"
-          },
-          "value": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "integer"
-              },
-              {
-                "type": "number"
-              },
-              {
-                "type": "boolean"
-              }
-            ],
-            "description": "What it is now: of a secret whether it is set.",
-            "title": "Value"
-          }
-        },
-        "required": [
-          "key",
-          "value",
-          "by",
-          "at"
-        ],
-        "title": "ChangedDestination",
-        "type": "object"
-      },
       "ChangedFiles": {
         "description": "Some files, by path from ``/workspace``. The count covers those not listed too.",
         "properties": {
@@ -13989,8 +13944,23 @@
         "type": "object"
       },
       "ChangedSetting": {
-        "description": "A setting of the save that somebody else changed since the review.\n\nA secret is one as well when somebody changed where it is sent.",
+        "description": "A setting of the save that somebody else changed since the review.\n\nA secret is one as well when somebody changed where it is sent. A save that leaves auto-scaling\non has one when somebody changed any other setting of auto-scaling.",
         "properties": {
+          "also_changed": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/RelatedChange"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Of a save that leaves auto-scaling on, the other settings of auto-scaling that were changed, whether it is on first. They are named once, at the changed setting that was reviewed longest ago: at enabled, or else the first, among several. Also the defaults that the save would store, for auto-scaling that is turned on or changes its provider, and for a setting that returns to its default. Those that the save sets itself are not among them.",
+            "title": "Also Changed"
+          },
           "at": {
             "anyOf": [
               {
@@ -14012,14 +13982,26 @@
                 "type": "null"
               }
             ],
-            "description": "Who changed it. Absent when no record says so, and for a secret that nobody changed itself.",
+            "description": "Who changed it. Absent when no record says so, and when only the settings under destinations or also_changed were changed.",
             "title": "By"
+          },
+          "defaults_revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Present where such a default was changed, or no record says whether one was: the revision of the defaults now. A save that takes them names it as defaults_revision.",
+            "title": "Defaults Revision"
           },
           "destinations": {
             "anyOf": [
               {
                 "items": {
-                  "$ref": "#/components/schemas/ChangedDestination"
+                  "$ref": "#/components/schemas/RelatedChange"
                 },
                 "type": "array"
               },
@@ -14036,7 +14018,8 @@
               "servers",
               "server",
               "sandbox-archive",
-              "compute"
+              "compute",
+              "autoscaling"
             ],
             "title": "Document",
             "type": "string"
@@ -14058,7 +14041,7 @@
             "type": "string"
           },
           "revision": {
-            "description": "The revision of the document that has this value: a save that keeps its own value names it for this setting under reviewed.",
+            "description": "The revision of the document that has this value: a save that keeps its own value names it for this setting under reviewed. The save's other settings of this document were compared up to it as well, so it holds for each that is not in this answer.",
             "title": "Revision",
             "type": "integer"
           },
@@ -14214,6 +14197,7 @@
               {
                 "maxLength": 128,
                 "minLength": 1,
+                "pattern": "^[^\\x00]*$",
                 "type": "string"
               },
               {
@@ -17005,7 +16989,8 @@
                 "servers",
                 "server",
                 "sandbox-archive",
-                "compute"
+                "compute",
+                "autoscaling"
               ]
             },
             "title": "Documents",
@@ -19356,13 +19341,28 @@
             "title": "Changes",
             "type": "object"
           },
+          "defaults_revision": {
+            "anyOf": [
+              {
+                "maximum": 9.223372036854776e+18,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The revision of the document that default_from names, as its values were reviewed: the oldest, where that was at several. A save that stores one of these defaults without it is a conflict: one that turns auto-scaling on, changes its provider or returns such a setting to its default.",
+            "title": "Defaults Revision"
+          },
           "document": {
             "enum": [
               "application",
               "servers",
               "server",
               "sandbox-archive",
-              "compute"
+              "compute",
+              "autoscaling"
             ],
             "title": "Document",
             "type": "string"
@@ -29992,7 +29992,8 @@
               "servers",
               "server",
               "sandbox-archive",
-              "compute"
+              "compute",
+              "autoscaling"
             ],
             "title": "Document",
             "type": "string"
@@ -30024,6 +30025,85 @@
           "message"
         ],
         "title": "RefusedSetting",
+        "type": "object"
+      },
+      "RelatedChange": {
+        "description": "A setting that somebody else changed, and that a setting of the save was reviewed with.",
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "by": {
+            "title": "By",
+            "type": "string"
+          },
+          "document": {
+            "description": "Another one than the setting's where the default was changed: what the save would store for the setting of the same key.",
+            "enum": [
+              "application",
+              "servers",
+              "server",
+              "sandbox-archive",
+              "compute",
+              "autoscaling"
+            ],
+            "title": "Document",
+            "type": "string"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "previous": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What it was when it was reviewed: of a secret whether it was set.",
+            "title": "Previous"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              }
+            ],
+            "description": "What it is now: of a secret whether it is set.",
+            "title": "Value"
+          }
+        },
+        "required": [
+          "document",
+          "key",
+          "value",
+          "by",
+          "at"
+        ],
+        "title": "RelatedChange",
         "type": "object"
       },
       "ReleaseHostDrainFenceRequest": {
@@ -30162,6 +30242,7 @@
           "reason": {
             "default": "",
             "maxLength": 2000,
+            "pattern": "^[^\\x00]*$",
             "title": "Reason",
             "type": "string"
           },
@@ -32093,7 +32174,8 @@
               "servers",
               "server",
               "sandbox-archive",
-              "compute"
+              "compute",
+              "autoscaling"
             ],
             "title": "Document",
             "type": "string"
@@ -32743,7 +32825,8 @@
               "servers",
               "server",
               "sandbox-archive",
-              "compute"
+              "compute",
+              "autoscaling"
             ],
             "title": "Document",
             "type": "string"
@@ -33089,7 +33172,21 @@
                 "type": "boolean"
               }
             ],
+            "description": "What it is now, where default_from has a value.",
             "title": "Default"
+          },
+          "default_from": {
+            "anyOf": [
+              {
+                "const": "compute",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The document whose setting of the same key the default is. A save that changes both takes the new value. The default is stored when a save uses it, and stays then.",
+            "title": "Default From"
           },
           "description": {
             "anyOf": [
@@ -33108,7 +33205,8 @@
               "application",
               "servers",
               "sandbox-archive",
-              "compute"
+              "compute",
+              "autoscaling"
             ],
             "title": "Document",
             "type": "string"
@@ -33225,7 +33323,9 @@
               {
                 "enum": [
                   "server",
-                  "ssh-key"
+                  "ssh-key",
+                  "account",
+                  "server-setup"
                 ],
                 "type": "string"
               },
@@ -41509,7 +41609,8 @@
                     "servers",
                     "server",
                     "sandbox-archive",
-                    "compute"
+                    "compute",
+                    "autoscaling"
                   ],
                   "type": "string"
                 },
@@ -42278,6 +42379,55 @@
           }
         },
         "summary": "Set Cloudlab Autoscaling"
+      }
+    },
+    "/admin/agent/compute-autoscaling/retry": {
+      "post": {
+        "description": "Let the pool add servers again after it stopped, or waits, because servers failed.\n\n409 ``autoscaling_nothing_to_retry`` when none did, and ``autoscaling_disabled`` when the pool is\noff.",
+        "operationId": "retry_autoscaling_admin_agent_compute_autoscaling_retry_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Retry Autoscaling Admin Agent Compute Autoscaling Retry Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Retry Autoscaling"
       }
     },
     "/admin/agent/compute-availability/cloudlab": {
@@ -43726,7 +43876,8 @@
                     "servers",
                     "server",
                     "sandbox-archive",
-                    "compute"
+                    "compute",
+                    "autoscaling"
                   ],
                   "type": "string"
                 },

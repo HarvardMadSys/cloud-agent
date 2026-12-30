@@ -237,6 +237,7 @@ async def test_a_stored_value_that_cannot_be_read_is_named_and_replaced(
         "servers",
         "sandbox-archive",
         "compute",
+        "autoscaling",
     ]
     assert set(documents[2].problems) == {key}
 

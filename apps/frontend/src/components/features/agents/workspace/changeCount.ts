@@ -4,9 +4,8 @@ import { useLocale } from '@/components/providers';
 import { cachedNumberFormat } from '@/lib/intlCache';
 import { LOCALE_HTML_LANG } from '@/lib/i18n/locales';
 import type { TranslationKey } from '@/lib/i18n/translate';
-import { isActiveJobState } from '../conversationJob';
+import { isActiveJobState, knownChangeCount } from '../conversationJob';
 import type { AgentJob } from '../types';
-import { knownChangeCount } from './workspaceGitMetadata';
 
 const ROUNDED_FROM = 1000;
 

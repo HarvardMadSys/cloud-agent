@@ -51,10 +51,12 @@ from cloud_agent_host.subscription_sign_in import SubscriptionSignInRequired
 from cloud_agent_host.supervisor.group_archive_policy import ControllerArchivePolicy
 from cloud_agent_host.supervisor.workspace_copy import FilesNotCopied
 from cloud_agent_shared.contract import (
+    manager_deletion,
     manager_environment,
     manager_files,
     manager_host,
     manager_members,
+    manager_sessions,
     manager_start,
     manager_terminals,
 )
@@ -392,10 +394,12 @@ _ROUTES_OF_EACH_KIND = (
 _CALLS = {
     (value.method, value.path): value
     for module in (
+        manager_deletion,
         manager_environment,
         manager_files,
         manager_host,
         manager_members,
+        manager_sessions,
         manager_start,
         manager_terminals,
     )

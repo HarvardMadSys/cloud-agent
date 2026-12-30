@@ -38,6 +38,10 @@ MIN_MULTIPART_PART_BYTES: Final = 5 * MIB
 MAX_MULTIPART_PART_BYTES: Final = 64 * MIB
 MAX_SINGLE_UPLOAD_BYTES: Final = 64 * MIB
 MAX_MULTIPART_PARTS: Final = 10_000
+#: The most requests signed for a host at once, and the longest that S3 takes one. ``archive_requests``
+#: of the control plane signs with these limits: ``test_sandbox_archive_presigned.py`` checks that.
+MAX_SIGNED_OPERATIONS: Final = 128
+MAX_SIGNED_EXPIRES_S: Final = 300
 
 _ACCOUNT_ID_RE: Final = re.compile(r"[0-9]{12}")
 _ACCESS_KEY_ID_RE: Final = re.compile(r"[A-Z0-9]{20}")
