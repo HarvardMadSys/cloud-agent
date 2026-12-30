@@ -55,14 +55,9 @@ export async function getConfiguration(
   signal?: AbortSignal,
   recoveryToken?: string,
 ): Promise<Configuration> {
-  const answer = await jsonOrThrow<Partial<Configuration>>(
+  return jsonOrThrow<Configuration>(
     await send(CONFIGURATION, { signal, cache: 'no-store' }, recoveryToken),
   );
-  // A control plane from before this page answers something else for a while during a deployment.
-  if (!Array.isArray(answer.pages) || !answer.documents) {
-    throw new Error('The control plane sent no settings.');
-  }
-  return answer as Configuration;
 }
 
 /** Saves all of `change` or none of it. */
@@ -115,17 +110,11 @@ const settingsIn = <Setting>(cause: unknown, code: string): Setting[] =>
     ? (cause.details.settings as Setting[])
     : [];
 
-async function readHistory(
+function readHistory(
   query: Partial<SettingPlace> & { before?: number; limit: number },
   signal?: AbortSignal,
 ): Promise<ConfigurationHistory> {
-  const answer = await getJson<Partial<ConfigurationHistory>>(
-    withQuery(`${CONFIGURATION}/history`, { ...query }),
-    signal,
-  );
-  // As for the settings: the control plane before this one answers something else.
-  if (!Array.isArray(answer.changes)) throw new Error('The server is being updated.');
-  return answer as ConfigurationHistory;
+  return getJson(withQuery(`${CONFIGURATION}/history`, { ...query }), signal);
 }
 
 /** What the newest `limit` saves of `document`, or of every document, have changed. */

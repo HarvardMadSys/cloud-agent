@@ -4,6 +4,7 @@ import { useId } from 'react';
 import { useTouchScreen } from '@/lib/touchScreen';
 import { useT } from '@/components/providers';
 import { ErrorText } from '@/components/ui/ErrorText';
+import { RetryNotice } from '@/components/ui/RetryNotice';
 
 /** Names the hint of the key that runs. None on a touch screen, where it only breaks the line. */
 export function useKeyboardHintId(): string | undefined {
@@ -12,16 +13,22 @@ export function useKeyboardHintId(): string | undefined {
 }
 
 /**
- * Under New task's box: why the plugins chosen stop Run, that a trip to connect GitHub is leaving,
- * and the keyboard hint the box is described by.
+ * Under New task's box: that Run waits for a model, with the way to the list, why the plugins
+ * chosen stop it, that a trip to connect GitHub is leaving, and the keyboard hint the box is
+ * described by.
  */
 export function NewTaskStatus({
+  modelToChoose,
+  onChooseModel,
   pluginsBlocked,
   pluginBlockedReason,
   onManagePlugins,
   leaving,
   keyboardHintId,
 }: {
+  /** Models are on offer and none is chosen. None is picked: it decides what a task costs. */
+  modelToChoose: boolean;
+  onChooseModel: () => void;
   /** The plugins chosen stop Run, for `pluginBlockedReason`. */
   pluginsBlocked: boolean;
   pluginBlockedReason?: string;
@@ -32,6 +39,17 @@ export function NewTaskStatus({
   const t = useT();
   return (
     <>
+      {modelToChoose ? (
+        <RetryNotice
+          layout="inline"
+          tone="quiet"
+          className="mt-3 text-center text-[13px]"
+          message={t('composer.noModelChosen')}
+          label={t('composer.chooseModelPlaceholder')}
+          onRetry={onChooseModel}
+        />
+      ) : null}
+
       {pluginsBlocked ? (
         <ErrorText role="alert" className="mt-3 text-center text-sm">
           {pluginBlockedReason}{' '}

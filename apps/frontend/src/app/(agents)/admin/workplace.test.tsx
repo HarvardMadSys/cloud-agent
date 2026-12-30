@@ -29,15 +29,4 @@ describe('where a chat works', () => {
     expect(text(project)).toBe('Project Checkout: org/api, org/web');
     expect(text(none)).toBe('None (Scratch)');
   });
-
-  it('shows the repository when the API is too old to tell the project', () => {
-    const text = (of: Parameters<typeof workplaceName>[0]) =>
-      render(<WorkplaceFact of={of} />).container.textContent;
-    expect(workplaceName({ repo: 'lab/scratchpad' })).toBe('scratchpad');
-    expect(workplaceTitle({ repo: 'lab/scratchpad' })).toBe('lab/scratchpad');
-    expect(text({ repo: 'lab/scratchpad' })).toBe('lab/scratchpad');
-    expect(workplaceName({ repo: null })).toBe('Scratch');
-    expect(text({ repo: null })).toBe('None (Scratch)');
-    expect(workplaceTitle({ repo: null, project_name: 'Checkout' })).toBe('Project Checkout: ');
-  });
 });

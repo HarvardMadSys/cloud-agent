@@ -21,7 +21,7 @@ import { DaysOutline } from './DaysOutline';
 import { costHint, Headline, HeadlineOutline, showsCost } from './Headline';
 import { KEPT_IN_SIGHT, RANKINGS, UNDER_FIGURES } from './places';
 import { Ranking, RankingOutline, type RankedDimension } from './Ranking';
-import { costsByDay, rankedCosts } from './rows';
+import { rankedCosts } from './rows';
 
 /** All turns of the window, while the page is held to one user or model and to nothing else. */
 export interface Whole {
@@ -40,7 +40,7 @@ const RANKED = {
 /** The days, with their cost where the relay recorded any. */
 const daysRead = (usage: AdminUsage, priced: boolean): DaysRead => ({
   days: usage.days,
-  costs: priced && usage.provided_cost ? costsByDay(usage.provided_cost) : null,
+  costs: priced && usage.provided_cost ? usage.provided_cost.by_day : null,
 });
 
 /** The days of the part. While it is read, no day has one. */

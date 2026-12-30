@@ -284,15 +284,9 @@ const NO_WAITING: Refusal['agree'] = {
 };
 
 /**
- * What a refusal says and where it leads. `stopping` is a host still to be stopped, and `agreed`
- * what the refused try had been allowed.
+ * What a refusal says and where it leads. `stopping` is a host still to be stopped.
  */
-export function refusalOf(
-  cause: unknown,
-  source: string,
-  stopping: boolean,
-  agreed?: Agreement,
-): Refusal {
+export function refusalOf(cause: unknown, source: string, stopping: boolean): Refusal {
   const code = cause instanceof APIError ? cause.code : '';
   // Only a removal that has not begun can take the host from its deployment.
   if (code === 'deployment_drain_active')
@@ -301,9 +295,6 @@ export function refusalOf(
       agree: stopping ? NO_WAITING : undefined,
     };
   if (Object.hasOwn(REFUSALS, code)) return REFUSALS[code](source);
-  // A backend of before these had codes: what does no harm is offered first.
-  if (stopping && code === 'UNKNOWN_ERROR' && (cause as APIError).statusCode === 409)
-    return { words: getErrorMessage(cause), agree: agreed ? NO_WAITING : LEAVE };
   return {
     words: getErrorMessage(cause),
     lead: IN_HISTORY.has(code) ? 'history' : undefined,

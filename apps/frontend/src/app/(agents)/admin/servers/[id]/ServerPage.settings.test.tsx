@@ -442,17 +442,6 @@ describe('settings that cannot be read', () => {
     expect(await screen.findByRole('region', { name: 'Capacity' })).toBeVisible();
   });
 
-  it('are said to be missing where a control plane does not name the turns at once', async () => {
-    answerSettings();
-    const { server: _, ...before } = configurationOf();
-    vi.mocked(api.getConfiguration).mockResolvedValue(before as api.Configuration);
-    openServer('runner-a', 'settings');
-    expect(await screen.findByRole('region', { name: 'Same as every server' })).toBeVisible();
-    expect(
-      screen.getByText('Could not read how many turns this server runs at once.'),
-    ).toBeVisible();
-  });
-
   it('are waited for only on a tab that shows them', async () => {
     answerSettings({ allocations: [managed()] });
     const settings = deferred<api.Configuration>();
