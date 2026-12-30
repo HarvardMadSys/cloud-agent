@@ -22,6 +22,7 @@ import { connectionFields, providerFields } from '@/test/compute';
 import { runnerPool } from '@/test/runnerPool';
 import { ADA, settingsServer } from '@/test/settings';
 
+import { openAbout } from '../aboutTestFixtures';
 import { SettingsPages } from './SettingsPages';
 
 vi.mock('next/navigation', async () => (await import('@/test/windowNavigation')).windowNavigation);
@@ -280,6 +281,25 @@ describe('Settings, Servers', () => {
       ),
     );
     await waitFor(() => expect(screen.queryByText(/No answer/)).toBeNull());
+  });
+
+  it('says what the values of new servers are for, and the longest lease of Chameleon', async () => {
+    await open(SERVERS);
+    for (const provider of ['CloudLab', 'Chameleon']) {
+      const about = openAbout(provider);
+      expect(about).toHaveTextContent('Servers already added keep theirs');
+      expect(about).toHaveTextContent('Only the lease length can be changed as a server is added.');
+      fireEvent.keyDown(about, { key: 'Escape' });
+    }
+    expect(openAbout('Template name')).toHaveTextContent('The name of the CloudLab profile');
+    expect(openAbout('Node type parameter')).toHaveTextContent('usually phystype');
+    const lease = row('compute/chameleon.duration');
+    fireEvent.click(within(lease).getByRole('button', { name: 'About Lease length' }));
+    expect(screen.getByRole('dialog', { name: 'About Lease length' })).toHaveTextContent(
+      'Allowed1 hour to 7 days',
+    );
+    fireEvent.change(within(lease).getByRole('textbox'), { target: { value: '8' } });
+    expect(within(lease).getByRole('alert')).toHaveTextContent('7 days');
   });
 
   it('is no page for who may not administer any more', async () => {
@@ -602,6 +622,17 @@ describe('Settings, Auto-scaling', () => {
       disk: 'nvme',
       phystype: 'd760',
     });
+  });
+
+  it('says what an empty list of node types means, in the row and in the review', async () => {
+    const pool = { ...READY, 'autoscaling/provider_id': { value: 'chameleon' } };
+    const any = { 'compute/chameleon.node_types': { value: '' } };
+    answer({ connections: [{ ...LAB, provider_id: 'chameleon' }, KEY] });
+    await open(POOL, settingsServer({ ...pool, ...any }));
+    expect(row('autoscaling/chameleon.node_types')).toHaveTextContent('Any type');
+    fireEvent.click(control('autoscaling.enabled'));
+    const kept = within(await openReview()).getByLabelText('Takes the values of new servers');
+    expect(kept).toHaveTextContent('Node types, in orderAny type');
   });
 
   it('has no table of free nodes for a provider without one', async () => {
