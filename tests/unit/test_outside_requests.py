@@ -548,7 +548,7 @@ async def test_a_name_that_leads_to_a_private_address_is_refused(
     asked = _resolving(monkeypatch, address)
     reason = (
         "named.example leads to a private, reserved or protected address, which this "
-        "deployment does not dial. Use the server's public URL"
+        "deployment never dials. Use the server's public URL"
     )
     assert await _outcome(_PLACES[name].call) == _PERSON_NAMED[name].format(reason=reason)
     assert asked == ["named.example"]

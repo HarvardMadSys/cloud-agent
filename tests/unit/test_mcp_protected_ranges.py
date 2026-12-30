@@ -140,7 +140,7 @@ def test_every_refused_address_is_answered_in_the_same_words(
         addresses.check_addresses("mcp.example", [address], net_policy.policy_from_environment())
     assert str(refused.value) == (
         "mcp.example leads to a private, reserved or protected address, which this deployment "
-        "does not dial. Use the server's public URL."
+        "never dials. Use the server's public URL."
     )
     assert str(refused.value.__cause__) == f"{address} is {rule}"
 

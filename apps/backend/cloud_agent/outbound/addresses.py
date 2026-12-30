@@ -242,7 +242,7 @@ def check_addresses(
                 # One wording for every refusal. The rule that matched is the cause, for the log.
                 raise EndpointRejected(
                     f"{host} leads to a private, reserved or protected address, which this "
-                    "deployment does not dial. Use the server's public URL."
+                    "deployment never dials. Use the server's public URL."
                 ) from ValueError(reason)
     _pin(host, resolved)
     return resolved
