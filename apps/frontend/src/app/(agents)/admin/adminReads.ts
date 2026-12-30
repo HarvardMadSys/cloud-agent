@@ -175,6 +175,11 @@ export async function readAdminSettings(
   }
 }
 
+/** For Refresh, on a page that shows them: asks for the settings once, for all that share them. */
+export function refreshSettings(account: Account) {
+  void appQueryClient.invalidateQueries({ queryKey: adminSettingsQuery(account).queryKey });
+}
+
 /** Once this tab has changed the settings, or may have, as by creating the GitHub App. */
 export function settingsChanged(account: Account, client: QueryClient = appQueryClient) {
   const reads = { queryKey: accountReads(account) };

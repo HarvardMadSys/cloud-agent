@@ -240,10 +240,10 @@ describe('the reads every admin page shares', () => {
   });
 });
 
-/** As the settings pages do. */
+/** As the settings pages do, under the notices. */
 function ReadsRevision({ revision }: { revision?: number }) {
   useSettingsRevision(revision);
-  return null;
+  return users;
 }
 
 describe('a change of the settings', () => {
@@ -254,6 +254,40 @@ describe('a change of the settings', () => {
     rerender(admin(<ReadsRevision revision={1} />));
     expect(readSettings).toHaveBeenCalledOnce();
     rerender(admin(<ReadsRevision revision={2} />));
+    await waitFor(() =>
+      expect(screen.queryByText(/Administrator setup required/)).not.toBeInTheDocument(),
+    );
+    expect(readSettings).toHaveBeenCalledTimes(2);
+  });
+
+  it('is taken from the page that has read it, without another request', async () => {
+    const { rerender } = render(admin(activity));
+    await setupNotice();
+    configuration.keep('admin-a', settings(null, { revision: 3 }));
+    rerender(admin(<ReadsRevision revision={3} />));
+    await waitFor(() =>
+      expect(screen.queryByText(/Administrator setup required/)).not.toBeInTheDocument(),
+    );
+    expect(readSettings).toHaveBeenCalledOnce();
+  });
+
+  it('is not taken from a page that shows an earlier revision', async () => {
+    readSettings.mockResolvedValue(settings('Sign-in', { revision: 3 }));
+    const { rerender } = render(admin(activity));
+    await setupNotice();
+    configuration.keep('admin-a', settings(null, { revision: 2 }));
+    rerender(admin(<ReadsRevision revision={2} />));
+    await act(async () => {});
+    expect(await setupNotice()).toBeInTheDocument();
+    expect(readSettings).toHaveBeenCalledOnce();
+  });
+
+  it('is read where the kept answer is older than the revision that the page has', async () => {
+    const { rerender } = render(admin(activity));
+    await setupNotice();
+    readSettings.mockResolvedValue(settings(null, { revision: 5 }));
+    configuration.keep('admin-a', settings('Email', { revision: 4 }));
+    rerender(admin(<ReadsRevision revision={5} />));
     await waitFor(() =>
       expect(screen.queryByText(/Administrator setup required/)).not.toBeInTheDocument(),
     );
