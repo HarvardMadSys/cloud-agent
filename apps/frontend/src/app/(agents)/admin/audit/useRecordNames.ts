@@ -20,13 +20,16 @@ const NO_DEFINITIONS: NamedSetting[] = [];
 
 function definitionsIn(answer: Configuration | null): NamedSetting[] {
   if (!answer) return NO_DEFINITIONS;
-  const groups = answer.pages.flatMap((page) => page.groups);
-  return [...groups.flatMap(({ settings }) => settings), ...settingsOfOneServer(answer)];
+  const published = answer.pages.flatMap(({ key: page, groups }) =>
+    groups.flatMap(({ settings }) => settings.map((setting) => ({ ...setting, page }))),
+  );
+  return [...published, ...settingsOfOneServer(answer)];
 }
 
 /** The names for the entries of a page, and what the settings are called, which this reads too. */
 export function useRecordNames(
-  servers: ReadonlyMap<string, ServerName>,
+  /** `reading` is whether there are none yet because they are still read. */
+  servers: { names: ReadonlyMap<string, ServerName>; reading: boolean },
   entries: AdminAuditLogEntry[],
   refreshKey = 0,
 ) {
@@ -34,7 +37,11 @@ export function useRecordNames(
   const readingSettings = settings.loading && settings.data === null;
   const ids = useMemo(() => entries.flatMap(connectionsOf), [entries]);
   return {
-    ...useNamesFor(servers, ids, { refreshKey, readingSettings }),
+    ...useNamesFor(servers.names, ids, {
+      refreshKey,
+      readingServers: servers.reading,
+      readingSettings,
+    }),
     /** Of every setting. Without them a change still reads, by the key of what it changed. */
     definitions: useMemo(() => definitionsIn(settings.data), [settings.data]),
   };

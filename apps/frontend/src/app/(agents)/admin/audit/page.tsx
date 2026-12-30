@@ -18,14 +18,19 @@ import { refreshSettings } from '../adminReads';
 import { LoadMore } from '../CursorList';
 import { ReadNotice } from '../ReadNotice';
 import { auditLog } from '../reads/audit';
-import { useServerNames } from '../serverNames';
+import { useServers } from '../serverNames';
 import { AdminRequired, Time } from '../shared';
 import { useCursorPages } from '../useCursorPages';
 import { useQueryFilters } from '../useQueryFilters';
 import { auditColumns } from './auditColumns';
 import { AUDIT_LIST, AuditDrawer, LinkedEntry } from './AuditDrawer';
 import { AuditHead } from './AuditExport';
-import { auditListFilters, useLinkedAccount, withCategory } from './auditListFilters';
+import {
+  auditListFilters,
+  useLinkedAccount,
+  useLinkedObject,
+  withCategory,
+} from './auditListFilters';
 import type { NamedSetting } from './changes';
 import {
   auditFiltersFromQuery,
@@ -115,11 +120,15 @@ export default function AdminAuditLogPage() {
   );
   const signedIn = useSignedInAccount();
   const [refreshes, setRefreshes] = useState(0);
-  const servers = useServerNames(refreshes);
+  const servers = useServers(refreshes);
   const records = useRecordNames(servers, shown, refreshes);
   const { names, definitions } = records;
+  const object = useLinkedObject(filters, list, {
+    records: names,
+    servers: servers.now,
+  });
   const setting = {
-    name: filters.setting && settingName(filters.setting, definitions, servers),
+    name: filters.setting && settingName(filters.setting, definitions, servers.names),
     pending: names.readingSettings,
   };
   // Of the whole log, so they stay while other filters are read.
@@ -177,7 +186,7 @@ export default function AdminAuditLogPage() {
             current: views.find((view) => view.value === filters.category)?.value ?? 'all',
             onChange: (view) => change(withCategory(filters, view === 'all' ? null : view)),
           }}
-          filters={auditListFilters(filters, { account, setting }, change)}
+          filters={auditListFilters(filters, { account, object, setting }, change)}
           onClearFilters={clear}
           onRefresh={() => {
             list.reload();
@@ -215,6 +224,7 @@ export default function AdminAuditLogPage() {
           listed={entries?.find((entry) => entry.id === filters.entry)}
           definitions={definitions}
           names={names}
+          servers={servers.now}
           onRead={setLinked}
           onDenied={onDenied}
           onClose={() => change({ entry: null })}
