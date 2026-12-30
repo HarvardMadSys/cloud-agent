@@ -3,7 +3,6 @@ import type { AdminAuditLogEntry } from '@/lib/api/admin';
 import { asRecord } from '@/lib/record';
 import { shortId } from '@/lib/shortId';
 
-import { formatSettingValue } from '../hosts/settings';
 import { agentName } from '../agents/agentNames';
 import { countOf, number } from '../shared';
 import { accountName, since, type Since } from './actors';
@@ -11,6 +10,7 @@ import {
   auditChanges,
   changeField,
   changeValue,
+  SETTING_SAVES,
   settingChanges,
   type NamedSetting,
 } from './changes';
@@ -36,13 +36,9 @@ function hostSettingChanges(
   scope: { where: string; inherited: string },
 ): string[] {
   return settingChanges(details).map(({ field, before, after: value }) => {
-    const definition = definitions.find((item) => item.key === field);
-    const label = definition?.label ?? field;
-    const show = (raw: unknown) => {
-      const number = count(raw);
-      if (number === null) return scope.inherited;
-      return definition ? formatSettingValue(definition, number) : String(number);
-    };
+    const label = definitions.find((item) => item.key === field)?.label ?? field;
+    const show = (raw: unknown) =>
+      count(raw) === null ? scope.inherited : changeValue(raw, field, definitions);
     return count(value) === null
       ? `Reset ${label} ${scope.where} to ${scope.inherited} (was ${show(before)})`
       : `Set ${label} to ${show(value)} ${scope.where} (was ${show(before)})`;
@@ -451,16 +447,6 @@ export function describeAuditEntry(
   }
   return FIXED[entry.action] ?? actionWords(entry.action);
 }
-
-/** Saves of settings, which are named by what they changed: what a cleared value is, and where. */
-const SETTING_SAVES: Record<string, { cleared: string; where: (host: string) => string }> = {
-  'agent.settings.update': { cleared: 'Not set', where: () => '' },
-  'agent.host_settings.set': { cleared: 'Default', where: () => ' for all servers' },
-  'agent.runner_host.set_settings': {
-    cleared: 'Settings value',
-    where: (host) => ` on ${host}`,
-  },
-};
 
 /** A setting's name, or the key of one that has none, read as words. */
 function fieldName(field: string, definitions: NamedSetting[]): string {

@@ -60,12 +60,18 @@ export interface Catalogue {
 const stateOf = ({ documents }: Configuration, document: string, key: string) =>
   documents[document as keyof Configuration['documents']]?.settings[key];
 
+/** The entries of a list, which is stored as one text. */
+export const entriesOf = (text: string) =>
+  text
+    .split(',')
+    .map((entry) => entry.trim())
+    .filter(Boolean);
+
 /** `value` as the server sends it, as the control of `definition` takes it. */
 export function valueFrom(definition: SettingDefinition, value: unknown): SettingValue {
   if (definition.secret) return Boolean(value);
   if (!definition.comma_separated) return (value ?? definition.default) as SettingValue;
-  const entries = String(value ?? definition.default).split(',');
-  return entries.map((entry) => entry.trim()).filter(Boolean);
+  return entriesOf(String(value ?? definition.default));
 }
 
 /** A list goes back as the text it is stored as. */

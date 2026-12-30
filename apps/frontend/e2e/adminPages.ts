@@ -706,6 +706,7 @@ export const PAGES = {
     'audit',
     'sandboxes',
     'week',
+    'configuration',
   ],
   '/admin/users': ['accounts'],
   '/admin/servers': [

@@ -113,7 +113,7 @@ export function overviewAnswers(now = Date.now()) {
           target_user_id: 'acct-kit',
           subject_label: 'Kit Rowan',
         }),
-        event(6, 0, 51, setting('compute.max_servers', 4, 6)),
+        event(6, 0, 51, setting('turns.max_running_per_user', 4, 6)),
         event(5, 1, 215, {
           action: 'agent.host_settings.set',
           target_type: 'host_settings',
@@ -210,9 +210,7 @@ export function overviewAnswers(now = Date.now()) {
       active_host: null,
       execution_profile: 'trusted-v1',
       host_settings: {},
-      host_setting_definitions: [
-        { key: 'sandbox_memory_mib', label: 'Memory', unit: 'MiB', default: 4096 },
-      ],
+      host_setting_definitions: [],
       runtime_versions: {},
       observed_at: iso(now),
     },
@@ -234,13 +232,7 @@ export function overviewAnswers(now = Date.now()) {
         },
       ],
     },
-    '/admin/agent/settings': {
-      ...settings(),
-      definitions: [
-        { key: 'accounts.signup_enabled', label: 'Public sign-up', category: 'Accounts' },
-        { key: 'compute.max_servers', label: 'Most servers', category: 'Compute' },
-      ].map((definition) => ({ ...definition, kind: 'string', default: '', secret: false })),
-    },
+    '/admin/agent/settings': settings(),
     '/admin/agent/audit-log': {
       entries: [],
       next_before: null,
