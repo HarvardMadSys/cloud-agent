@@ -61,7 +61,9 @@ function Page({
 const row = (type: string) => screen.getByRole('row', { name: new RegExp(type) });
 
 beforeEach(() => {
-  read.mockResolvedValue(answer([node('c6525-25g'), node('d430', { available: 0, total: 40 })]));
+  read.mockResolvedValue(
+    answer([node('c6525-25g'), node('d430', { available: 0, total: 40, memory_gib: 1024 })]),
+  );
 });
 afterEach(() => {
   cleanup();
@@ -77,7 +79,7 @@ describe('FreeNodeTypes', () => {
       within(row('d430'))
         .getAllByRole('cell')
         .map((cell) => cell.textContent),
-    ).toEqual(['0 of 40', 'Utah', '16', '32', '128 GiB', '2020', 'Add']);
+    ).toEqual(['0 of 40', 'Utah', '16', '32', '1 TiB', '2020', 'Add']);
     const about = openAbout('Free node types');
     expect(about).toHaveTextContent(
       'General-purpose types from 2017 on, with more than 20 nodes in all and at least 16 cores and 128 GiB of memory.',

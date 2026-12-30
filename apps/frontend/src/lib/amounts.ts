@@ -18,19 +18,11 @@ const TIMES: AmountSize[] = [
 
 const BYTES: AmountSize[] = [
   { name: 'bytes', one: 'byte', factor: 1 },
-  { name: 'KB', one: 'KB', factor: 1024 },
-  { name: 'MB', one: 'MB', factor: 1024 ** 2 },
-  { name: 'GB', one: 'GB', factor: 1024 ** 3 },
-  { name: 'TB', one: 'TB', factor: 1024 ** 4 },
+  { name: 'KiB', one: 'KiB', factor: 1024 },
+  { name: 'MiB', one: 'MiB', factor: 1024 ** 2 },
+  { name: 'GiB', one: 'GiB', factor: 1024 ** 3 },
+  { name: 'TiB', one: 'TiB', factor: 1024 ** 4 },
 ];
-
-/** The server's own words for some of them. */
-const SAME_UNIT = new Map([
-  ['KiB', 'KB'],
-  ['MiB', 'MB'],
-  ['GiB', 'GB'],
-  ['TiB', 'TB'],
-]);
 
 /**
  * The sizes in which an amount stored in `unit` can be typed, smallest first. A unit without other
@@ -40,9 +32,8 @@ export function amountSizes(unit: string | undefined): AmountSize[] {
   if (!unit || unit === 'count' || unit === 'port') return [];
   if (unit === 'millicores') return [{ name: 'cores', one: 'core', factor: 1000 }];
   if (unit === 'cores') return [{ name: 'cores', one: 'core', factor: 1 }];
-  const name = SAME_UNIT.get(unit) ?? unit;
   for (const family of [TIMES, BYTES]) {
-    const stored = family.find((size) => size.name === name);
+    const stored = family.find((size) => size.name === unit);
     if (!stored) continue;
     return family
       .filter((size) => size.factor >= stored.factor)
@@ -66,7 +57,7 @@ export function storedAmount(count: number, size: AmountSize | undefined): numbe
   return Number((count * (size?.factor ?? 1)).toPrecision(15));
 }
 
-/** `4 hours`, `128 MB`, `1,024`. The digits of a port are a name and stand together. */
+/** `4 hours`, `128 MiB`, `1,024`. The digits of a port are a name and stand together. */
 export function amountInWords(value: number, unit: string | undefined): string {
   const size = fittingSize(value, amountSizes(unit));
   const count = amountIn(value, size);

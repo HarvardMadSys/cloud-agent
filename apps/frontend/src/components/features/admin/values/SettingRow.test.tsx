@@ -329,7 +329,7 @@ describe('the notes of a setting', () => {
     const memory = field('memory', 'number', { label: 'Memory', unit: 'MiB', default: 4096 });
     row(memory, { value: 8192, inUse: 4096 });
     const notes = await about('Memory');
-    expect(within(notes).getByText('In use now').nextSibling).toHaveTextContent('4 GB');
+    expect(within(notes).getByText('In use now').nextSibling).toHaveTextContent('4 GiB');
     cleanup();
     row(memory, { value: 8192 });
     expect(within(await about('Memory')).queryByText('In use now')).not.toBeInTheDocument();

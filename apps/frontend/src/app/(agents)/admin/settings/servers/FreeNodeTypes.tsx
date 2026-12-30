@@ -8,6 +8,7 @@ import { About } from '@/components/ui/About';
 import { Button } from '@/components/ui/Button';
 import { DialogFrame } from '@/components/ui/DialogFrame';
 import { ErrorText } from '@/components/ui/ErrorText';
+import { amountInWords } from '@/lib/amounts';
 import type { CloudLabPreferredNodesSnapshot } from '@/lib/api/compute';
 import { usePoll } from '@/lib/usePoll';
 
@@ -86,7 +87,8 @@ function useColumns(
               {node.site}, {node.introduced_year}
             </RowLine>
             <RowLine className={PHONE_LINE}>
-              {node.physical_cores} cores, {node.logical_threads} threads, {node.memory_gib} GiB
+              {amountInWords(node.physical_cores, 'cores')}, {node.logical_threads} threads,{' '}
+              {amountInWords(node.memory_gib, 'GiB')}
             </RowLine>
           </>
         ),
@@ -105,7 +107,7 @@ function useColumns(
       column('site', 'Site', 'w-[14%]', ({ site }) => site),
       column('cores', 'Cores', 'w-[9%]', ({ physical_cores }) => physical_cores),
       column('threads', 'Threads', 'w-[10%]', ({ logical_threads }) => logical_threads),
-      column('memory', 'Memory', 'w-[12%]', ({ memory_gib }) => `${memory_gib} GiB`),
+      column('memory', 'Memory', 'w-[12%]', ({ memory_gib }) => amountInWords(memory_gib, 'GiB')),
       column('year', 'Since', 'w-[9%]', ({ introduced_year }) => introduced_year),
       {
         key: 'actions',
@@ -127,8 +129,8 @@ function Limits({ filters }: { filters: CloudLabPreferredNodesSnapshot['filters'
     <About name="Free node types">
       <p>
         {filters.general_purpose_only ? 'General-purpose types' : 'Types'} from {year} on, with more
-        than {total} nodes in all and at least {cores} cores and {memory} GiB of memory. One stays
-        listed while none is free.
+        than {total} nodes in all and at least {amountInWords(cores, 'cores')} and{' '}
+        {amountInWords(memory, 'GiB')} of memory. One stays listed while none is free.
       </p>
       <p>
         The counts are from{' '}

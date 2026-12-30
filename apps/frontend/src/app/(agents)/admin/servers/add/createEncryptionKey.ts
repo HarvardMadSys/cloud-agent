@@ -1,4 +1,4 @@
-import { saveConfiguration } from '@/lib/api/adminConfiguration';
+import { saveApplicationSetting } from '@/lib/api/adminConfiguration';
 import { appQueryClient } from '@/lib/query/appQueryClient';
 
 import { readAdminSettings, settingsChanged, settingsChangeFailed } from '../../adminReads';
@@ -15,15 +15,11 @@ export async function createEncryptionKey(account: string | undefined): Promise<
     byte.toString(16).padStart(2, '0'),
   ).join('');
   try {
-    await saveConfiguration({
-      documents: [
-        {
-          document: 'application',
-          reviewed_revision: documents.application?.revision ?? 0,
-          changes: { compute_encryption_key: key },
-        },
-      ],
-    });
+    await saveApplicationSetting(
+      'compute_encryption_key',
+      key,
+      documents.application?.revision ?? 0,
+    );
   } catch (cause) {
     settingsChangeFailed(account, cause);
     throw cause;

@@ -168,7 +168,7 @@ describe('admin Audit log', () => {
     ]);
     const rows = records();
     const [who, note, when] = within(rows[0]).getAllByRole('cell');
-    expect(within(rows[0]).getByText('All servers · 1 h → 2 h')).toBeInTheDocument();
+    expect(within(rows[0]).getByText('All servers · 1 hour → 2 hours')).toBeInTheDocument();
     expect(within(who).getByText('You')).toBeInTheDocument();
     expect(note).toHaveTextContent('Long builds');
     expect(when).toHaveTextContent('Yesterday, 12:05');
@@ -977,8 +977,8 @@ describe('admin Audit log', () => {
       await openRow(/^Changed Longest turn/);
 
       expect(fact('Changed')).toHaveTextContent('Longest turn');
-      expect(fact('Before')).toHaveTextContent('1 h');
-      expect(fact('After')).toHaveTextContent('2 h');
+      expect(fact('Before')).toHaveTextContent('1 hour');
+      expect(fact('After')).toHaveTextContent('2 hours');
       const raw = screen.getByText(/"agent_timeout_s": 7200/);
       expect(raw).not.toBeVisible();
 
@@ -1022,7 +1022,7 @@ describe('admin Audit log', () => {
       await openRow(/^Changed 2 settings/);
       expect(
         within(records()[0]).getByText(
-          'All servers · Longest turn: 1 h → 2 h, terminal limit: Default → 4',
+          'All servers · Longest turn: 1 hour → 2 hours, terminal limit: Default → 4',
         ),
       ).toBeInTheDocument();
 
@@ -1031,7 +1031,7 @@ describe('admin Audit log', () => {
         table.getAllByRole('row').map((row) => [...row.children].map((c) => c.textContent)),
       ).toEqual([
         ['Changed', 'Before', 'After'],
-        ['Longest turn', '1 h', '2 h'],
+        ['Longest turn', '1 hour', '2 hours'],
         ['terminal limit', 'Default', '4'],
       ]);
     });

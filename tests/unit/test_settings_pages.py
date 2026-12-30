@@ -77,9 +77,10 @@ FREE_TEXTS = {
 
 #: Web modules that name a setting by its key, other than for a link to it (``settingHref('key')``).
 #: What a page shows of a setting is declared with it, so this list only shrinks, but for the line
-#: that All settings says of each page.
+#: that All settings says of each page and a form that saves one setting by itself.
 WEB_MODULES_NAMING_SETTINGS = {
     "app/(agents)/admin/overview/security.ts",
+    "app/(agents)/admin/servers/add/createEncryptionKey.ts",
     "app/(agents)/admin/settings/GitHubAppRow.tsx",
     "app/(agents)/admin/settings/github-app/page.tsx",
     "app/(agents)/admin/settings/servers/FirstKey.tsx",
@@ -372,7 +373,9 @@ def test_only_the_settings_store_knows_the_saved_row() -> None:
 
 
 def _settings_named_in(source: str) -> set[str]:
-    others = re.sub(r"\bsettingHref\(\s*'[a-z0-9_.]+'\s*\)", "", source)
+    # An address of a setting is no use of it.
+    link = r"\b(?:settingHref\(|subjectHref\(\s*'[a-z-]+',)\s*'[a-z0-9_.]+'\s*,?\s*\)"
+    others = re.sub(link, "", source)
     # The keys of the archive and of auto-scaling are ordinary words, such as "enabled".
     keys = {
         setting.key

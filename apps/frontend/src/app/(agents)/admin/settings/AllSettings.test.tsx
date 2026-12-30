@@ -165,7 +165,7 @@ describe('All settings', () => {
     expect(subject('Tasks')).toHaveTextContent(/\d+ running and \d+ queued turns per user/);
     expect(subject('Models')).toHaveTextContent(/of 5 own subscriptions allowed/);
     expect(subject('Integrations')).toHaveTextContent('GitHub, Brave Search2 changed');
-    expect(subject('Sandboxes')).toHaveTextContent('2 cores, 4 GB, containers');
+    expect(subject('Sandboxes')).toHaveTextContent('2 cores, 4 GiB, containers');
     expect(subject('Auto-scaling')).toHaveTextContent('2 to 6 servers on CloudLab');
     expect(subject('Security')).toHaveTextContent('Server signing key');
     expect(subject('Alerts and logs')).toHaveTextContent('Alerts go to a webhook');

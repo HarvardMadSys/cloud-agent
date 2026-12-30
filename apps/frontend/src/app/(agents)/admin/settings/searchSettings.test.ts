@@ -80,6 +80,16 @@ describe('Find a setting', () => {
     expect(keys('agent versions')).toEqual(expect.arrayContaining(['Claude Code', 'Antigravity']));
   });
 
+  it('finds an amount of a size by its unit, as GB or as GiB', () => {
+    const sizes = catalogue.fields.filter(({ unit }) => /^([KM]iB|bytes)$/.test(unit ?? ''));
+    expect(sizes).not.toHaveLength(0);
+    for (const unit of ['GB', 'GiB', '4 GB', '0.5gib', '1,024 GB'])
+      expect(keys(unit), unit).toEqual(expect.arrayContaining(sizes.map(({ key }) => key)));
+    expect(keys('4 GB memory')).toEqual(['sandbox_memory_mib']);
+    // A number of anything else is looked for as it is.
+    expect(keys('4 gibbons')).toEqual([]);
+  });
+
   it('answers with what has to be changed first for a setting that does not apply', () => {
     const provider = catalogue.fields.find(({ key }) => key === 'accounts.email_provider')!;
     const hits = findSettings(catalogue, 'smtp host', (field) =>
