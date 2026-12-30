@@ -318,7 +318,9 @@ packets it dropped.
 Keys and configuration are encrypted in Postgres before remote authorization starts. A setup becomes
 selectable once all its slots finish. If a request fails or the browser closes, reopen Server setup
 and choose **Try again**; it reuses its credentials and routes. **Start over** keeps the
-infrastructure inputs and creates a new request, leaving an unfinished setup unavailable. A setup's
+infrastructure inputs and creates a new request, leaving an unfinished setup unavailable. When the
+settings changed since a request that never reached the control plane, the form starts from the saved
+settings, and **Use that run's values** takes the values of that request instead. A setup's
 tunnel credentials, install directory and enrollment stay fixed.
 
 A control-plane release rolls forward every host it installed once it runs:
@@ -713,6 +715,7 @@ the instance boot and the floating-IP association before registration. A
 lease commonly takes a few minutes and a bare-metal boot ten or more. A lease
 may last at most seven days, and Chameleon extends it only within 48 hours of
 its end, so renewal and replacement work as for CloudLab within those limits.
+An extension asked for earlier waits, and is asked for again until then.
 **Release server** deletes the lease, which removes the instance and the
 floating IP.
 
@@ -907,7 +910,9 @@ the same operation after a browser disconnect or worker restart; a new request
 ID creates a new command. **Operations**, on the Servers page, and each server's
 **History**, list the 200 most recent operations plus every one still pending,
 running, waiting or `unknown`, and any failed or blocked acquisition not
-confirmed gone.
+confirmed gone. They also keep the newest renewal of each server that is not
+confirmed gone, whatever came of it, and what failed or was blocked last of each
+other kind on it, until the server is updated or replaced.
 
 An unexpected internal error, such as a lost database connection, does not stop
 an operation at once. It runs again from its saved step after 30 seconds, then
@@ -1034,6 +1039,21 @@ nothing when the lease already ends later, when renewal was turned off
 meanwhile, or when the policy now allows less. Nothing is asked for a server
 whose release is committed, nor while the provider refuses the account's
 credential.
+
+A server's **Lease** tab says when its lease ends, what renews it and when that
+was last asked for. **Renewal** reads `Refused` after a request was refused, and
+`Paused` while the control plane asks for nothing, with the reason: the provider
+refuses the account's credential, or its last answer named no end. **Needs
+attention** on the Overview lists a lease whose renewal was refused, and one that
+ends within three days with nothing to renew it.
+
+**Extend now** asks for a longer lease by hand, by a number of hours or days from
+the present end, or until a date. Each request names a fixed end, so asking again
+after a lost answer adds no time twice. The dialog shows the last request while
+it is open or less than 10 minutes old, with the end it asks for and who asked.
+If the end of the lease changes while the dialog is open, the first press sends
+nothing and says so. CloudLab is sent the reason; Chameleon is sent only the new
+end.
 
 | Action | Effect |
 | --- | --- |

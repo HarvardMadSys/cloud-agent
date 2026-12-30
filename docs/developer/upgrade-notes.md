@@ -224,6 +224,21 @@ removed containers, sandbox incidents, environment actions and Forks. It
 changes no row, is built and run again in the same way, and the control plane
 being replaced serves on it. The downgrade drops the five.
 
+### Work that was given up is counted through indexes
+
+`0207_given_up_indexes` adds five small indexes, which the metrics of the
+[background queues](deployment-reliability.md#background-queues) read. Each holds
+only the rows of work that was given up. It changes no row. Every index is built
+`CONCURRENTLY`: writes go on, and each build waits for the transactions already
+running to finish. When it is interrupted, apply the revision again, which drops
+an invalid index and builds it anew. The downgrade drops the five.
+
+The control plane being replaced serves on this revision only if it includes
+[#3124](https://github.com/HarvardMadSys/cloud-agent/pull/3124), so deploy a version
+with that change first. An earlier version can take over 20 seconds to claim a server
+operation when 20,000 are due. When you go back to such a version, downgrade this
+revision together with the image.
+
 ### Imported notes wait for their owner's approval
 
 `0161_pending_native_memories` lets a memory's status be `pending`: a memory
@@ -1269,7 +1284,7 @@ cache hit ratio and the output rate.
 The web app reads the steps of a conversation, its commands and file activity, and its
 Context from `agent_records` and `agent_spans`.
 
-`0207_context_totals` adds columns to `agent_attempts`, `agent_spans` and
+`0208_context_totals` adds columns to `agent_attempts`, `agent_spans` and
 `agent_attempt_totals`, and rewrites no row. It waits at most five seconds for the
 lock of each table. The control plane being replaced serves on it, and the downgrade
 drops the columns.

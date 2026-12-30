@@ -106,7 +106,7 @@ export function TreeLevel({
               data-workspace-file={isDirectory ? undefined : entry.path}
               title={entry.path}
               style={indent}
-              className={`ui-focus-ring flex min-h-8 w-full items-center gap-2 rounded-md py-[5px] pr-2 text-left text-[13px] ${
+              className={`ui-focus-ring flex min-h-8 w-full items-center gap-2 rounded-md py-[5px] pr-2 text-left text-[13px] phone:gap-2.5 phone:text-[16px] [@media(pointer:coarse)]:min-h-11 ${
                 active ? 'bg-border/80 text-foreground' : 'text-foreground hover:bg-surface-hover'
               }`}
             >

@@ -1,5 +1,6 @@
 'use client';
 
+import { buttonClass } from '@/components/ui/Button';
 import { Disclosing } from '@/components/ui/Disclosing';
 import { DisclosureChevron } from '@/components/ui/DisclosureChevron';
 import Link from 'next/link';
@@ -189,7 +190,7 @@ export function GitHubStep({
             step={step}
             describedBy={aboutId}
             trip={trip}
-            className="ui-button ui-button-secondary mt-2 text-[13px] ui-button-held"
+            className={`${buttonClass('secondary', 'sm')} ui-button-held mt-2`}
           >
             {(leaving) => (leaving ? t('connect.leaving') : t('gettingStarted.continueToGitHub'))}
           </StepAction>

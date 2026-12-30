@@ -444,6 +444,37 @@ msgstr ""
 "Fork。它不修改任何行，构建方式和中断后重新应用的方式都与上面相同，被替换的控制平面可以在这个修订上继续服务。降级会删除这五个索引。"
 
 #: ../developer/upgrade-notes.md:227
+msgid "Work that was given up is counted through indexes"
+msgstr "通过索引统计已放弃的工作"
+
+#: ../developer/upgrade-notes.md:229
+msgid ""
+"`0207_given_up_indexes` adds five small indexes, which the metrics of the"
+" [background queues](deployment-reliability.md#background-queues) read. "
+"Each holds only the rows of work that was given up. It changes no row. "
+"Every index is built `CONCURRENTLY`: writes go on, and each build waits "
+"for the transactions already running to finish. When it is interrupted, "
+"apply the revision again, which drops an invalid index and builds it "
+"anew. The downgrade drops the five."
+msgstr ""
+"`0207_given_up_indexes` 增加五个小索引，供[后台队列](deployment-reliability.md"
+"#background-queues)的指标读取。每个索引只包含已放弃的工作的记录。它不改动任何行。所有索引都用 `CONCURRENTLY` "
+"构建：写入照常进行，每次构建会等待已在运行的事务结束。如果中断，再次应用这个修订版即可，它会删除无效的索引并重新构建。降级会删除这五个索引。"
+
+#: ../developer/upgrade-notes.md:237
+msgid ""
+"The control plane being replaced serves on this revision only if it "
+"includes [#3124](https://github.com/HarvardMadSys/cloud-agent/pull/3124),"
+" so deploy a version with that change first. An earlier version can take "
+"over 20 seconds to claim a server operation when 20,000 are due. When you"
+" go back to such a version, downgrade this revision together with the "
+"image."
+msgstr ""
+"被替换的控制平面只有包含 [#3124](https://github.com/HarvardMadSys/cloud-agent/pull/3124) "
+"时，才能在这个修订版上服务，因此请先部署包含该改动的版本。有 20,000 个服务器操作到期时，更早的版本认领一个操作可能需要超过 20 "
+"秒。如果要退回到这样的版本，请在回退镜像的同时降级这个修订版。"
+
+#: ../developer/upgrade-notes.md:227
 msgid "Imported notes wait for their owner's approval"
 msgstr "导入的笔记等待所有者批准"
 
@@ -2417,8 +2448,8 @@ msgid "The web app reads the steps of a conversation, its commands and file acti
 msgstr "Web 应用从 `agent_records` 和 `agent_spans` 读取对话的步骤、命令、文件活动和 Context。"
 
 #: ../developer/upgrade-notes.md
-msgid "`0207_context_totals` adds columns to `agent_attempts`, `agent_spans` and `agent_attempt_totals`, and rewrites no row. It waits at most five seconds for the lock of each table. The control plane being replaced serves on it, and the downgrade drops the columns."
-msgstr "`0207_context_totals` 为 `agent_attempts`、`agent_spans` 和 `agent_attempt_totals` 增加列，不重写任何行。它等待每张表的锁最多五秒。被替换的控制平面可以在该修订上继续提供服务，降级会删除这些列。"
+msgid "`0208_context_totals` adds columns to `agent_attempts`, `agent_spans` and `agent_attempt_totals`, and rewrites no row. It waits at most five seconds for the lock of each table. The control plane being replaced serves on it, and the downgrade drops the columns."
+msgstr "`0208_context_totals` 为 `agent_attempts`、`agent_spans` 和 `agent_attempt_totals` 增加列，不重写任何行。它等待每张表的锁最多五秒。被替换的控制平面可以在该修订上继续提供服务，降级会删除这些列。"
 
 #: ../developer/upgrade-notes.md
 msgid "A worker then makes the logs of all ended turns again, newest first, as in the entry on [their tables](#tables-for-the-trajectories-of-turns). Until it has come to a turn:"

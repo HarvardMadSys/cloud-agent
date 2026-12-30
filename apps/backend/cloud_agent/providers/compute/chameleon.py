@@ -58,6 +58,7 @@ from cloud_agent.ports.external.compute_provider import (
     UnsupportedCapability,
 )
 from cloud_agent.providers.compute.chameleon_api import (
+    EXTENSION_WINDOW_S,
     FLOATING_IP_UNAVAILABLE,
     ChameleonApi,
     Session,
@@ -280,6 +281,7 @@ class ChameleonProvider(ComputeProvider):
         return ProviderCapabilities(
             acquisition_modes=("attach", "provision"),
             can_extend=True,
+            extends_within_seconds=EXTENSION_WINDOW_S,
             can_release=True,
             can_advance=True,
         )

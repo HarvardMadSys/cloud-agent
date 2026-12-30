@@ -7,12 +7,12 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import type { ComputeOperation } from '@/lib/api/compute';
 import { HIGH_FILL, LEASE_FILL } from '@/design/colors/charts';
 
+import { leaseNeedsAttention, leaseOutlook, type LeaseOutlook } from '../hosts/lease';
 import { SERVERS_HREF, serverHref } from '../serverName';
 import { timeTitle } from '../shared';
 import type { PartRead } from '../useAdminRead';
 import { OverviewPart } from './OverviewPart';
 import { DAY_MS, leaseLeft, leaseWeeks, soonestLeases } from './present';
-import { leaseNeedsAttention, leaseOutlook, type LeaseOutlook } from './serverAttention';
 import type { OverviewServer, OverviewServers } from './servers';
 
 const ROWS = 5;
@@ -24,6 +24,8 @@ const ROW = `${COLUMNS} min-h-[3.3125rem] items-center border-b border-border/60
 
 const OUTLOOK: Record<LeaseOutlook, string> = {
   refused: 'Renewal refused',
+  accountRefused: 'Account refused',
+  endUnknown: 'End not confirmed',
   renews: 'Renews itself',
   unclear: 'Renewal unclear',
   ends: 'Does not renew',
@@ -51,10 +53,6 @@ export function LeasesEnding({
   );
 }
 
-/** A renewal may have been refused, which only the operations tell. */
-const known = (outlook: LeaseOutlook, read: boolean) =>
-  outlook === 'renews' && !read ? null : outlook;
-
 type Lease = OverviewServer & { expiresAt: string };
 
 /** Each lease is a bar from today to its end, all on one axis with a line for each week. */
@@ -80,7 +78,7 @@ function Leases({
           <LeaseRow
             key={lease.key}
             lease={lease}
-            outlook={known(leaseOutlook(lease, operations ?? [], now), operations !== null)}
+            outlook={lease.allocation && leaseOutlook(lease.allocation, operations, now)}
             weeks={weeks}
             now={now}
           />
@@ -105,7 +103,7 @@ function LeaseRow({
 }) {
   const left = Date.parse(expiresAt) - now;
   const share = Math.min(1, Math.max(0, left / (weeks * 7 * DAY_MS)));
-  const act = outlook !== null && leaseNeedsAttention(outlook, left);
+  const act = leaseNeedsAttention(outlook, left);
   return (
     <li className={`relative ${ROW}`}>
       <Link

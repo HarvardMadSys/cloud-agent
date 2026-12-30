@@ -18,7 +18,14 @@ from cloud_agent.bootstrap.background_loops import LoopState
 from cloud_agent.bootstrap.loops import MAIN_LOOPS
 from cloud_agent.bootstrap.readiness import ESSENTIAL_LOOPS, LONGEST_WITHOUT_A_SUCCESSFUL_PASS_S
 from cloud_agent.domain.execution import FAILED, TERMINAL_STATES
-from cloud_agent.domain.metrics import DeploymentReading, HostSlots, HostSuccesses, PoolUsage
+from cloud_agent.domain.metrics import (
+    BackgroundQueue,
+    DeploymentReading,
+    HostSlots,
+    HostSuccesses,
+    PoolUsage,
+    QueueFigures,
+)
 from cloud_agent.metrics.http import CLIENT_DISCONNECT, HTTP_DURATION, HTTP_REQUESTS
 from cloud_agent.metrics.listener import build_registry
 from cloud_agent_shared.host_loops import HOST_LOOPS
@@ -55,8 +62,13 @@ def _exposed() -> tuple[dict[str, set[str]], set[str]]:
     async def read_deployment(**_asked: Any) -> DeploymentReading:
         return reading
 
+    async def read_background_queues(**_limit: Any) -> tuple[QueueFigures, ...]:
+        return (QueueFigures(BackgroundQueue.FORKS, 0, 0.0, 0),)
+
     source = SimpleNamespace(
-        pool_usage=lambda: PoolUsage(in_use=0, size=1), read_deployment=read_deployment
+        pool_usage=lambda: PoolUsage(in_use=0, size=1),
+        read_deployment=read_deployment,
+        read_background_queues=read_background_queues,
     )
     loops = SimpleNamespace(states=lambda: [LoopState("loop", True, 0)])
     registry, deployment = build_registry(source, loops, certificate_end=now)

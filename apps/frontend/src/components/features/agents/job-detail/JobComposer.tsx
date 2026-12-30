@@ -62,6 +62,7 @@ import { ContinueInNewTask, SandboxAsleepNote } from './TaskContinuity';
 import type { useJobComposerSettings } from './useJobComposerSettings';
 import { useCommandReason, useModelCommand } from './useJobCommandActions';
 import { effortOverride } from '@/components/features/agents/models/effort';
+import { Button } from '@/components/ui/Button';
 import { sameSkills } from '../composer/messageChoices';
 import type { WaitingSend } from '../composer/useMessageSend';
 import { WaitingInBox } from '../composer/WaitingToSend';
@@ -331,11 +332,11 @@ export function JobComposer({
                     )}
                   </p>
                 </div>
-                <button
-                  type="button"
-                  aria-disabled={restoring}
+                <Button
+                  size="sm"
+                  held={restoring}
                   onClick={() => void unarchive()}
-                  className="ui-button ui-button-secondary shrink-0 text-[13px] ui-button-held"
+                  className="shrink-0"
                 >
                   {t(
                     restoring
@@ -344,7 +345,7 @@ export function JobComposer({
                         ? 'sessionArchive.restore'
                         : 'sessionArchive.continue',
                   )}
-                </button>
+                </Button>
               </div>
             ) : contextLost ? (
               <ContinueInNewTask job={job} />

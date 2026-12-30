@@ -235,7 +235,7 @@ function RowQuickActions({
 export interface RowActions {
   activeKey: string | null;
   isUnread: (row: SidebarConversation) => boolean;
-  onRead: (row: SidebarConversation) => void;
+  onRead: (row: SidebarConversation, pressed?: boolean) => void;
   archiving: string | null;
   pinning: string | null;
   /** The row whose permanent deletion is being confirmed or sent. */
@@ -332,7 +332,7 @@ export function TaskRow({
         {...opening.handlers}
         onClick={(event) => {
           if (press.claimClick(event)) return;
-          onRead(row);
+          onRead(row, true);
           opening.open(event);
         }}
         aria-label={rowAriaLabel(row, tree, flat && place, t)}
@@ -447,7 +447,7 @@ export function ListStatus({
           look="row"
           busy={loading}
           onClick={onMore}
-          className={`min-h-8 rounded-lg ${indent} py-1.5 text-[12px] active:bg-border`}
+          className={`min-h-8 rounded-lg ${indent} py-1.5 text-[12px] ready:active:bg-border`}
         >
           {t('sidebar.loadMore')}
         </ShowMore>

@@ -130,12 +130,11 @@ function DiffLinesView({
             })}
           </p>
           <ShowMore
-            look="button"
+            look="compact"
             onClick={() => {
               if (remaining <= MAX_DIFF_LINES) region.current?.focus({ preventScroll: true });
               setDrawn({ file, rows: shown.length + MAX_DIFF_LINES });
             }}
-            className="ui-button-compact"
           >
             {remaining > MAX_DIFF_LINES
               ? t('gitPanel.showMore', { count: MAX_DIFF_LINES.toLocaleString(lang) })
@@ -520,7 +519,7 @@ export function GitPanel({
           type="button"
           onClick={triggerRefresh}
           aria-disabled={loading}
-          className="ui-focus-ring ml-auto min-h-8 rounded-md px-2.5 text-xs font-medium text-secondary transition-colors hover:bg-surface-hover hover:text-foreground [@media(pointer:coarse)]:min-h-11 ui-button-held"
+          className="ui-focus-ring ml-auto min-h-8 rounded-md px-2.5 text-xs font-medium text-secondary transition-colors ready:hover:bg-surface-hover ready:hover:text-foreground [@media(pointer:coarse)]:min-h-11 ui-button-held"
         >
           {t(loading ? 'gitPanel.refreshing' : 'gitPanel.refresh')}
         </button>

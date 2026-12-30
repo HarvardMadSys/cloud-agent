@@ -6,16 +6,43 @@ import os
 from typing import TYPE_CHECKING, Any
 
 from cloud_agent.domain.execution_profiles import shared_sandbox_claim_attested
+from cloud_agent.domain.metrics import BackgroundQueue
 from cloud_agent.storage._sql import environment_runs
 from cloud_agent.storage._sql.compute_admission import (
     host_compute_admission,
     lock_compute_topology,
 )
 from cloud_agent.storage._sql.host_slots import slots_beside_turns
+from cloud_agent.storage._sql.queue_figures import queue_figures_sql
 from cloud_agent.storage._sql.runner_policy import lock_runner_policy
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+
+#: A prebuild whose snapshot was deleted since would install for nothing.
+_STILL_WANTED_SQL = (
+    "(purpose='test' OR EXISTS (SELECT 1 FROM agent_environment_snapshots s "
+    "WHERE s.id=agent_environment_runs.snapshot_id AND s.state IN ('queued','building')))"
+)
+_MAY_START_SQL = f"(lease_generation=0 OR updated_at<=NOW()-{environment_runs.ENV_RUN_CLAIM_PAUSE})"
+
+#: Every run counts, also one that only some hosts can run. A run that a host started and lost is
+#: failed at once and shown to its owner; given up is one that no claim could start.
+ENVIRONMENT_RUN_FIGURES_SQL = queue_figures_sql(
+    BackgroundQueue.ENVIRONMENT_RUNS,
+    f"""
+    SELECT CASE WHEN {_MAY_START_SQL}
+                THEN CASE WHEN lease_generation = 0 THEN created_at
+                          ELSE updated_at + {environment_runs.ENV_RUN_CLAIM_PAUSE} END
+           END AS due_since,
+           FALSE AS given_up
+    FROM agent_environment_runs
+    WHERE state = 'queued' AND {_STILL_WANTED_SQL}
+    UNION ALL
+    SELECT NULL, TRUE FROM agent_environment_runs
+    WHERE state = 'failed' AND lease_generation >= {environment_runs.ENV_RUN_MAX_CLAIMS}
+    """,
+)
 
 
 async def claim_environment_run(
@@ -78,12 +105,9 @@ async def claim_environment_run(
             for k in ("slots_total", "slots_desired")
         ):
             return None
-        # A prebuild whose snapshot was deleted since would install for nothing.
         row = await conn.fetchrow(
             "SELECT * FROM agent_environment_runs WHERE state='queued' AND (execution_profile='trusted-v1' OR $1) "
-            "AND (purpose='test' OR EXISTS (SELECT 1 FROM agent_environment_snapshots s "
-            "WHERE s.id=agent_environment_runs.snapshot_id AND s.state IN ('queued','building'))) "
-            f"AND (lease_generation=0 OR updated_at<=NOW()-{environment_runs.ENV_RUN_CLAIM_PAUSE}) "
+            f"AND {_STILL_WANTED_SQL} AND {_MAY_START_SQL} "
             "ORDER BY purpose='prebuild', created_at FOR UPDATE SKIP LOCKED LIMIT 1",
             kata,
         )

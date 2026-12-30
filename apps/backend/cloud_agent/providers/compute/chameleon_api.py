@@ -140,9 +140,10 @@ _ENFORCEMENT: tuple[tuple[str, _Refusal], ...] = (
         ),
     ),
 )
-#: The extension window a refusal names, in seconds; Chameleon's is 48 hours.
+#: The extension window a refusal names, in seconds.
 _WINDOW = re.compile(r"\bwithin (\d{1,9}) seconds\b", re.IGNORECASE)
-_DEFAULT_WINDOW_S = 48 * 3600
+#: Chameleon's own, for a refusal that names none and for saying it before one.
+EXTENSION_WINDOW_S = 48 * 3600
 
 
 def _match(message: str, table: tuple[tuple[str, _Refusal], ...]) -> _Refusal | None:
@@ -157,7 +158,7 @@ def _refusal(name: str, method: str, status: int, message: str) -> _Refusal:
     authenticating = name.startswith("identity.")
     if status in {400, 403} and (enforced := _match(message, _ENFORCEMENT)):
         named = _WINDOW.search(message)
-        seconds = int(named.group(1)) if named else _DEFAULT_WINDOW_S
+        seconds = int(named.group(1)) if named else EXTENSION_WINDOW_S
         window = f"{seconds / 3600:g} hours ({seconds // 60} minutes)"
         return enforced._replace(message=enforced.message.format(window=window))
     if status in {401, 403}:

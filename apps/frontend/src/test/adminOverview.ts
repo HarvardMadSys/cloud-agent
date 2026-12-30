@@ -67,6 +67,7 @@ export function allocation(id: string, over: Partial<ComputeAllocation> = {}): C
     state: 'ready',
     external_id: `experiment-${id}`,
     expires_at: null,
+    expiration_known: Boolean(over.expires_at),
     observed_at: iso(OVERVIEW_NOW),
     created_at: iso(OVERVIEW_NOW - 2 * DAY),
     revision: 1,

@@ -201,7 +201,7 @@ function NextMark({ shown }: { shown: boolean }) {
  */
 const ACTION_WORD = 'hidden [@container(min-width:30rem)]:inline';
 const ACTION_BUTTON =
-  'inline-flex items-center justify-center gap-1 rounded-md px-1.5 py-0.5 text-[12px] text-secondary phone:h-11 phone:min-w-10 phone:text-sm phone:font-medium phone:text-foreground ui-press enabled:hover:bg-border enabled:hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40 ui-button-held';
+  'inline-flex items-center justify-center gap-1 rounded-md px-1.5 py-0.5 text-[12px] text-secondary phone:h-11 phone:min-w-10 phone:text-sm phone:font-medium phone:text-foreground ui-press ready:hover:bg-border ready:hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40 ui-button-held';
 
 const ACTION_ICONS = {
   edit: <PencilIcon size={12} />,

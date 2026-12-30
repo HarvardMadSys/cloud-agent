@@ -4,15 +4,12 @@
 
 import type { ComputeOperation } from '@/lib/api/compute';
 
-import { STALE_AFTER_HOURS } from '../audit/describe';
+import { leaseNeedsAttention, leaseOutlook, type LeaseOutlook } from '../hosts/lease';
+import { hasStopped, isStuck } from '../hosts/operationWords';
 import { SERVERS_HREF, serverHref } from '../serverName';
 import { namesOf, oneOrAll, type AttentionItem } from './attentionItem';
-import { DAY_MS, HOUR_MS, LEASE_SOON_MS, spanOf, spanSince } from './present';
+import { DAY_MS, spanOf, spanSince } from './present';
 import type { OverviewServer, OverviewServers } from './servers';
-
-const REFUSED = new Set(['failed', 'blocked']);
-const STOPPED = new Set([...REFUSED, 'unknown']);
-const IN_PROGRESS = new Set(['pending', 'running', 'waiting']);
 
 /** What an operation does, as the start of a sentence that the server's name goes on. */
 const DOING: Record<string, string> = {
@@ -47,7 +44,7 @@ function standing(server: OverviewServer, operations: ComputeOperation[]): Compu
 
 /** A refusal is said with the lease, and a server that is offline cannot be checked. */
 function ownLine(operation: ComputeOperation, server: OverviewServer): boolean {
-  if (operation.kind === 'extend') return !REFUSED.has(operation.state);
+  if (operation.kind === 'extend') return !hasStopped(operation);
   return operation.kind !== 'inspect' || server.status !== 'offline';
 }
 
@@ -65,7 +62,7 @@ function operationItem(
     href: server.href,
   };
   if (operation.state === 'unknown') return { ...item, text: `${doing} may not have finished` };
-  if (STOPPED.has(operation.state)) return { ...item, tone: 'error', text: `${doing} stopped` };
+  if (hasStopped(operation)) return { ...item, tone: 'error', text: `${doing} stopped` };
   if (!isStuck(operation, now)) return null;
   const still = now - Date.parse(operation.updated_at);
   return { ...item, text: `${doing} has not moved for ${spanOf(still)}` };
@@ -115,68 +112,26 @@ function stateItems(servers: OverviewServer[], observedAt: number): AttentionIte
   ];
 }
 
-/**
- * The last renewal of the lease as it is now. An automatic one names the end it was asked at
- * (`renew:<server>:<end>:…`), and a lease that has moved since was renewed another way.
- */
-function lastRenewal(
-  server: OverviewServer,
-  operations: ComputeOperation[],
-): ComputeOperation | null {
-  const extend = operations.find(
-    ({ allocation_id, kind }) => allocation_id === server.key && kind === 'extend',
-  );
-  if (!extend) return null;
-  const [by, , end] = extend.request_id.split(':');
-  if (by !== 'renew') return extend;
-  return Number(end) === Math.floor(Date.parse(server.expiresAt ?? '') / 1000) ? extend : null;
-}
-
-/** Whether an operation that is not over has not moved for so long that it may be stuck. */
-const isStuck = ({ state, updated_at }: ComputeOperation, now: number) =>
-  IN_PROGRESS.has(state) && now - Date.parse(updated_at) >= STALE_AFTER_HOURS * HOUR_MS;
-
-/** Whether the control plane renews the lease, or replaces the server before it ends. */
-function renewsItself({ allocation }: OverviewServer): boolean {
-  if (allocation?.management_mode !== 'manage') return false;
-  return Boolean(allocation.policy.enabled || allocation.rotation.enabled);
-}
-
-/** What becomes of a server's lease when it ends. */
-export type LeaseOutlook = 'refused' | 'renews' | 'unclear' | 'ends' | 'released';
-
-export function leaseOutlook(
-  server: OverviewServer,
-  operations: ComputeOperation[],
-  now: number,
-): LeaseOutlook {
-  if (server.allocation?.desired_state === 'absent') return 'released';
-  const renewal = lastRenewal(server, operations);
-  if (renewal && REFUSED.has(renewal.state)) return 'refused';
-  if (!renewsItself(server)) return 'ends';
-  const inDoubt = renewal && (renewal.state === 'unknown' || isStuck(renewal, now));
-  // One that has ended was not renewed, as far as anyone has read.
-  return inDoubt || Date.parse(server.expiresAt ?? '') <= now ? 'unclear' : 'renews';
-}
-
-/** Whether someone has to act on a lease that has `left` to run. */
-export function leaseNeedsAttention(outlook: LeaseOutlook, left: number): boolean {
-  return outlook === 'refused' || (outlook === 'ends' && left <= LEASE_SOON_MS);
-}
+const NOT_RENEWED: Partial<Record<LeaseOutlook, string>> = {
+  refused: 'Renewal was refused',
+  accountRefused: 'Not renewed while the provider refuses its account',
+  endUnknown: 'Not renewed until the provider confirms the end',
+};
 
 function leaseItem(
   server: OverviewServer,
   operations: ComputeOperation[],
   now: number,
 ): AttentionItem | null {
+  if (!server.allocation) return null;
   const left = Date.parse(server.expiresAt ?? '') - now;
-  const outlook = leaseOutlook(server, operations, now);
+  const outlook = leaseOutlook(server.allocation, operations, now);
   if (!Number.isFinite(left) || !leaseNeedsAttention(outlook, left)) return null;
   return {
     key: `lease:${server.key}`,
     tone: left < DAY_MS ? 'error' : 'warning',
     text: `Lease of ${server.name} ${left > 0 ? `ends in ${spanOf(left)}` : 'has ended'}`,
-    detail: outlook === 'refused' ? 'Renewal was refused' : 'Not renewed automatically',
+    detail: (outlook && NOT_RENEWED[outlook]) ?? 'Not renewed automatically',
     action: 'Open',
     href: serverHref(server.key, 'lease'),
   };

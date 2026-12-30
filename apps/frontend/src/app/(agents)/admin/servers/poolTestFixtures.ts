@@ -176,6 +176,7 @@ export function managed(over: Partial<ComputeAllocation> = {}): ComputeAllocatio
     state: 'ready',
     external_id: 'experiment-a',
     expires_at: '2026-10-05T08:00:00Z',
+    expiration_known: true,
     observed_at: '2026-10-04T08:00:00Z',
     revision: 2,
     allowed_actions: ['policy', 'extend', 'retire'],

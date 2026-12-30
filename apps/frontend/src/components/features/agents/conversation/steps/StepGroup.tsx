@@ -62,7 +62,7 @@ function FoldLine({
         aria-controls={controls}
         data-opens-above=""
         onClick={onToggle}
-        className="ui-focus-ring ui-press-wide -mx-2.5 flex min-h-8 items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-[14px] leading-5 text-muted hover:text-foreground [@media(pointer:coarse)]:min-h-11"
+        className="ui-focus-ring ui-press-wide -mx-2.5 flex min-h-8 items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-[14px] leading-5 phone:text-[15px] text-muted hover:text-foreground [@media(pointer:coarse)]:min-h-11"
       >
         <span className="flex h-5 w-4 shrink-0 items-center justify-center">
           <DisclosureChevron open={open} atEnd />

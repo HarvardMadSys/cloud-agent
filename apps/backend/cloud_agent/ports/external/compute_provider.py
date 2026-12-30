@@ -132,6 +132,9 @@ class ProviderCapabilities(ComputeValue):
 
     acquisition_modes: tuple[Literal["attach", "provision"], ...]
     can_extend: bool = False
+    #: An extension is granted only this long before the lease ends; None for at any time. One asked
+    #: for earlier is asked for again until then.
+    extends_within_seconds: int | None = None
     can_release: bool = False
     #: A provision takes further steps after ``acquire``; see ``advance``.
     can_advance: bool = False

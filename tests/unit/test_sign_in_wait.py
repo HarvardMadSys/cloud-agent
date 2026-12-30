@@ -777,8 +777,8 @@ class _LiveChat:
                 return {**found, "context_status": found["context_status"] or "live"}
 
             supervisor.ensure_shared_resident.side_effect = answer
-            supervisor.send_step.side_effect = lambda *step: {
-                **manager.client.send_step(*step),
+            supervisor.send_step.side_effect = lambda *step, **options: {
+                **manager.client.send_step(*step, **options),
                 "native_session_id": "native-existing",
             }
 

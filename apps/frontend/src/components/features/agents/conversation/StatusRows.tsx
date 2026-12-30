@@ -32,7 +32,8 @@ const FIRST_RUN_CAPTIONS: Partial<Record<string, TranslationKey>> = {
 };
 
 /** A line laid out as a step's row is (`steps/StepRow.tsx`), its mark in the same column. */
-const ROW = 'flex min-h-[38px] items-center gap-2.5 py-1.5 text-[14px] leading-5 text-secondary';
+const ROW =
+  'flex min-h-[38px] items-center gap-2.5 py-1.5 text-[14px] leading-5 text-secondary phone:text-[15px]';
 
 /**
  * A tick for a milestone, a cross for one that needs attention, a turning ring for one under way,

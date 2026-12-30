@@ -173,6 +173,7 @@ export function overviewAnswers(now = Date.now()) {
         state: 'ready',
         external_id: `exp-${name}`,
         expires_at: left === null ? null : iso(now + left),
+        expiration_known: left !== null,
         observed_at: iso(now),
         created_at: iso(now - 9 * DAY),
         revision: 1,

@@ -221,6 +221,31 @@ def test_the_next_message_waits_for_the_compaction_after_an_answer(pi):
     assert pi.ended().final_output == "second"
 
 
+@pytest.mark.parametrize("other", ["idle-prompt-1-1", "idle-prompt-21-1"])
+def test_another_turns_answer_is_not_shown_as_the_end(tmp_path, other):
+    """Also when the turn has ended by the time that its lines are made into events."""
+    process = PiProcess()
+    context, _spawned = _protocol_context(process, tmp_path)
+    session = get_driver("pi").launch_live(context)
+    turn = session.start_turn(TurnInput(prompt="go", model="m"))
+    assert turn.protocol_turn_id == "prompt-2"
+    process.say(
+        pi_answer("prompt", "prompt-2", disposition="started"),
+        _START,
+        *_said("the answer"),
+        pi_answer("get_state", other, **process.state),
+        _end(_ANSWERED),
+    )
+
+    lines = list(turn.raw_lines())
+    shown = [(event, line) for line in lines for event in turn.events_for_line(line)]
+    session.close()
+
+    assert any(json.loads(line).get("id") == other for line in lines)
+    ends = [line for event, line in shown if event.payload.get("phase") == "result"]
+    assert [json.loads(line)["id"] for line in ends] == ["idle-prompt-2-1"]
+
+
 def test_a_run_pi_reports_as_going_on_is_waited_for(pi):
     """1.2.0 stays busy after ``agent_end`` until ``agent_settled``."""
     pi.process.state["isStreaming"] = True
@@ -653,7 +678,6 @@ _LOST = "pi ended its run without saying how"
 def test_no_state_waits_for_ever_for_a_pi_that_says_nothing_more(
     pi, monkeypatch, lines, idle_error, mute_error, mute
 ):
-    monkeypatch.setattr(pi_turn, "PI_RESUME_S", 1.0)
     pi.process.state["pendingMessageCount"] = 1
     pi.process.mute = mute
     # What a plugin shows is no news of the turn.

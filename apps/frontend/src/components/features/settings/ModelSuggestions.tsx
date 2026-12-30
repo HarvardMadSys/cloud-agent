@@ -87,7 +87,7 @@ export function ModelSuggestions({
         }}
         disabled={disabled || missing !== null}
         aria-disabled={loading}
-        className="ui-focus-ring inline-flex min-h-8 items-center rounded text-[13px] font-medium text-foreground underline decoration-border-strong underline-offset-4 hover:decoration-foreground disabled:cursor-not-allowed disabled:text-muted disabled:no-underline [@media(pointer:coarse)]:min-h-11 ui-button-held"
+        className="ui-focus-ring inline-flex min-h-8 items-center rounded text-[13px] font-medium text-foreground underline decoration-border-strong underline-offset-4 ready:hover:decoration-foreground disabled:cursor-not-allowed disabled:text-muted disabled:no-underline [@media(pointer:coarse)]:min-h-11 ui-button-held"
       >
         {t(loading ? 'connections.suggest.loadingShort' : 'connections.suggest.load')}
       </button>
@@ -116,7 +116,7 @@ export function ModelSuggestions({
                 disabled={disabled || full}
                 aria-label={t('connections.suggest.pick', { model })}
                 onClick={() => onPick(model)}
-                className="ui-focus-ring inline-flex min-h-8 max-w-full items-center gap-1 rounded-md px-2 text-left font-mono text-[12px] break-all text-secondary hover:bg-surface-hover hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
+                className="ui-focus-ring inline-flex min-h-8 max-w-full items-center gap-1 rounded-md px-2 text-left font-mono text-[12px] break-all text-secondary ready:hover:bg-surface-hover ready:hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
               >
                 <span aria-hidden="true">+</span>
                 {model}

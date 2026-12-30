@@ -160,6 +160,42 @@ async def test_a_server_with_a_node_a_host_and_a_move_is_described(compute_api) 
 
 
 @pytest.mark.asyncio
+async def test_an_extension_says_what_end_it_asks_for_and_who_asked(compute_api) -> None:
+    client, repo, _ = compute_api
+    _, queued = await allocation(client)
+    repo.allocations[queued["allocation_id"]]["management_mode"] = "manage"
+    target = "2099-01-08T12:00:00Z"
+    path = f"/compute-allocations/{queued['allocation_id']}/extend"
+    body = {"request_id": "extend-1", "target_expires_at": target, "reason": "A private course"}
+    asked = await answer(client, "POST", path, 202, json=body)
+    described(views.ComputeOperationResponse, asked)
+    assert "A private course" not in str(asked)
+    extension = asked["operation"]["extension"]
+    assert datetime.fromisoformat(extension["target_expires_at"]) == datetime.fromisoformat(target)
+
+    row = repo.operations[asked["operation"]["id"]]
+    for actor, kind, account in (
+        ("admin-token", "break_glass", None),
+        ("admin:account-1", "admin", "account-1"),
+        ("token:token-1", "named_token", None),
+    ):
+        row["requested_by"] = actor
+        listed = await answer(client, "GET", "/compute-operations")
+        described(views.ComputeOperationList, listed)
+        acquisition, extend = listed["operations"]
+        assert "extension" not in acquisition
+        assert extend["extension"]["asked_by"] == {
+            "actor_id": actor,
+            "actor_type": kind,
+            "actor_account_id": account,
+        }
+    row["requested_by"] = "compute-renewal"
+    listed = await answer(client, "GET", "/compute-operations")
+    described(views.ComputeOperationList, listed)
+    assert listed["operations"][1]["extension"]["asked_by"] is None
+
+
+@pytest.mark.asyncio
 async def test_accounts_ssh_keys_and_the_catalog_are_described(compute_api) -> None:
     client, repo, app = compute_api
     _with_ssh_keys(app)

@@ -33,7 +33,9 @@ from cloud_agent.domain.conversation_refusals import (
 )
 from cloud_agent.domain.execution import RUNNING
 from cloud_agent.domain.ids import new_pending_message_id
+from cloud_agent.domain.metrics import BackgroundQueue
 from cloud_agent.domain.pending_messages import (
+    HAND_OVER_LEASE_S,
     MAX_PENDING_ERROR_CHARS,
     PENDING_HELD,
     PENDING_QUEUED,
@@ -57,6 +59,7 @@ from cloud_agent.storage._sql.pending_messages import (
     read_pending_message,
     remove_pending_message,
 )
+from cloud_agent.storage._sql.queue_figures import queue_figures_sql
 from cloud_agent.storage._sql.queued_turns import queued_turn_limit_reached
 from cloud_agent.storage._sql.rows import load_json
 from cloud_agent.storage.repositories.conversation_commands import insert_follow_up
@@ -427,6 +430,26 @@ _FIRST_FOR_TURN_SQL = f"""NOT EXISTS (
       AND e.state = '{PENDING_SENDING}' AND NOT e.send_now_handed_off
       AND (e.send_now_requested_at, e.position) < (p.send_now_requested_at, p.position)
 )"""
+
+#: One message at a time goes into a turn that runs. A message whose turn has ended goes back to
+#: the chat's own queue, so none is given up.
+SEND_NOW_FIGURES_SQL = queue_figures_sql(
+    BackgroundQueue.MESSAGES_SENT_NOW,
+    f"""
+    SELECT CASE WHEN j.state = 'running' AND {_FIRST_FOR_TURN_SQL}
+                THEN GREATEST(p.send_now_requested_at, a.started_at,
+                              CASE WHEN p.updated_at > p.send_now_requested_at
+                                   THEN p.updated_at + make_interval(secs => {HAND_OVER_LEASE_S})
+                              END)
+           END AS due_since,
+           FALSE AS given_up
+    FROM agent_pending_messages p
+    LEFT JOIN agent_jobs j ON j.id = p.send_now_job_id
+    LEFT JOIN agent_attempts a ON a.id = j.current_attempt_id
+    WHERE p.send_now_job_id IS NOT NULL AND {_HANDOFF_WAITING_SQL}
+      AND NOT ({_TARGET_ENDED_SQL}) AND {_unleased_sql(str(HAND_OVER_LEASE_S))}
+    """,
+)
 
 
 def _without_host_sql(seconds: str) -> str:

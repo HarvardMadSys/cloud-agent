@@ -43,7 +43,7 @@ export function FilterChip({
       {...button}
       type="button"
       aria-pressed={pressed}
-      className={`ui-segment ui-focus-ring ui-press-wide inline-flex items-center whitespace-nowrap font-medium enabled:hover:bg-surface-hover enabled:hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:min-h-11 ${SIZES[size]} ${
+      className={`ui-segment ui-focus-ring ui-press-wide inline-flex items-center whitespace-nowrap font-medium ready:hover:bg-surface-hover ready:hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:min-h-11 ${SIZES[size]} ${
         pressed
           ? 'bg-surface-hover text-foreground ring-1 ring-inset ring-border'
           : 'text-secondary'

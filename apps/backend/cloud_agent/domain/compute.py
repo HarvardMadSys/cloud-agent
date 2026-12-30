@@ -15,6 +15,7 @@ from cryptography.exceptions import InvalidSignature, UnsupportedAlgorithm
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec, ed25519, rsa
 
+from cloud_agent.domain.admin_tokens import administrator
 from cloud_agent.domain.chameleon import CHAMELEON_SANDBOX_STORAGE_PATH
 from cloud_agent_shared.ssh_access import host_key_fingerprint
 
@@ -882,6 +883,12 @@ def public_operation(record: dict[str, Any], *, release_committed: bool = False)
     if evidence is not None:
         result["result"]["release_evidence"] = evidence
     result["blocked_reasons"] = internal.get("blocked_reasons", [])
+    target = (record.get("parameters") or {}).get("target_expires_at")
+    if record.get("kind") == "extend" and target:
+        result["extension"] = {
+            "target_expires_at": target,
+            "asked_by": administrator(record.get("requested_by")),
+        }
     result["allowed_actions"] = []
     # The reason a cancel must name, because it deletes what may be the last copy of a Host.
     result["cancel_acknowledgement"] = None

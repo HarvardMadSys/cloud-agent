@@ -6,6 +6,7 @@ Turn ids only compare one read with the next; they are never exposed.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from enum import StrEnum
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -43,6 +44,33 @@ class HostSlots:
     host: str
     slots: int | None
     used: int
+
+
+class BackgroundQueue(StrEnum):
+    """The queues in the database besides the turns', by the name their metrics carry."""
+
+    COMPUTE_OPERATIONS = "compute_operations"
+    SANDBOX_DELETIONS = "sandbox_deletions"
+    GOAL_WAKEUPS = "goal_wakeups"
+    ANNOUNCEMENTS = "announcements"
+    ENVIRONMENT_RUNS = "environment_runs"
+    SNAPSHOT_DELETIONS = "snapshot_deletions"
+    FORKS = "forks"
+    MESSAGES_SENT_NOW = "messages_sent_now"
+
+
+@dataclass(frozen=True, slots=True)
+class QueueFigures:
+    """How one background queue stands."""
+
+    queue: BackgroundQueue
+    #: Rows that a pass would take now or later.
+    waiting: int
+    #: Age of the oldest that a pass would take now, which can include time when something else
+    #: held it back; 0 when there is none.
+    oldest_due_age_s: float
+    #: Rows that no pass goes on with unless a person asks again.
+    given_up: int
 
 
 @dataclass(frozen=True, slots=True)

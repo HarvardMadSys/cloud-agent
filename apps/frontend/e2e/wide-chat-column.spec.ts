@@ -203,7 +203,11 @@ for (const [width, height] of [
       const room = await roomIn(parts.region);
       expect(room).toBeLessThan(COLUMN);
       expect((await box(parts.column)).width).toBe(room);
-      await expectSharedEdges(parts, room - 32);
+      if (width > 640) return expectSharedEdges(parts, room - 32);
+      // On a phone code and tables reach both edges of the screen (`phone-reading.spec.ts`).
+      expect(await box(parts.paragraph)).toMatchObject({ x: 16, width: room - 32 });
+      for (const block of [parts.code, parts.table])
+        expect(await box(block)).toMatchObject({ x: 0, width: room });
     });
   });
 }

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { AdminQueueStatus } from '@/lib/api/queueStatus';
 import type { AgentAdminSettings } from '@/lib/api/adminSettings';
-import type { ComputeAllocation, ComputeOperation, ComputeServerSnapshot } from '@/lib/api/compute';
+import type { ComputeAllocation, ComputeServerSnapshot } from '@/lib/api/compute';
 import {
   allocation,
   OVERVIEW_NOW as NOW,
@@ -15,7 +15,6 @@ import { runnerHost } from '@/test/runnerHost';
 import { runnerPool } from '@/test/runnerPool';
 
 import { attentionItems, type AttentionReads } from './attention';
-import { leaseNeedsAttention, leaseOutlook } from './serverAttention';
 import { overviewServers } from './servers';
 
 const MINUTE = 60_000;
@@ -331,23 +330,14 @@ describe('leases that need attention', () => {
     expect(said({ servers: elm(), operations: [asked] })).toEqual(refused);
   });
 
-  it('says what becomes of a lease, and calls it out by the same rule', () => {
-    const outlook = (over: Partial<ComputeAllocation>, ...asked: ComputeOperation[]) =>
-      leaseOutlook(elm(over).list[0], asked, NOW);
-    expect(outlook({})).toBe('ends');
-    expect(outlook(automatic)).toBe('renews');
-    expect(outlook(automatic, refusal(ends))).toBe('refused');
-    expect(outlook({ ...automatic, desired_state: 'absent' }, refusal(ends))).toBe('released');
-    const doubt = (over: Partial<ComputeOperation>) => outlook(automatic, refusal(ends, over));
-    expect(doubt({ state: 'unknown' })).toBe('unclear');
-    expect(doubt({ state: 'running', updated_at: iso(NOW - 2 * DAY) })).toBe('unclear');
-    expect(doubt({ state: 'running', updated_at: iso(NOW - MINUTE) })).toBe('renews');
-    expect(doubt({ state: 'succeeded' })).toBe('renews');
-    expect(outlook({ ...automatic, expires_at: iso(NOW - MINUTE) })).toBe('unclear');
-    expect(leaseNeedsAttention('ends', 3 * DAY)).toBe(true);
-    expect(leaseNeedsAttention('ends', 4 * DAY)).toBe(false);
-    expect(leaseNeedsAttention('refused', 9 * DAY)).toBe(true);
-    expect(leaseNeedsAttention('renews', HOUR)).toBe(false);
+  it('says why a lease that is to renew itself does not', () => {
+    const reason = { code: 'credential_rejected', message: 'Save a working one.' };
+    expect(said({ servers: elm({ ...automatic, blocked_reasons: [reason] }) })).toEqual([
+      'warning: Lease of elm ends in 2 days | Not renewed while the provider refuses its account',
+    ]);
+    expect(said({ servers: elm({ ...automatic, expiration_known: false }) })).toEqual([
+      'warning: Lease of elm ends in 2 days | Not renewed until the provider confirms the end',
+    ]);
   });
 
   it('says that a renewal may not have finished', () => {
@@ -355,6 +345,21 @@ describe('leases that need attention', () => {
     expect(said({ servers: elm(automatic), operations: [asked] })).toEqual([
       'warning: Renewing the lease of elm may not have finished | The provider did not answer.',
     ]);
+  });
+
+  it('says nothing of a last renewal that is over, however it ended', () => {
+    const long = { request_id: 'by-hand', created_at: iso(NOW - 40 * DAY) };
+    const far = servers([allocation('elm', { ...automatic, expires_at: iso(NOW + 9 * DAY) })]);
+    for (const state of ['succeeded', 'cancelled'] as const)
+      expect(
+        said({ servers: far, operations: [serverOperation('elm', 'extend', { ...long, state })] }),
+      ).toEqual([]);
+    const refused = serverOperation('elm', 'extend', { ...long, state: 'blocked' });
+    const updated = serverOperation('elm', 'upgrade', {
+      created_at: iso(NOW - 30 * DAY),
+    });
+    expect(said({ servers: far, operations: [refused] })).toHaveLength(1);
+    expect(said({ servers: far, operations: [updated, refused] })).toEqual([]);
   });
 
   it('forgets a refusal once the lease was renewed after it', () => {

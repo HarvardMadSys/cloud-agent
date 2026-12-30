@@ -455,6 +455,9 @@ A relay needs the same, with another port of the machine for each, such as
 | `cloud_agent_background_loop_up{loop}` | 1 while a [background loop](#readiness-and-background-loops) runs; 0 when it stopped, waits to be restarted, or crashed more than once in a row and has not yet run for five minutes since. |
 | `cloud_agent_background_loop_restarts_total{loop}` | How often a loop was started again after a crash. |
 | `cloud_agent_background_loop_last_success_timestamp_seconds{loop}` | When a pass of the loop last ended without a failure, in seconds since 1970, or when the loop was first started if none has. |
+| `cloud_agent_background_queue_waiting{queue}` | Work in a [background queue](#background-queues) that nobody has taken up, due now or later. |
+| `cloud_agent_background_queue_oldest_due_age_seconds{queue}` | Age of the oldest due work, which can include time when something else held it back; 0 when none is due. |
+| `cloud_agent_background_queue_given_up{queue}` | Work of the queue that is not tried again unless a person asks for it. |
 | `cloud_agent_github_relay_certificate_end_timestamp_seconds` | When the certificate that the GitHub relay serves ends, in seconds since 1970. Only that relay has it. |
 
 The queue, turn and Host values come from one database read, at most every 10
@@ -462,6 +465,13 @@ seconds and only while something scrapes. When the read fails or takes over 5
 seconds, the scrape still answers, without the queue and Host values. Alert on
 `absent(cloud_agent_queued_turns)` too, since an alert on a missing value never
 fires.
+
+The values of the [background queues](#background-queues) come from a second read,
+which runs beside the first and may take 3 seconds. When it fails, only these
+values are missing. An empty queue reports 0, so a scrape without them means that
+this read failed or took too long, and says nothing about the queues. The control
+plane logs `background_queues_read_failed` when that begins. Alert on
+`absent(cloud_agent_background_queue_waiting)` as well.
 
 When a user was at their limit is worked out from when their turns ran and the
 limit they have now, since earlier limits are not recorded. After a limit is
@@ -497,6 +507,34 @@ Host values describe the whole deployment and, like the background loop values,
 come from the API process alone, so nothing is counted twice. The GitHub and model
 relays pass answers through, so their status classes and times are largely
 GitHub's and the model providers' own.
+
+### Background queues
+
+Besides turns, eight kinds of work wait in the database until a pass of the control
+plane, a host or a request takes them. Work is due when it would be taken now.
+
+| `queue` | What waits | What was given up |
+| --- | --- | --- |
+| `compute_operations` | An operation on a server, such as adding, updating or releasing it. While another operation holds the server, it is not due. | One that ended as `blocked`, `failed` or `unknown`. |
+| `sandbox_deletions` | The deletion of a stopped sandbox, with its archive. | One that failed, used up its eight tries or its 24 hours, or whose sandbox changed after the request. For some sandboxes of deleted chats the control plane asks again by itself. |
+| `goal_wakeups` | The decision on the next round of a goal. While the goal's owner is at the limit on [queued turns](operations.md#queued-turns-per-user), it is not due. | A goal that was paused because its next round could not be scheduled. |
+| `announcements` | Mail that an administrator sends to many accounts. Nothing takes it while no mail provider is configured. | Mail that the provider accepted for nobody. |
+| `environment_runs` | A test of an environment, or a build of its snapshot. | One that failed after ten claims. |
+| `snapshot_deletions` | A stored snapshot that a host has to delete. | None: it is tried until a host confirms it. |
+| `forks` | A Fork whose request stopped before the end. | A Fork that no request goes on with. Its host or the control plane ends it, and the owner can fork again. |
+| `messages_sent_now` | A message sent into a running turn that the turn's host does not have yet. | None: it goes back to the chat's own queue. |
+
+Work that somebody holds under a claim that has not run out does not wait and is not
+due. Such work is in none of the three values, except a Fork: it counts as given up as
+soon as that is decided, also while the request that decided it still holds it.
+
+The age counts from the time the work itself names: its schedule, its next try, or
+the end of the last claim. Work that something else held back can therefore show a
+long age for the short time until it is taken.
+
+Finished rows are kept, so a failed environment run or announcement stays in
+`cloud_agent_background_queue_given_up`. To hear of new ones, alert on
+`delta(cloud_agent_background_queue_given_up[1h]) > 0`.
 
 ## Sample dashboard and alerts
 
@@ -538,6 +576,11 @@ without a successful pass. It leaves out three loops: `mcp_catalog_task` and
 `agent_memory_task`, which work once an hour, and `account_broadcast_task`, whose
 pass can take an hour when an administrator writes to many accounts. The
 dashboard shows those too.
+
+`CloudAgentBackgroundQueueStuck` fires when the oldest due work in a
+[background queue](#background-queues) stays older than an hour. It names the queue.
+It cannot fire while the values are missing, which
+`CloudAgentBackgroundQueueMetricsMissing` reports.
 
 `CloudAgentHostSlotsFull` counts the free slots of a draining host, which takes
 no new turns, so it can stay silent while one drains.

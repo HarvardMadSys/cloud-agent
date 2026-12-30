@@ -340,6 +340,26 @@ describe('what a server needs first', () => {
     expect(api.setComputeSshKey).toHaveBeenCalledExactlyOnceWith('servers');
   });
 
+  it('says that a run did not finish, also once the settings changed since', async () => {
+    has = { ...has, setup: false };
+    vi.mocked(api.createAutomaticComputeSetup).mockRejectedValueOnce(new Error('Timed out.'));
+    const { unmount } = render(<AddServerPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Prepare' }));
+    fireEvent.click(dialogNamed('Prepare servers').getByRole('button', { name: 'Prepare' }));
+    await dialogNamed('Prepare servers').findByRole('alert');
+    unmount();
+
+    const status = await api.getComputeAutomaticSetup();
+    const defaults = { ...status.defaults!, dns_server: '192.0.2.99' };
+    vi.mocked(api.getComputeAutomaticSetup).mockResolvedValue({ ...status, defaults });
+    render(<AddServerPage />);
+    expect(await screen.findByText('Server setup, not finished')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Prepare' }));
+    const dialog = dialogNamed('Prepare servers');
+    fireEvent.click(dialog.getByRole('button', { name: 'Use that run’s values' }));
+    expect(dialog.getByLabelText('DNS server')).toHaveValue('192.0.2.53');
+  });
+
   it('leaves the key that somebody else chose meanwhile, and says which it is', async () => {
     has = { ...has, key: null, saved: [key, account] };
     vi.mocked(api.validateComputeConnection).mockImplementation(async (id) => {
