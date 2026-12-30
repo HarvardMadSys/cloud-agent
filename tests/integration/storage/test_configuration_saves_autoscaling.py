@@ -19,8 +19,8 @@ from cloud_agent import settings
 from cloud_agent.api import admin_compute, admin_configuration
 from cloud_agent.api.deps import verify_admin_access
 from cloud_agent.api.errors import install_domain_errors
-from cloud_agent.application.autoscaling_save import with_prepared_pool
-from cloud_agent.application.compute_resources import ComputeCommands
+from cloud_agent.application.compute.autoscaling_save import with_prepared_pool
+from cloud_agent.application.compute.compute_resources import ComputeCommands
 from cloud_agent.domain.configuration import Edit
 from cloud_agent.ports.external.host_bootstrap import DeploymentProfile
 from cloud_agent.providers.compute.compute_registry import build_registry

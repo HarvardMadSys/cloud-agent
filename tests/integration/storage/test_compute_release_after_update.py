@@ -13,7 +13,7 @@ from unittest.mock import AsyncMock
 import pytest
 from tests.support.compute_rotation import ready_slot, rig, run_all
 
-from cloud_agent.application import compute_reconcile
+from cloud_agent.application.compute import compute_reconcile
 from cloud_agent.ports.external.host_bootstrap import BootstrapResult
 from cloud_agent.providers.compute.host_bootstrap import SshHostBootstrap
 from cloud_agent.schemas.compute import RetireComputeRequest

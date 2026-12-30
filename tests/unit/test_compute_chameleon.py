@@ -18,8 +18,8 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from pydantic import SecretStr
 
-from cloud_agent.application.compute_diagnostic_values import provider_diagnostic_result
-from cloud_agent.application.compute_rotation import candidate_configuration
+from cloud_agent.application.compute.compute_diagnostic_values import provider_diagnostic_result
+from cloud_agent.application.compute.compute_rotation import candidate_configuration
 from cloud_agent.domain.chameleon import CHAMELEON_SANDBOX_STORAGE_PATH
 from cloud_agent.domain.compute import ComputeRefusal
 from cloud_agent.domain.compute_values import RenewalPolicy

@@ -97,7 +97,7 @@ async def test_a_refusal_for_an_administrator_outranks_one_that_may_pass(monkeyp
     ],
 )
 def test_unknown_manager_detail_never_reaches_operation_or_logs(caplog, detail):
-    from cloud_agent.application.superseded_removal import superseded_refusal
+    from cloud_agent.application.compute.superseded_removal import superseded_refusal
 
     error = superseded_refusal(
         {"host": "test-host"},

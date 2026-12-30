@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from cloud_agent.application import compute_autoscale, compute_pool_readiness
+from cloud_agent.application.compute import compute_autoscale, compute_pool_readiness
 from cloud_agent.domain import slot_limit
 from cloud_agent.ports.errors import ConflictCode
 from cloud_agent.storage.repositories.compute import autoscaling

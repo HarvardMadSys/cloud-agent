@@ -18,7 +18,7 @@ from cloud_agent.api._compute_route_policy import (
 )
 from cloud_agent.api.admin_token_access import SETUP_QUESTION
 from cloud_agent.api.deps import app_storage, get_client_ip, log_admin_action, verify_admin_access
-from cloud_agent.application.compute_resources import (
+from cloud_agent.application.compute.compute_resources import (
     ComputeCommands,  # noqa: TC001 - FastAPI resolves annotations.
 )
 from cloud_agent.domain.audit import actor_account_id

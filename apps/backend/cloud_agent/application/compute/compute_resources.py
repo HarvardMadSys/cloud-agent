@@ -19,17 +19,17 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from pydantic import SecretStr
 
-from cloud_agent.application.cloudlab_inventory import (
+from cloud_agent.application.compute.cloudlab_inventory import (
     CloudLabInventoryUnavailable,
     CloudLabNodeInventory,
 )
-from cloud_agent.application.compute_gone import LOOKS_FOR_GONE
-from cloud_agent.application.compute_setup import (
+from cloud_agent.application.compute.compute_gone import LOOKS_FOR_GONE
+from cloud_agent.application.compute.compute_setup import (
     load_control_plane_host_release,
     validate_host_bundle,
 )
-from cloud_agent.application.compute_source_files import source_holds_files
-from cloud_agent.application.server_queries import ServerQueries, operation_projection
+from cloud_agent.application.compute.compute_source_files import source_holds_files
+from cloud_agent.application.compute.server_queries import ServerQueries, operation_projection
 from cloud_agent.domain.compute import (
     CONNECTION_NEEDS_TOKEN,
     CONNECTION_REJECTED,
@@ -71,7 +71,7 @@ from cloud_agent.schemas.compute import AddComputeConnection, SignInKey
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Mapping
 
-    from cloud_agent.application.compute_setup import AutomaticComputeSetup
+    from cloud_agent.application.compute.compute_setup import AutomaticComputeSetup
     from cloud_agent.domain.compute_values import AutomaticDeploymentSetup
     from cloud_agent.ports.external.host_bootstrap import HostBootstrap
     from cloud_agent.providers.compute.compute_registry import (
@@ -93,7 +93,7 @@ if TYPE_CHECKING:
     )
     from cloud_agent.storage.assembly import Storage
 
-logger = get_logger(__name__)
+logger = get_logger("cloud_agent.application.compute_resources")
 
 # Other provider errors carry their own safe message.
 _CHECK_FAILURES = {

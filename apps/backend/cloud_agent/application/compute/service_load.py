@@ -22,7 +22,7 @@ if TYPE_CHECKING:
     from cloud_agent.storage.assembly import Storage
 
 
-logger = logging.getLogger(__name__)
+logger = logging.getLogger("cloud_agent.application.service_load")
 
 ServiceLoad = Literal["normal", "busy", "full"]
 

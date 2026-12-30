@@ -13,7 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api._sensitive_routes import never_cached
 from cloud_agent.api.deps import get_storage
-from cloud_agent.application.service_load import ServiceLoad, ServiceLoadReader
+from cloud_agent.application.compute.service_load import ServiceLoad, ServiceLoadReader
 from cloud_agent.storage.assembly import Storage  # noqa: TC001 — FastAPI reads the annotation.
 
 

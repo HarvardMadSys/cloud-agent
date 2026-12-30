@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
-from cloud_agent.application.compute_creation_progress import CREATION_PATIENCE_SECONDS
+from cloud_agent.application.compute.compute_creation_progress import CREATION_PATIENCE_SECONDS
 from cloud_agent.domain.compute import (
     CONNECTION_UNUSABLE,
     NOT_SET_UP_HERE_REASON,

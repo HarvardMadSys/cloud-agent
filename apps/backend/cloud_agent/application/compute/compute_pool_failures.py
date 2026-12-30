@@ -24,7 +24,7 @@ from __future__ import annotations
 from datetime import timedelta
 from typing import TYPE_CHECKING, Any
 
-from cloud_agent.application.compute_clock import moment
+from cloud_agent.application.compute.compute_clock import moment
 
 if TYPE_CHECKING:
     from collections.abc import Mapping

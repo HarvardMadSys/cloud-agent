@@ -9,12 +9,12 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from cloud_agent.application.compute_creation_progress import (
+from cloud_agent.application.compute.compute_creation_progress import (
     BOOT_TIMEOUT,
     progress_result,
     provider_name,
 )
-from cloud_agent.application.compute_passing_errors import PASSING_ERRORS
+from cloud_agent.application.compute.compute_passing_errors import PASSING_ERRORS
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
 from cloud_agent.providers.alert_webhook import deliver_event, webhook_saved
@@ -23,7 +23,7 @@ if TYPE_CHECKING:
     from cloud_agent.storage.assembly import Storage
 
 
-logger = get_logger(__name__)
+logger = get_logger("cloud_agent.application.compute_steps")
 
 # The states an administrator's retry starts from.
 _RETRIED_BY_HAND = frozenset({"blocked", "failed", "unknown"})

@@ -12,7 +12,7 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 from typing import Any, Final
 
-from cloud_agent.application.compute_clock import moment
+from cloud_agent.application.compute.compute_clock import moment
 from cloud_agent.domain.compute import TRANSIENT_OBSERVATION_ERRORS
 
 CREATION_PATIENCE_SECONDS = 600

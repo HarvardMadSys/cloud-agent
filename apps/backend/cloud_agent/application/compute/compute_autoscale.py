@@ -13,9 +13,9 @@ from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, Literal
 
-from cloud_agent.application import compute_pool_readiness as readiness
-from cloud_agent.application.compute_clock import moment as _moment
-from cloud_agent.application.compute_pool_failures import (
+from cloud_agent.application.compute import compute_pool_readiness as readiness
+from cloud_agent.application.compute.compute_clock import moment as _moment
+from cloud_agent.application.compute.compute_pool_failures import (
     FAILED_SERVERS,
     MAX_FAILED_SERVERS,
     counted_failures,
@@ -38,7 +38,7 @@ if TYPE_CHECKING:
 
     from cloud_agent.storage.assembly import Storage
 
-logger = get_logger(__name__)
+logger = get_logger("cloud_agent.application.compute_autoscale")
 
 _IN_FLIGHT = frozenset({"queued", "running", "retry_wait"})
 _NEEDS_RESOLUTION = frozenset({"blocked", "unknown", "failed"})

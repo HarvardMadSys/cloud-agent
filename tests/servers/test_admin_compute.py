@@ -20,9 +20,9 @@ from tests.support.services import use_services
 from tests.support.storage import partial_storage
 
 from cloud_agent.api import admin_compute
-from cloud_agent.application import compute_resources
-from cloud_agent.application.cloudlab_inventory import CloudLabInventoryUnavailable
-from cloud_agent.application.compute_resources import ComputeCommands
+from cloud_agent.application.compute import compute_resources
+from cloud_agent.application.compute.cloudlab_inventory import CloudLabInventoryUnavailable
+from cloud_agent.application.compute.compute_resources import ComputeCommands
 from cloud_agent.domain.cloudlab import DEFAULT_CLOUDLAB_NODE_TYPES
 from cloud_agent.domain.compute import ComputeRefusal
 from cloud_agent.domain.compute_values import (

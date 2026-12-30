@@ -4,9 +4,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
-from cloud_agent.application import (
-    compute_clock,
-)
+from cloud_agent.application.compute import compute_clock
 
 
 def test_the_clock_reads_utc() -> None:

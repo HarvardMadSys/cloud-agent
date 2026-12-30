@@ -12,7 +12,7 @@ from tests.support.compute_resources import SLOT_CAPACITY, autoscaling_slot_memb
 from tests.support.compute_workflow import rig, run_next
 from tests.support.storage import partial_storage
 
-from cloud_agent.application.compute_autoscale import CloudLabAutoscaler
+from cloud_agent.application.compute.compute_autoscale import CloudLabAutoscaler
 from cloud_agent.storage._sql.compute_admission import host_compute_admission
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]

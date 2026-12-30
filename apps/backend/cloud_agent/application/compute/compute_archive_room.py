@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from cloud_agent.application.compute_clock import moment, now
+from cloud_agent.application.compute.compute_clock import moment, now
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.ports.external.compute_provider import ProviderError
 from cloud_agent.ports.external.host_bootstrap import ArchiveRoom, LeftArchives, TransferResult
@@ -13,10 +13,10 @@ from cloud_agent.providers.compute.keep_scripts import KEPT
 if TYPE_CHECKING:
     from datetime import datetime
 
-    from cloud_agent.application.compute_rotation import ComputeRotation
-    from cloud_agent.application.compute_steps import OperationSteps
+    from cloud_agent.application.compute.compute_rotation import ComputeRotation
+    from cloud_agent.application.compute.compute_steps import OperationSteps
 
-logger = get_logger(__name__)
+logger = get_logger("cloud_agent.application.compute_archive_room")
 
 #: Kept free on the replacement's system disk for the system itself, beside large archives.
 _SPARE_BYTES = 2 * 1024**3
