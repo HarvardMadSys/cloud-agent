@@ -213,8 +213,9 @@ lives. Read it, [CONTRIBUTING.md](CONTRIBUTING.md), and the
 ## Questions and bug reports
 
 Report bugs and ask questions in
-[GitHub issues](https://github.com/HarvardMadSys/cloud-agent/issues). Report
-vulnerabilities privately, as [SECURITY.md](SECURITY.md) describes.
+[GitHub issues](https://github.com/HarvardMadSys/cloud-agent/issues). Every
+issue created by an agent must have the `agent` label. Report vulnerabilities
+privately, as [SECURITY.md](SECURITY.md) describes.
 
 ## Acknowledgements
 
