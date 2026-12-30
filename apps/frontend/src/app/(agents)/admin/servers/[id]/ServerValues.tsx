@@ -1,0 +1,272 @@
+'use client';
+
+import { useRouter } from 'next/navigation';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
+import { flushSync } from 'react-dom';
+
+import { useSignedInAccount } from '@/components/providers/AuthProvider';
+import type { Save, SettingField, SettingValue } from '@/components/features/admin/values/types';
+import { useValueEditor } from '@/components/features/admin/values/useValueEditor';
+import { ValueEditing } from '@/components/features/admin/values/ValueEditing';
+import { idOf, refOf } from '@/components/features/admin/values/words';
+import { saveConfiguration } from '@/lib/api/adminConfiguration';
+import { useMountedRef } from '@/lib/useMountedRef';
+
+import { useAdminView } from '../../adminKept';
+import type { RunnerPool } from '../../hosts/useRunnerPool';
+import type { ServerInventory } from '../../hosts/useServerInventory';
+import { computeServers, runnerPool } from '../../reads/servers';
+import { configuration as configurationRead } from '../../reads/settings';
+import { SERVER_TABS, serverHref, type ServerTab } from '../../serverName';
+import { appliesIn, governorOf } from '../../settings/catalogue';
+import { configurationSave } from '../../settings/configurationSave';
+import { useUnfolded } from '../../settings/SubjectGroups';
+import type { Wanted } from '../../settings/useConfiguration';
+import { accessDenied } from '../../shared';
+import { useAdminRead } from '../../useAdminRead';
+import { changesWith, refusedTogether } from './leaseRules';
+import type { OneServer, ServerNode } from './oneServer';
+import { NO_SETTINGS, settingsOf, type ServerSettings } from './serverSettings';
+
+interface ServerValuesProps {
+  server: OneServer;
+  nodes: ServerNode[];
+  /** The machine that is shown. */
+  node: ServerNode | undefined;
+  onNode: (name: string) => void;
+  /** What the address names the server by. */
+  address: string;
+  tab: ServerTab;
+  pool: RunnerPool;
+  inventory: ServerInventory;
+}
+
+/** Whether a tab shows settings, which are read once it is opened. */
+const hasSettings = (tab: ServerTab) => tab === 'settings' || tab === 'lease';
+
+/** What the settings are, once a tab that shows some was open. */
+function useDefinitions(tab: ServerTab, onDenied: () => void) {
+  const [opened, setOpened] = useState(hasSettings(tab));
+  if (hasSettings(tab) && !opened) setOpened(true);
+  return { opened, ...useAdminRead(useAdminView(configurationRead), 0, onDenied, opened) };
+}
+
+/** Saves, and reads what this page shows of it again before it answers. */
+function useServerSave(
+  { server, nodes, pool, inventory }: ServerValuesProps,
+  configuration: ReturnType<typeof useDefinitions>['data'],
+) {
+  const account = useSignedInAccount();
+  const mounted = useMountedRef();
+  const latest = useRef({ server, nodes, pool, inventory, configuration });
+  latest.current = { server, nodes, pool, inventory, configuration };
+
+  /** The settings of this server as they are saved now, for the page too. */
+  const readAgain = useCallback(async (): Promise<ServerSettings> => {
+    const [{ pool: next }, servers] = await Promise.all([
+      runnerPool.reread(account),
+      computeServers.reread(account),
+    ]);
+    const { server: shown, nodes: machines, configuration: known } = latest.current;
+    // On the page before this answers: after Undo the focus goes to the row where it stands then.
+    flushSync(() => {
+      latest.current.pool.keep(next);
+      latest.current.inventory.keepInventory(servers);
+    });
+    if (!known) return NO_SETTINGS;
+    return settingsOf(known, {
+      name: shown.name,
+      nodes: machines.flatMap((one) => {
+        const host = next.hosts.find((item) => item.host === one.host.host);
+        return host ? [{ ...one, host }] : [];
+      }),
+      allocation: servers.allocations.find(({ id }) => id === shown.allocation?.id) ?? null,
+      everyServer: next.host_settings,
+    });
+  }, [account]);
+
+  const save = useMemo(
+    () =>
+      configurationSave({
+        current: async () => latest.current.configuration ?? configurationRead.read(account),
+        readAgain,
+        send: async (change) => {
+          try {
+            return await saveConfiguration(change);
+          } catch (cause) {
+            if (accessDenied(cause) && mounted.current) latest.current.pool.deny();
+            throw cause;
+          }
+        },
+      }),
+    [account, readAgain, mounted],
+  );
+  return { save, readAgain };
+}
+
+/** Every setting of the server and its lease in one editor, whichever tab is on screen. */
+function useServerValuesState(props: ServerValuesProps) {
+  const { server, nodes, node, onNode, address, tab, pool } = props;
+  const definitions = useDefinitions(tab, pool.deny);
+  const { data: configuration } = definitions;
+  const everyServer = pool.pool?.hostSettings;
+  const { name, allocation } = server;
+  const settings = useMemo(
+    () =>
+      configuration
+        ? settingsOf(configuration, { name, nodes, allocation, everyServer: everyServer ?? {} })
+        : NO_SETTINGS,
+    [configuration, name, nodes, allocation, everyServer],
+  );
+  const { catalogue, saved } = settings;
+  const savedOf = useCallback(
+    (field: SettingField) => saved.get(idOf(field)) ?? { value: field.default, revision: 0 },
+    [saved],
+  );
+
+  const router = useRouter();
+  const [wanted, setWanted] = useState<Wanted | null>(null);
+  const folds = useUnfolded();
+  const { unfold } = folds;
+  const show = (field: SettingField) => {
+    const place = field.document === 'lease' ? 'lease' : 'settings';
+    const machine = nodes.find(({ host }) => host.host === field.host);
+    if (machine) onNode(machine.name);
+    if (place !== tab) router.push(serverHref(address, place));
+    setWanted(field);
+  };
+
+  const { save: send, readAgain } = useServerSave(props, configuration);
+  const latest = useRef(settings);
+  latest.current = settings;
+  /** A setting that follows every server again, or did until now, stands in another group then. */
+  const save = useCallback<Save>(
+    async (changes, note) => {
+      const outcome = await send(changes, note);
+      if ('saved' in outcome) {
+        const moved = new Set(changes.map(idOf));
+        const groups = [...latest.current.nodes.values()].flatMap(({ shared }) => shared);
+        flushSync(() => {
+          for (const { title, fields } of groups)
+            if (fields.some((field) => moved.has(idOf(field)))) unfold(title, true);
+        });
+      }
+      return outcome;
+    },
+    [send, unfold],
+  );
+
+  const editor = useValueEditor({
+    fields: catalogue.fields,
+    savedOf,
+    save,
+    readAgain: async (field) => {
+      const now = (await readAgain()).saved.get(idOf(field));
+      if (!now) throw new Error('The server is gone.');
+      return now;
+    },
+    applies: (field, valueOf) => appliesIn(catalogue, field, valueOf),
+    governor: (field, valueOf) => governorOf(catalogue, field, valueOf),
+    check: (changes) => refusedTogether(settings, changes),
+    onShow: show,
+  });
+
+  const current = useRef({ editor, catalogue });
+  current.current = { editor, catalogue };
+  const edit = useCallback((field: SettingField, to: SettingValue | null) => {
+    const { editor: now, catalogue: known } = current.current;
+    const sibling = (key: string) =>
+      known.fields.find((one) => idOf(one) === idOf({ ...refOf(field), key }));
+    now.edit(field, to);
+    const others = changesWith(field, to ?? field.default, (key) => {
+      const one = sibling(key);
+      return one && now.valueOf(one);
+    });
+    for (const [key, value] of Object.entries(others)) {
+      const one = sibling(key);
+      if (one) now.edit(one, value);
+    }
+  }, []);
+
+  const reveal = (key: string) => {
+    const field = catalogue.fields.find(
+      (one) => one.key === key && (!one.host || one.host === node?.host.host),
+    );
+    if (field) show(governorOf(catalogue, field, editor.valueOf) ?? field);
+  };
+  useAddressedSetting(reveal, hasSettings(tab) && catalogue.fields.length > 0, tab);
+
+  const found = useCallback(() => setWanted(null), []);
+  return {
+    ...settings,
+    opened: definitions.opened,
+    /** Why the settings are not here, or are from before. */
+    failed: definitions.error,
+    loading: definitions.opened && configuration === null && definitions.error === null,
+    retry: definitions.retry,
+    readAgain,
+    savedOf,
+    editor: { ...editor, edit },
+    wanted,
+    found,
+    folds,
+  };
+}
+
+/** Brings the setting that the address names on screen. */
+function useAddressedSetting(reveal: (key: string) => void, ready: boolean, tab: ServerTab) {
+  const latest = useRef(reveal);
+  latest.current = reveal;
+  useEffect(() => {
+    if (!ready) return undefined;
+    const show = () => {
+      const key = window.location.hash.slice(1);
+      if (/^[a-z0-9_.]+$/.test(key)) latest.current(key);
+    };
+    show();
+    window.addEventListener('hashchange', show);
+    return () => window.removeEventListener('hashchange', show);
+  }, [ready, tab]);
+}
+
+export type ServerValuesState = ReturnType<typeof useServerValuesState>;
+
+const Values = createContext<ServerValuesState | null>(null);
+
+export function useServerValues(): ServerValuesState {
+  const values = useContext(Values);
+  if (!values) throw new Error('The settings of a server are shown on its page.');
+  return values;
+}
+
+/**
+ * Holds what is entered on the tabs of one server, with the bar that saves it. The tabs are its
+ * children, which are not drawn again as something is typed.
+ */
+export function ServerValues({ children, ...props }: ServerValuesProps & { children: ReactNode }) {
+  const values = useServerValuesState(props);
+  const { address } = props;
+  return (
+    <Values.Provider value={values}>
+      {children}
+      {values.opened ? (
+        <div className="max-w-[46rem]">
+          <ValueEditing
+            editor={values.editor}
+            takesNote
+            inside={(pathname) => SERVER_TABS.some((tab) => serverHref(address, tab) === pathname)}
+          />
+        </div>
+      ) : null}
+    </Values.Provider>
+  );
+}

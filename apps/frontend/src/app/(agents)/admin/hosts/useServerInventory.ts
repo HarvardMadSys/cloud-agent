@@ -234,6 +234,10 @@ export function useServerInventory({
           ...current.filter((item) => item.id !== connection.id),
         ]),
       ),
+    /** Shows servers that another request has read, as after a save of their settings. */
+    keepInventory: (next: ComputeServerSnapshot) => {
+      if (mounted.current) change(() => showInventory(next));
+    },
     keepAllocation: (allocation: ComputeAllocation) =>
       change(() =>
         setInventory(
