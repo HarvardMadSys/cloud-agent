@@ -15,7 +15,7 @@ import json
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, cast
 
-from cloud_agent.application.model_connection_stream import (
+from cloud_agent.application.models.model_connection_stream import (
     CheckStop,
     StreamedCall,
     StreamedTurn,

@@ -28,8 +28,8 @@ from cloud_agent.api.errors import as_http_exception
 from cloud_agent.api.hosts import authenticate_host
 from cloud_agent.api.model_connections import verification_failed
 from cloud_agent.api.workspace_errors import _sandbox_manager_http_error
-from cloud_agent.application.model_connection_save import VerificationRefused
-from cloud_agent.application.model_sign_in import SignInLimitReached
+from cloud_agent.application.models.model_connection_save import VerificationRefused
+from cloud_agent.application.models.model_sign_in import SignInLimitReached
 from cloud_agent.domain import conversation_refusals as refusals
 from cloud_agent.relays.mcp import relay as mcp_relay
 from cloud_agent.sandbox_manager.sandbox_manager_client import (

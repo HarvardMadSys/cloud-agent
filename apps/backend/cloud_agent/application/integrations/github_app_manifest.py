@@ -37,7 +37,7 @@ from cloud_agent.source_control.source_control import (
 if TYPE_CHECKING:
     from cloud_agent.storage.assembly import Storage
 
-logger = get_logger(__name__)
+logger = get_logger("cloud_agent.application.github_app_manifest")
 
 #: The ``agent_oauth_states.provider`` of a manifest, apart from every other flow.
 STATE_PROVIDER = "github-app-manifest"

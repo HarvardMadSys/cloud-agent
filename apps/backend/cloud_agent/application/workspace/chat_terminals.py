@@ -12,7 +12,8 @@ from dataclasses import dataclass
 from functools import partial
 from typing import TYPE_CHECKING, Any
 
-from cloud_agent.application.chat_workspace import (
+from cloud_agent.application.conversation_access import environment_access, require_allowed
+from cloud_agent.application.workspace.chat_workspace import (
     NO_LIVE_HOST,
     RESTORE_STATES,
     ChatWorkspace,
@@ -22,9 +23,8 @@ from cloud_agent.application.chat_workspace import (
     registered_host,
     require_workspace_started,
 )
-from cloud_agent.application.conversation_access import environment_access, require_allowed
-from cloud_agent.application.terminal_coordination import resume_settled_terminal
-from cloud_agent.application.workspace_repositories import (
+from cloud_agent.application.workspace.terminal_coordination import resume_settled_terminal
+from cloud_agent.application.workspace.workspace_repositories import (
     every_repository,
     require_every_repository,
 )
@@ -48,7 +48,7 @@ if TYPE_CHECKING:
     from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerClient
     from cloud_agent.storage.assembly import Storage
 
-logger = get_logger(__name__)
+logger = get_logger("cloud_agent.application.chat_terminals")
 
 
 RECHECK_S = 60.0
