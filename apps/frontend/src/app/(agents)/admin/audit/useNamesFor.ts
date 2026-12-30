@@ -26,9 +26,15 @@ export function useNamesFor(
   ids: string[],
   {
     refreshKey = 0,
+    readingServers = false,
     readingSettings = false,
     enabled = true,
-  }: { refreshKey?: number; readingSettings?: boolean; enabled?: boolean } = {},
+  }: {
+    refreshKey?: number;
+    readingServers?: boolean;
+    readingSettings?: boolean;
+    enabled?: boolean;
+  } = {},
 ) {
   const view = useAdminView(computeConnections);
   const { data, loading, retry, ...read } = usePartRead(view, refreshKey, ignoreDenied, enabled);
@@ -41,9 +47,10 @@ export function useNamesFor(
       recordNames(servers, data?.connections ?? [], {
         gone,
         reading: error === null,
+        readingServers,
         readingSettings,
       }),
-    [servers, data, gone, error, readingSettings],
+    [servers, data, gone, error, readingServers, readingSettings],
   );
   const missing = useMemo(() => unnamed(ids, names), [ids, names]);
   useEffect(() => {
