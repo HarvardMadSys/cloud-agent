@@ -1,7 +1,7 @@
 import { useCallback, useState } from 'react';
 import { vi } from 'vitest';
 
-import { ToastProvider } from '@/components/providers/ToastProvider';
+import { ToastProvider } from '@/components/ui/ToastProvider';
 
 import { SettingRow } from './SettingRow';
 import type { Change, Save, SaveOutcome, SettingField, SettingValue } from './types';

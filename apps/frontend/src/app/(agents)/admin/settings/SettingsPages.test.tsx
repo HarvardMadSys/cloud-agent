@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { openReview, saveBar, saveIn } from '@/components/features/admin/values/editingTestHelpers';
 import { SiteConfigProvider, useSiteConfig } from '@/components/providers/SiteConfigProvider';
-import { ToastProvider } from '@/components/providers/ToastProvider';
+import { ToastProvider } from '@/components/ui/ToastProvider';
 import { chooseOption, optionNames } from '@/components/ui/__tests__/select';
 import { NEUTRAL_SITE_CONFIG } from '@/config/site';
 import * as api from '@/lib/api/adminConfiguration';

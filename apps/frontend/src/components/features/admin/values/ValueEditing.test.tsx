@@ -13,7 +13,7 @@ import {
 import toast from 'react-hot-toast';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { ToastProvider } from '@/components/providers/ToastProvider';
+import { ToastProvider } from '@/components/ui/ToastProvider';
 import { UI_DURATION_EXIT_MS } from '@/lib/motion';
 import { deferred } from '@/test/deferred';
 

@@ -6,7 +6,7 @@ import toast from 'react-hot-toast';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
-import { ToastProvider } from '@/components/providers/ToastProvider';
+import { ToastProvider } from '@/components/ui/ToastProvider';
 import { openReview, saveBar, saveIn } from '@/components/features/admin/values/editingTestHelpers';
 import { ValueEditing } from '@/components/features/admin/values/ValueEditing';
 import { useGivenReviewWords, useValueWords } from '@/components/features/admin/values/valueWords';
