@@ -435,6 +435,18 @@ describe('SSH keys', () => {
     expect(screen.queryByText('lab account')).not.toBeInTheDocument();
   });
 
+  it('says behind the (i) of each list what chooses from it', async () => {
+    await openAccounts();
+    expect(openAbout('Cloud accounts')).toHaveTextContent(
+      'Add server and auto-scaling choose from these accounts.',
+    );
+    cleanup();
+    await openKeys();
+    expect(openAbout('SSH keys')).toHaveTextContent(
+      /^New servers and Server setup use the one that is chosen in Settings › Servers\./,
+    );
+  });
+
   it('opens a key: its public half, the machines it may sign in to, and what uses it', async () => {
     const publicKey = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKeptBesideItsPrivateKey';
     vi.mocked(api.getComputeConnections).mockResolvedValue({
@@ -467,6 +479,7 @@ describe('SSH keys', () => {
       within(drawer).getByRole('button', { name: 'Copy the public key of spare key' }),
     ).toBeVisible();
     expect(drawer).toHaveTextContent('Used byNothing');
+    expect(drawer).toHaveTextContent('FingerprintED25519 SHA256:publicHalf');
     fireEvent.click(within(drawer).getByRole('button', { name: 'Close' }));
 
     fireEvent.click(screen.getByRole('button', { name: 'web key' }));

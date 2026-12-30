@@ -36,6 +36,7 @@ type Open =
 
 const ABOUT = (
   <>
+    <p>New servers and Server setup use the one that is chosen in Settings › Servers.</p>
     <p>
       A machine accepts a key once its public half is in the SSH user’s ~/.ssh/authorized_keys. A
       new CloudLab or Chameleon server gets it when it is made.

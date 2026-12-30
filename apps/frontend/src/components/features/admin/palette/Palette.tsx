@@ -269,7 +269,8 @@ export function Palette({
   };
 
   const unanswered = groups.filter(
-    (group) => group.failed || (!isFound(group) && isAwaited(group)),
+    // While an Enter waits, the field says that it searches.
+    (group) => group.failed || (!isHeld && !isFound(group) && isAwaited(group)),
   );
   return (
     <PaletteFrame
@@ -310,7 +311,9 @@ export function Palette({
         {unanswered.map((group) => (
           <Unanswered key={group.key} group={group} />
         ))}
-        {rows.length || unanswered.length ? null : <p className={MENU_EMPTY}>Nothing matches.</p>}
+        {rows.length || unanswered.length || isHeld ? null : (
+          <p className={MENU_EMPTY}>Nothing matches.</p>
+        )}
       </div>
       <p role="status" className="sr-only">
         {said(groups, isHeld)}
