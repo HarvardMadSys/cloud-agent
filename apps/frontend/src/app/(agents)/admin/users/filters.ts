@@ -25,16 +25,26 @@ function oneOf<T extends string>(value: string | null, allowed: readonly T[]): T
   return allowed.find((option) => option === value) ?? '';
 }
 
+/**
+ * Withdrawn is access taken from an active account: suspending or closing one takes its access too,
+ * and those are asked for by the account's state, which holds where the two contradict each other.
+ */
+function agreeing(filters: UserFilters): UserFilters {
+  if (filters.status !== 'revoked') return filters;
+  if (filters.state === '') return { ...filters, state: 'active' };
+  return filters.state === 'active' ? filters : { ...filters, status: '' };
+}
+
 /** What a query asks for; a value the page does not offer reads as no filter. */
 export function filtersFromQuery(query: string): UserFilters {
   const params = new URLSearchParams(query);
-  return {
+  return agreeing({
     status: oneOf(params.get('status'), STATUSES),
     state: oneOf(params.get('state'), STATES),
     sort: params.get('sort') === 'last_login' ? 'last_login' : 'created',
     q: (params.get('q') ?? '').trim().slice(0, 320),
     team: (params.get('team') ?? '').trim().slice(0, 128),
-  };
+  });
 }
 
 /** The query for these filters, leaving out every default. */

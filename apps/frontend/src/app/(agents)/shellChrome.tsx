@@ -4,6 +4,7 @@ import Link from 'next/link';
 import type { ReactNode, Ref } from 'react';
 import { BrandMark } from '@/components/BrandMark';
 import { SIDEBAR_ICON_BUTTON } from '@/components/features/agents/sidebar/sidebarIconButton';
+import { useTasksForYou } from '@/components/features/agents/sidebar/forYou';
 import { useApplePlatform } from '@/lib/keyboardShortcutPreferences';
 import { useT } from '@/components/providers';
 import { useSiteConfig } from '@/components/providers/SiteConfigProvider';
@@ -101,11 +102,66 @@ export function PageStrip({
 }
 
 /** The toggle's place, drawn but neither named nor reachable. */
-export function SidebarToggleGhost() {
+export function SidebarToggleGhost({ phone = false }: { phone?: boolean }) {
   return (
-    <span aria-hidden="true" className={SIDEBAR_ICON_BUTTON}>
-      <SidebarIcon />
+    <span
+      aria-hidden="true"
+      className={`${SIDEBAR_ICON_BUTTON} ${phone ? '!text-foreground' : ''}`}
+    >
+      {phone ? <PhoneListIcon /> : <SidebarIcon />}
     </span>
+  );
+}
+
+/** The same button in a phone's bar, over the list it opens. */
+export function PhoneListButton({ shortcut, settings, admin, onToggleSidebar }: ToggleProps) {
+  const t = useT();
+  const apple = useApplePlatform();
+  const { count, waits } = useTasksForYou();
+  // On settings and admin pages it opens their sections.
+  const said = settings || admin ? 0 : count;
+  const label = t(toggleLabel({ settings, admin }, true));
+  return (
+    <Tooltip content={label} shortcut={shortcut ? shortcutKeys(shortcut, apple) : undefined}>
+      <button
+        id="agents-sidebar-toggle"
+        type="button"
+        onClick={onToggleSidebar}
+        aria-label={said ? t('nav.expandTaskListForYou', { count: said }) : label}
+        aria-expanded={false}
+        aria-controls="agents-sidebar"
+        aria-keyshortcuts={shortcutAriaLabel(shortcut, apple)}
+        className={`relative ${SIDEBAR_ICON_BUTTON} !text-foreground`}
+      >
+        <PhoneListIcon short={said > 0} />
+        {said ? (
+          <span
+            // Another number, or another ink, arrives as a new one.
+            key={`${said}:${waits}`}
+            className={`ui-icon-in absolute right-0.5 top-1 min-w-4 rounded-full px-1 text-center text-[12px] font-semibold leading-4 tabular-nums text-surface ${waits ? 'bg-status-warning' : 'bg-secondary'}`}
+          >
+            {said}
+          </span>
+        ) : null}
+      </button>
+    </Tooltip>
+  );
+}
+
+/** Three lines, the upper two shorter where a number stands over their ends. */
+function PhoneListIcon({ short = false }: { short?: boolean }) {
+  return (
+    <svg
+      aria-hidden="true"
+      className="h-[22px] w-[22px]"
+      fill="none"
+      viewBox="0 0 24 24"
+      stroke="currentColor"
+      strokeWidth={1.7}
+      strokeLinecap="round"
+    >
+      <path d={short ? 'M4 7h7M4 12h12M4 17h10' : 'M4 7h16M4 12h16M4 17h10'} />
+    </svg>
   );
 }
 

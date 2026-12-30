@@ -41,6 +41,7 @@ export const nimboEn = english({
   'nimbo.load.full': 'My sky’s all full right now! I’ll grab yours the second a spot opens.',
   'nimbo.offline': 'Uh-oh, I can’t see you through the fog! Check your connection?',
   'nimbo.online': 'There you are! The fog’s cleared and I can see you again.',
+  'nimbo.news.plan': 'Tucked away! Your {account} sign-in is kept, encrypted.',
   'nimbo.task.done': 'Yay, all done! ‘{title}’ is ready for you.',
   'nimbo.task.oneDone': 'Yay, all done! One of your tasks is ready for you.',
   'nimbo.task.manyDone': 'Yay, {n} tasks all done! They’re ready for you.',

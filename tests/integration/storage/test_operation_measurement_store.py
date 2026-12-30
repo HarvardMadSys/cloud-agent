@@ -8,10 +8,17 @@ from typing import Any
 
 import pytest
 import pytest_asyncio
+from fastapi import FastAPI
+from httpx import ASGITransport, AsyncClient
 from pydantic import TypeAdapter
+from tests.servers.test_compute_response_models import described
 from tests.support.db import backdate_measurement_arrival, db_config
 from tests.support.migrations import apply_migrations
+from tests.support.services import use_services
 
+from cloud_agent.api import admin_measurements
+from cloud_agent.schemas import measurement_views as views
+from cloud_agent.storage.assembly import Storage
 from cloud_agent.storage.repositories.operation_measurements import (
     PostgresOperationMeasurementRepository,
 )
@@ -106,8 +113,6 @@ def _measurement(**overrides: object) -> dict[str, object]:
         "thread_id": "athr_1",
         "sandbox_id": "asbx_1",
         "host_id": "host-a",
-        "attempt_id": None,
-        "lease_generation": None,
         "operation": "files.list",
         "request_kind": "files.list",
         "boundary_version": 1,
@@ -118,10 +123,6 @@ def _measurement(**overrides: object) -> dict[str, object]:
         "outcome": "completed",
         "collection_complete": True,
         "end_to_end_complete": False,
-        "startup_path": None,
-        "runtime_id": None,
-        "runtime_version": None,
-        "execution_profile": None,
         "observed_at": datetime.now(UTC),
         "record": {"schema_version": 3, "operation": "files.list", "stages": []},
         "payload_hash": "hash-1",
@@ -371,23 +372,106 @@ async def test_a_sample_from_a_listed_instance_neither_locks_nor_rewrites_its_ru
     assert run["admission_instances"] == [{"instance": "cp-1", "max_operations": 200}]
 
 
+async def _startup_of_an_earlier_release(store, *, startup_path: str, **fields: Any) -> str:
+    """One startup as the release that measured them left it, which this one cannot write."""
+    measurement = _measurement(
+        measurement_id=f"msm_{startup_path}",
+        interaction_id=f"msm_{startup_path}",
+        payload_hash=f"h-{startup_path}",
+        operation="attempt.startup",
+        request_kind="attempt.startup",
+        coverage_scope="host_startup",
+        producer="runner",
+        outcome="dispatched",
+        record={
+            "schema_version": 3,
+            "operation": "attempt.startup",
+            "stages": [
+                {
+                    "stage": "supervisor_acquire",
+                    "start_offset_us": 0,
+                    "duration_us": 900,
+                    "children": [
+                        {"stage": "cli_spawn", "duration_us": 690, "source": "sandbox_manager"}
+                    ],
+                }
+            ],
+            "spans": [
+                {"span_id": 1, "name": "supervisor_acquire", "start_offset_us": 0, "duration_us": 9}
+            ],
+            "dropped_spans": 2,
+            "facts": {"startup_path": startup_path, "container_action": "create"},
+        },
+        **fields,
+    )
+    await store.record_operation_measurement(
+        measurement=measurement, run=_run(operations=["attempt.startup"])
+    )
+    async with store.pool.acquire() as conn:
+        await conn.execute(
+            """
+            UPDATE agent_operation_measurements
+            SET attempt_id = 7, lease_generation = 3, startup_path = $2,
+                runtime_id = 'claude-code', runtime_version = '2.0.0',
+                execution_profile = 'untrusted-kata-v1'
+            WHERE measurement_id = $1
+            """,
+            measurement["measurement_id"],
+            startup_path,
+        )
+    return str(measurement["measurement_id"])
+
+
+async def test_a_startup_that_an_earlier_release_stored_is_still_read(store, monkeypatch):
+    """The administrator finds it in the list, by its attempt and in its run's summary."""
+    monkeypatch.setenv("ADMIN_TOKEN", "store-admin-token")
+    stored = await _startup_of_an_earlier_release(store, startup_path="new_group")
+    await store.record_operation_measurement(
+        measurement=_measurement(), run=_run(operations=["attempt.startup"])
+    )
+    app = FastAPI()
+    app.include_router(admin_measurements.router)
+    use_services(app, storage=Storage(store.pool))
+    async with AsyncClient(
+        transport=ASGITransport(app=app),
+        base_url="http://test",
+        headers={"Authorization": "Bearer store-admin-token"},
+    ) as admin:
+        answers = {
+            path: await admin.get(f"/admin/agent/{path}")
+            for path in (
+                "measurements?operation=attempt.startup",
+                "measurements?run_id=run-1&attempt_id=7",
+                f"measurements/{stored}",
+                "profiling-runs/run-1/summary",
+                "profiling-runs",
+            )
+        }
+    assert {answer.status_code for answer in answers.values()} == {200}
+    named, by_attempt, detail, summary, runs = (answer.json() for answer in answers.values())
+
+    for page in (named, by_attempt):
+        (listed,) = described(views.MeasurementPage, page)["measurements"]
+        assert (listed["measurement_id"], listed["startup_path"]) == (stored, "new_group")
+        assert (listed["attempt_id"], listed["lease_generation"]) == (7, 3)
+    record = described(views.MeasurementDetail, detail)["record"]
+    assert record["stages"][0]["children"][0]["stage"] == "cli_spawn"
+    assert (len(record["spans"]), record["dropped_spans"]) == (1, 2)
+    (startup,) = [
+        group
+        for group in described(views.MeasurementRunSummary, summary)["groups"]
+        if group["group"]["operation"] == "attempt.startup"
+    ]
+    assert (startup["eligible_count"], startup["group"]["runtime_id"]) == (1, "claude-code")
+    assert [run["run_id"] for run in described(views.ProfilingRunCatalogue, runs)["runs"]] == [
+        "run-1"
+    ]
+
+
 async def test_the_four_startup_paths_are_never_averaged_together(store):
     """A new group and a live reuse are different operations, not one mean."""
-    for index, (path, duration) in enumerate(
-        (("new_group", 1_000_000), ("reuse_live", 1_000), ("resume_stopped", 2_000))
-    ):
-        await store.record_operation_measurement(
-            measurement=_measurement(
-                measurement_id=f"msm_{index}",
-                payload_hash=f"h-{index}",
-                operation="attempt.startup",
-                request_kind="attempt.startup",
-                coverage_scope="host_startup",
-                duration_us=duration,
-                startup_path=path,
-            ),
-            run=_run(operations=["attempt.startup"]),
-        )
+    for path, duration in (("new_group", 1_000_000), ("reuse_live", 1_000), ("resume_stopped", 2)):
+        await _startup_of_an_earlier_release(store, startup_path=path, duration_us=duration)
 
     summary = await store.summarize_operation_measurements(run_id="run-1")
 

@@ -18,7 +18,6 @@ from cloud_agent_host.control_plane_answers import (
     raise_for_another_refusal,
 )
 from cloud_agent_host.logging_utils import get_logger
-from cloud_agent_host.measurement_delivery import DELIVERY_TIMEOUT_S
 from cloud_agent_host.normalized_event import (
     NormalizedEvent,  # noqa: TC001 — Public method introspection.
 )
@@ -296,23 +295,6 @@ class ControlPlane:
             )
         )
         return response.json() if response.content else {}
-
-    def record_measurement(self, job_id: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
-        """Post one measurement and return its status and body.
-
-        Nothing is raised on the control plane's own non-2xx: a 409 here is a measurement
-        conflict, not a lost lease. A proxy's refusal is raised, and sent again like an outage.
-        """
-        response = self._client.post(
-            f"{self._base}/v1/agent/worker/jobs/{job_id}/measurements",
-            json=self._redactor.payload(body),
-            timeout=DELIVERY_TIMEOUT_S,
-        )
-        try:
-            parsed = response.json() if response.content else {}
-        except ValueError:
-            parsed = {}
-        return response.status_code, parsed if isinstance(parsed, dict) else {}
 
     def append_event(
         self, event: NormalizedEvent, *, news: Mapping[str, Any] | None = None

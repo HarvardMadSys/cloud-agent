@@ -174,13 +174,14 @@ function lookOf(lasting: NimboReaction[], line: NimboReaction | null) {
 }
 
 /**
- * Whether Nimbo is off its seat, in the reader's hand or in flight: a line would point at the
- * empty seat. Read off Nimbo itself (`data-mood`, `data-flying`), as its play sets them.
+ * Whether Nimbo is off its seat, in the reader's hand, in flight or still to land: a line would
+ * point at the empty seat. Read off Nimbo itself, as its play and `Nimbo.tsx` set them.
  */
 const NIMBO = 'button.ui-nimbo';
+const OFF_SEAT = ['data-mood', 'data-flying', 'data-landing'];
 function offSeat(): boolean {
   const nimbo = document.querySelector(NIMBO);
-  return nimbo?.getAttribute('data-mood') === 'held' || nimbo?.hasAttribute('data-flying') === true;
+  return nimbo?.matches('[data-mood=held], [data-flying], [data-landing]') === true;
 }
 function useOffSeat(): boolean {
   const [off, setOff] = useState(offSeat);
@@ -190,7 +191,7 @@ function useOffSeat(): boolean {
     const read = () => setOff(offSeat());
     read();
     const watch = new MutationObserver(read);
-    watch.observe(nimbo, { attributes: true, attributeFilter: ['data-mood', 'data-flying'] });
+    watch.observe(nimbo, { attributes: true, attributeFilter: OFF_SEAT });
     return () => watch.disconnect();
   }, []);
   return off;

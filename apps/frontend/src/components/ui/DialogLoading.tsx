@@ -6,7 +6,7 @@ import { DialogFrame } from '@/components/ui/DialogFrame';
 import { LoadingLine } from '@/components/ui/LoadingLine';
 
 /** Own focus and Escape while an optional dialog's code is downloading. */
-export function ComposerDialogLoading({
+export function DialogLoading({
   title,
   onClose,
   children,

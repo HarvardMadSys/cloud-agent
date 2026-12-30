@@ -1,6 +1,7 @@
 import type { Page, Route } from '@playwright/test';
 import { noUnknownCalls } from './fixture';
 import { expect, test } from './network-change';
+import { nimboLooks } from './nimboSeen';
 
 // Back from GitHub on `/connected`: the page always ends, whatever becomes of the answer.
 
@@ -77,8 +78,12 @@ test('goes back and says so', async ({ page }) => {
       json: { connections: [{ installation_id: 77 }], repos: [], install_url: null },
     }),
   );
+  const looks = await nimboLooks(page);
   await page.goto(CALLBACK);
   await atNewTask(page);
+  // Nimbo is glad too, and leaves the words to the notice.
+  await expect.poll(looks).toContain('happy');
+  await expect(page.locator('.ui-nimbo-line')).toHaveCount(0);
 });
 
 test('goes back when the connection was saved but no answer comes', async ({ page }) => {

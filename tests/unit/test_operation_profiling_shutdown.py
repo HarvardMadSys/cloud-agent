@@ -64,12 +64,15 @@ logger.setLevel(logging.INFO)
 logger.addHandler(WaitForExit())
 
 measurement = profiling.start_operation(
-    operation="attempt.startup", host="shutdown-host"
+    operation="files.open",
+    producer="control-plane",
+    host="shutdown-host",
+    coverage_scope=profiling.COVERAGE_SERVER_REQUEST,
 )
 assert measurement is not None
 assert profiling.bind(measurement, host="shutdown-host", job_id="ajob_shutdown")
-profiling.mark(measurement, "prompt_dispatch")
-profiling.finish(measurement, outcome="dispatched")
+profiling.mark(measurement, "read")
+profiling.finish(measurement, outcome="completed")
 assert publishing.wait(5), "the finished record never reached publication"
 
 # Registered last, so this releases publication before the collector's own
@@ -85,7 +88,7 @@ def test_interpreter_exit_drains_a_record_still_waiting_to_publish(tmp_path):
     run_id = "interpreter-exit-run"
     descriptor = {
         "run_id": run_id,
-        "operations": [profiling.STARTUP_OPERATION],
+        "operations": ["files.open"],
         "expires_at": (datetime.now(UTC) + timedelta(minutes=5)).isoformat(),
         "max_operations": 1,
         "target": {"host": "shutdown-host"},
@@ -123,8 +126,8 @@ def test_interpreter_exit_drains_a_record_still_waiting_to_publish(tmp_path):
     assert record["measurement_id"] == completed.stdout.strip()
     assert record["profiling_run_id"] == run_id
     assert record["schema_version"] == SCHEMA_VERSION
-    assert record["operation"] == profiling.STARTUP_OPERATION
-    assert record["outcome"] == "dispatched"
+    assert record["operation"] == "files.open"
+    assert record["outcome"] == "completed"
     assert record["collection_complete"] is True
     assert record["boundary_frozen"] is True
     assert record["facts"]["job_id"] == "ajob_shutdown"

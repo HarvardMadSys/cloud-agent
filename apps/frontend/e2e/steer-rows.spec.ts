@@ -1,6 +1,7 @@
 import { type APIRequestContext, type Locator, type Page } from '@playwright/test';
 import { chooseLevel, foldLine, stepRows, workLines } from './chatLevels';
 import { configure, noUnknownCalls, openView } from './fixture';
+import { settled } from './motion';
 import { expect, test } from './network-change';
 import { attempt, call, ownerMessage, text } from './turns';
 
@@ -51,6 +52,8 @@ test('on a 320px screen the mark gives way to the message on its trajectory row'
     'Sent while the turn ran. It arrived during step 12 of the turn’s trajectory.',
   );
   const message = row.getByText(LONG);
+  // Its page slides in from the right, and the places are read one after the other.
+  await settled(page.locator('body'));
   const [rowBox, badgeBox, messageBox] = await Promise.all(
     [row, badge, message].map((element) => element.boundingBox()),
   );

@@ -228,6 +228,15 @@ describe('the page of one user', () => {
     ).toBeTruthy();
   });
 
+  it('says of a suspended account only that, where its access went with it', async () => {
+    vi.mocked(admin.getAccount).mockResolvedValue({ ...withdrawn, status: 'suspended' });
+    open();
+    await heading('Former Member');
+    const head = screen.getByRole('banner');
+    expect(within(head).getByText('Suspended')).toBeInTheDocument();
+    expect(within(head).queryByText('Access withdrawn')).toBeNull();
+  });
+
   it('reads the account again after an action, and stays on it', async () => {
     vi.mocked(accounts.updateAccount).mockResolvedValue(withdrawn);
     open();

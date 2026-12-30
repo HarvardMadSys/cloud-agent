@@ -2,8 +2,8 @@
 
 The tests beside this one each prove a piece; this module joins them over one
 test database: a real uvicorn listener, a minted session cookie, jobs, attempts
-and sandboxes made through the repositories, the real collector, delivery
-runtime, ingest, bounded writer and Admin API.
+and sandboxes made through the repositories, the real collector, ingest, bounded
+writer and Admin API.
 
 Only the workspace's content is simulated: the sandbox manager stand-in answers
 the real fragment protocol (:mod:`cloud_agent_host.operation_call`). Every row
@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import threading
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -28,7 +27,6 @@ from tests.support.host_calls import AnswersCalls, Asked, answers
 from tests.support.local_accounts import LOCAL_SECRET, PASSWORD, make_account
 from tests.support.process_state import (
     forget_measured_interactions,
-    forget_measurement_deliveries,
     forget_profiling,
 )
 from tests.support.start_fences import fenced
@@ -45,16 +43,7 @@ from cloud_agent.sandbox_manager.sandbox_manager_client import (
     SandboxManagerStream,
 )
 from cloud_agent.storage.assembly import Storage
-from cloud_agent.tokens import mint_worker_token
 from cloud_agent_host import operation_call
-from cloud_agent_host.claimed_job import ClaimedJob
-from cloud_agent_host.control_plane_client import ControlPlane
-from cloud_agent_host.measurement_delivery import (
-    DELIVERY_DRAIN_S,
-    DELIVERY_HANDOFF_DRAIN_S,
-)
-from cloud_agent_host.service import measurement_sender
-from cloud_agent_host.turn import turn_stream
 from cloud_agent_shared import operation_profiling
 from cloud_agent_shared.contract.manager_files import OPEN_PATH
 from cloud_agent_shared.profiling.schema import ENV_PROFILING_RUN, ENV_PROFILING_SINK
@@ -68,7 +57,6 @@ from cloud_agent_shared.shared_protocol import (
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Callable, Mapping
 
-    from cloud_agent_shared.operation_profiling import Measurement
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
@@ -84,9 +72,9 @@ MODEL = "glm-5.1"
 SANDBOX_ID = "asbx_acceptance"
 TERMINAL_ID = "term_acceptance"
 RUN_ID = "acceptance-run-1"
-#: One startup and the two owner surfaces whose failures have rules of their own.
+#: The two owner surfaces, and the startup that a deployment's configuration can still name.
 OPERATIONS = frozenset({"attempt.startup", "files.list", "files.open", "terminal.open"})
-STARTUP_SINK_NAME = "records.jsonl"
+SINK_NAME = "records.jsonl"
 #: Long, so the reaper the application starts cannot take the attempt mid-test.
 LEASE_TTL_S = 600.0
 #: Frozen, because the descriptor is the experiment's identity. A day ahead,
@@ -259,7 +247,6 @@ class _Chain:
     base_url: str
     sandbox_manager: _SandboxManager
     job: dict[str, Any]
-    claim: dict[str, Any]
     sandbox: dict[str, Any]
     sink: Any
     owner_cookies: dict[str, str]
@@ -269,48 +256,9 @@ class _Chain:
         """The job the owner routes address."""
         return str(self.job["id"])
 
-    @property
-    def thread_id(self) -> str:
-        """The thread the job's retained workspace belongs to."""
-        return str(self.job["thread_id"])
-
-    @property
-    def attempt_id(self) -> int:
-        """The attempt this job's claim created."""
-        return int(self.claim["attempt_id"])
-
-    @property
-    def lease_generation(self) -> int:
-        """The fencing generation of that attempt."""
-        return int(self.claim["lease_generation"])
-
     def session_cookie(self) -> dict[str, str]:
         """The owner's real account session, as the browser would present it."""
         return dict(self.owner_cookies)
-
-    def worker_token(self) -> str:
-        """A real full-scope credential for this attempt, as the runner holds."""
-        return mint_worker_token(
-            job_id=self.job_id, attempt_id=self.attempt_id, lease_generation=self.lease_generation
-        )
-
-    def claimed_job(self) -> ClaimedJob:
-        """The turn's own view of the claim the delivery runtime sends with."""
-        return ClaimedJob(
-            job_id=self.job_id,
-            thread_id=self.thread_id,
-            attempt_id=self.attempt_id,
-            attempt_no=int(self.claim["attempt_no"]),
-            repo=REPO,
-            base_sha=self.job["base_sha"],
-            task_prompt=str(self.job["task_prompt"]),
-            runtime=RUNTIME,
-            model=MODEL,
-            worker_token=self.worker_token(),
-            execution_profile=str(self.job["execution_profile"]),
-            runtime_version=self.claim.get("runtime_version"),
-            thread_sandbox=self.job.get("thread_sandbox"),
-        )
 
 
 def _shared_claim_attestation() -> dict[str, object]:
@@ -323,7 +271,7 @@ def _shared_claim_attestation() -> dict[str, object]:
     }
 
 
-async def _arrange_chain(store: Storage) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
+async def _arrange_chain(store: Storage) -> tuple[dict[str, Any], dict[str, Any]]:
     """Create one real host, job, attempt and retained sandbox whose workspace is ready."""
     await store.host_pool.register_host(
         host=HOST,
@@ -385,7 +333,7 @@ async def _arrange_chain(store: Storage) -> tuple[dict[str, Any], dict[str, Any]
     )
     refreshed = await store.conversation_queries.get_job(str(job["id"]))
     assert refreshed is not None
-    return refreshed, claim, sandbox
+    return refreshed, sandbox
 
 
 async def _serve(app: Any) -> tuple[Any, Any, str]:
@@ -426,7 +374,7 @@ async def _running_chain(
         "AGENT_SOURCE_CONTROL_ENCRYPTION_KEY", "acceptance-credential-key-of-32-bytes"
     )
     monkeypatch.setenv("AGENT_REPO_ALLOWLIST", REPO)
-    sink = tmp_path / STARTUP_SINK_NAME
+    sink = tmp_path / SINK_NAME
     monkeypatch.setenv(ENV_PROFILING_SINK, str(sink))
     if profiling:
         monkeypatch.setenv(
@@ -449,7 +397,6 @@ async def _running_chain(
         monkeypatch.delenv(ENV_PROFILING_RUN, raising=False)
     forget_profiling()
     forget_measured_interactions()
-    forget_measurement_deliveries()
 
     sandbox_manager = _SandboxManager()
     monkeypatch.setattr(sandbox_manager_routing, "_client_for", lambda _host: sandbox_manager)
@@ -459,14 +406,13 @@ async def _running_chain(
     server, task, base_url = await _serve(app)
     store = Storage(pool)
     owner_cookies = await _signed_in_owner(store, base_url)
-    job, claim, sandbox = await _arrange_chain(store)
+    job, sandbox = await _arrange_chain(store)
     chain = _Chain(
         pool=pool,
         store=store,
         base_url=base_url,
         sandbox_manager=sandbox_manager,
         job=job,
-        claim=claim,
         sandbox=sandbox,
         sink=sink,
         owner_cookies=owner_cookies,
@@ -479,7 +425,6 @@ async def _running_chain(
         measurement_writer.reset_writer(None)
         forget_profiling()
         forget_measured_interactions()
-        forget_measurement_deliveries()
 
 
 @pytest_asyncio.fixture
@@ -494,38 +439,6 @@ async def chain_off(monkeypatch, tmp_path, db) -> AsyncIterator[_Chain]:
     """The same chain with the switch off, which must change nothing visible."""
     async with _running_chain(monkeypatch, tmp_path, db, profiling=False) as live:
         yield live
-
-
-def _selected_startup(chain: _Chain) -> Measurement:
-    """Root one startup the way the runner does, bound to this real attempt."""
-    measurement = operation_profiling.start_operation(
-        operation=operation_profiling.STARTUP_OPERATION,
-        host=HOST,
-        worker_id="acceptance-runner",
-    )
-    assert measurement is not None, "the experiment must select the startup"
-    assert operation_profiling.bind(
-        measurement,
-        job_id=chain.job_id,
-        attempt_id=chain.attempt_id,
-        thread_id=chain.thread_id,
-        sandbox_id=SANDBOX_ID,
-        host=HOST,
-        runtime_id=RUNTIME,
-        runtime_version=chain.claim.get("runtime_version"),
-        execution_profile=str(chain.job["execution_profile"]),
-    )
-    return measurement
-
-
-def _frozen_startup(
-    chain: _Chain, *, outcome: str = "dispatched", failure_stage: str | None = None
-) -> Measurement:
-    """A startup frozen at its own boundary, as a completed startup is."""
-    measurement = _selected_startup(chain)
-    operation_profiling.mark(measurement, "prompt_dispatch")
-    operation_profiling.finish(measurement, outcome=outcome, failure_stage=failure_stage)
-    return measurement
 
 
 async def _row(pool: Any, measurement_id: str) -> Any:
@@ -591,146 +504,6 @@ async def _await_stored(
         if asyncio.get_running_loop().time() > deadline:
             pytest.fail(f"{stored} rows matched; expected {expected}")
         await asyncio.sleep(0.02)
-
-
-class _HangingSupervisor:
-    """A model that has not finished: the turn is still in flight."""
-
-    def __init__(self, stream: _HangingStream, started: threading.Event) -> None:
-        self.stream = stream
-        self.started = started
-
-    def start_shared_turn(self, *_args: Any, **_kwargs: Any) -> Any:
-        """Hand back a stream that has not produced a frame yet."""
-        self.started.set()
-        return self.stream
-
-    def interrupt_shared(self, *_args: Any, **_kwargs: Any) -> None:
-        """Nothing to interrupt: this stand-in has no process."""
-        return None
-
-
-class _HangingStream:
-    """A turn whose frames have been asked for and not yet produced."""
-
-    def __init__(self) -> None:
-        #: Set when the reader is blocked inside ``frames()``: the model has produced nothing.
-        self.frames_entered = threading.Event()
-        self.release = threading.Event()
-
-    def frames(self) -> Any:
-        """Block until the test is done with the assertion."""
-        self.frames_entered.set()
-        self.release.wait(timeout=30)
-        return iter(({"kind": "result", "exit_code": 0},))
-
-    def close(self) -> None:
-        """Release nothing."""
-        return None
-
-
-class _IdleHeart:
-    """A lease that is alive and never asks to cancel."""
-
-    lease_lost = False
-    cancel_requested = False
-
-
-async def test_the_startup_record_is_stored_while_the_turn_is_still_running(chain: _Chain):
-    """The handoff freezes and sends the sample; the turn may run for an hour."""
-    measurement = _selected_startup(chain)
-    operation_profiling.mark(measurement, "prompt_dispatch")
-    turn_started = threading.Event()
-    stream = _HangingStream()
-    supervisor = _HangingSupervisor(stream, turn_started)
-    job = chain.claimed_job()
-
-    def _run_turn() -> None:
-        control = ControlPlane(chain.base_url, job.worker_token)
-        control.job_id = job.job_id
-        turn_stream._stream_shared_agent_turn(
-            supervisor=supervisor,
-            job=job,
-            control=control,
-            heart=_IdleHeart(),
-            lease_token="acceptance-lease",
-            timeout_s=60.0,
-            measurement=measurement,
-            on_frozen=lambda frozen: measurement_sender.enqueue_delivery(
-                frozen,
-                job=job,
-                base_url=chain.base_url,
-                drain_s=DELIVERY_HANDOFF_DRAIN_S,
-            ),
-        )
-
-    assert await _measurement_count(chain.pool) == 0
-    turn = threading.Thread(target=_run_turn, daemon=True, name="acceptance-turn")
-    turn.start()
-    try:
-        assert await asyncio.to_thread(turn_started.wait, timeout=10), "the turn must have started"
-        assert await asyncio.to_thread(stream.frames_entered.wait, timeout=10), (
-            "the model must be mid-turn"
-        )
-        row = await _await_row(chain.pool, measurement.measurement_id)
-
-        # The row is there while the reader is blocked inside the model's frames.
-        assert turn.is_alive(), "the turn was still running when its startup was stored"
-        assert not stream.release.is_set()
-        assert row["outcome"] == "dispatched"
-        assert row["operation"] == "attempt.startup"
-        assert row["owner_id"] == USER_ID
-        assert row["job_id"] == chain.job_id
-        assert row["thread_id"] == chain.thread_id
-        assert row["sandbox_id"] == SANDBOX_ID
-        assert row["host_id"] == HOST
-        assert row["attempt_id"] == chain.attempt_id
-        assert row["coverage_scope"] == "host_startup"
-        assert row["producer"] == "runner"
-        record = row["record"] if isinstance(row["record"], dict) else json.loads(row["record"])
-        assert "prompt_dispatch" in [mark["name"] for mark in record["milestones"]]
-    finally:
-        stream.release.set()
-        await asyncio.to_thread(turn.join, timeout=5)
-
-
-async def test_a_failed_startup_is_delivered_within_the_bounded_exit_wait(chain: _Chain):
-    """A startup that never dispatched is a sample, and waiting for it is bounded.
-
-    It is delivered with the call and the bound ``run_turn``'s exit sweep uses,
-    while the measurements table is locked: the enqueue returns at the bound
-    with the send still in flight, and the record lands once the lock is gone.
-    """
-    measurement = _frozen_startup(chain, outcome="failed", failure_stage="sandbox_start")
-
-    lock = await chain.pool.acquire()
-    transaction = lock.transaction()
-    await transaction.start()
-    await lock.execute("LOCK TABLE agent_operation_measurements IN ACCESS EXCLUSIVE MODE")
-    try:
-        started = asyncio.get_running_loop().time()
-        await asyncio.to_thread(
-            measurement_sender.enqueue_delivery,
-            measurement,
-            job=chain.claimed_job(),
-            base_url=chain.base_url,
-            drain_s=DELIVERY_DRAIN_S,
-        )
-        waited = asyncio.get_running_loop().time() - started
-
-        assert waited >= DELIVERY_DRAIN_S * 0.8, "the drain must actually have been waited"
-        assert waited <= DELIVERY_DRAIN_S + 1.0, "the exit wait outlived its bound"
-        assert measurement_sender.DELIVERIES.drain_timeouts == 1
-    finally:
-        await transaction.rollback()
-        await chain.pool.release(lock)
-
-    row = await _await_row(chain.pool, measurement.measurement_id)
-    assert row["outcome"] == "failed"
-    assert row["operation"] == "attempt.startup"
-    assert row["attempt_id"] == chain.attempt_id
-    record = row["record"] if isinstance(row["record"], dict) else json.loads(row["record"])
-    assert record["failure_stage"] == "sandbox_start"
 
 
 async def test_failed_file_and_terminal_requests_follow_the_classification_rules(chain: _Chain):
@@ -833,11 +606,14 @@ async def test_congestion_keeps_answering_and_the_queue_counts_are_correct(chain
 
 
 async def test_profiling_off_collects_nothing_and_writes_nothing(chain_off: _Chain):
-    """The switch is the promise: no selection, no task, no delivery, no row."""
+    """The switch is the promise: no selection, no task, no row."""
     chain = chain_off
     assert (
         operation_profiling.start_operation(
-            operation=operation_profiling.STARTUP_OPERATION, host=HOST
+            operation="files.open",
+            producer="control-plane",
+            host=HOST,
+            coverage_scope=operation_profiling.COVERAGE_SERVER_REQUEST,
         )
         is None
     )
@@ -878,36 +654,16 @@ async def test_profiling_off_collects_nothing_and_writes_nothing(chain_off: _Cha
         "failed": 0,
         "reasons": {},
     }
-    deliveries = measurement_sender.DELIVERIES
-    assert not deliveries.decided
-    assert not deliveries.in_flight
-    assert not deliveries._starting
-    assert not deliveries._sizes
-    assert deliveries.pending_bytes == 0
-    assert deliveries.dropped == 0
-    assert deliveries.drain_timeouts == 0
     assert await _measurement_count(chain.pool) == 0
     assert not chain.sink.exists(), "off must not open a sink"
 
 
-async def test_the_admin_reads_back_the_startup_and_the_whole_interaction(chain: _Chain):
-    """The two precise selectors answer with their own rows, and not each other's.
+async def test_the_admin_reads_back_the_whole_interaction(chain: _Chain):
+    """``interaction_id`` names every request of one terminal open, and nothing else.
 
-    ``attempt_id`` names one execution's startup; ``interaction_id`` names
-    every request of one terminal open. The attach's row exists while the SSE
-    body is still unread: the measurement is the handshake, not the stream.
+    The attach's row exists while the SSE body is still unread: the measurement is the
+    handshake, not the stream.
     """
-    measurement = _frozen_startup(chain)
-    await asyncio.to_thread(
-        measurement_sender.enqueue_delivery,
-        measurement,
-        job=chain.claimed_job(),
-        base_url=chain.base_url,
-        drain_s=DELIVERY_HANDOFF_DRAIN_S,
-    )
-    startup_row = await _await_row(chain.pool, measurement.measurement_id)
-    assert startup_row["outcome"] == "dispatched"
-
     async with httpx.AsyncClient(base_url=chain.base_url, cookies=chain.session_cookie()) as client:
         listing = await client.get(f"/v1/agent/jobs/{chain.job_id}/terminals")
         assert listing.status_code == 200
@@ -956,27 +712,10 @@ async def test_the_admin_reads_back_the_startup_and_the_whole_interaction(chain:
     )
 
     async with httpx.AsyncClient(base_url=chain.base_url, headers=ADMIN) as admin:
-        by_attempt = await admin.get(
-            "/admin/agent/measurements",
-            params={"run_id": RUN_ID, "attempt_id": chain.attempt_id},
-        )
         by_interaction = await admin.get(
             "/admin/agent/measurements",
             params={"run_id": RUN_ID, "interaction_id": interaction_id},
         )
-
-    assert by_attempt.status_code == 200
-    attempt_page = by_attempt.json()
-    assert [item["measurement_id"] for item in attempt_page["measurements"]] == [
-        measurement.measurement_id
-    ]
-    (startup,) = attempt_page["measurements"]
-    assert startup["operation"] == "attempt.startup"
-    assert startup["request_kind"] == "attempt.startup"
-    assert startup["attempt_id"] == chain.attempt_id
-    assert startup["lease_generation"] == chain.lease_generation
-    assert startup["coverage_scope"] == "host_startup"
-    assert startup["outcome"] == "dispatched"
 
     assert by_interaction.status_code == 200
     interaction_page = by_interaction.json()
@@ -985,6 +724,3 @@ async def test_the_admin_reads_back_the_startup_and_the_whole_interaction(chain:
     assert {item["interaction_id"] for item in interaction_page["measurements"]} == {interaction_id}
     assert {item["operation"] for item in interaction_page["measurements"]} == {"terminal.open"}
     assert all(item["attempt_id"] is None for item in interaction_page["measurements"])
-    assert measurement.measurement_id not in {
-        item["measurement_id"] for item in interaction_page["measurements"]
-    }

@@ -18,6 +18,7 @@ import { Time } from '../shared';
 import { useAdminRead } from '../useAdminRead';
 import {
   AccountState,
+  endedWithAccount,
   isVerified,
   isWaiting,
   TeamLink,
@@ -48,8 +49,10 @@ export function AccountHead({ account, own }: { account: AccountEntry; own: bool
   return (
     <div className="mt-2 flex flex-wrap items-baseline gap-x-4 gap-y-1 text-sm leading-5">
       {account.status !== 'active' && <AccountState account={account} />}
-      <span className="inline-flex items-baseline gap-x-1">
-        <StatusText tone={tone}>{label ? t(label) : status}</StatusText>
+      <span className="inline-flex items-baseline gap-x-1 empty:hidden">
+        {!endedWithAccount(account) && (
+          <StatusText tone={tone}>{label ? t(label) : status}</StatusText>
+        )}
         {fewer && (
           <About
             name={t('adminAccounts.column.access')}

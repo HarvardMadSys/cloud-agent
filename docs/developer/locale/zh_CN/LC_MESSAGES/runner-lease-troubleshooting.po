@@ -269,6 +269,20 @@ msgid ""
 msgstr "沙箱管理器：对话的下一个轮次结束了较早的激活遗留的租约。记录包含对话，以及两者的激活代次。"
 
 #: ../developer/runner-lease-troubleshooting.md
+msgid "`shared_member_process_not_reused`"
+msgstr "`shared_member_process_not_reused`"
+
+#: ../developer/runner-lease-troubleshooting.md
+msgid ""
+"Sandbox manager: a chat's live agent process could not serve its next "
+"turn, so the turn starts a new one: chat, activation generation, and in "
+"`differs` the names of the launch fields that differ. The list is empty "
+"if none differs and the process took no further turn."
+msgstr ""
+"沙箱管理器：对话仍在运行的 agent 进程无法用于下一个轮次，因此该轮次会启动新的进程。记录包含对话、激活代次，并在 `differs` "
+"中列出有差异的启动字段的名称。如果没有字段不同，只是该进程不再接受轮次，则列表为空。"
+
+#: ../developer/runner-lease-troubleshooting.md
 msgid "`shared_turn_interrupt_failed`"
 msgstr ""
 

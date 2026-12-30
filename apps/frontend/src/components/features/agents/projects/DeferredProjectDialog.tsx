@@ -4,7 +4,7 @@ import type { ComponentProps } from 'react';
 import { useT } from '@/components/providers';
 import { PartWaiting } from '@/components/ui/PartWaiting';
 import { onDemand, type Waiting } from '@/lib/onDemand';
-import { ComposerDialogLoading } from '../composer/ComposerDialogLoading';
+import { DialogLoading } from '@/components/ui/DialogLoading';
 
 type Props = ComponentProps<typeof import('./ProjectDialog').ProjectDialog>;
 
@@ -19,9 +19,9 @@ function WaitingProjectDialog({
 }) {
   const t = useT();
   return (
-    <ComposerDialogLoading title={t(title)} onClose={onClose}>
+    <DialogLoading title={t(title)} onClose={onClose}>
       <PartWaiting {...waiting} />
-    </ComposerDialogLoading>
+    </DialogLoading>
   );
 }
 

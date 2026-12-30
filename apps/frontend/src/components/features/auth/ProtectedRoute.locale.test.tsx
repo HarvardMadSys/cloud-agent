@@ -32,7 +32,7 @@ afterEach(() => {
   window.localStorage.clear();
 });
 
-async function mount({ signedOut = false, fakeTimers = false } = {}) {
+async function mount({ signedOut = false, opening = false, fakeTimers = false } = {}) {
   const { LocaleProvider, SETTLE_LIMIT_MS, useLocale } =
     await import('@/components/providers/LocaleProvider');
   const { ProtectedRoute } = await import('./ProtectedRoute');
@@ -61,16 +61,26 @@ async function mount({ signedOut = false, fakeTimers = false } = {}) {
     seen.push(t('account.login'));
     return <h1>{t('account.login')}</h1>;
   }
+  function Frame() {
+    const { t } = useLocale();
+    seen.push(t('settings.title'));
+    return <h1>{t('settings.title')}</h1>;
+  }
   // Only the provider's own timer is faked, once the modules are in.
   if (fakeTimers) vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-  render(
+  const app = () => (
     <LocaleProvider>
-      <ProtectedRoute signedOut={signedOut ? <Home /> : undefined}>
+      <ProtectedRoute
+        signedOut={signedOut ? <Home /> : undefined}
+        opening={opening ? <Frame /> : undefined}
+      >
         <Page />
       </ProtectedRoute>
-    </LocaleProvider>,
+    </LocaleProvider>
   );
+  const { rerender } = render(app());
   return {
+    again: () => rerender(app()),
     seen,
     limit: SETTLE_LIMIT_MS,
     mounts: () => mounts,
@@ -85,6 +95,21 @@ describe('ProtectedRoute and the reader’s language', () => {
     const page = await mount();
     await chunk.deliver();
     expect(spinner()).toBeNull();
+    expect(screen.getByRole('heading')).toHaveTextContent('我的设置');
+    expect(new Set(page.seen)).toEqual(new Set(['我的设置']));
+  });
+
+  // The server sends the frame, in the reader's language, when it knows who is signed in.
+  it('draws no frame of its own before the language is here', async () => {
+    auth.state = { isAuthenticated: false, loading: true, user: null };
+    window.localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
+    const page = await mount({ opening: true });
+    auth.state = SIGNED_IN;
+    page.again();
+    expect(spinner()).toBeInTheDocument();
+    expect(page.seen).toEqual([]);
+
+    await chunk.deliver();
     expect(screen.getByRole('heading')).toHaveTextContent('我的设置');
     expect(new Set(page.seen)).toEqual(new Set(['我的设置']));
   });

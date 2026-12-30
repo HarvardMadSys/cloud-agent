@@ -10,7 +10,6 @@ import asyncio
 import base64
 import contextlib
 import os
-from datetime import UTC, datetime, timedelta
 from functools import partial
 from typing import TYPE_CHECKING, Any
 
@@ -57,8 +56,6 @@ from cloud_agent.domain.turn_endings import (
     left_to_its_lease,
 )
 from cloud_agent.logging_utils import get_logger
-from cloud_agent.measurement.measurement_ingest import Owner
-from cloud_agent.measurement.measurement_persistence import persist_measurement
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
 from cloud_agent.sandbox_manager.sandbox_manager_routing import (
     hydrate_shared_sandbox_manager,
@@ -82,8 +79,6 @@ from cloud_agent.schemas.workers import (
     WorkerFinishRequest,
     WorkerHeartbeatRequest,
     WorkerHeartbeatResponse,
-    WorkerMeasurementRequest,
-    WorkerMeasurementResponse,
     WorkerReleaseRequest,
     WorkerSandboxAbandonRequest,
     WorkerSandboxAdmissionRequest,
@@ -495,96 +490,14 @@ async def worker_heartbeat(
     )
 
 
-#: How long after its attempt ends a startup measurement is accepted: a short turn can end
-#: before the runner's background delivery lands, and a worker token has no expiry.
-MEASUREMENT_GRACE_S = 3600.0
+# COMPAT(remove-after=2027-01-31): no host runs the release that measured its turns' startups.
+@router.post("/worker/jobs/{job_id}/measurements", status_code=204)
+async def worker_discard_measurement(job_id: str, authorization: str | None = Header(None)) -> None:
+    """Take a startup that an earlier host measured, and keep nothing of it.
 
-
-def _measurement_window_open(attempt: dict[str, Any], *, now: datetime) -> bool:
-    """Whether a measurement may still be filed: while the attempt runs, or briefly after."""
-    if attempt.get("status") == "running":
-        return True
-    finished_at = attempt.get("finished_at")
-    return isinstance(finished_at, datetime) and now - finished_at <= timedelta(
-        seconds=MEASUREMENT_GRACE_S
-    )
-
-
-@router.post(
-    "/worker/jobs/{job_id}/measurements",
-    response_model=WorkerMeasurementResponse,
-)
-async def worker_record_measurement(
-    job_id: str,
-    body: WorkerMeasurementRequest,
-    authorization: str | None = Header(None),
-    store: Storage | None = Depends(get_storage),
-) -> WorkerMeasurementResponse:
-    """Store one finished measurement without requiring a still-live lease."""
-    job_store = require_store(store)
-    claims = _worker_claims(authorization, job_id)
-    if (
-        str(body.record.get("producer") or "") != "runner"
-        or str(body.record.get("operation") or "") != "attempt.startup"
-    ):
-        raise typed_error(
-            422,
-            "measurement_rejected",
-            "the worker endpoint accepts only runner-rooted attempt.startup records",
-        )
-    attempt = await job_store.execution_queries.get_attempt(
-        job_id=job_id, attempt_id=claims["attempt_id"]
-    )
-    if attempt is None or int(attempt["lease_generation"]) != claims["lease_generation"]:
-        raise _lease_lost()
-    now = datetime.now(UTC)
-    if not _measurement_window_open(attempt, now=now):
-        raise _lease_lost()
-    job = await job_store.conversation_queries.get_job(job_id)
-    if job is None:
-        raise typed_error(404, "not_found", "No such job.")
-    attempt_sandbox = attempt.get("thread_sandbox")
-    attempt_sandbox = attempt_sandbox if isinstance(attempt_sandbox, dict) else {}
-    current_sandbox = job.get("thread_sandbox")
-    current_sandbox = current_sandbox if isinstance(current_sandbox, dict) else {}
-    owner = Owner(
-        owner_id=str(job.get("user_id") or "") or None,
-        job_id=job_id,
-        thread_id=str(attempt.get("thread_id") or job.get("thread_id") or "") or None,
-        sandbox_id=str(attempt_sandbox.get("sandbox_id") or current_sandbox.get("sandbox_id") or "")
-        or None,
-        host_id=str(attempt.get("host_id") or "") or None,
-        **claims,
-    )
-    if body.run is None:
-        # Payload-declared producer names are not trusted.
-        raise typed_error(
-            422,
-            "measurement_rejected",
-            "a producer must state its experiment manifest with its record",
-        )
-    result, reason = await persist_measurement(
-        capability=job_store.operation_measurements,
-        record=body.record,
-        owner=owner,
-        run=body.run,
-        now=now,
-    )
-    if result in {"conflict", "run_conflict"}:
-        return WorkerMeasurementResponse(
-            result=result,
-            measurement_id=str(body.record.get("measurement_id") or ""),
-            reason=(
-                "this measurement id already names different contents"
-                if result == "conflict"
-                else "this run id already names a different experiment"
-            ),
-        )
-    if result == "rejected":
-        raise typed_error(422, "measurement_rejected", reason)
-    return WorkerMeasurementResponse(
-        result=result, measurement_id=str(body.record.get("measurement_id") or "")
-    )
+    Without this address it would log a warning for every turn.
+    """
+    _worker_claims(authorization, job_id)
 
 
 @router.get("/worker/jobs/{job_id}/attachments", response_model=WorkerAttachmentListResponse)

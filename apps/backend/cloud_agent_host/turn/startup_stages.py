@@ -4,8 +4,7 @@ The runner's stages follow one another, and each is told of as it begins and end
 which a process died still shows. What the sandbox manager did inside one is told as a list, before
 that one ends. The control plane reads both as spans of the kind ``stage``.
 
-Nothing waits for these events, and a failure to record one changes nothing for the turn. The
-profiler hears of the same boundaries, and drops them unless this turn is measured.
+Nothing waits for these events, and a failure to record one changes nothing for the turn.
 """
 
 from __future__ import annotations
@@ -18,7 +17,6 @@ from typing import TYPE_CHECKING, Any, Literal
 from cloud_agent_host.logging_utils import get_logger
 from cloud_agent_host.normalized_event import NormalizedEvent
 from cloud_agent_host.sandbox_manager_client import SandboxManagerError
-from cloud_agent_shared import operation_profiling
 from cloud_agent_shared.contract.manager_start import StagesHad
 from cloud_agent_shared.trajectory.stages import CLONE, STAGE, STARTUP, StageLog
 
@@ -76,16 +74,10 @@ class StartupStages:
     until :meth:`send_with`.
     """
 
-    def __init__(
-        self,
-        measurement: operation_profiling.Measurement | None = None,
-        *,
-        claimed: Any = None,
-    ) -> None:
+    def __init__(self, *, claimed: Any = None) -> None:
         """Begin with the claim, as :meth:`.StageLog.told` tells of it, or else now."""
-        self.measurement = measurement
         #: Times the boundaries, and what this process does inside the present stage.
-        self._log = StageLog(operation_profiling.time)
+        self._log = StageLog()
         self._stage: str | None = None
         self._facts: dict[str, str] = {}
         #: What has no client to go with yet.
@@ -109,7 +101,6 @@ class StartupStages:
 
     def mark(self, name: str) -> str:
         """The stage ``name`` begins, which ends the one before it. Return the name."""
-        operation_profiling.mark(self.measurement, name)
         self._tell_steps()
         before = {"ended": self._stage} if self._stage is not None else {}
         self._tell({**before, "began": name})
@@ -119,8 +110,7 @@ class StartupStages:
     @contextmanager
     def stage(self, name: str) -> Iterator[None]:
         """Time a step of this process inside the present stage."""
-        observer = operation_profiling.stage_observer(self.measurement)
-        with operation_profiling.substage(observer, name), self._log.stage(name):
+        with self._log.stage(name):
             yield
 
     @contextmanager

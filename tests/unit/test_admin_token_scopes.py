@@ -122,6 +122,7 @@ def test_account_administration_is_among_the_served_routes_refused(admin_routes)
         ("GET", "/v1/admin/accounts"),
         ("GET", "/v1/admin/accounts/{account_id}/impact"),
         ("GET", "/v1/admin/accounts/provider-links"),
+        ("GET", "/v1/admin/accounts/github-tokens"),
         ("GET", "/admin/agent/teams"),
         ("GET", "/admin/agent/teams/{team_id}"),
         ("GET", "/admin/agent/teams/{team_id}/audit-events"),

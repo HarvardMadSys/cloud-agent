@@ -1803,16 +1803,6 @@ msgid ""
 "list again starts from its first page."
 msgstr "**下一页**。升级之前签发的对话列表或对话搜索的下一页游标会被拒绝。重新加载列表会从第一页开始。"
 
-#: ../developer/upgrade-notes.md:913
-msgid ""
-"**Profiling samples.** While operation profiling collects, each record a "
-"host of the previous release delivers is refused with 422, and the host "
-"drops that sample. Stop collection for the rollout to keep the samples "
-"whole."
-msgstr ""
-"**性能剖析样本**。操作性能剖析在采集时，上一版本的主机送来的每条记录都会以 422 "
-"被拒绝，主机随即丢弃这个样本。要让样本保持完整，请在上线期间停止采集。"
-
 #: ../developer/upgrade-notes.md:917
 msgid "The tunnel firewall on the control-plane machine"
 msgstr "控制平面机器上的隧道防火墙"
@@ -2596,6 +2586,53 @@ msgstr ""
 "cloud_agent.deployment.bootstrap_admin`，`python -m "
 "cloud_agent.accounts.import_accounts` 现在是 `python -m "
 "cloud_agent.deployment.import_accounts`。旧名称已不存在。参数、输出和写入的内容都不变。本仓库的部署脚本都不运行这两个命令；请修改你自己脚本中的名称。"
+
+#: ../developer/upgrade-notes.md
+msgid "Measurement no longer times startups"
+msgstr "测量不再记录启动的耗时"
+
+#: ../developer/upgrade-notes.md
+msgid ""
+"Every turn records [the stages of its startup](operations.md#the-stages-"
+"of-every-startup), which **Admin → Measurements** shows under "
+"**Startup**. What **Turn on** collects is about terminals and files only."
+" The startup samples that earlier releases stored stay in the list of "
+"**Terminals and files**."
+msgstr ""
+"每一轮都会记录[其启动的各个阶段](operations.md#the-stages-of-every-startup)，**Admin → "
+"Measurements** 在 **Startup** 中显示它们。**Turn on** "
+"之后采集的只有终端和文件的耗时。早先版本存下的启动样本仍留在 **Terminals and files** 的列表中。"
+
+#: ../developer/upgrade-notes.md
+msgid ""
+"**Collection that is on at the upgrade** goes on with the terminals or "
+"files it names, and goes on naming startup too. If it names startup "
+"alone, the control plane turns it off when it starts, with the reason "
+"*every turn records its own startup*."
+msgstr ""
+"**升级时正在进行的采集**会继续测量它所列的终端或文件操作，并继续在名目上列出启动。如果它只列出启动，控制平面一开始运行就会将其关闭，原因为 "
+"*every turn records its own startup*。"
+
+#: ../developer/upgrade-notes.md
+msgid ""
+"**A static run** (`AGENT_OPERATION_PROFILING_RUN`) can go on naming "
+"`attempt.startup`, for which nothing is collected."
+msgstr ""
+"**静态运行**（`AGENT_OPERATION_PROFILING_RUN`）可以继续列出 "
+"`attempt.startup`，但不会为它采集任何数据。"
+
+#: ../developer/upgrade-notes.md
+msgid ""
+"**Hosts and the control plane** can be updated in either order. A host of"
+" the release before goes on sending the startups that it measures, and "
+"the updated control plane keeps none of them. An updated host sends none."
+msgstr "**主机和控制平面**可以按任意顺序更新。上一版本的主机会继续发送它测量的启动，更新后的控制平面一条也不保留。更新后的主机不再发送。"
+
+#: ../developer/upgrade-notes.md
+msgid ""
+"**An Admin page from before the upgrade** that asks to measure startup is"
+" refused with 422, until it has been reloaded."
+msgstr "**升级前打开的 Admin 页面**如果要求测量启动，会以 422 被拒绝，重新加载页面后即恢复正常。"
 
 #: ../developer/upgrade-notes.md:1051
 msgid "Records stored by earlier builds"

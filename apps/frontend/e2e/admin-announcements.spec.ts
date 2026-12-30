@@ -1,4 +1,5 @@
 import type { Page } from '@playwright/test';
+import { account } from './adminPages';
 import { routeAdmin } from './adminTabFixtures';
 import { expect, test } from './network-change';
 
@@ -175,6 +176,68 @@ for (const width of [1024, 1440])
     if (width < 1280) expect(mail.y + mail.height).toBeLessThan(button.y);
     else expect(mail.x).toBeGreaterThan(button.x + button.width);
   });
+
+for (const width of [390, 1440]) {
+  test(`at ${width} px none of the people moves as the names arrive`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await announcements(page);
+    const people = [0, 1, 2, 3].map((at) => ({ ...PEOPLE[0], account_id: account(at).id }));
+    await page.route(/\/account-mail\/mail-2/, (route) =>
+      route.fulfill({
+        json: { broadcast: LIST[1], recipients: people, total_recipients: 4, html: '', text: '' },
+      }),
+    );
+    let answer = () => {};
+    const asked = new Promise<void>((resolve) => (answer = resolve));
+    await page.route('**/api/v1/admin/accounts/lookup?*', async (route) => {
+      await asked;
+      await route.fallback();
+    });
+    await page.goto('/admin/users/announcements/mail-2');
+    const rows = page.getByRole('table', { name: 'People' }).getByRole('row');
+    await expect(rows).toHaveCount(5);
+    const places = () =>
+      rows.evaluateAll((all) =>
+        all.map((row) => {
+          const { y, height } = row.getBoundingClientRect();
+          return [Math.round(y), Math.round(height)];
+        }),
+      );
+    const before = await places();
+    answer();
+    await expect(rows.last().getByRole('link', { name: 'Researcher 3' })).toBeVisible();
+    expect(await places()).toEqual(before);
+  });
+
+  test(`at ${width} px the mail stays in its place where none can be sent`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await announcements(page);
+    let answer = () => {};
+    const asked = new Promise<void>((resolve) => (answer = resolve));
+    await page.route(/\/account-mail\/preview$/, async (route) => {
+      await asked;
+      await route.fulfill({
+        json: {
+          recipient_count: 121,
+          subject: 'Planned maintenance',
+          html: '<p>The service is down from … for ….</p>',
+          text: '',
+          delivery_problem: 'Account mail is not configured, so this message cannot be sent.',
+          sender: null,
+          takes_request_key: true,
+        },
+      });
+    });
+    await page.goto('/admin/users/announcements/new');
+    const mail = page.getByRole('region', { name: 'Preview' }).locator('dl').locator('..');
+    await expect(mail).toBeVisible();
+    const before = await mail.boundingBox();
+    answer();
+    await expect(page.getByText(/^Account mail is not configured/)).toBeVisible();
+    expect(await mail.boundingBox()).toEqual(before);
+    await expect(mail).toContainText('FromNot set up');
+  });
+}
 
 test.describe('on a phone', () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });

@@ -7,16 +7,15 @@ import os
 import subprocess
 import threading
 import time
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 import httpx
 import pytest
 from tests.support.claims import CLAIM_DEFAULTS
-from tests.support.owners import connection_access
 from tests.support.process_backend import ProcessBackend
 from tests.support.process_state import (
     flush_profiling_sink,
-    forget_measurement_deliveries,
     forget_profiling,
 )
 from tests.support.runner_fakes import (
@@ -24,13 +23,12 @@ from tests.support.runner_fakes import (
     SettingsSandboxManager as _SettingsSandboxManager,
 )
 
-from cloud_agent_host import claimed_job, measurement_delivery, runner
+from cloud_agent_host import claimed_job, runner
 from cloud_agent_host.container import sandbox
 from cloud_agent_host.service import (
     attempt_lease,
     host_capabilities,
     host_service,
-    measurement_sender,
     runner_stop,
     turn_launch,
 )
@@ -41,10 +39,9 @@ from cloud_agent_host.service.host_runtime import (
     LAUNCH_UNCERTAIN,
     LaunchResult,
 )
-from cloud_agent_host.turn import shared_live_attempt, turn_child, turn_stream
+from cloud_agent_host.turn import shared_live_attempt, turn_child
 from cloud_agent_shared import operation_profiling, shared_protocol
 from cloud_agent_shared.profiling import schema
-from cloud_agent_shared.profiling.measurement import to_record
 from cloud_agent_shared.sandbox_archive_settings import SandboxArchivePolicy
 
 if TYPE_CHECKING:
@@ -1121,443 +1118,33 @@ def test_turn_mode_without_a_handover_descriptor_is_refused(monkeypatch):
         runner.main(["--turn", "--host", "host-a"])
 
 
-# ── The selection crossing the process boundary ────────────────────────
-
-
-def _descriptor(run_id: str = "run-1") -> dict[str, Any]:
-    """One experiment descriptor, as the deployment would set it."""
-    from datetime import UTC, datetime, timedelta
-
-    return {
-        "run_id": run_id,
-        "operations": ["attempt.startup"],
-        "expires_at": (datetime.now(UTC) + timedelta(minutes=30)).isoformat(),
-        "max_operations": 10,
-    }
-
-
-def _run_descriptor(monkeypatch, **overrides: Any) -> dict[str, Any]:
-    """Turn profiling on in this process with one usable run."""
-    import json
-
-    descriptor = {**_descriptor(), **overrides}
-    monkeypatch.setenv(operation_profiling.ENV_PROFILING_MODE, operation_profiling.MODE_ENVIRONMENT)
-    monkeypatch.setenv(schema.ENV_PROFILING_RUN, json.dumps(descriptor))
-    forget_profiling()
-    return descriptor
-
-
-def test_the_host_hands_its_selection_to_the_child(monkeypatch):
-    """The deployed path measures startups."""
-    from cloud_agent_host.service.host_runtime import LAUNCH_STARTED, LaunchResult
-
-    _run_descriptor(monkeypatch)
-    payload = _startup_job()
-    measurement = operation_profiling.start_operation(
-        operation=operation_profiling.STARTUP_OPERATION, host="host-a"
-    )
-    assert measurement is not None
-    bound = host_service._bound_measurement(measurement, payload)
-    assert bound is not None
-    with operation_profiling.span(bound, "claim"):
-        pass
-
-    seen: list[dict[str, Any]] = []
-
-    class _Turns:
-        def launch(self, handed: dict[str, Any]) -> Any:
-            seen.append(handed)
-            return LaunchResult(LAUNCH_STARTED, None)
-
-    host_service._hand_over_turn(
-        payload,
-        turns=_Turns(),
-        base_url="http://control",
-        worker_id="runner-a-1",
-        measurement=bound,
-        host_settings={},
-        client=None,
-    )
-
-    assert seen, "the turn must be handed to a child"
-    context = seen[0].get("_profiling")
-    assert context is not None, "the child cannot measure what it was never told"
-    assert context["run_id"] == "run-1"
-    assert context["measurement_id"] == bound.measurement_id
-    assert context["facts"]["job_id"] == "ajob_1"
-    assert context["expires_at"] > 0
-    assert context["inherited_spans"][0]["name"] == "claim"
-    assert context["admission_instances"][0]["instance"] == schema.PRODUCER_INSTANCE_ID
-    forget_profiling()
-
-
-def test_a_poll_with_no_job_does_not_spend_the_only_profiling_slot(service, monkeypatch):
-    """An empty claim must leave a one-operation experiment able to measure."""
-
-    _identity, backend, _released = service
-    _run_descriptor(monkeypatch, max_operations=1)
-    answers: list[dict | None] = [None, _delivered_job()]
-
-    def claim(**_kwargs: Any) -> dict | None:
-        if not answers:
-            runner_stop.STOPPING.set()
-            return None
-        return answers.pop(0)
-
-    monkeypatch.setattr(host_service, "claim_payload", claim)
-    handed: list[dict] = []
-
-    def launch(payload: dict) -> LaunchResult:
-        handed.append(payload)
-        return LaunchResult(LAUNCH_STARTED, FakeHandle())
-
-    _serve(backend, launch=launch)
-
-    assert len(handed) == 1
-    assert "_profiling" in handed[0], "the claimed attempt was not measured"
-    forget_profiling()
-
-
-def test_profiling_off_hands_over_no_selection_and_writes_no_record(
-    service, monkeypatch, caplog, tmp_path
-):
-    """The default deployment must not pay for, or emit, any of this."""
-
-    _identity, backend, _released = service
-    monkeypatch.delenv(operation_profiling.ENV_PROFILING_MODE, raising=False)
-    monkeypatch.delenv(schema.ENV_PROFILING_RUN, raising=False)
-    sink = tmp_path / "startup.jsonl"
-    monkeypatch.setenv(schema.ENV_PROFILING_SINK, str(sink))
-    forget_profiling()
-    caplog.set_level("INFO", logger=operation_profiling.__name__)
-    monkeypatch.setattr(host_service, "claim_payload", _queue([_delivered_job()]))
-    handed: list[dict] = []
-
-    def launch(payload: dict) -> LaunchResult:
-        handed.append(payload)
-        return LaunchResult(LAUNCH_STARTED, FakeHandle())
-
-    _serve(backend, launch=launch)
-
-    assert len(handed) == 1
-    assert "_profiling" not in handed[0]
-
-    # The child's side: the selection it attaches from that payload, and the
-    # turn it runs with it.
-    dispatched: list[dict] = []
-
-    class Control:
-        job_id = ""
-
-        def __getattr__(self, _name):
-            return lambda *_args, **_kwargs: None
-
-    class Heart:
-        lease_lost = False
-        cancel_requested = False
-
-        def start(self):
-            return None
-
-        def stop(self):
-            return None
-
-    monkeypatch.setattr(turn_child, "ControlPlane", lambda *_args, **_kwargs: Control())
-    monkeypatch.setattr(turn_child, "Heartbeater", lambda *_args, **_kwargs: Heart())
-    monkeypatch.setattr(
-        turn_child, "_run_shared_live_attempt", lambda **kwargs: dispatched.append(kwargs) or 0
-    )
-    measurement = operation_profiling.attach_selection(handed[0].get("_profiling"))
-    job = claimed_job.ClaimedJob.from_response(handed[0])
-    assert (
-        turn_child.run_turn(
-            job,
-            base_url="http://control",
-            worker_id="runner-1",
-            backend=backend,
-            host="host-a",
-            measurement=measurement,
-        )
-        == 0
-    )
-
-    assert dispatched[0]["measurement"] is None
-    assert not sink.exists()
-    assert "agent_operation_profile" not in caplog.text
-
-
-def test_the_spawn_payload_keeps_only_the_profiling_handoff():
-    """The deployed child must receive the selection the parent paid for."""
-    handed = turn_launch.child_turn_payload(
-        {
-            "job_id": "ajob_1",
-            "_worker_id": "parent-only",
-            "_profiling": {"run_id": "run-1", "measurement_id": "msm_1"},
-        }
-    )
-
-    assert handed == {
-        "job_id": "ajob_1",
-        "_profiling": {"run_id": "run-1", "measurement_id": "msm_1"},
-    }
-
-
-@pytest.mark.parametrize("outcome", [LAUNCH_NOT_STARTED, LAUNCH_UNCERTAIN])
-def test_a_parent_side_handover_failure_delivers_its_measurement(monkeypatch, outcome):
-    """Failures before a child owns the sample still reach persistence."""
-
-    _run_descriptor(monkeypatch)
-    payload = _startup_job()
-    measurement = operation_profiling.start_operation(
-        operation=operation_profiling.STARTUP_OPERATION, host="host-a"
-    )
-    assert measurement is not None
-    assert host_service._bound_measurement(measurement, payload) is measurement
-    queued: list[Any] = []
-    monkeypatch.setattr(
-        host_service,
-        "enqueue_delivery",
-        lambda selected, **_kwargs: queued.append(selected),
-    )
-
-    class _Turns:
-        def launch(self, _payload: dict[str, Any]) -> Any:
-            return LaunchResult(outcome, None, "review failure")
-
-    monkeypatch.setattr(host_service, "release_turn", lambda **_kwargs: True)
-    host_service._hand_over_turn(
-        payload,
-        turns=_Turns(),
-        base_url="http://control",
-        worker_id="runner-a",
-        measurement=measurement,
-        host_settings={},
-        client=None,
-    )
-
-    assert queued == [measurement]
-    assert measurement.frozen_outcome == "incomplete"
-    forget_profiling()
-
-
-def test_an_expired_selection_is_delivered_by_the_parent_before_handoff(monkeypatch):
-    """The child runs unmeasured, while the partial claim sample is retained."""
-    import time
-
-    _run_descriptor(monkeypatch)
-    payload = _startup_job()
-    measurement = operation_profiling.start_operation(
-        operation=operation_profiling.STARTUP_OPERATION
-    )
-    assert measurement is not None
-    assert host_service._bound_measurement(measurement, payload) is measurement
-    measurement.deadline_mono = time.monotonic() - 1
-    queued: list[Any] = []
-    handed: list[dict[str, Any]] = []
-    monkeypatch.setattr(
-        host_service,
-        "enqueue_delivery",
-        lambda selected, **_kwargs: queued.append(selected),
-    )
-
-    class _Turns:
-        def launch(self, child_payload: dict[str, Any]) -> Any:
-            handed.append(child_payload)
-            return LaunchResult(LAUNCH_STARTED, None)
-
-    host_service._hand_over_turn(
-        payload,
-        turns=_Turns(),
-        base_url="http://control",
-        worker_id="runner-a",
-        measurement=measurement,
-        host_settings={},
-        client=None,
-    )
-
-    assert "_profiling" not in handed[0]
-    assert queued == [measurement]
-    assert measurement.frozen_outcome == "incomplete"
-    assert measurement.facts["failure_stage"] == "expired_before_handoff"
-    forget_profiling()
-
-
-def test_a_turn_process_reattaches_the_selection_it_was_handed(monkeypatch):
-    """The child times the turn; it does not select one or spend a slot."""
+def test_a_turn_is_accepted_only_after_its_preflight(monkeypatch):
+    """The host must not count a turn as running before its backend has proved usable."""
     import io
     import os
-    import time
 
     from cloud_agent_host.service.host_runtime import encode_turn
 
-    _run_descriptor(monkeypatch)
-    clock = [time.monotonic_ns()]
-    monkeypatch.setattr(operation_profiling.time, "monotonic_ns", lambda: clock[0])
     read_fd, write_fd = os.pipe()
     os.set_blocking(read_fd, False)
-    payload = {
-        **_startup_job(),
-        "_profiling": {
-            "run_id": "run-1",
-            "measurement_id": "msm_handed",
-            "operation": "attempt.startup",
-            "producer": "runner",
-            "coverage_scope": "host_startup",
-            "started_mono_ns": clock[0] - 1_000_000_000,
-            "facts": {"operation": "attempt.startup", "job_id": "ajob_1"},
-            "call_id": "",
-            "expires_at": __import__("time").time() + 600,
-        },
-    }
-    monkeypatch.setattr("sys.stdin", io.StringIO(encode_turn(payload).decode()))
+    monkeypatch.setattr("sys.stdin", io.StringIO(encode_turn(_startup_job()).decode()))
     backend = ProcessBackend(acknowledged_unsafe=True)
     monkeypatch.setattr(turn_child, "build_backend_from_env", lambda: backend)
+    answers: list[str] = []
 
     def preflight(**_kwargs: Any) -> None:
-        # Measuring early must not move acceptance ahead of the actual check.
         with pytest.raises(BlockingIOError):
             os.read(read_fd, 256)
-        clock[0] += 5_000_000_000
 
-    monkeypatch.setattr(backend, "preflight", preflight)
-
-    handed: list[Any] = []
-
-    def _capture(job: Any, **kwargs: Any) -> int:
+    def run(job: Any, **_kwargs: Any) -> int:
         # By the time the turn runs, the answer is already on the pipe.
-        assert os.read(read_fd, 256).decode().strip() == "accepted ajob_1"
+        answers.append(os.read(read_fd, 256).decode().strip())
         assert job.job_id == "ajob_1"
-        handed.append(kwargs.get("measurement"))
-        operation_profiling.mark(kwargs.get("measurement"), "validate")
         return 0
 
-    monkeypatch.setattr(turn_child, "run_turn", _capture)
-
-    code = turn_child._serve_turn(
-        handover_fd=write_fd,
-        base_url="http://control",
-        worker_id="runner-a",
-        host="host-a",
-    )
-
-    assert code == 0
-    assert len(handed) == 1
-    measurement = handed[0]
-    assert measurement is not None, "the child must measure the turn it was given"
-    # The parent's identity and slot, not a second one of either.
-    assert measurement.measurement_id == "msm_handed"
-    assert measurement.run_id == "run-1"
-    assert measurement.reserved is False, "the slot belongs to the host that claimed it"
-    assert measurement.facts["job_id"] == "ajob_1"
-    assert measurement.coverage_scope == "host_startup"
-    record = to_record(measurement, outcome="dispatched")
-    assert record["duration_us"] == 6_000_000, "the parent's start is still the total boundary"
-    preflight_span = next(item for item in record["spans"] if item["name"] == "preflight")
-    assert preflight_span["start_offset_us"] == 1_000_000
-    assert preflight_span["duration_us"] == 5_000_000
-    preflight_stage = next(item for item in record["stages"] if item["stage"] == "preflight")
-    assert preflight_stage["duration_us"] == 5_000_000
-    os.close(read_fd)
-    forget_profiling()
-
-
-@pytest.mark.parametrize("selection", ["another_run", "malformed_facts"])
-def test_a_child_never_refuses_a_turn_over_an_unusable_selection(monkeypatch, selection):
-    """A measurement setting is not a reason to drop a user's turn."""
-    import io
-    import os
-    import time
-
-    from cloud_agent_host.service.host_runtime import encode_turn
-
-    _run_descriptor(monkeypatch)
-    read_fd, write_fd = os.pipe()
-    payload = {
-        **_startup_job(),
-        "_profiling": selection,
-    }
-    if selection == "another_run":
-        payload["_profiling"] = {"run_id": "another-run", "expires_at": 2**31}
-    elif selection == "malformed_facts":
-        # Otherwise valid, but attach_selection cannot read this facts shape.
-        # Metadata errors must not bypass preflight or prevent the user turn.
-        payload["_profiling"] = {
-            "run_id": "run-1",
-            "operation": "attempt.startup",
-            "expires_at": time.time() + 600,
-            "facts": ["malformed"],
-        }
-    monkeypatch.setattr("sys.stdin", io.StringIO(encode_turn(payload).decode()))
-    backend = ProcessBackend(acknowledged_unsafe=True)
-    monkeypatch.setattr(turn_child, "build_backend_from_env", lambda: backend)
-    preflighted: list[str] = []
-    monkeypatch.setattr(backend, "preflight", lambda **_kw: preflighted.append("yes"))
-    handed: list[Any] = []
-    monkeypatch.setattr(
-        turn_child, "run_turn", lambda *a, **k: handed.append(k.get("measurement")) or 0
-    )
-
-    code = turn_child._serve_turn(
-        handover_fd=write_fd,
-        base_url="http://control",
-        worker_id="runner-a",
-        host="host-a",
-    )
-
-    assert code == 0
-    assert handed == [None], "the turn runs, unmeasured"
-    assert preflighted == ["yes"]
-    assert os.read(read_fd, 256).decode().strip() == "accepted ajob_1"
-    os.close(read_fd)
-    forget_profiling()
-
-
-@pytest.mark.parametrize("failure", ["preflight", "payload"])
-def test_a_declining_child_does_not_emit_or_refund_the_parent_selection(monkeypatch, failure):
-    """Only the parent decides how to report a handover that never succeeded."""
-    import io
-    import os
-
-    from cloud_agent_host.container.sandbox import SandboxError
-    from cloud_agent_host.service.host_runtime import encode_turn
-
-    _run_descriptor(monkeypatch, max_operations=1)
-    parent = operation_profiling.start_operation(
-        operation=operation_profiling.STARTUP_OPERATION, host="host-a"
-    )
-    assert parent is not None
-    payload = _startup_job()
-    assert host_service._bound_measurement(parent, payload) is parent
-    payload["_profiling"] = operation_profiling.handoff_context(parent)
-    if failure == "payload":
-        del payload["thread_id"]
-    monkeypatch.setattr("sys.stdin", io.StringIO(encode_turn(payload).decode()))
-    inherited: list[Any] = []
-    attach = operation_profiling.attach_selection
-
-    def capture_selection(context: Any) -> Any:
-        child = attach(context)
-        inherited.append(child)
-        return child
-
-    monkeypatch.setattr(operation_profiling, "attach_selection", capture_selection)
-    monkeypatch.setattr(
-        operation_profiling,
-        "finish",
-        lambda *a, **k: pytest.fail("a declining child must not emit a startup"),
-    )
-    monkeypatch.setattr(
-        turn_child, "run_turn", lambda *a, **k: pytest.fail("a declining child must not execute")
-    )
-    backend = ProcessBackend(acknowledged_unsafe=True)
-
-    def preflight(**_kwargs: Any) -> None:
-        if failure == "preflight":
-            raise SandboxError("unavailable")
-
     monkeypatch.setattr(backend, "preflight", preflight)
-    monkeypatch.setattr(turn_child, "build_backend_from_env", lambda: backend)
-    read_fd, write_fd = os.pipe()
+    monkeypatch.setattr(turn_child, "run_turn", run)
+
     code = turn_child._serve_turn(
         handover_fd=write_fd,
         base_url="http://control",
@@ -1565,579 +1152,70 @@ def test_a_declining_child_does_not_emit_or_refund_the_parent_selection(monkeypa
         host="host-a",
     )
 
-    assert code == (2 if failure == "preflight" else 0)
-    assert os.read(read_fd, 256).decode().startswith("declined")
+    assert (code, answers) == (0, ["accepted ajob_1"])
     os.close(read_fd)
-    assert len(inherited) == 1 and inherited[0] is not None
-    assert inherited[0].finished and not inherited[0].selected
-    assert inherited[0].reserved is False
-    assert parent.reserved and not parent.finished
-    assert (
-        operation_profiling.start_operation(
-            operation=operation_profiling.STARTUP_OPERATION, host="host-a"
-        )
-        is None
-    ), "discarding an inherited selection must not refund the parent's only slot"
-    operation_profiling.discard(parent)
-    forget_profiling()
 
 
-# ── The exporter runtime ───────────────────────────────────────────────
-
-
-@pytest.fixture(autouse=True)
-def _clean_delivery_state():
-    """Every test starts with no cached profiling run or delivered records."""
-    forget_profiling()
-    forget_measurement_deliveries()
-    yield
-    forget_measurement_deliveries()
-    forget_profiling()
-
-
-def _sink_with(monkeypatch: Any, tmp_path: Any, records: list[dict[str, Any]]) -> str:
-    """Point profiling at a sink holding these frozen records."""
-    import json
-
-    sink = tmp_path / "records.jsonl"
-    sink.write_text("".join(json.dumps(record) + "\n" for record in records))
-    monkeypatch.setenv(operation_profiling.ENV_PROFILING_MODE, operation_profiling.MODE_ENVIRONMENT)
-    monkeypatch.setenv(schema.ENV_PROFILING_SINK, str(sink))
-    monkeypatch.setenv(schema.ENV_PROFILING_RUN, json.dumps(_descriptor()))
-    forget_profiling()
-    return str(sink)
-
-
-def _frozen(measurement_id: str = "msm_1", **overrides: Any) -> dict[str, Any]:
-    """One record as the collector freezes it."""
-    from datetime import UTC, datetime
-
-    record = {
-        "schema_version": 3,
-        "measurement_id": measurement_id,
-        "interaction_id": measurement_id,
-        "profiling_run_id": "run-1",
-        "operation": "attempt.startup",
-        "boundary_version": 1,
-        "coverage_scope": "host_startup",
-        "producer": "runner",
-        "producer_instance_id": "p-1",
-        "duration_us": 10,
-        "outcome": "dispatched",
-        "collection_complete": True,
-        "end_to_end_complete": False,
-        "observed_at": datetime.now(UTC).isoformat(),
-        "facts": {"operation": "attempt.startup", "request_kind": "attempt.startup"},
-    }
-    record.update(overrides)
-    return record
-
-
-class _StubControl:
-    """A control plane that answers measurements with a scripted verdict."""
-
-    lease_lost = False
-
-    def __init__(self, answers: list[Any]) -> None:
-        self.answers = answers
-        self.sent: list[tuple[str, dict[str, Any]]] = []
-        self.events: list[tuple[str, dict[str, Any]]] = []
-        self.closed = False
-
-    def append_event(self, event: Any, **_news: Any) -> None:
-        """Record execution milestones separately from measurement delivery."""
-        self.events.append((event.event_type, event.payload))
-
-    def flush(self) -> None:
-        """Each milestone is recorded as it is appended, so nothing is left to deliver."""
-
-    def record_measurement(self, job_id: str, body: dict[str, Any]) -> Any:
-        """Record the body and return the next scripted answer."""
-        self.sent.append((job_id, body))
-        answer = self.answers.pop(0) if self.answers else (200, {"result": "stored"})
-        if isinstance(answer, BaseException):
-            raise answer
-        return answer
-
-    def close(self) -> None:
-        """Mark the client closed."""
-        self.closed = True
-
-
-_MANIFEST = {"run_id": "run-1", "operations": ["attempt.startup"]}
-
-
-def _deliver(control: Any) -> dict[str, int]:
-    """Deliver one frozen record the way the runner's delivery thread does."""
-    return measurement_sender.deliver_measurement_record(
-        control=control, job_id="ajob_1", record=_frozen(), manifest=_MANIFEST
-    )
-
-
-def test_a_frozen_measurement_is_delivered_with_its_manifest():
-    """The record reaches the control plane, and the manifest travels with it."""
-    control = _StubControl([(200, {"result": "stored"})])
-
-    counts = _deliver(control)
-
-    assert counts == {"delivered": 1, "duplicate": 0, "dropped": 0, "retried": 0}
-    [(job_id, body)] = control.sent
-    assert job_id == "ajob_1"
-    assert body["record"]["measurement_id"] == "msm_1"
-    assert body["run"] == _MANIFEST
-
-
-def test_a_duplicate_is_counted_as_such():
-    """The control plane already having it is a success, said differently."""
-    control = _StubControl([(200, {"result": "duplicate"})])
-
-    counts = _deliver(control)
-
-    assert counts["duplicate"] == 1
-    assert counts["delivered"] == 0
-
-
-def test_a_refusal_is_not_retried():
-    """A conflict is terminal: the same bytes get the same answer."""
-    control = _StubControl([(200, {"result": "run_conflict"})])
-
-    counts = _deliver(control)
-
-    assert counts["dropped"] == 1
-    assert counts["retried"] == 0
-    assert len(control.sent) == 1, "a refusal must not be sent again"
-
-
-def test_a_transport_failure_is_retried_then_given_up_on(monkeypatch):
-    """A destination that never answers costs bounded attempts, not a hang."""
-    # The backoff between attempts is real time the attempt count does not need.
-    monkeypatch.setattr(measurement_sender.time, "sleep", lambda _seconds: None)
-    failure = httpx.ConnectError("refused")
-    control = _StubControl([failure, failure, failure])
-
-    counts = _deliver(control)
-
-    assert counts["dropped"] == 1
-    assert len(control.sent) == 3, "the stated attempt ceiling, no more"
-
-
-def test_runtime_delivery_does_not_require_the_optional_jsonl_sink(monkeypatch):
-    """Admin persistence is independent of the operator's baseline file."""
-
-    _run_descriptor(monkeypatch)
-    monkeypatch.delenv(schema.ENV_PROFILING_SINK, raising=False)
-    measurement = operation_profiling.start_operation(
-        operation=operation_profiling.STARTUP_OPERATION, host="host-a"
-    )
-    assert measurement is not None
-    operation_profiling.finish(measurement, outcome="dispatched")
-    control = _StubControl([(200, {"result": "stored"})])
-    monkeypatch.setattr(
-        measurement_sender,
-        "DELIVERIES",
-        measurement_sender.MeasurementDeliveries(connect=lambda *_args, **_kwargs: control),
-    )
-
-    measurement_sender.enqueue_delivery(
-        measurement,
-        job=_claimed(),
-        base_url="http://control",
-        drain_s=1.0,
-    )
-
-    assert [body["record"]["measurement_id"] for _job, body in control.sent] == [
-        measurement.measurement_id
-    ]
-    assert control.sent[0][1]["run"]["admission_instances"]
-
-
-# ── When the startup sample is queued, and who waits for it ────────────
-
-
-def _claimed(job_id: str = "ajob_1") -> Any:
-    """A claimed turn, with only the fields the delivery path reads."""
-    from cloud_agent_host.claimed_job import ClaimedJob
-
-    return ClaimedJob(
-        model_connection=connection_access("claude-code"),
-        job_id=job_id,
-        thread_id="athr_1",
-        attempt_id=7,
-        attempt_no=1,
-        repo="o/n",
-        base_sha=None,
-        task_prompt="do it",
-        runtime="claude-code",
-        model="m",
-        worker_token="ajt.a.b",
-    )
+# ── A run that names the startup ───────────────────────────────────────
 
 
 @pytest.fixture
-def startup_measurement(monkeypatch) -> Any:
-    """A selected, frozen startup measurement, under a live experiment."""
-
-    _run_descriptor(monkeypatch)
-    measurement = operation_profiling.start_operation(
-        operation=operation_profiling.STARTUP_OPERATION, host="host-a"
-    )
-    assert measurement is not None, "the experiment must select this operation"
-    operation_profiling.finish(measurement, outcome="dispatched")
-    yield measurement
+def measured():
+    """A process that has read no profiling policy, before the test and after it."""
+    forget_profiling()
+    yield
     forget_profiling()
 
 
-class _IdleHeart:
-    """A lease that is alive and never asks to cancel."""
-
-    lease_lost = False
-    cancel_requested = False
-
-
-def test_a_later_caller_waits_for_the_send_already_running(
-    startup_measurement, monkeypatch, tmp_path
+@pytest.mark.parametrize("operations", [["attempt.startup"], ["attempt.startup", "files.open"]])
+@pytest.mark.parametrize("source", ["configuration", "control plane"])
+def test_a_run_that_names_the_startup_leaves_a_turn_as_it_is(
+    service, measured, monkeypatch, caplog, tmp_path, source, operations
 ):
-    """Dedup must not turn two bounded attempts into none."""
-    import threading
-
-    _sink_with(monkeypatch, tmp_path, [_frozen()])
-    release = threading.Event()
-    started = threading.Event()
-    finished = threading.Event()
-
-    def _slow_send(**_kwargs: Any) -> Any:
-        def _run() -> None:
-            started.set()
-            # Held until the test lets go: the slow destination the second
-            # caller is supposed to wait for.
-            release.wait(timeout=60)
-            finished.set()
-
-        thread = threading.Thread(target=_run, daemon=True)
-        thread.start()
-        return thread
-
-    monkeypatch.setattr(measurement_sender.DELIVERIES, "_start", _slow_send)
-    measurement = startup_measurement
-    job = _claimed()
-    try:
-        measurement_sender.enqueue_delivery(
-            measurement, job=job, base_url="http://control", drain_s=0.05
-        )
-        assert started.wait(timeout=30), "the first enqueue must start a send"
-        assert not finished.is_set()
-
-        # The handoff's short bound returns while the send is still in flight.
-        measurement_sender.enqueue_delivery(
-            measurement, job=job, base_url="http://control", drain_s=0.05
-        )
-        assert not finished.is_set(), "the handoff's short bound must not wait it out"
-
-        # The exit's longer bound waits for the same in-flight send rather than
-        # declining to try, which is the whole point of leaving it running.
-        release.set()
-        measurement_sender.enqueue_delivery(
-            measurement, job=job, base_url="http://control", drain_s=5.0
-        )
-        assert finished.is_set(), "the exit sweep waited for the send already running"
-    finally:
-        release.set()
-
-
-def test_prompt_handoff_starts_delivery_without_waiting(startup_measurement, monkeypatch, tmp_path):
-    """A diagnostic send must not sit between prompt dispatch and stream reads."""
-    import threading
-    import time
-
-    _sink_with(monkeypatch, tmp_path, [_frozen()])
-    release = threading.Event()
-    joins: list[float | None] = []
-    sends: list[threading.Thread] = []
-
-    class _Send(threading.Thread):
-        def join(self, timeout: float | None = None) -> None:
-            joins.append(timeout)
-            super().join(timeout)
-
-    def _slow_send(**_kwargs: Any) -> Any:
-        thread = _Send(target=lambda: release.wait(timeout=10), daemon=True)
-        thread.start()
-        sends.append(thread)
-        return thread
-
-    monkeypatch.setattr(measurement_sender.DELIVERIES, "_start", _slow_send)
-    try:
-        started = time.perf_counter()
-        measurement_sender.enqueue_delivery(
-            startup_measurement,
-            job=_claimed(),
-            base_url="http://control",
-            drain_s=measurement_delivery.DELIVERY_HANDOFF_DRAIN_S,
-        )
-        elapsed = time.perf_counter() - started
-        assert len(sends) == 1, "the handoff must start the send"
-        assert sends[0].is_alive(), "the handoff returned only after the send finished"
-        assert joins == [], f"the handoff waited on the send (join timeouts {joins})"
-        assert elapsed < 1.0
-    finally:
-        release.set()
-
-
-def test_concurrent_enqueues_start_only_one_delivery(startup_measurement, monkeypatch):
-    """The measurement id is reserved atomically before a thread is started."""
-    import threading
-
-    entered = threading.Event()
-    release = threading.Event()
-    calls: list[str] = []
-
-    def _slow_start(**_kwargs: Any) -> Any:
-        calls.append("start")
-        entered.set()
-        release.wait(timeout=60)
-        thread = threading.Thread(target=lambda: None)
-        thread.start()
-        return thread
-
-    monkeypatch.setattr(measurement_sender.DELIVERIES, "_start", _slow_start)
-    first = threading.Thread(
-        target=lambda: measurement_sender.enqueue_delivery(
-            startup_measurement,
-            job=_claimed(),
-            base_url="http://control",
-            drain_s=0,
-        )
-    )
-    first.start()
-    assert entered.wait(timeout=30)
-    measurement_sender.enqueue_delivery(
-        startup_measurement,
-        job=_claimed(),
-        base_url="http://control",
-        drain_s=0,
-    )
-    release.set()
-    first.join(timeout=30)
-
-    assert calls == ["start"]
-
-
-def test_delivery_byte_budget_drops_before_starting_a_thread(startup_measurement, monkeypatch):
-    """The count bound cannot hide an oversized in-memory delivery set."""
-    starts: list[str] = []
-    deliveries = measurement_sender.MeasurementDeliveries(bytes_max=1)
-    monkeypatch.setattr(measurement_sender, "DELIVERIES", deliveries)
-    monkeypatch.setattr(deliveries, "_start", lambda **_kwargs: starts.append("started"))
-
-    measurement_sender.enqueue_delivery(
-        startup_measurement,
-        job=_claimed(),
-        base_url="http://control",
-        drain_s=0,
-    )
-
-    assert starts == []
-    assert measurement_sender.DELIVERIES.dropped == 1
-    assert measurement_sender.DELIVERIES.pending_bytes == 0
-
-
-def test_a_full_delivery_set_drops_before_starting_a_thread(startup_measurement, monkeypatch):
-    """Delivery that cannot keep up is dropped and counted, never queued without bound."""
-    import threading
-
-    starts: list[str] = []
-    deliveries = measurement_sender.MeasurementDeliveries(queue_max=1)
-    monkeypatch.setattr(measurement_sender, "DELIVERIES", deliveries)
-    monkeypatch.setattr(deliveries, "_start", lambda **_kwargs: starts.append("started"))
-    # One earlier send still in flight fills the set.
-    deliveries.in_flight["msm_earlier"] = threading.Thread(target=lambda: None)
-
-    measurement_sender.enqueue_delivery(
-        startup_measurement,
-        job=_claimed(),
-        base_url="http://control",
-        drain_s=0,
-    )
-
-    assert starts == []
-    assert measurement_sender.DELIVERIES.dropped == 1
-    assert measurement_sender.DELIVERIES.pending_bytes == 0
-    assert startup_measurement.measurement_id in measurement_sender.DELIVERIES.decided
-
-
-def test_delivery_client_startup_failure_releases_its_queue_bytes(startup_measurement, monkeypatch):
-    """A client constructor failure cannot permanently consume the byte bound."""
-
-    def _fail(*_args: Any, **_kwargs: Any) -> Any:
-        raise RuntimeError("client unavailable")
-
-    monkeypatch.setattr(
-        measurement_sender, "DELIVERIES", measurement_sender.MeasurementDeliveries(connect=_fail)
-    )
-    measurement_sender.enqueue_delivery(
-        startup_measurement,
-        job=_claimed(),
-        base_url="http://control",
-        drain_s=1,
-    )
-
-    assert measurement_sender.DELIVERIES.pending_bytes == 0
-    assert measurement_sender.DELIVERIES.in_flight == {}
-
-
-def test_a_send_that_never_started_is_retried_by_the_next_caller(
-    startup_measurement, monkeypatch, tmp_path
-):
-    """A thread that could not start leaves nothing to dedup against."""
-    _sink_with(monkeypatch, tmp_path, [_frozen()])
-    measurement = startup_measurement
-    attempts: list[str] = []
-
-    def _refuse(**kwargs: Any) -> Any:
-        attempts.append("tried")
-        return None  # as a failed thread start reports itself
-
-    monkeypatch.setattr(measurement_sender.DELIVERIES, "_start", _refuse)
-
-    for _ in range(2):
-        measurement_sender.enqueue_delivery(
-            measurement, job=_claimed(), base_url="http://control", drain_s=0.05
-        )
-
-    assert len(attempts) == 2, "a send that never began must not be remembered as queued"
-
-
-def test_the_first_enqueue_also_waits_its_bound(startup_measurement, monkeypatch, tmp_path):
-    """The exit sweep is often the *first* caller, and it must still wait."""
-    import threading
-
-    _sink_with(monkeypatch, tmp_path, [_frozen()])
-    release = threading.Event()
-    finished = threading.Event()
-
-    def _slow_send(**_kwargs: Any) -> Any:
-        def _run() -> None:
-            release.wait(timeout=60)
-            finished.set()
-
-        thread = threading.Thread(target=_run, daemon=True)
-        thread.start()
-        return thread
-
-    monkeypatch.setattr(measurement_sender.DELIVERIES, "_start", _slow_send)
-    try:
-        # Released only from another thread, so the waiting call is the one
-        # being measured: with no wait it returns while `_run` is still going.
-        threading.Timer(0.2, release.set).start()
-        measurement_sender.enqueue_delivery(
-            startup_measurement,
-            job=_claimed(),
-            base_url="http://control",
-            drain_s=5.0,
-        )
-        assert finished.is_set(), "the first enqueue must wait out its own bound"
-    finally:
-        release.set()
-
-
-def test_the_startup_record_is_delivered_while_the_turn_is_still_running(monkeypatch, tmp_path):
-    """A long turn must not delay its own startup sample."""
-    import threading
-
-    _run_descriptor(monkeypatch)
+    """A deployment's configuration and a control plane one release behind may still name it."""
+    _identity, backend, _released = service
     sink = tmp_path / "records.jsonl"
+    descriptor = json.dumps(
+        {
+            "run_id": "run-1",
+            "operations": operations,
+            "expires_at": (datetime.now(UTC) + timedelta(minutes=30)).isoformat(),
+            "max_operations": 10,
+        }
+    )
     monkeypatch.setenv(schema.ENV_PROFILING_SINK, str(sink))
-    forget_profiling()
-
-    sent: list[str] = []
-    turn_is_running = threading.Event()
-    #: Set by the recorder the instant the record arrives, so the test thread
-    #: waits on the send itself instead of polling a list for it.
-    delivered = threading.Event()
-    release_delivery = threading.Event()
-    release_turn = threading.Event()
-    frames_entered = threading.Event()
-
-    class _Recorder:
-        def record_measurement(self, job_id: str, body: dict[str, Any]) -> Any:
-            """Keep the measurement id, then hold the delivery open."""
-            sent.append(str(body["record"]["measurement_id"]))
-            delivered.set()
-            release_delivery.wait(timeout=60)
-            return (200, {"result": "stored"})
-
-        def close(self) -> None:
-            """Release nothing."""
-
-    class _HangingSupervisor:
-        """A model that has not finished: the turn is still in flight."""
-
-        def start_shared_turn(self, *_args: Any, **_kwargs: Any) -> Any:
-            """Hand back a stream that never produces a frame."""
-            turn_is_running.set()
-            return _HangingStream()
-
-    class _HangingStream:
-        def frames(self) -> Any:
-            """Block until the test is done with the assertion."""
-            frames_entered.set()
-            release_turn.wait(timeout=60)
-            return iter(({"kind": "result", "exit_code": 0},))
-
-        def close(self) -> None:
-            """Release nothing."""
-
-    measurement = operation_profiling.start_operation(
-        operation=operation_profiling.STARTUP_OPERATION, host="host-a"
-    )
-    assert measurement is not None
-    stream_control = _StubControl([])
-    monkeypatch.setattr(
-        measurement_sender,
-        "DELIVERIES",
-        measurement_sender.MeasurementDeliveries(connect=lambda *_a, **_k: _Recorder()),
-    )
-    try:
-        turn = threading.Thread(
-            target=lambda: turn_stream._stream_shared_agent_turn(
-                supervisor=_HangingSupervisor(),
-                job=_claimed(),
-                control=stream_control,
-                heart=_IdleHeart(),
-                lease_token="lease",
-                timeout_s=10.0,
-                measurement=measurement,
-                on_frozen=lambda frozen: measurement_sender.enqueue_delivery(
-                    frozen,
-                    job=_claimed(),
-                    base_url="http://control",
-                    drain_s=measurement_delivery.DELIVERY_HANDOFF_DRAIN_S,
+    if source == "configuration":
+        monkeypatch.setenv(
+            operation_profiling.ENV_PROFILING_MODE, operation_profiling.MODE_ENVIRONMENT
+        )
+        monkeypatch.setenv(schema.ENV_PROFILING_RUN, descriptor)
+    else:
+        monkeypatch.setenv(operation_profiling.ENV_PROFILING_MODE, operation_profiling.MODE_ADMIN)
+        operation_profiling.policy_store().publish(
+            operation_profiling.ControlState(
+                mode=operation_profiling.MODE_ADMIN,
+                config_version=4,
+                run=operation_profiling.parse_run(
+                    descriptor, source=operation_profiling.SOURCE_ADMIN
                 ),
-            ),
-            daemon=True,
+            )
         )
-        turn.start()
-        assert turn_is_running.wait(timeout=30), "the turn must have started"
-        assert delivered.wait(timeout=5), "the startup sample must reach the destination"
-        assert frames_entered.wait(timeout=30), "the turn must be waiting for runtime output"
-        assert stream_control.events == [("lifecycle", {"phase": "turn_started"})]
+    assert operation_profiling.active_run() is not None, "the run itself is in force"
+    caplog.set_level("INFO", logger=operation_profiling.__name__)
+    monkeypatch.setattr(host_service, "claim_payload", _queue([_delivered_job()]))
+    handed: list[dict[str, Any]] = []
 
-        # The record is out while the model is still working. The delivery is
-        # held open, so the turn cannot have finished before this was sent.
-        assert sent == [measurement.measurement_id], (
-            "the startup sample must be delivered at the handoff, not at the turn's exit"
-        )
-        assert not release_delivery.is_set()
-        assert turn.is_alive(), "the turn was still running when the sample was sent"
-        # And the frozen record really is the startup's, not a placeholder. The
-        # sink is written by the exporter thread, so drain it first rather than
-        # reading a file the record has been queued for but not yet reached --
-        # which is a race, not the ordering under test.
-        flush_profiling_sink()
-        written = [json.loads(line) for line in sink.read_text().splitlines() if line.strip()]
-        assert written and written[0]["operation"] == "attempt.startup"
-    finally:
-        release_delivery.set()
-        release_turn.set()
-        turn.join(timeout=30)
-        forget_profiling()
+    def launch(payload: dict[str, Any]) -> LaunchResult:
+        handed.append(payload)
+        return LaunchResult(LAUNCH_STARTED, FakeHandle())
+
+    assert _serve(backend, launch=launch) == 0
+
+    [turn] = handed
+    # The stages of the startup still travel with the turn, and nothing else does.
+    assert turn[turn_launch.CLAIM_KEY]
+    added = {key for key in turn if key.startswith("_")}
+    assert added == {"_worker_id", *turn_launch.CHILD_HANDOFF_KEYS}
+    flush_profiling_sink()
+    assert not sink.exists()
+    assert "agent_operation_profile" not in caplog.text

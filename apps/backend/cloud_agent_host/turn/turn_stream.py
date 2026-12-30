@@ -26,7 +26,6 @@ from cloud_agent_host.sandbox_manager_client import (
     SandboxManagerError,
 )
 from cloud_agent_host.turn.run_failure import SANDBOX_FAILED, log_hidden_text
-from cloud_agent_shared import operation_profiling
 from cloud_agent_shared.event_payloads import SESSION_TITLE
 from cloud_agent_shared.subscription_models import MODELS_LISTED
 from cloud_agent_shared.subscriptions import SIGN_IN_REQUIRED
@@ -435,15 +434,13 @@ def _stream_shared_agent_turn(
     heart: Heartbeater,
     lease_token: str,
     timeout_s: float,
-    measurement: operation_profiling.Measurement | None = None,
     startup: StartupStages | None = None,
-    on_frozen: Callable[[operation_profiling.Measurement], None] | None = None,
     on_saved_session: Callable[[str], None] | None = None,
 ) -> _TurnOutcome:
     """Relay exactly one sandbox-manager-framed member turn under its attempt fence.
 
-    Handing the prompt over ends the ``startup`` and its measurement. ``on_saved_session`` hears of the
-    session that the agent has saved the prompt in, as soon as the sandbox manager names it.
+    Handing the prompt over ends the ``startup``. ``on_saved_session`` hears of the session that
+    the agent has saved the prompt in, as soon as the sandbox manager names it.
     """
     stream = supervisor.start_shared_turn(
         job.thread_id,
@@ -455,13 +452,9 @@ def _stream_shared_agent_turn(
         # Outlasts the execution deadline, the drain and the next control-loop poll.
         read_timeout_s=max(0.0, timeout_s) + _SHARED_TURN_INTERRUPT_DRAIN_S + _POLL_INTERVAL_S,
     )
-    operation_profiling.finish(measurement, outcome="dispatched")
     if startup is not None:
         # Before ``turn_started``, which takes what this tells along.
         startup.end()
-    # Queued now: the model may run past the experiment's grace period.
-    if measurement is not None and on_frozen is not None:
-        on_frozen(measurement)
     relay = _TurnRelay(
         control=control,
         heart=heart,

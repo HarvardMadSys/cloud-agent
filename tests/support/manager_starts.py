@@ -42,7 +42,6 @@ MEMBER = {
     "resident_slot_id": 0,
     "last_settled_job_id": "ajob_source",
 }
-PROFILING = {"call_id": "call-1", "run_id": "run-1", "attempt": 1}
 #: The checkpoint of a moved group, with a field that this build does not know.
 CHECKPOINT = {
     "checkpoint_id": "c" * 32,
@@ -174,14 +173,13 @@ class StartingSupervisor(MemberSupervisor):
         thread_id: str,
         token: str,
         launch: ResidentLaunch,
-        profiling: Any = None,
         *,
         borrow_only: bool = False,
         stages: StageLog,
     ) -> Any:
         """The member's process, which only this launch may use."""
         with stages.stage("cli_spawn"):
-            self._step("resident", thread_id, token, launch, profiling, borrow_only)
+            self._step("resident", thread_id, token, launch, borrow_only)
         return session_descriptor(thread_id)
 
     def borrowed_secrets(self, _thread_id: str, _token: str) -> dict[str, str]:

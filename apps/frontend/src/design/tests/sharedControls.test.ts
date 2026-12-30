@@ -148,6 +148,8 @@ const RULES: { name: string; use: string; pattern: RegExp; allowed: Record<strin
       'components/features/agents/job-detail/HeaderControls.tsx':
         'a 36px toggle of the task header',
       'components/features/agents/sidebar/ForkChevron.tsx': 'laid over the end of a row',
+      'components/features/agents/sidebar/PhoneListFoot.tsx':
+        'the round button in New task’s place, as large as that',
       'components/ui/InfoPopover.tsx': 'a round mark beside a heading',
       'components/ui/TableScroll.tsx': 'outlined, at the edge of a wide table',
     },

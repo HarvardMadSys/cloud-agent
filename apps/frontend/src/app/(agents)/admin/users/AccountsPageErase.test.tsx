@@ -164,7 +164,7 @@ describe("erasing from the account's page", () => {
     erase();
     const button = screen.getByRole('button', { name: 'Erase account' });
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      'The answer was lost. gone@example.edu is now: Closed and Withdrawn.',
+      'The answer was lost. gone@example.edu is now: Closed.',
     );
     await waitFor(() => expect(button).toBeEnabled());
     vi.mocked(admin.getAccount).mockResolvedValue({
@@ -229,7 +229,7 @@ describe("erasing from the account's page", () => {
     });
 
     it.each([
-      ['Closed and Withdrawn', deleted],
+      ['Closed', deleted],
       ['Erased', { ...deleted, erased_at: '2026-11-01T00:00:00Z' }],
     ])('with what the account is now where the answer was lost: %s', async (state, now) => {
       const said = await leaveAnd(() => {

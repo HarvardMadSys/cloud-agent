@@ -11,7 +11,6 @@ from tests.unit.test_agent_runner import _JOB, _Control, _Supervisor
 from cloud_agent_host.sandbox_manager_client import SandboxManagerError
 from cloud_agent_host.turn import turn_stream
 from cloud_agent_host.turn.run_failure import SANDBOX_FAILED
-from cloud_agent_shared import operation_profiling
 from cloud_agent_shared.subscriptions import SIGN_IN_REQUIRED
 
 _COMPLETED = {"kind": "result", "status": "completed", "exit_code": 0}
@@ -169,23 +168,3 @@ def test_a_checkpoint_that_is_no_report_is_dropped():
     )
 
     assert outcome[0] == 0
-
-
-def test_the_startup_sample_is_handed_over_before_the_turn_is_relayed(monkeypatch):
-    control = _Control()
-    measurement = object()
-    steps: list[Any] = []
-    monkeypatch.setattr(
-        operation_profiling,
-        "finish",
-        lambda finished, *, outcome: steps.append((finished, outcome, list(control.events))),
-    )
-
-    _relay(
-        [_COMPLETED],
-        control=control,
-        measurement=measurement,
-        on_frozen=lambda frozen: steps.append((frozen, "frozen", list(control.events))),
-    )
-
-    assert steps == [(measurement, "dispatched", []), (measurement, "frozen", [])]

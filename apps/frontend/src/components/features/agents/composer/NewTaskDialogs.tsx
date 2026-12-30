@@ -6,7 +6,7 @@ import type { AgentConfigApi, AgentPluginInputApi } from '@/lib/api/agents';
 import type { SelectedSkillApi } from '@/lib/api/skills';
 import { PluginSelectionDialog } from '../job-detail/LazyPanels';
 import { SkillSelectionDialog } from '../skills/DeferredSkillPicker';
-import { ComposerDialogLoading } from './ComposerDialogLoading';
+import { DialogLoading } from '@/components/ui/DialogLoading';
 import { usePopupPart } from './popupParts';
 import type { OpenPopup } from './useOpenPopup';
 
@@ -37,10 +37,7 @@ export function NewTaskDialogs({
       {popup.isOpen('plugins') ? (
         <Suspense
           fallback={
-            <ComposerDialogLoading
-              title={t('plugins.title')}
-              onClose={() => popup.close('plugins')}
-            />
+            <DialogLoading title={t('plugins.title')} onClose={() => popup.close('plugins')} />
           }
         >
           <PluginSelectionDialog

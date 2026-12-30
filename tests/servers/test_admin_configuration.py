@@ -352,7 +352,7 @@ def test_a_character_that_cannot_be_saved_is_refused_in_plain_words(client, text
         {"documents": [_application({"max_attempts": 3})] * 2},
         {"documents": [{**_application({"max_attempts": 3}), "host": "cedar"}]},
         {"documents": [{**_application({"slots": 3}), "document": "server"}]},
-        {"documents": [{**_application({"slots": 3}), "document": "compute"}]},
+        {"documents": [{**_application({"slots": 3}), "document": "nothing"}]},
         {"documents": [_application({"max_attempts\x00": 3})]},
         {"documents": [_application({"max_attempts": {"value": 3}})]},
         {"documents": [_application({"max_attempts": 3})], "note": "x" * 301},

@@ -2354,7 +2354,7 @@ export interface ApiSchemas {
     by?: string | null;
     /** Of a secret, the settings that say where it is sent and that were changed. Those that the save sets itself are not among them. */
     destinations?: ApiSchemas['ChangedDestination'][] | null;
-    document: 'application' | 'servers' | 'server' | 'sandbox-archive';
+    document: 'application' | 'servers' | 'server' | 'sandbox-archive' | 'compute';
     /** The server, for the document server. */
     host?: string | null;
     key: string;
@@ -2584,9 +2584,17 @@ export interface ApiSchemas {
   ComputeAllocationResponse: {
     allocation: ApiSchemas['ComputeAllocation'];
   };
-  /** The control-plane machine's address, as this deployment says. */
+  /**
+   * What the first setup starts from: the values saved for it, and where the control plane is.
+   *
+   * The address is the saved one, or else what this deployment says.
+   */
   ComputeAutomaticSetupMachineDefaults: {
+    chat_network_pool?: string;
     control: ApiSchemas['ComputeSetupMachineAddress'];
+    dns_server?: string;
+    protected_cidrs?: string[];
+    slots?: number;
   };
   /** The server setups automatic setup made, in slot order. */
   ComputeAutomaticSetupResponse: {
@@ -2596,7 +2604,8 @@ export interface ApiSchemas {
    * Whether automatic server setup can run, and the inputs of one already asked for.
    *
    * ``machine_defaults`` is sent before any setup was asked for; ``defaults``,
-   * ``pending_request_id`` and ``finished_request_ids`` after.
+   * ``pending_request_id``, ``finished_request_ids`` and ``values_changed``, whether a value was
+   * saved since, after.
    */
   ComputeAutomaticSetupStatus: {
     available: boolean;
@@ -2608,6 +2617,7 @@ export interface ApiSchemas {
     pending_request_id?: string | null;
     /** Raised by one with each change of a provider's defaults, the SSH key or the Server setup values. */
     revision: number;
+    values_changed?: boolean;
   };
   /** Why an action is unavailable, in words an administrator can act on. */
   ComputeBlockedReason: {
@@ -2844,9 +2854,11 @@ export interface ApiSchemas {
     hosts: ApiSchemas['ComputeServerHost'][];
     observed_at: string;
   };
-  /** Where a machine answers SSH; empty when this deployment does not say. */
+  /** Where a machine answers SSH; empty when nothing says so. */
   ComputeSetupMachineAddress: {
     address: string;
+    port?: number;
+    username?: string;
   };
   /** The SSH key every server and Server setup's machine sign in with. */
   ComputeSignInKey: {
@@ -2877,7 +2889,7 @@ export interface ApiSchemas {
   /** What administrators can configure, in the order the admin pages show it, and its values. */
   ConfigurationResponse: {
     /** All but server: one server's values are in the answer of the pool. */
-    documents: Partial<Record<'application' | 'servers' | 'server' | 'sandbox-archive', ApiSchemas['DocumentState']>>;
+    documents: Partial<Record<'application' | 'servers' | 'server' | 'sandbox-archive' | 'compute', ApiSchemas['DocumentState']>>;
     pages: ApiSchemas['SettingsPageView'][];
     setup: ApiSchemas['SetupState'];
   };
@@ -3265,7 +3277,7 @@ export interface ApiSchemas {
   DocumentChanges: {
     /** The new value of each changed setting. null returns one to its default, or on one server to the value for every server. */
     changes: Record<string, unknown>;
-    document: 'application' | 'servers' | 'server' | 'sandbox-archive';
+    document: 'application' | 'servers' | 'server' | 'sandbox-archive' | 'compute';
     /** The server, for the document server and no other. */
     host?: string | null;
     /** The same of single settings of changes, for each that was reviewed at another revision. */
@@ -3693,6 +3705,10 @@ export interface ApiSchemas {
     connections?: Record<string, unknown>[];
     install_url?: string | null;
     repos?: string[];
+  };
+  /** The users whose saved GitHub token goes to the GitHub API address of the settings. */
+  GitHubTokensResponse: {
+    users: number;
   };
   /** The owner's global variables; ``id`` is null and the saved fields absent until saved. */
   GlobalEnvironmentView: {
@@ -5265,7 +5281,7 @@ export interface ApiSchemas {
   };
   /** A setting whose value cannot be saved, or the other half of a pair that does not fit. */
   RefusedSetting: {
-    document: 'application' | 'servers' | 'server' | 'sandbox-archive';
+    document: 'application' | 'servers' | 'server' | 'sandbox-archive' | 'compute';
     /** The server, for the document server. */
     host?: string | null;
     key: string;
@@ -5628,7 +5644,7 @@ export interface ApiSchemas {
   SavedDocumentView: {
     /** What the save changed. A setting that already was what the save makes it is not among them: there is nothing to take back. */
     changes: ApiSchemas['RecordedSetting'][];
-    document: 'application' | 'servers' | 'server' | 'sandbox-archive';
+    document: 'application' | 'servers' | 'server' | 'sandbox-archive' | 'compute';
     /** The server, for the document server. */
     host?: string | null;
     revision: number;
@@ -5663,7 +5679,6 @@ export interface ApiSchemas {
   /** The operations each checkbox selects; none is sent when the Admin API does not control. */
   SelectableOperations: {
     file_access?: string[];
-    sandbox_startup?: string[];
     terminal_open?: string[];
   };
   /** The identity and revision selected for one immutable turn. */
@@ -5754,7 +5769,7 @@ export interface ApiSchemas {
   SettingChange: {
     at?: string | null;
     by?: ApiSchemas['AdminAuditActor'] | null;
-    document: 'application' | 'servers' | 'server' | 'sandbox-archive';
+    document: 'application' | 'servers' | 'server' | 'sandbox-archive' | 'compute';
     /** Why previous cannot be saved again. null when it can. */
     final?: string | null;
     /** The server, for the document server. */
@@ -5788,14 +5803,14 @@ export interface ApiSchemas {
   };
   /** What follows from a change, said before it is saved. It has one trigger: to or when. */
   SettingConsequence: {
-    /** What the page counts to say how much a change affects. */
-    count?: 'provider_links' | null;
+    /** What the page counts to say how much a change affects: the accounts it unlinks, or the saved credentials that go to the new address. */
+    count?: 'provider_links' | 'cloudlab_accounts' | 'github_tokens' | null;
     /** Absent where the page writes it from count. */
     text?: string | null;
     /** The new value it follows from. */
     to?: string | number | boolean | null;
-    /** changed is a value that was set becoming another one. */
-    when?: 'lowered' | 'changed' | null;
+    /** changed is a value that was set becoming another one, set any new value but empty. */
+    when?: 'lowered' | 'changed' | 'set' | null;
   };
   /** One setting: its rules, and the words the admin pages show for it. Never a saved value. */
   SettingDefinition: {
@@ -5809,7 +5824,7 @@ export interface ApiSchemas {
     default: string | number | boolean;
     description?: string | null;
     /** The settings that are stored and saved together with it. */
-    document: 'application' | 'servers' | 'sandbox-archive';
+    document: 'application' | 'servers' | 'sandbox-archive' | 'compute';
     /** The name the admin pages showed before, a search word. */
     former_label?: string | null;
     /** The guide section that explains the setting, as page.md#section. */
@@ -5826,8 +5841,10 @@ export interface ApiSchemas {
     minimum_bytes?: number | null;
     /** A text of several lines. */
     multiline?: boolean;
+    /** Of such a text: the first entry is tried first. */
+    ordered?: boolean;
     /** What a text names; empty is any of them. */
-    refers_to?: 'server' | null;
+    refers_to?: 'server' | 'ssh-key' | null;
     /** Its environment variable and more words that a search finds it by. */
     search_words?: string | null;
     /** Write-only: its value is never read back. */
@@ -6909,17 +6926,6 @@ export interface ApiSchemas {
   WorkerListedModels: {
     models: unknown[];
     runtime: string;
-  };
-  /** One finished measurement, opaque here: the route validates the record. */
-  WorkerMeasurementRequest: {
-    record: Record<string, unknown>;
-    run?: Record<string, unknown> | null;
-  };
-  /** What became of one measurement; a refused one must not be retried. */
-  WorkerMeasurementResponse: {
-    measurement_id?: string | null;
-    reason?: string | null;
-    result: 'stored' | 'duplicate' | 'conflict' | 'run_conflict' | 'rejected';
   };
   /** The notes a chat's agent keeps in its sandbox, as the turn left them. */
   WorkerNativeMemoriesRequest: {

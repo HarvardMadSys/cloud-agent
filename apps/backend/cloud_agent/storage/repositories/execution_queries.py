@@ -6,8 +6,6 @@ from typing import TYPE_CHECKING, override
 
 from cloud_agent.ports.execution_queries import ExecutionQueries
 from cloud_agent.storage._sql.fences import leased_attempt_sql
-from cloud_agent.storage._sql.rows import load_json
-from cloud_agent.storage._sql.sandbox import THREAD_SANDBOX_SOURCE
 from cloud_agent.storage._sql.turn_tries import read_tries
 
 if TYPE_CHECKING:
@@ -39,27 +37,6 @@ class PostgresExecutionQueries(ExecutionQueries):
                 job_id,
             )
         return None if row is None else dict(row)
-
-    @override
-    async def get_attempt(self, *, job_id: str, attempt_id: int) -> dict[str, Any] | None:
-        async with self._pool.acquire() as conn:
-            row = await conn.fetchrow(
-                f"""
-                SELECT a.id AS attempt_id, a.job_id, a.attempt_no, a.lease_generation,
-                       a.host_id, a.status, a.started_at, a.finished_at,
-                       to_jsonb(s) AS thread_sandbox
-                FROM agent_attempts a
-                LEFT JOIN {THREAD_SANDBOX_SOURCE} ON s.thread_id = a.thread_id
-                WHERE a.id = $1 AND a.job_id = $2
-                """,
-                attempt_id,
-                job_id,
-            )
-        if row is None:
-            return None
-        attempt = dict(row)
-        attempt["thread_sandbox"] = load_json(attempt.get("thread_sandbox"))
-        return attempt
 
     @override
     async def tries_so_far(self, *, attempt_id: int, lease_generation: int) -> Tries | None:

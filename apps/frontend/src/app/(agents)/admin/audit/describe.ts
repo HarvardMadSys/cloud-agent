@@ -74,6 +74,7 @@ const FIXED: Record<string, string> = {
   'agent.local_broadcast.cancel': 'Cancelled a scheduled mail to accounts',
   'agent.compute.profile.automatic_create': 'Prepared server setups automatically',
   'agent.compute.cloudlab_defaults.set': 'Changed CloudLab defaults',
+  'agent.compute.defaults.set': 'Changed the values new servers start from',
   'agent.compute.ssh_key.set': 'Changed the SSH key new servers sign in with',
   'agent.compute.server_setup.set': 'Changed the Server setup values',
   'agent.compute.chameleon_defaults.set': 'Changed Chameleon defaults',

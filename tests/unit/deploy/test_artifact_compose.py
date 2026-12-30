@@ -260,7 +260,10 @@ def test_kata_epoch_mount_is_host_wide_read_only_and_tracks_atomic_replacements(
 
 
 def test_supported_services_receive_the_opt_in_profiling_descriptor() -> None:
-    """Values in a Compose .env are inert unless each producer passes them."""
+    """Values in a Compose .env are inert unless each producer passes them.
+
+    The runner measures nothing: it only passes the Admin's choice on to its sandbox manager.
+    """
     names = {
         "AGENT_OPERATION_PROFILING_RUN",
         "AGENT_OPERATION_PROFILING_SINK",
@@ -270,8 +273,8 @@ def test_supported_services_receive_the_opt_in_profiling_descriptor() -> None:
     host = source("host")["services"]
 
     assert names <= set(control)
-    assert names <= set(host["runner"]["environment"])
     assert names <= set(host["sandbox-manager"]["environment"])
+    assert names & set(host["runner"]["environment"]) == {"AGENT_OPERATION_PROFILING_MODE"}
 
 
 def test_host_stacks_share_receipts_without_the_credential_root():
