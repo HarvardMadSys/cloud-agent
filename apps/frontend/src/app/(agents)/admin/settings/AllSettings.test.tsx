@@ -415,7 +415,7 @@ describe('Find a setting', () => {
       .getAllByRole('link', { name: /^Auto-scaling/ })
       .filter((link) => !rail().contains(link));
     expect(setting.parentElement).toHaveTextContent(/^Auto-scalingAuto-scaling › Pool$/);
-    expect(page.parentElement).toHaveTextContent(/^Auto-scaling settingsSettings$/);
+    expect(page.parentElement).toHaveTextContent(/^Auto-scaling settingsAuto-scaling$/);
   });
 
   it('leads from a setting that does not apply to the one that keeps it from it', async () => {

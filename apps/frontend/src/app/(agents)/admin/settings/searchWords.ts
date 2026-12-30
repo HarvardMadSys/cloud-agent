@@ -133,7 +133,7 @@ export const SEARCH_PLACES: SearchPlace[] = [
   {
     // The setting that turns it on is called Auto-scaling.
     label: 'Auto-scaling settings',
-    path: 'Settings',
+    path: 'Auto-scaling',
     href: subjectHref('auto-scaling'),
     words:
       'autoscaling grow shrink pool cloud servers demand CloudLab Chameleon 自动扩缩容 自动伸缩 服务器',
