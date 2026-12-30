@@ -23,9 +23,9 @@ from typing import TYPE_CHECKING, Any, TypedDict, TypeVar, Unpack
 from cloud_agent_host.container.chat_sandbox_models import (
     ACTIVATION_TMPFS,
     MCP_RUNNER_UID_BASE,
-    MCP_SLOTS_ROOT,
     MEMBER_TMPFS_ROOT,
     MEMBER_UID_BASE,
+    SHARED_TMPFS,
     RetainedChatLost,
 )
 from cloud_agent_host.container.environment_process import ACTION_UIDS, ENVIRONMENT_UIDS
@@ -90,6 +90,14 @@ TASK_STATE_SCRIPT = (
     'else printf "%s" running; fi; }; '
 )
 
+#: Whether the directory of the receipt at ``$1`` is the caller's alone. The private tmpfs mounts
+#: are. In the shared tmpfs it is made here, or was by an earlier script: ``mkdir`` never takes over
+#: what another user put at that name, and neither a link nor another user's directory passes.
+_OWN_DIRECTORY_SCRIPT = (
+    f'own_directory() {{ case "$1" in {SHARED_TMPFS}/*) directory=${{1%/*}}; '
+    'mkdir -m 700 -- "$directory" 2>/dev/null || :; '
+    '[ -d "$directory" ] && [ ! -L "$directory" ] && [ -O "$directory" ];; esac; }; '
+)
 
 #: The owner of every process, a line each. ``stat`` exits 1 when one ended meanwhile, having listed
 #: the others; any other failure, such as being killed part-way, may have cut the list short.
@@ -210,10 +218,11 @@ def freeze(
     # costs another round, since it may have forked during the scan.
     # The host can lose a reply after its census stopped writers. Once it has stopped anything, the
     # census therefore gives up at its own deadline and resumes through its trap. Its receipt, in
-    # the identity's private directory, names itself first and records each writer before stopping it,
-    # so recovery resumes exactly those. Recovery leaves a receipt itself for a census that had not
-    # begun by then: that one finds its receipt taken, and ends before it stops anything.
-    script = TASK_STATE_SCRIPT + (
+    # a directory only the identity can write, names itself first and records each writer before
+    # stopping it, so recovery resumes exactly those. Recovery leaves a receipt itself for a census
+    # that had not begun by then: that one finds its receipt taken, and ends before it stops
+    # anything.
+    script = (TASK_STATE_SCRIPT + _OWN_DIRECTORY_SCRIPT) + (
         'set -eu; expected_uid="$1"; committed=0; receipt=""; already=""; receipt_file="$2"; '
         "resume_receipt() { "
         '[ "$committed" = 0 ] || return 0; '
@@ -228,6 +237,7 @@ def freeze(
         'in_time() { read -r now _ < /proc/uptime; [ "${now%%.*}" -lt "$deadline" ]; }; '
         'raw=$(cat "/proc/$$/stat"); fields=${raw##*) }; '
         'started=$(set -- $fields; printf "%s" "${20:-}"); '
+        'own_directory "$receipt_file" || { echo "the receipt has no directory" >&2; exit 48; }; '
         'set -C; printf "%s:%s\\n" "$$" "$started" > "$receipt_file"; set +C; '
         "while :; do round=$((round + 1)); stable=1; "
         'for proc in /proc/[0-9]*; do [ -z "$receipt" ] || in_time || exit 47; '
@@ -529,8 +539,10 @@ def receipt_path(manager: MemberExecMixin, spec: ChatSandboxSpec, uid: int, toke
     freeze's scripts read a receipt, as that same identity and without any capability, and they
     signal only processes it owns, which it can signal anyway.
 
-    An MCP runner's directory is in the container's own layer, so a receipt there outlasts a restart
-    in the middle of a freeze. No later freeze reads it, as each has a new token.
+    Every directory is on a tmpfs, so that a freeze also works on a full disk, such as for a restore
+    that frees space. An MCP runner has no tmpfs of its own: its private directory in the shared one
+    is made by the freeze's scripts (:data:`_OWN_DIRECTORY_SCRIPT`). Whoever reads the token in a
+    script's arguments can take that name first, which fails the freeze and stops nothing.
     """
     if uid == manager.backend.uid:
         directory = ACTIVATION_TMPFS
@@ -539,7 +551,7 @@ def receipt_path(manager: MemberExecMixin, spec: ChatSandboxSpec, uid: int, toke
     elif 0 <= uid - MEMBER_UID_BASE < spec.resident_slot_capacity:
         directory = f"{MEMBER_TMPFS_ROOT}/{uid - MEMBER_UID_BASE}"
     elif 0 <= uid - MCP_RUNNER_UID_BASE < spec.resident_slot_capacity:
-        directory = f"{MCP_SLOTS_ROOT}/{uid - MCP_RUNNER_UID_BASE}"
+        directory = f"{SHARED_TMPFS}/snapshot-{token}-{uid}"
     else:
         raise ValueError("snapshot writer identity has no private directory")
     return f"{directory}/snapshot-{token}.receipt"
@@ -584,7 +596,7 @@ def _resume(
         uid: [(pid, started) for pid, owner, started in frozen if owner == uid]
         for uid in target_uids
     }
-    script = TASK_STATE_SCRIPT + (
+    script = (TASK_STATE_SCRIPT + _OWN_DIRECTORY_SCRIPT) + (
         'set -u; exact="$1"; expected_uid="$2"; receipt_file="$3"; already="$4"; abandoned="$5"; '
         "shift 5; "
         'unknown=0; if [ "$exact" = 1 ]; then for proc in /proc/[0-9]*; do '
@@ -596,6 +608,8 @@ def _resume(
         'started=$(set -- $fields; printf "%s" "${20:-}"); found=0; '
         'for item in "$@" $already; do [ "$item" = "$pid:$started" ] && found=1; done; '
         '[ "$found" = 1 ] || unknown=1; done; fi; '
+        # Another user's directory holds no receipt of this identity, and no census begins with it.
+        'own_directory "$receipt_file" || receipt_file=""; '
         '[ "$abandoned" = 0 ] || (set -C; echo abandoned > "$receipt_file") 2>/dev/null || :; '
         # A census that has just begun has made its receipt and is about to name itself in it.
         'attempt=0; while [ -f "$receipt_file" ] && [ ! -s "$receipt_file" ] '
@@ -621,6 +635,7 @@ def _resume(
         '[ "$uid" = "$expected_uid" ] && [ "$current" = "$started" ] '
         '&& kill -CONT "$pid" 2>/dev/null || :; done; '
         '[ -z "$receipt_file" ] || rm -f -- "$receipt_file"; '
+        f'case "$receipt_file" in {SHARED_TMPFS}/*) rmdir -- "${{receipt_file%/*}}" 2>/dev/null;; esac; '
         f'[ "$unknown" = 0 ] || exit {_CENSUS_CHANGED}'
     )
 

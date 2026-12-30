@@ -17,8 +17,8 @@ from cloud_agent_host.container.chat_sandbox import ChatSandboxManager, ChatSand
 from cloud_agent_host.container.chat_sandbox_models import (
     ACTIVATION_TMPFS,
     MCP_RUNNER_UID_BASE,
-    MCP_SLOTS_ROOT,
     MEMBER_UID_BASE,
+    SHARED_TMPFS,
 )
 from cloud_agent_host.container.sandbox import ContainerBackend, SandboxError
 
@@ -234,10 +234,9 @@ class _RunnerGuest:
         self.manager.commands.exec_capture = self.capture
         self.processes: list[subprocess.Popen[bytes]] = []
         self.owners = [self.manager.backend.uid, self.uid]
-        self.activation, self.slots = folder / "activation", folder / "slots"
+        self.activation, self.shared = folder / "activation", folder / "shm"
         self.activation.mkdir()
-        for slot in range(2):
-            (self.slots / str(slot)).mkdir(parents=True, mode=0o710)
+        self.shared.mkdir()
         #: What a script is changed to before it runs.
         self.changed = lambda script: script
 
@@ -254,9 +253,10 @@ class _RunnerGuest:
         sees = self.processes if user_uid not in (None, self.manager.backend.uid) else []
         entries = " ".join(f"/proc/{process.pid}" for process in sees) or "/proc/none"
         command = [
-            part.replace(ACTIVATION_TMPFS, str(self.activation)).replace(
-                MCP_SLOTS_ROOT, str(self.slots)
-            )
+            part.replace(ACTIVATION_TMPFS, str(self.activation))
+            .replace(SHARED_TMPFS, str(self.shared))
+            # The runners' directories on the container's disk, which is full.
+            .replace("/run/agent-mcp-slots", "/proc/none")
             for part in argv
         ]
         command[2] = self.changed(command[2].replace("/proc/[0-9]*", entries))
@@ -264,8 +264,12 @@ class _RunnerGuest:
             command, input=input_bytes, capture_output=True, check=False, timeout=20
         )
 
+    def receipt(self, uid: int) -> Path:
+        token = "a" * 32
+        return self.shared / f"snapshot-{token}-{uid}" / f"snapshot-{token}.receipt"
+
     def receipts(self) -> list[Path]:
-        return [*self.activation.iterdir(), *self.slots.glob("*/*")]
+        return [*self.activation.iterdir(), *self.shared.iterdir()]
 
 
 @pytest.fixture
@@ -308,7 +312,8 @@ def test_a_receipt_an_mcp_runner_forged_signals_no_process_of_another_user(runne
     named_census, named_writer = runner.server(), runner.server()
     os.kill(named_writer.pid, signal.SIGSTOP)
     os.waitpid(named_writer.pid, os.WUNTRACED)
-    receipt = runner.slots / "1" / f"snapshot-{'a' * 32}.receipt"
+    receipt = runner.receipt(runner.uid + 1)
+    receipt.parent.mkdir()
     receipt.write_text(
         "".join(f"{p.pid}:{_started(p.pid)}\n" for p in (named_census, named_writer))
     )
@@ -317,16 +322,58 @@ def test_a_receipt_an_mcp_runner_forged_signals_no_process_of_another_user(runne
     with pytest.raises(SandboxError, match="manifest is unavailable"):
         writers.thaw(runner.manager, _SPEC, slot_ids=[], manifest=_MANIFEST)
 
-    assert not receipt.exists()
+    assert not receipt.parent.exists()
     assert named_census.poll() is None
     assert _state(named_writer.pid) == "T"
+
+
+def test_no_receipt_is_kept_on_the_containers_disk():
+    """A full disk must not keep an owner from the restore that frees space."""
+    manager = ChatSandboxManager(ContainerBackend(image="img"))
+    argv = manager.build_create_command(_SPEC)
+    mounts = {argv[i + 1].split(":")[0] for i, part in enumerate(argv) if part == "--tmpfs"}
+    assert not {"--ipc", "--shm-size", "--read-only"} & set(argv)
+
+    uids = [manager.backend.uid, MEMBER_UID_BASE, *writers._slotless_uids(_SPEC)]
+    for uid in uids:
+        path = writers.receipt_path(manager, _SPEC, uid, "a" * 32)
+        assert path.startswith(tuple(f"{mount}/" for mount in (*mounts, SHARED_TMPFS)))
+
+
+@pytest.mark.parametrize("taken_by", ["file", "pipe", "link", "another user"])
+def test_a_receipts_name_that_was_taken_first_stops_nothing_and_blocks_nothing(runner, taken_by):
+    server = runner.server()
+    receipt = runner.receipt(runner.uid)
+    elsewhere = runner.shared / "elsewhere"
+    elsewhere.mkdir()
+    if taken_by == "file":
+        receipt.parent.touch()
+    elif taken_by == "pipe":
+        os.mkfifo(receipt.parent)
+    elif taken_by == "link":
+        receipt.parent.symlink_to(elsewhere)
+    else:
+        if os.getuid():
+            pytest.skip("only root can give a directory away")
+        receipt.parent.mkdir()
+        # What it names must not be taken for the running census, which is killed.
+        receipt.write_text(f"{server.pid}:{_started(server.pid)}\n")
+        os.chown(receipt.parent, 65534, 65534)
+
+    with pytest.raises(SandboxError, match="the receipt has no directory") as raised:
+        writers.freeze(runner.manager, _SPEC, slot_ids=[], token="a" * 32)
+
+    assert not isinstance(raised.value, writers.WritersStillStopped)
+    assert server.poll() is None
+    assert _state(server.pid) not in {"T", "t"}
+    assert list(elsewhere.iterdir()) == []
 
 
 def test_a_receipt_is_named_only_in_a_directory_of_the_sandboxs_own_slots():
     manager = ChatSandboxManager(ContainerBackend(image="img"))
     last = MCP_RUNNER_UID_BASE + _SPEC.resident_slot_capacity - 1
     assert writers.receipt_path(manager, _SPEC, last, "a" * 32) == (
-        f"{MCP_SLOTS_ROOT}/7/snapshot-{'a' * 32}.receipt"
+        f"{SHARED_TMPFS}/snapshot-{'a' * 32}-{last}/snapshot-{'a' * 32}.receipt"
     )
     with pytest.raises(ValueError, match="no private directory"):
         writers.receipt_path(manager, _SPEC, last + 1, "a" * 32)
