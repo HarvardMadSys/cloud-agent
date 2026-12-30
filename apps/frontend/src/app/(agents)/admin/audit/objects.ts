@@ -7,6 +7,7 @@ import { adminSandboxHref } from '../adminLinks';
 import { agentName } from '../agents/agentNames';
 import { serverHref } from '../serverName';
 import { CLOUD_ACCOUNTS, SERVER_SETUP, SSH_KEYS } from '../settings/servers/addresses';
+import { subjectHref } from '../settings/subjects';
 import type { RecordNames } from './recordNames';
 import { settingsName } from './savedSettings';
 
@@ -36,7 +37,10 @@ const named = (kind: string, name: unknown, id: string) =>
 const SETUP_PAGE = { name: 'Server setup', href: SERVER_SETUP };
 const TOKENS_PAGE = { name: 'Security', href: '/admin/security#admin-tokens' };
 const MODELS_PAGE = { name: 'Models', href: '/admin/models' };
-const DOMAINS_PAGE = { name: 'Sign-up rules', href: '/admin/users/policy' };
+const DOMAINS_PAGE = {
+  name: 'Sign-in settings',
+  href: subjectHref('sign-in', 'accounts.signup_domains'),
+};
 
 const server: Told = ({ id, target_type: type, target_label: label, details }, names) => {
   const { host } = asRecord(details);

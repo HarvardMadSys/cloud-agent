@@ -76,21 +76,6 @@ export const transferOwnedTeam = (accountId: string, teamId: string, userId: str
     jsonRequest('POST', { user_id: userId }),
   );
 
-type SignupDomain = ApiSchemas['SignupDomainEntry'];
-/** The server's setting allows only these two policies. */
-export type SignupDomains = Omit<ApiSchemas['SignupDomainsResponse'], 'approval_policy'> & {
-  approval_policy: 'manual' | 'domains';
-};
-
-export const listSignupDomains = () => getJson<SignupDomains>(`${ACCOUNTS}/signup-domains`);
-export const addSignupDomain = (domain: string) =>
-  requestJson<SignupDomains>(`${ACCOUNTS}/signup-domains`, jsonRequest('POST', { domain }));
-export const removeSignupDomain = (row: SignupDomain) =>
-  requestJson<SignupDomains>(
-    `${ACCOUNTS}/signup-domains/${encodeURIComponent(row.domain)}?wildcard=${row.is_wildcard}`,
-    { method: 'DELETE' },
-  );
-
 /** The compose form sends every field. */
 export type MailMessage = Required<ApiSchemas['BroadcastPreviewRequest']>;
 /** `T` from a server that may be the release before, which leaves `K` out. */

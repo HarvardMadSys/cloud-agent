@@ -46,6 +46,7 @@ describe('Find a setting', () => {
   it('finds the subjects and groups, and what is no published setting, in Chinese too', () => {
     expect(keys('归档')).toContain('bucket');
     expect(keys('登录')).toContain('accounts.session_ttl_days');
+    expect(keys('域名 白名单')).toContain('accounts.signup_domains');
     expect(keys('提供的模型')).toEqual(['Provided models']);
     expect(keys('令牌')).toEqual(['Admin tokens']);
     expect(keys('authorized_keys')).toEqual(['SSH key', 'SSH keys']);
