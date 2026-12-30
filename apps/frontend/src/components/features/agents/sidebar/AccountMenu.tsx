@@ -191,8 +191,8 @@ export function AccountMenu({ variant }: { variant: 'sidebar' | 'header' }) {
             menuRef={menu}
             submenuRef={submenu}
             showAbout={showAbout}
-            // From here, for the same files as the layout needs to show it. In the menu's own code,
-            // what About brought would count as there, and the rest would come after signing out.
+            // Passed from here: the menu's own code has a part of that page, the credit in About.
+            // Asked for there, the file with it would be left out, and come after signing out.
             preloadLandingPage={preloadLandingPage}
             {...{ style, onKeyDown, signedInAs, close }}
           />,

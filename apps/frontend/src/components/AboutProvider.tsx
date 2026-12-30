@@ -13,10 +13,10 @@ import {
 } from 'react';
 import type { AboutDialogProps } from '@/components/AboutDialog';
 
-type Dialog = ComponentType<AboutDialogProps>;
+type DialogComponent = ComponentType<AboutDialogProps>;
 
 type About = {
-  open: (dialog: Dialog) => void;
+  open: (dialog: DialogComponent) => void;
   /** Adds an account menu's button to those About can give focus back to. */
   register: (trigger: RefObject<HTMLElement>) => () => void;
 };
@@ -33,7 +33,7 @@ const AboutContext = createContext<About | null>(null);
  * whichever account menu button is on the page by then.
  */
 export function AboutProvider({ children }: { children: ReactNode }) {
-  const [Dialog, setDialog] = useState<Dialog | null>(null);
+  const [Dialog, setDialog] = useState<DialogComponent | null>(null);
   const triggers = useRef(new Set<RefObject<HTMLElement>>());
   const about = useMemo<About>(
     () => ({
