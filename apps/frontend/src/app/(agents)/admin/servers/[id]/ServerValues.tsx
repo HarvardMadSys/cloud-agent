@@ -29,7 +29,7 @@ import type { ServerInventory } from '../../hosts/useServerInventory';
 import { computeServers, runnerPool } from '../../reads/servers';
 import { configuration as configurationRead } from '../../reads/settings';
 import { hasSettings, SERVER_TABS, serverHref, type ServerTab } from '../../serverName';
-import { appliesIn, governorOf } from '../../settings/catalogue';
+import { appliesIn, governorOf, type ServerChoices } from '../../settings/catalogue';
 import { configurationSave } from '../../settings/configurationSave';
 import { SettingHistoryProvider } from '../../settings/SettingHistoryProvider';
 import { useUnfolded } from '../../settings/SubjectGroups';
@@ -264,6 +264,9 @@ export function useServerValues(): ServerValuesState {
 
 const isOfLease = ({ document }: ValueRef) => document === 'lease';
 
+/** No setting of one server names a server. */
+const NO_SERVERS: ServerChoices = { names: new Map(), available: null };
+
 /** Gives the focus to the tab that is shown. */
 const focusTab = () =>
   document
@@ -283,7 +286,11 @@ export function ServerValues({ children, ...props }: ServerValuesProps & { child
   });
   return (
     <Values.Provider value={values}>
-      <SettingHistoryProvider settings={{ ...values, failed: unread }} onDenied={pool.deny}>
+      <SettingHistoryProvider
+        settings={{ ...values, failed: unread }}
+        servers={NO_SERVERS}
+        onDenied={pool.deny}
+      >
         {children}
       </SettingHistoryProvider>
       <div className="max-w-[46rem]">

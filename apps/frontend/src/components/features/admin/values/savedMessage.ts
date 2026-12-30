@@ -87,9 +87,13 @@ export function sayItIsSaved(
     const focusBack = focusAfterToast(sent[0].id);
     try {
       const outcome = await save(back, '');
-      if (!('saved' in outcome)) refused(failureOf(outcome, sent, words));
-      else if (outcome.warning !== undefined) sayWithWarning(outcome.warning);
-      else toast.success(words.changedBack, { id: inPlaceOfLast() });
+      if ('saved' in outcome) {
+        if (outcome.warning === undefined)
+          toast.success(words.changedBack, { id: inPlaceOfLast() });
+        else sayWithWarning(outcome.warning);
+      } else if ('failed' in outcome && outcome.lost)
+        toast.error(words.undoLost(outcome.failed), { id: inPlaceOfLast() });
+      else refused(failureOf(outcome, sent, words));
     } catch (cause) {
       refused(getErrorMessage(cause));
     }

@@ -78,7 +78,8 @@ function OldAndNew({ unsaved: { field, saved, change, after } }: { unsaved: Unsa
   const before = `${inWords(change.from)}${followed ? words.shared.after : ''}`;
   const entered = `${inWords(after)}${follows ? words.shared.after : ''}`;
   const { newValue, removed } = says.settings;
-  const next = !secret ? entered : change.to !== null ? newValue : removed;
+  const without = field.given?.value ?? removed;
+  const next = !secret ? entered : change.to !== null ? newValue : without;
   useLayoutEffect(() => {
     if (open) return;
     const parts = [...(values.current?.querySelectorAll('[data-value]') ?? [])];
@@ -293,7 +294,7 @@ function ReviewedChange({
       ) : null}
       {follows?.text ? <Warned>{follows.text}</Warned> : null}
       {chosen && !sameValue(change.from, after) ? <Warned>{chosen}</Warned> : null}
-      {field.kind === 'secret' && change.to === null ? (
+      {field.kind === 'secret' && change.to === null && !field.given ? (
         <Warned>{says.settings.removedWarning}</Warned>
       ) : null}
       {warning ? <Warned>{warning}</Warned> : null}

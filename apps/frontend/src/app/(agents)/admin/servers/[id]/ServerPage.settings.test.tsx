@@ -210,6 +210,20 @@ describe('the settings of one server', () => {
     });
   });
 
+  it('claim nothing of a save whose answer was lost, which may have been made', async () => {
+    answerSettings();
+    await openSettings();
+    type('Turns at once', '6');
+    vi.mocked(api.saveConfiguration).mockImplementationOnce(async () => {
+      answerSettings({ hosts: [settledHost({ slots_desired: 6, settings_revision: 4 })] });
+      throw new APIError('NETWORK_ERROR', 'Failed to fetch');
+    });
+    saveIn(await openReview());
+    const said = await screen.findByText(/^The answer was lost\./);
+    expect(said).toHaveTextContent('The answer was lost. The page shows what is stored now.');
+    expect(control('Turns at once')).toHaveValue('6');
+  });
+
   it('keep what is typed while the servers are read again', async () => {
     const servers = answerSettings();
     await openSettings();
