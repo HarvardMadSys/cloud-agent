@@ -9,6 +9,7 @@ context.
 
 from __future__ import annotations
 
+import io
 import json
 import math
 import time
@@ -118,18 +119,48 @@ def cut_off(step: dict[str, Any], runtime: str) -> str | None:
     return None
 
 
+class TextPart:
+    """One text part as far as it is written.
+
+    A delta costs only its own length, however long the text is.
+    """
+
+    def __init__(self, message_id: str, text: str) -> None:
+        self.message_id = message_id
+        self._written = io.StringIO()
+        self._written.write(text)
+        #: Whether the turn's preview holds exactly this text, so that a delta extends both.
+        self.previewed = False
+
+    @property
+    def text(self) -> str:
+        """The whole text so far."""
+        return self._written.getvalue()
+
+    def extend(self, delta: str) -> None:
+        """Add what the server wrote next."""
+        self._written.write(delta)
+
+
 def answer_preview(
-    turn: HttpAgentLiveTurn, part_id: str, *, ended: bool, line: str
+    turn: HttpAgentLiveTurn, part_id: str, *, ended: bool, line: str, delta: str | None = None
 ) -> HarnessEvent:
     """Preview a text part, if it is already known to be the assistant's answer.
+
+    ``delta`` is what the part has just been extended by; without it, its text may be another.
 
     A part marked ``synthetic`` never is, even in the assistant's message: Kilo 7.4.17
     writes its "Initializing snapshot…" spinner there, then removes it.
     """
-    message_id, text = turn.text_parts[part_id]
-    if turn.message_roles.get(message_id) != "assistant" or turn.context.is_synthetic(part_id):
+    part = turn.text_parts[part_id]
+    held, part.previewed = part.previewed, False
+    if turn.message_roles.get(part.message_id) != "assistant" or turn.context.is_synthetic(part_id):
         return HarnessEvent(LINE, raw_line=line)
-    piece = turn.preview.grow_to(part_id, text)
+    if held and delta is not None:
+        piece = turn.preview.add(part_id, delta)
+    else:
+        piece = turn.preview.grow_to(part_id, part.text)
+    part.previewed = True
     if piece is None and ended:
         # A finished part may sit before a long tool call; show all of it.
         piece = turn.preview.flush(part_id)
@@ -267,10 +298,10 @@ class ContextRecords:
         )
 
     def _injection(self, part_id: str, turn: HttpAgentLiveTurn) -> HarnessEvent | None:
-        message_id, text = turn.text_parts.get(part_id, ("", ""))
-        if self._synthetic.get(part_id) or turn.message_roles.get(message_id) != "user":
+        part = turn.text_parts.get(part_id)
+        if part is None or self._synthetic.get(part_id):
             return None
-        if not text.strip():
+        if turn.message_roles.get(part.message_id) != "user" or not (text := part.text).strip():
             return None
         self._synthetic[part_id] = True
         return HarnessEvent(

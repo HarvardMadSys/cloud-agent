@@ -2,13 +2,13 @@
 
 import { useEffect, useRef } from 'react';
 
-import { Button } from '@/components/ui/Button';
 import { DialogFrame } from '@/components/ui/DialogFrame';
 import { PartWaiting } from '@/components/ui/PartWaiting';
 import { hasPrimaryModifier } from '@/lib/keyboardShortcuts';
 import { onDemand, useLoadWhen, type Waiting } from '@/lib/onDemand';
 
 import { focusSetting } from './focusSetting';
+import { LeaveQuestion } from './LeaveQuestion';
 import { SaveBar } from './SaveBar';
 import type { Change } from './types';
 import { useLeaveGuard } from './useLeaveGuard';
@@ -58,42 +58,6 @@ function useReviewKey(active: boolean, review: () => void) {
     window.addEventListener('keydown', press);
     return () => window.removeEventListener('keydown', press);
   }, [active]);
-}
-
-function LeaveQuestion({
-  editor,
-  onStay,
-  onLeave,
-}: {
-  editor: ValueEditor;
-  onStay: () => void;
-  onLeave: () => void;
-}) {
-  const some = [...editor.unsaved, ...editor.leftOut];
-  const words = useValueWords();
-  const names = words.list(some.map(({ field }) => field.label));
-  return (
-    <DialogFrame
-      title={words.leaveTitle}
-      closeLabel={words.stay}
-      closeButton={false}
-      onClose={onStay}
-      initialFocus="button[data-stay]"
-      size="md"
-      lang={words.lang}
-      bodyDescribes
-      footer={
-        <>
-          <Button onClick={onLeave}>{words.leave}</Button>
-          <Button look="primary" data-stay="" onClick={onStay}>
-            {words.stay}
-          </Button>
-        </>
-      }
-    >
-      <p className="text-sm leading-6 text-secondary">{words.leaveText(some.length, names)}</p>
-    </DialogFrame>
-  );
 }
 
 /** What the bar says of the changes that no save holds. */
@@ -161,7 +125,13 @@ export function ValueEditing({
           remark={remark?.(unsaved.map(({ change }) => change))}
         />
       ) : null}
-      {leave ? <LeaveQuestion editor={editor} onStay={stay} onLeave={leave} /> : null}
+      {leave ? (
+        <LeaveQuestion
+          names={[...unsaved, ...leftOut].map(({ field }) => field.label)}
+          onStay={stay}
+          onLeave={leave}
+        />
+      ) : null}
     </>
   );
 }

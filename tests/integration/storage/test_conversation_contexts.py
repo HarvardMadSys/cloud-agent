@@ -291,6 +291,25 @@ async def test_the_time_of_each_attempt_is_told_apart(ledger_db, ledger_store) -
     ]
 
 
+async def test_the_start_of_the_sandbox_is_not_in_the_time_of_an_attempt(
+    ledger_db, ledger_store
+) -> None:
+    failed = [done(1, "event", name="started", at=_at(0)), done(2, "event", at=_at(9000))]
+    ran = [
+        done(1, "event", name="started", at=_at(10_000)),
+        done(2, "event", name="environment_prepared", at=_at(15_000)),
+        done(3, "event", name="turn_started", at=_at(30_000)),
+        done(4, "text", output="Done", at=_at(32_000), duration_ms=1000),
+        done(5, "event", name="result", at=_at(33_500)),
+        done(6, "event", name="shared_workspace_settled", at=_at(35_000)),
+    ]
+    [job], _ = await conversation(ledger_db, ledger_store, [failed, ran])
+    noon = int(BASE.timestamp() * 1000)
+    # The attempt that no prompt reached has no time of its agent.
+    [timing] = await ledger_store.conversation_contexts.times(job, user_id=OWNER)
+    assert (timing.started, timing.ended) == (noon + 30_000, noon + 33_500)
+
+
 async def test_what_changed_the_context_is_listed_with_what_its_record_says(
     ledger_db, ledger_store
 ) -> None:

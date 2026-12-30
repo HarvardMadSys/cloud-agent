@@ -208,6 +208,8 @@ class _Window:
     thread_id: str | None
     started: float
     ended: float
+    #: When the host saw it. ``started`` can be a time a sandbox program wrote.
+    opened: float
     details: dict[str, Any]
     repeats: int = 0
 
@@ -294,9 +296,10 @@ class IncidentOutbox:
                 window.ended = max(window.ended, observed_at)
                 return
             if window is not None:
+                del self._windows[key]
                 self._close_locked(sandbox_id, window)
             detail = dict(details or {})
-            self._emit_locked(
+            sent = self._emit_locked(
                 sandbox_id,
                 SandboxIncident(
                     incident_id=incident_id,
@@ -308,16 +311,25 @@ class IncidentOutbox:
                     details=detail,
                 ),
             )
-            self._windows[key] = _Window(
-                incident_id, kind, scope, thread_id, observed_at, observed_at, detail
-            )
+            # A dropped row has no window, so the hourly cap also bounds how many are open.
+            if sent:
+                self._windows[key] = _Window(
+                    incident_id,
+                    kind,
+                    scope,
+                    thread_id,
+                    observed_at,
+                    observed_at,
+                    self._clock(),
+                    detail,
+                )
 
     def tick(self) -> None:
         """Close windows past their minute, and hours past their end."""
         now = self._clock()
         with self._lock:
             for window_key, window in list(self._windows.items()):
-                if now - window.started >= WINDOW_S:
+                if now - window.opened >= WINDOW_S:
                     del self._windows[window_key]
                     self._close_locked(window_key[0], window)
             hour = int(now // 3600)
@@ -382,14 +394,18 @@ class IncidentOutbox:
             ),
         )
 
-    def _emit_locked(self, sandbox_id: str, row: SandboxIncident) -> None:
-        """Send a row within the sandbox's hourly cap, or count it as dropped."""
-        bucket = (sandbox_id, int(row.observed_at // 3600))
+    def _emit_locked(self, sandbox_id: str, row: SandboxIncident) -> bool:
+        """Send a row within the sandbox's hourly cap, or count it as dropped and return False.
+
+        The hour is the host's: a row's own time can be one a sandbox program wrote.
+        """
+        bucket = (sandbox_id, int(self._clock() // 3600))
         if self._sent.get(bucket, 0) >= HOURLY_CAP:
             self._dropped[bucket] = self._dropped.get(bucket, 0) + 1
-            return
+            return False
         self._sent[bucket] = self._sent.get(bucket, 0) + 1
         self._queue_locked(sandbox_id, row)
+        return True
 
     def _queue_locked(self, sandbox_id: str, row: SandboxIncident) -> None:
         rows = self._rows.setdefault(sandbox_id, deque())

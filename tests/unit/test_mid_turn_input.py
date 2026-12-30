@@ -42,6 +42,7 @@ from cloud_agent_host.runtimes.codex import session as codex_session
 from cloud_agent_host.runtimes.live import driver_for
 from cloud_agent_host.sandbox_manager import create_app
 from cloud_agent_host.supervisor.member_sessions import HELD_INPUT_TTL_S, MemberSessions
+from cloud_agent_host.supervisor.shared_session_supervisor import SharedChatSessionSupervisor
 from cloud_agent_shared.shared_protocol import (
     INPUT_PROCESS_GONE,
     INPUT_REFUSED,
@@ -842,6 +843,37 @@ def test_a_turn_that_has_not_started_here_gets_its_message_when_it_starts():
     # One that waits too long is left to the control plane.
     now[0] += HELD_INPUT_TTL_S + 1
     assert supervisor._take_held_inputs("athr_9", "attempt:4") == []
+
+
+def test_a_message_whose_turn_never_starts_is_forgotten_without_another_of_its_chat():
+    now = [0.0]
+    supervisor = _supervisor({}, now)
+    supervisor.inject_input("athr_1", owner="attempt:1", message_id="apmsg_1", text="a")
+    supervisor.inject_input("athr_2", owner="attempt:2", message_id="apmsg_2", text="b")
+    now[0] += HELD_INPUT_TTL_S - 1
+    supervisor.inject_input("athr_2", owner="attempt:2", message_id="apmsg_3", text="c")
+    now[0] += 1
+
+    supervisor.drop_expired_inputs()
+
+    assert list(supervisor._state.held_inputs) == ["athr_2"]
+    assert supervisor._take_held_inputs("athr_2", "attempt:2") == [PendingInput("apmsg_3", "c")]
+
+
+def test_the_background_pass_forgets_expired_messages():
+    waits = iter([False, True])
+    done: list[str] = []
+    supervisor = SharedChatSessionSupervisor.__new__(SharedChatSessionSupervisor)
+    supervisor._stop = SimpleNamespace(wait=lambda _seconds: next(waits))
+    supervisor._sweep_interval_s = 0
+    supervisor._loops = SimpleNamespace(run=lambda _name: contextlib.nullcontext())
+    supervisor.guard_network = lambda: SimpleNamespace(unproven=None)
+    supervisor.close_lost_turns = lambda: done.append("lost turns")
+    supervisor._sessions = SimpleNamespace(drop_expired_inputs=lambda: done.append("messages"))
+
+    supervisor._guard_loop()
+
+    assert sorted(done) == ["lost turns", "messages"]
 
 
 def test_a_message_held_for_an_attempt_that_ended_is_held_for_the_next_one_too():

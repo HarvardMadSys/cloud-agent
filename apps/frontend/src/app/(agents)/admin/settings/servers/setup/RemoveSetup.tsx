@@ -12,10 +12,13 @@ import { serverHref } from '../../../serverName';
 /** Asks before a setup goes, and names what stays behind. One that is in use says by what. */
 export function RemoveSetup({
   setup,
+  name,
   onRemoved,
   onClose,
 }: {
   setup: ComputeSetup;
+  /** One that no other setup has. */
+  name: string;
   onRemoved: () => void;
   onClose: () => void;
 }) {
@@ -24,7 +27,7 @@ export function RemoveSetup({
     return (
       <ConfirmDialog
         lang="en"
-        title={`${setup.label} is in use`}
+        title={`${name} is in use`}
         cancelLabel="Close"
         onCancel={onClose}
         onConfirm={onClose}
@@ -32,10 +35,10 @@ export function RemoveSetup({
         <ul className="space-y-1 text-foreground">
           {setup.pending && <li>The prepare run that makes it is not finished</li>}
           {setup.autoscaling && <li>Auto-scaling</li>}
-          {setup.servers.map(({ id, name }) => (
-            <li key={id}>
-              <Link href={serverHref(id)} className={LIST_LINK}>
-                {name}
+          {setup.servers.map((server) => (
+            <li key={server.id}>
+              <Link href={serverHref(server.id)} className={LIST_LINK}>
+                {server.name}
               </Link>
             </li>
           ))}
@@ -50,7 +53,7 @@ export function RemoveSetup({
     <ConfirmDialog
       lang="en"
       danger
-      title={`Remove ${setup.label}?`}
+      title={`Remove ${name}?`}
       confirmLabel="Remove"
       cancelLabel="Cancel"
       busy={busy !== false}

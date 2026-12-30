@@ -49,11 +49,23 @@ _TERMINAL_ESCAPE = re.compile(
 _CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
 
 
-class EnvironmentScriptFailed(SandboxError):
+#: What a step says that did not come to its script's own end. The cause goes to this host's log.
+_STEP_NOT_RUN = "The script could not be run to its end."
+_STEP_STOPPED = "The script was stopped."
+#: The most of such a cause that one log record holds.
+_LOGGED_CAUSE_CHARS = 2000
+
+
+class EnvironmentStepFailed(SandboxError):
+    """A step of an environment failed; the message is written for the environment's user."""
+
+
+class EnvironmentScriptFailed(EnvironmentStepFailed):
     """An environment's own script failed; the message is written for the environment's user.
 
     It holds the phase, the exit code and the masked end of the script's output, and nothing
-    the host or Docker said. Every other :class:`SandboxError` keeps its message on the host.
+    the host or Docker said. A :class:`SandboxError` that is no :class:`EnvironmentStepFailed`
+    keeps its message on the host.
     """
 
     def __init__(self, phase: str, result: SetupResult, *, timeout_s: float, output: str) -> None:
@@ -87,6 +99,30 @@ def step_state(result: SetupResult, cancel: threading.Event | None) -> str:
     if result.exit_code == 130 and cancel is not None and cancel.is_set():
         return "cancelled"
     return "failed"
+
+
+def _unfinished(
+    phase: str,
+    cause: str,
+    *,
+    error_type: str,
+    stopped: bool,
+    environment: BoundEnvironment,
+    redactor: SecretRedactor,
+) -> str:
+    """What the step says of a script that did not come to its own end, whose cause is logged.
+
+    The cause may quote Docker, the host's files or an internal address.
+    """
+    logger.warning(
+        "environment step not finished: phase=%s binding_id=%s %s: %r",
+        phase,
+        environment.binding_id,
+        error_type,
+        redactor.head(cause, _LOGGED_CAUSE_CHARS),
+        extra={"event": "environment_step_not_finished", "error_type": error_type},
+    )
+    return _STEP_STOPPED if stopped else _STEP_NOT_RUN
 
 
 def runs_no_script(
@@ -331,9 +367,17 @@ class EnvironmentPreparation:
                 cancel=cancel,
             )
         except BaseException as exc:
+            stopped = cancel is not None and cancel.is_set()
             step.update(
-                state="cancelled" if cancel is not None and cancel.is_set() else "failed",
-                detail=redactor.text(str(exc) or type(exc).__name__)[-500:],
+                state="cancelled" if stopped else "failed",
+                detail=_unfinished(
+                    phase,
+                    str(exc),
+                    error_type=type(exc).__name__,
+                    stopped=stopped,
+                    environment=environment,
+                    redactor=redactor,
+                ),
                 duration_seconds=time.monotonic() - started,
             )
             # Neither may hide why the script could not be run to its end.
@@ -343,7 +387,17 @@ class EnvironmentPreparation:
                 if callback:
                     callback(dict(step))
             raise
-        step.update(ran=result.ran, detail=redactor.text(result.detail))
+        detail = redactor.text(result.detail)
+        if result.exit_code and result.script_output is None:
+            detail = _unfinished(
+                phase,
+                result.detail,
+                error_type="exec failed",
+                stopped=step["state"] == "cancelled",
+                environment=environment,
+                redactor=redactor,
+            )
+        step.update(ran=result.ran, detail=detail)
         receipt[phase + "_done"] = result.exit_code == 0
         if phase == "start":
             # ``start_done`` is about this boot; an installation says nothing of the start script.
@@ -363,7 +417,9 @@ class EnvironmentPreparation:
                 output=script_error_output(result.script_output, redactor),
             )
         if result.exit_code:
-            raise SandboxError(f"Environment {phase} failed ({result.exit_code}): {step['detail']}")
+            raise EnvironmentStepFailed(
+                f"Environment {phase} failed ({result.exit_code}): {step['detail']}"
+            )
 
     @staticmethod
     def _adopt_installation(

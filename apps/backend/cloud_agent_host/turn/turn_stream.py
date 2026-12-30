@@ -21,11 +21,12 @@ from cloud_agent_host.cli_events.normalized_event import (
     cut_once_masked,
 )
 from cloud_agent_host.logging_utils import get_logger
+from cloud_agent_host.owner_errors import log_hidden_text
 from cloud_agent_host.sandbox_manager_client import (
     SandboxManagerClient,
     SandboxManagerError,
 )
-from cloud_agent_host.turn.run_failure import SANDBOX_FAILED, log_hidden_text
+from cloud_agent_host.turn.run_failure import SANDBOX_FAILED
 from cloud_agent_shared.event_payloads import SESSION_TITLE
 from cloud_agent_shared.subscription_models import MODELS_LISTED
 from cloud_agent_shared.subscriptions import SIGN_IN_REQUIRED

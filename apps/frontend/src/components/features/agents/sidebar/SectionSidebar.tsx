@@ -28,9 +28,9 @@ const FADE_PX = 32;
 const FADE = 'pointer-events-none absolute inset-x-0 z-[2] h-8 from-surface-muted';
 
 /**
- * The pages. Their rows are lower in a low window (`low`, `lower`), so that all are in sight; the
- * list scrolls only where that is not enough. An end with more past it then fades, with an arrow at
- * the lower one, and the current page's row is brought clear of the fades.
+ * The pages. Their rows are as tall as the account menu's in a window of any height, and the list
+ * scrolls where they do not fit. An end with more past it then fades, with an arrow at the lower
+ * one, and the current page's row is brought clear of the fades.
  */
 function PageList({
   label,
@@ -130,7 +130,7 @@ export function SectionSidebar({
   navLang?: string;
   resizeLabel: string;
   current: string | null;
-  /** Kept over the list, under the way back. A low window has it beside that. */
+  /** Kept over the list, under the way back. */
   top?: ReactNode;
   /** A page kept under the list, which does not scroll with it. */
   foot?: ReactNode;
@@ -150,12 +150,10 @@ export function SectionSidebar({
       >
         <ActiveRowSlide on={current} list={sidebar} />
         <SidebarBrand action={headerAction} />
-        <div
-          className={`px-2 pb-px low:flex low:items-center low:gap-1 ${headerAction ? '' : 'pt-2'}`}
-        >
+        <div className={`px-2 pb-px ${headerAction ? '' : 'pt-2'}`}>
           <Link
             href={backHref}
-            className="ui-focus-ring flex min-h-9 min-w-0 flex-1 items-center gap-2.5 rounded-md px-2 text-[13.5px] leading-5 text-secondary transition-colors hover:bg-surface-hover hover:text-foreground phone:text-[16px] [@media(pointer:coarse)]:min-h-11"
+            className="ui-focus-ring flex min-h-9 items-center gap-2.5 rounded-md px-2 text-[13.5px] leading-5 text-secondary transition-colors hover:bg-surface-hover hover:text-foreground phone:text-[16px] [@media(pointer:coarse)]:min-h-11"
           >
             <BackIcon />
             <span className="truncate">{t('settings.backToChats')}</span>
@@ -183,13 +181,10 @@ export function SectionGroup({ label, children }: { label?: string; children: Re
     <div
       role={label ? 'group' : undefined}
       aria-labelledby={label ? labelId : undefined}
-      className="mt-2 lower:mt-1.5"
+      className="mt-2"
     >
       {label ? (
-        <p
-          id={labelId}
-          className={`flex min-h-7 items-center px-2 lower:min-h-6 ${SIDEBAR_SECTION_LABEL}`}
-        >
+        <p id={labelId} className={`flex min-h-7 items-center px-2 ${SIDEBAR_SECTION_LABEL}`}>
           {label}
         </p>
       ) : null}
@@ -212,7 +207,7 @@ export function SectionRow({
     <SectionLink
       href={href}
       aria-current={current ? 'page' : undefined}
-      className={`ui-focus-ring flex min-h-9 items-center gap-2.5 rounded-md px-2 py-1 text-[13.5px] leading-5 transition-colors low:min-h-8 lower:min-h-7 phone:text-[16px] [@media(pointer:coarse)]:min-h-11 ${
+      className={`ui-focus-ring flex min-h-9 items-center gap-2.5 rounded-md px-2 py-1 text-[13.5px] leading-5 transition-colors phone:text-[16px] [@media(pointer:coarse)]:min-h-11 ${
         current
           ? 'relative bg-surface-raised font-medium text-foreground shadow-xs ring-1 ring-inset ring-border'
           : 'text-secondary hover:bg-surface-hover hover:text-foreground'

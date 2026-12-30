@@ -368,7 +368,9 @@ def _turn_outline(turn: Any) -> dict[str, Any]:
     """What :func:`message_turns` and a fork need of a turn, without its texts."""
     turn = _mapping(turn)
     items = [{"type": item.get("type")} for item in map(_mapping, turn.get("items") or [])]
-    return {"id": turn.get("id"), "error": turn.get("error"), "items": items}
+    # All that ``is_full_context`` reads of an error, whose message may be long.
+    error = {"codexErrorInfo": _mapping(turn.get("error")).get("codexErrorInfo")}
+    return {"id": turn.get("id"), "error": error, "items": items}
 
 
 class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
@@ -1151,6 +1153,7 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
         history again for each page: 3,000 turns take about 20 seconds, 10,000 three minutes.
         """
         turns: list[Any] = []
+        held = HeldOutput("list of turns")
         kept: list[Any] = []
         cursor: Any = None
         limit = _TURNS_PAGE
@@ -1174,7 +1177,10 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
                 limit //= 2
                 continue
             listed, before, cursor = page.get("data"), cursor, page.get("nextCursor")
-            turns += map(_turn_outline, listed if isinstance(listed, list) else [])
+            for turn in listed if isinstance(listed, list) else []:
+                outline = _turn_outline(turn)
+                held.hold(json.dumps(outline))
+                turns.append(outline)
             kept = message_turns(turns)
             if not listed or cursor in (None, before):
                 break

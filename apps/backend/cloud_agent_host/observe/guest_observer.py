@@ -14,6 +14,7 @@ import time
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, ClassVar
 
+from cloud_agent_host.container.chat_sandbox_models import GUEST_OBSERVER_ROOT
 from cloud_agent_host.guest_json import load_guest_json
 from cloud_agent_host.observe.guest_observer_scripts import (
     BEGIN_SCRIPT,
@@ -36,7 +37,6 @@ if TYPE_CHECKING:
 #: into its status and every journal record, and both readers here refuse anything else.
 GUEST_OBSERVER_VERSION = 2
 GUEST_OBSERVER_SOURCE = "kata-guest-ebpf-v1"
-GUEST_OBSERVER_ROOT = "/run/freeinference-observer"
 GUEST_OBSERVER_EVENTS = f"{GUEST_OBSERVER_ROOT}/events.jsonl"
 GUEST_OBSERVER_STATUS = f"{GUEST_OBSERVER_ROOT}/status.json"
 GUEST_OBSERVER_BINARY = "/usr/local/libexec/freeinference-guest-observer"
