@@ -1,6 +1,7 @@
 import { agentApiBase } from '@/config/env';
 import { APIError, httpStatusToErrorCode } from '@/lib/utils/errors';
 
+import { noteBrokenAnswer, noteOpeningRead } from './openingReads';
 import { pause, reconnectDelay, retryAfterMs } from './reconnect';
 import { isAnswer, readAnswered } from './serverReach';
 
@@ -104,6 +105,7 @@ function refusalType(resp: Response): Promise<unknown> {
 export function fetchWithAuth(path: string, init: RequestInit = {}): Promise<Response> {
   const answer = send(path, init);
   announceAdminRequest(path, init, answer);
+  if (isPlainRead(init)) noteOpeningRead(path, answer, init.signal);
   return answer;
 }
 
@@ -194,8 +196,17 @@ function statusLine(resp: Response): string {
   return resp.statusText ? `HTTP ${resp.status}: ${resp.statusText}` : `HTTP ${resp.status}`;
 }
 
+async function readContent<T>(resp: Response): Promise<T> {
+  try {
+    return (await resp.json()) as T;
+  } catch (cause) {
+    noteBrokenAnswer(resp, cause);
+    throw cause;
+  }
+}
+
 export async function jsonOrThrow<T>(resp: Response): Promise<T> {
-  if (resp.ok) return resp.json() as Promise<T>;
+  if (resp.ok) return readContent<T>(resp);
 
   let errorData: unknown = null;
   try {
