@@ -984,3 +984,42 @@ test('what is not saved outlives a decision, and leaving it asks first', async (
   await expect(page.getByText('1 of 2 waiting')).toBeVisible();
   await expect(note).toHaveValue('');
 });
+
+test('an erasure says how it ended after its page was left', async ({ page }) => {
+  await asAdministrator(page, []);
+  const closed = { ...applicant, id: 'closed', status: 'deleted', waitlist: lead.waitlist };
+  await page.route('**/api/v1/admin/accounts?*', (route) =>
+    route.fulfill({ json: { accounts: [closed], total: 1, counts: {} } }),
+  );
+  const at = '**/api/v1/admin/accounts/closed';
+  await page.route(at, (route) => route.fulfill({ json: closed }));
+  await page.route(`${at}/credentials`, (route) => route.fulfill({ json: { credentials: [] } }));
+  await page.route(`${at}/teams`, (route) => route.fulfill({ json: { teams: [] } }));
+  let finish = () => {};
+  const finished = new Promise<void>((resolve) => (finish = resolve));
+  await page.route(`${at}/erase`, async (route) => {
+    await finished;
+    await route.fulfill({
+      json: {
+        account: { ...closed, erased_at: '2026-12-01T00:00:00Z' },
+        deleted: { agent_jobs: 3 },
+        retained_archives: ['sandbox-archives/x/archive.tar.zst'],
+        retained_snapshots: [],
+      },
+    });
+  });
+  await page.goto('/admin/users');
+  await page.getByRole('table', { name: 'People' }).getByRole('link').first().click();
+  await page.getByRole('button', { name: 'Change access' }).click();
+  await page.getByRole('menuitem', { name: 'Erase permanently' }).click();
+  await page.getByRole('dialog').getByRole('textbox').fill('closed');
+  const asked = page.waitForRequest((request) => request.url().endsWith('/erase'));
+  await page.getByRole('button', { name: 'Erase account' }).click();
+  await asked;
+  await page.goBack();
+  await expect(page.getByRole('heading', { level: 1, name: 'Users' })).toBeVisible();
+  finish();
+  await expect(page.getByText('Erased the account of applicant@example.test.')).toBeVisible();
+  await page.getByRole('link', { name: 'Details in the Audit log' }).click();
+  await expect(page).toHaveURL('/admin/audit?user=closed');
+});
