@@ -33,7 +33,7 @@ from cloud_agent_host.container.member_preparation import (
 )
 from cloud_agent_host.launch import inference
 from cloud_agent_host.member_setup.member_homes import member_state_dir
-from cloud_agent_host.resident_transport import ResidentTransportFactory
+from cloud_agent_host.resident.resident_transport import ResidentTransportFactory
 from cloud_agent_host.runtimes.codex import moved_connection
 from cloud_agent_host.runtimes.codex.adapter import CodexRuntime
 from cloud_agent_host.runtimes.codex.member import CodexMember

@@ -35,7 +35,7 @@ from tests.support.start_fences import fenced
 
 from cloud_agent.measurement import measurement_ingest
 from cloud_agent.sandbox_manager import sandbox_manager_routing
-from cloud_agent_host import operation_call
+from cloud_agent_host.manager_api import operation_call
 from cloud_agent_shared import operation_profiling
 from cloud_agent_shared.contract.manager_files import OPEN_PATH
 from cloud_agent_shared.profiling.schema import ENV_PROFILING_RUN, ENV_PROFILING_SINK

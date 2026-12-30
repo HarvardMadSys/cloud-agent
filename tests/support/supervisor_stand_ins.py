@@ -30,7 +30,7 @@ from cloud_agent_host.observe.guest_observer import (
     GuestTurnStart,
 )
 from cloud_agent_host.observe.member_resources import MEMBER_WINDOW_DRIVER
-from cloud_agent_host.resident_transport import ResidentTransport
+from cloud_agent_host.resident.resident_transport import ResidentTransport
 from cloud_agent_shared import operation_profiling
 
 if TYPE_CHECKING:

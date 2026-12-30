@@ -15,7 +15,7 @@ from tests.unit.test_chat_group_network import (
 
 from cloud_agent_host.container.chat_sandbox import CHAT_NAMESPACE_LABEL
 from cloud_agent_host.container.chat_sandbox_models import CHAT_NETWORK_LABEL, SandboxListing
-from cloud_agent_host.environment_run import environment_run_spec
+from cloud_agent_host.environment.environment_run import environment_run_spec
 
 
 def test_prune_keeps_a_young_bridge_and_the_live_bridge_of_a_retained_chat(monkeypatch):

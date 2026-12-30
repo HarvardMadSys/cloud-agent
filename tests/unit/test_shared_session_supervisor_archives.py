@@ -33,7 +33,7 @@ from cloud_agent_host.container.sandbox import KATA_RUNTIME
 from cloud_agent_host.driver_errors import NativeSessionGone
 from cloud_agent_host.drivers import CommandsLeft
 from cloud_agent_host.observe.guest_observer import GUEST_OBSERVER_SOURCE, GuestObservation
-from cloud_agent_host.resident_transport import ResidentTransport
+from cloud_agent_host.resident.resident_transport import ResidentTransport
 
 
 class _HeldStartManager(_Manager):

@@ -203,7 +203,7 @@ RUN python3 -m venv /opt/uv \
 # Kilo's reviewed build is mounted for this RUN alone: copied in, it would be a
 # layer of about 170 MB that every host pulls.
 # Muse Code and Antigravity are in no image, because their terms do not allow
-# it. A server downloads them (cloud_agent_host.runtime_downloads), and each
+# it. A server downloads them (cloud_agent_host.cli_versions.runtime_downloads), and each
 # chat's copy is activated under a directory that must already exist, root's
 # alone (cloud_agent_host.member_setup.runtime_install).
 COPY deploy/sandbox/install-runtimes.sh /tmp/install-runtimes.sh

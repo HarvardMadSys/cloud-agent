@@ -11,8 +11,8 @@ from typing import Any
 import pytest
 from tests.unit.test_model_passthrough import _SERVE, _post, provider
 
-from cloud_agent_host import model_passthrough
-from cloud_agent_host.model_passthrough import PassthroughBinding, _PassthroughServer
+from cloud_agent_host.loopback import model_passthrough
+from cloud_agent_host.loopback.model_passthrough import PassthroughBinding, _PassthroughServer
 
 __all__ = ["provider"]
 
