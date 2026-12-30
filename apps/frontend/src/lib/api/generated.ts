@@ -2341,7 +2341,7 @@ export interface ApiSchemas {
    * on has one when somebody changed any other setting of auto-scaling.
    */
   ChangedSetting: {
-    /** Of a save that leaves auto-scaling on, the other settings of auto-scaling that were changed, whether it is on first. They are named once: at enabled where the save changes it, else at the first setting that it changes. Also the defaults that the save would store, for auto-scaling that is turned on or changes its provider, and for a setting that returns to its default. Those that the save sets itself are not among them. */
+    /** Of a save that leaves auto-scaling on, the other settings of auto-scaling that were changed, whether it is on first. They are named once, at the changed setting that was reviewed longest ago: at enabled, or else the first, among several. Also the defaults that the save would store, for auto-scaling that is turned on or changes its provider, and for a setting that returns to its default. Those that the save sets itself are not among them. */
     also_changed?: ApiSchemas['RelatedChange'][] | null;
     at?: string | null;
     /** Who changed it. Absent when no record says so, and when only the settings under destinations or also_changed were changed. */
@@ -2354,7 +2354,7 @@ export interface ApiSchemas {
     /** The server, for the document server. */
     host?: string | null;
     key: string;
-    /** The revision of the document that has this value: a save that keeps its own value names it for this setting under reviewed. */
+    /** The revision of the document that has this value: a save that keeps its own value names it for this setting under reviewed. The save's other settings of this document were compared up to it as well, so it holds for each that is not in this answer. */
     revision: number;
     /** What it is now, saved or default: of a secret whether it is set, and null on one server that has no value of its own. */
     value: string | number | boolean | null;
@@ -3273,7 +3273,7 @@ export interface ApiSchemas {
   DocumentChanges: {
     /** The new value of each changed setting. null returns one to its default, or on one server to the value for every server. */
     changes: Record<string, unknown>;
-    /** The revision of the document that default_from names, as its values were reviewed. A save that stores one of these defaults without it is a conflict: one that turns auto-scaling on, changes its provider or returns such a setting to its default. */
+    /** The revision of the document that default_from names, as its values were reviewed: the oldest, where that was at several. A save that stores one of these defaults without it is a conflict: one that turns auto-scaling on, changes its provider or returns such a setting to its default. */
     defaults_revision?: number | null;
     document: 'application' | 'servers' | 'server' | 'sandbox-archive' | 'compute' | 'autoscaling';
     /** The server, for the document server and no other. */

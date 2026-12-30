@@ -726,11 +726,11 @@ async def test_turning_on_is_compared_with_every_setting_of_the_pool(admin):
         ("max_hosts", 2, "admin:ada"),
         ("deployment_profiles", "route-a, route-b", "admin:ada"),
     ]
-    # Reviewed with those, and the rest stays independent.
+    # Reviewed with those.
     body = {
         "document": "autoscaling",
         "reviewed_revision": 1,
-        "reviewed": {"enabled": 2},
+        "reviewed": {"enabled": 2, "cooldown_seconds": 2},
         "defaults_revision": 0,
     }
     changes = {"enabled": True, "cooldown_seconds": 60}
@@ -770,11 +770,9 @@ async def test_a_change_of_a_pool_that_was_turned_on_meanwhile_is_a_conflict(adm
     assert _besides(answer) == ("max_hosts", [("enabled", False, True, "admin:ben")])
     assert (await admin.shown())["max_hosts"] == 1
 
-    # Reviewed with that at the setting that asked, the whole save goes through.
+    # Every setting of the save was compared up to the revision of the answer.
     [conflict] = answer.json()["detail"]["error"]["settings"]
-    body = {"document": "autoscaling", "reviewed_revision": 1, "defaults_revision": 0}
-    body |= {"reviewed": {"max_hosts": conflict["revision"]}, "changes": _MORE}
-    answer = await admin.client.put(_URL, json={"documents": [body]})
+    answer = await admin.save(autoscaling=(conflict["revision"], _MORE))
     assert answer.status_code == 200, answer.text
 
 
@@ -815,6 +813,72 @@ async def test_a_change_of_a_pool_that_is_on_is_compared_with_every_setting_of_i
     [conflict] = answer.json()["detail"]["error"]["settings"]
     assert (conflict["key"], conflict["value"]) == ("cooldown_seconds", 900)
     assert "also_changed" not in conflict
+
+
+async def _save_as_reviewed(admin, changes: dict[str, Any], reviewed: dict[str, int]):
+    """Save ``changes``, each entered at a revision of its own, as a page with drafts sends them."""
+    body = {"document": "autoscaling", "defaults_revision": 0, "changes": changes}
+    body |= {"reviewed_revision": min(reviewed.values()), "reviewed": reviewed}
+    return await admin.client.put(_URL, json={"documents": [body]})
+
+
+@pytest.mark.parametrize("last", ["cooldown_seconds", "max_hosts"])
+async def test_the_pool_is_compared_from_the_oldest_view_of_the_save(admin, last):
+    """One setting was entered before the pool was on, and the other when that was on the page."""
+    changes = {"max_hosts": 2, "cooldown_seconds": 60, "deployment_profiles": "route-a, route-b"}
+    changes[last] = changes.pop(last)
+    await admin.save(autoscaling=(0, {**_POOL, "enabled": False}))
+    await admin.save(autoscaling=(1, {"enabled": True}))
+    answer = await _save_as_reviewed(
+        admin, changes, {"max_hosts": 1, "cooldown_seconds": 2, "deployment_profiles": 2}
+    )
+    assert _besides(answer) == ("max_hosts", [("enabled", False, True, "admin:ada")])
+    assert (await admin.shown())["max_hosts"] == 1
+    answer = await _save_as_reviewed(admin, changes, dict.fromkeys(changes, 2))
+    assert answer.status_code == 200, answer.text
+
+
+async def test_each_view_of_the_save_is_as_old_as_its_revision(admin):
+    changes = {"min_hosts": 1, "scale_down_idle_seconds": 7200, "sandbox_storage_path": "/srv/a"}
+    await admin.save(autoscaling=(0, {**_POOL, "enabled": False}))
+    await admin.save(autoscaling=(1, {"cooldown_seconds": 900}))
+    await admin.save(autoscaling=(2, {"enabled": True}))
+    reviewed = {"min_hosts": 3, "scale_down_idle_seconds": 1, "sandbox_storage_path": 2}
+    on, waits = (
+        ("enabled", False, True, "admin:ada"),
+        ("cooldown_seconds", 600, 900, "admin:ada"),
+    )
+    # The oldest asks, about everything since then. Answered for it alone, the next one asks.
+    answer = await _save_as_reviewed(admin, changes, reviewed)
+    assert _besides(answer) == ("scale_down_idle_seconds", [on, waits])
+    reviewed["scale_down_idle_seconds"] = 3
+    answer = await _save_as_reviewed(admin, changes, reviewed)
+    assert _besides(answer) == ("sandbox_storage_path", [on])
+    reviewed["sandbox_storage_path"] = 3
+    answer = await _save_as_reviewed(admin, changes, reviewed)
+    assert answer.status_code == 200, answer.text
+
+
+async def test_the_pool_is_turned_off_whatever_was_saved_since(admin):
+    off = {"enabled": False}
+    await admin.save(autoscaling=(0, {**_POOL, **off}))
+    await admin.save(autoscaling=(1, {"enabled": True}))
+    # Reviewed while it was off, by a script that makes sure of it.
+    assert (await admin.save(autoscaling=(1, off))).status_code == 200
+    assert (await admin.shown())["enabled"] is False
+    # Reviewed while it was on, and turned off and on again since.
+    for revision, on in ((3, True), (4, False), (5, True)):
+        await admin.save(autoscaling=(revision, {"enabled": on}))
+    assert (await admin.save(autoscaling=(4, off))).status_code == 200
+    assert (await admin.shown())["enabled"] is False
+    # From a page that the database was put back behind.
+    await admin.save(autoscaling=(7, {"enabled": True}))
+    assert (await admin.save(autoscaling=(99, off))).status_code == 200
+
+    await admin.save(autoscaling=(9, {"enabled": True, "cooldown_seconds": 900}))
+    answer = await admin.save(autoscaling=(9, {**off, "cooldown_seconds": 60}))
+    [conflict] = answer.json()["detail"]["error"]["settings"]
+    assert (answer.status_code, conflict["key"]) == (409, "cooldown_seconds")
 
 
 async def test_only_the_parameters_ask_what_else_was_changed(admin):

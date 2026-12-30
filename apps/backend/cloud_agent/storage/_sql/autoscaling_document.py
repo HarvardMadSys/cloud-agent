@@ -89,6 +89,11 @@ class AutoscalingDocument(Document):
         return super().seen(key, stored)
 
     @override
+    def asks(self, key: str) -> bool:
+        """Turning the pool off stops what costs money, so nothing holds it up."""
+        return key != "enabled" or bool(self.after.get(key))
+
+    @override
     def was(self, key: str, stored: Any) -> Any:
         """A default that was saved since the review may have been another one then."""
         reviewed = self._compute.revision == self.edit.defaults_revision
@@ -100,12 +105,16 @@ class AutoscalingDocument(Document):
     def goes_with(self, key: str) -> Collection[str]:
         """A save that leaves the pool on was reviewed with everything the pool has.
 
-        One setting of the save stands for that, so that it is asked once: whether the pool is on,
-        where the save changes it, else the first that it changes.
+        One setting of the save stands for that, so that it is asked once: of those that the save
+        changes the one that was reviewed longest ago, since the settings that were entered later
+        may have been reviewed with the pool as it is now. Among several, whether the pool is on.
         """
         changes = self.changes
-        changed = [one for one in self.edit.changes if one in changes]
-        by = "enabled" if "enabled" in changed else next(iter(changed), None)
+        by = min(
+            (one for one in self.edit.changes if one in changes),
+            key=lambda one: (self.edit.reviewed_at(one), one != "enabled"),
+            default=None,
+        )
         if key != by or not self.after.get("enabled"):
             return super().goes_with(key)
         provider = self.before.get("provider_id")

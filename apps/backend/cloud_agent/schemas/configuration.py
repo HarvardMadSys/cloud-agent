@@ -303,7 +303,7 @@ class DocumentChanges(BaseModel):
         ge=0,
         strict=True,
         description="The revision of the document that default_from names, as its values were "
-        "reviewed. A save that stores one of these defaults without it is a conflict: one that "
+        "reviewed: the oldest, where that was at several. A save that stores one of these defaults without it is a conflict: one that "
         "turns auto-scaling on, changes its provider or returns such a setting to its default.",
     )
     changes: dict[_SettingKey, SettingValue | None] = Field(
@@ -412,7 +412,8 @@ class ChangedSetting(DocumentPlace):
     revision: int = Field(
         ...,
         description="The revision of the document that has this value: a save that keeps its own "
-        "value names it for this setting under reviewed.",
+        "value names it for this setting under reviewed. The save's other settings of this document "
+        "were compared up to it as well, so it holds for each that is not in this answer.",
     )
     by: str | None = Field(
         None,
@@ -428,8 +429,8 @@ class ChangedSetting(DocumentPlace):
     also_changed: list[RelatedChange] | None = Field(
         None,
         description="Of a save that leaves auto-scaling on, the other settings of auto-scaling that "
-        "were changed, whether it is on first. They are named once: at enabled where the save "
-        "changes it, else at the first setting that it changes. Also the defaults that the save would store, for auto-scaling "
+        "were changed, whether it is on first. They are named once, at the changed setting that was "
+        "reviewed longest ago: at enabled, or else the first, among several. Also the defaults that the save would store, for auto-scaling "
         "that is turned on or changes its provider, and for a setting that returns to its default. "
         "Those that the save sets itself are not among them.",
     )

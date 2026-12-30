@@ -86,6 +86,10 @@ class Edit:
         """What tells the document from every other one."""
         return self.document, self.host
 
+    def reviewed_at(self, key: str) -> int:
+        """The revision that a setting of the save was reviewed at."""
+        return self.reviewed.get(key, self.reviewed_revision or 0)
+
 
 @dataclass(frozen=True)
 class SavedDocument:

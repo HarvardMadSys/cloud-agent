@@ -162,6 +162,11 @@ class Document:
         """What an administrator sees of a stored value, ``None`` where there is none."""
         return self.unset.get(key) if stored is None else stored
 
+    def asks(self, key: str) -> bool:
+        """Whether a change of ``key`` by somebody else keeps the save from setting it."""
+        del key
+        return True
+
     def was(self, key: str, stored: Any) -> Any:
         """What an administrator saw of a value that is stored no more, as far as that is known."""
         return self.seen(key, stored)
@@ -420,12 +425,12 @@ async def _conflicts(conn: Any, document: Document) -> list[SettingConflict]:
     edit = document.edit
     if document.missing or edit.reviewed_revision is None:
         return []
-    reviewed = {key: edit.reviewed.get(key, edit.reviewed_revision) for key in edit.changes}
+    reviewed = {key: edit.reviewed_at(key) for key in edit.changes if document.asks(key)}
     # The database was put back to an earlier state: these are not the values that were reviewed.
     ahead = max(reviewed.values(), default=0) > document.revision
     changes = document.changes
     # Not what a preparation filled in: that was no setting of the pool before.
-    compared = [key for key in edit.changes if ahead or key in changes]
+    compared = [key for key in reviewed if ahead or key in changes]
     oldest = min((reviewed[key] for key in compared), default=document.revision)
     trail = await _Trail.read(conn, document, document.revision if ahead else oldest)
     found: dict[str, SettingConflict] = {}
