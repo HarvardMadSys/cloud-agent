@@ -400,8 +400,6 @@ class _DockerBackedManager(_Manager):
     def __init__(self, real: ChatSandboxManager) -> None:
         super().__init__()
         self.real = real
-        self.marker: bytes | None = b"uploaded-final-marker"
-        self.markers = self
 
     @property
     def network(self):
@@ -413,10 +411,6 @@ class _DockerBackedManager(_Manager):
     def list(self):
         current = self.real.inspect(SANDBOX)
         return SandboxListing(readable=() if current is None else (current,))
-
-    def read_stopped_final_archive_marker_optional(self, _spec, *, expected_container_id):
-        assert expected_container_id == SANDBOX
-        return self.marker
 
     def stop(self, spec, **kwargs):
         self.stop_count += 1
@@ -432,20 +426,15 @@ class _DockerBackedManager(_Manager):
         return self.real.remove_stopped_archived(spec, **kwargs)
 
 
-def _supervised(monkeypatch, *, archive=None):
+def _supervised(monkeypatch):
     spec = _shared_spec()
     real, docker, name, old_id = _world(monkeypatch, spec)
     manager = _DockerBackedManager(real)
-    finals: list[str] = []
-
-    def completed_final(_spec, inspection, _members):
-        # A completed marker makes the archive runtime return without upload.
-        finals.append(inspection.container_id)
-        if archive is not None:
-            archive()
-
-    supervisor = hooked_supervisor(manager, stopped=completed_final)
-    return supervisor, docker, spec, name, old_id, finals
+    left: list[str] = []
+    supervisor = hooked_supervisor(
+        manager, leave_checkpoint=lambda _spec, inspection: left.append(inspection.container_id)
+    )
+    return supervisor, docker, spec, name, old_id, left
 
 
 def _admit_discard(supervisor, spec):
@@ -457,7 +446,7 @@ def _admit_discard(supervisor, spec):
 
 @pytest.mark.parametrize("bridge_removed", [False, True], ids=["normal-stop", "bridge-gone"])
 def test_a_finished_stop_stops_requeueing_recovery_and_admits_discard(monkeypatch, bridge_removed):
-    supervisor, docker, spec, name, old_id, finals = _supervised(monkeypatch)
+    supervisor, docker, spec, name, old_id, left = _supervised(monkeypatch)
     if bridge_removed:
         _remove_bridge(docker, old_id)
 
@@ -465,10 +454,10 @@ def test_a_finished_stop_stops_requeueing_recovery_and_admits_discard(monkeypatc
         supervisor.reconcile()
     group = supervisor.state.groups[spec.sandbox_id]
 
-    assert finals == [SANDBOX], "a retained record re-ran final recovery"
+    assert left == [SANDBOX], "a retained record re-ran the recovery"
     assert _record(docker, name) is None
     assert group.life.check is None and group.life.stop is None
-    assert not (group.life.final_archive_pending or group.life.orphan is not None)
+    assert group.life.unfinished_stop is None
     _admit_discard(supervisor, spec)
     assert docker.container(SANDBOX) is None
     assert spec.sandbox_id not in supervisor.state.groups
@@ -476,7 +465,7 @@ def test_a_finished_stop_stops_requeueing_recovery_and_admits_discard(monkeypatc
 
 def test_a_failed_wake_leaves_a_group_that_can_wake_again(monkeypatch):
     """The wake attached the bridge to the stopped container, and ``docker start`` failed."""
-    supervisor, docker, spec, name, _old_id, _finals = _supervised(monkeypatch)
+    supervisor, docker, spec, name, _old_id, _left = _supervised(monkeypatch)
     supervisor.reconcile()
     group = supervisor.state.groups[spec.sandbox_id]
     manager = supervisor.state.manager
@@ -496,27 +485,21 @@ def test_a_failed_wake_leaves_a_group_that_can_wake_again(monkeypatch):
     with pytest.raises(SandboxError, match="transient daemon error"):
         supervisor._lifecycle.start_group(group, start_seq=2)
     assert _record(docker, name) is None
-    assert not group.life.final_archive_pending
+    assert group.life.unfinished_stop is None
 
     failing = False
     supervisor._lifecycle.start_group(group, start_seq=3)
     assert docker.containers[SANDBOX]["running"]
 
 
-@pytest.mark.parametrize("failure", ["archive", "network"])
-def test_a_genuine_archive_or_network_failure_still_blocks_discard(monkeypatch, failure):
-    def fail_upload():
-        raise SandboxError("final archive upload failed")
-
-    supervisor, docker, spec, name, old_id, _finals = _supervised(
-        monkeypatch, archive=fail_upload if failure == "archive" else None
-    )
-    docker.keep_stopped_records = failure == "network"
+def test_a_genuine_network_failure_still_blocks_discard(monkeypatch):
+    supervisor, docker, spec, name, old_id, _left = _supervised(monkeypatch)
+    docker.keep_stopped_records = True
 
     for _ in range(2):
         supervisor.reconcile()
 
     assert _record(docker, name)["NetworkID"] == old_id
-    with pytest.raises(SessionBusy, match="archive must finish before deletion"):
+    with pytest.raises(SessionBusy, match="operation must finish before deletion"):
         _admit_discard(supervisor, spec)
     assert docker.container(SANDBOX) is not None

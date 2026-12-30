@@ -10,11 +10,7 @@ from tests.unit.test_shared_session_supervisor import (
     SandboxError,
     SessionBusy,
     SessionLeaseLost,
-    SharedMemberManifest,
     SimpleNamespace,
-    _archive_shutdown_group,
-    _gated_inspect,
-    _in_thread,
     _launch,
     _Manager,
     _members,
@@ -24,10 +20,8 @@ from tests.unit.test_shared_session_supervisor import (
     pytest,
     replace,
     threading,
-    time,
 )
 
-from cloud_agent_host.archive.archive_failure_diagnostics import archive_failure_http_detail
 from cloud_agent_host.container.left_commands_reaper import Process, open_sign_ins
 from cloud_agent_host.container.sandbox import KATA_RUNTIME
 from cloud_agent_host.driver_errors import NativeSessionGone
@@ -52,521 +46,16 @@ class _HeldStartManager(_Manager):
         return super().start(spec, **kwargs)
 
 
-def test_initial_archive_waits_out_a_start_that_begins_under_its_barrier(monkeypatch) -> None:
-    """A request admitted before the barrier may begin its bridge check under it."""
-    manager = _HeldStartManager()
-    supervisor = hooked_supervisor(manager)
-    lease = supervisor.acquire(
-        _spec(),
-        thread_id="athr_source",
-        owner="attempt:1",
-        activation_generation=1,
-        has_settled_context=False,
-        manifest=_members(),
-    )
-    running, _ = supervisor.operation_opened("athr_peer")
-    group = supervisor.state.members["athr_source"]
-    # A second read passes its first admission, then is held before its check.
-    entered, release = _gated_inspect(manager, monkeypatch, _spec().container_name)
-    manager.hold_start = True
-    opening, _ = _in_thread(lambda: supervisor.operation_opened("athr_peer"))
-    assert entered.wait(timeout=30)
-    captured = threading.Event()
-
-    def capture(*_args):
-        captured.set()
-        return {"enabled": True, "stored": True}
-
-    capturing, outcome = _in_thread(
-        lambda: supervisor.capture_initial_archive("athr_source", lease.token, capture=capture)
-    )
-    try:
-        deadline = time.monotonic() + 30
-        while group.life.exclusive is None and time.monotonic() < deadline:
-            time.sleep(0.01)
-        assert group.life.exclusive is not None
-        release.set()
-        assert manager.start_entered.wait(timeout=30)
-        assert group.life.start is not None
-        supervisor.operation_closed("athr_peer", running)
-        capturing.join(timeout=0.2)
-        assert capturing.is_alive(), f"the archive did not wait for the start: {outcome}"
-        assert not captured.is_set()
-    finally:
-        release.set()
-        manager.start_release.set()
-        opening.join(timeout=30)
-        capturing.join(timeout=30)
-
-    assert not capturing.is_alive()
-    assert "error" not in outcome
-    assert captured.is_set()
-    assert group.life.exclusive is None
-
-
-def test_initial_archive_reports_busy_once_a_request_outlasts_its_wait() -> None:
+def test_an_unfinished_stop_goes_on_after_its_bridge_was_removed_by_someone_else() -> None:
     manager = _Manager()
-    supervisor = hooked_supervisor(manager)
-    supervisor._initial_archive.initial_archive_wait_s = 0.05
-    lease = supervisor.acquire(
-        _spec(),
-        thread_id="athr_source",
-        owner="attempt:1",
-        activation_generation=1,
-        has_settled_context=False,
-        manifest=_members(),
-    )
-    token, _ = supervisor.operation_opened("athr_peer")
-    captured: list[bool] = []
-
-    with pytest.raises(SessionBusy, match="active mutations"):
-        supervisor.capture_initial_archive(
-            "athr_source", lease.token, capture=lambda *_args: captured.append(True) or {}
-        )
-
-    group = supervisor.state.members["athr_source"]
-    assert captured == []
-    assert group.life.exclusive is None
-    # The barrier is gone: the request finishes, and the next attempt captures.
-    supervisor.operation_closed("athr_peer", token)
-    supervisor.capture_initial_archive(
-        "athr_source", lease.token, capture=lambda *_args: captured.append(True) or {}
-    )
-    assert captured == [True]
-
-
-def test_failed_marked_initial_archive_stops_and_completes_the_final_archive() -> None:
-    manager = _Manager()
-    prepared: list[bool] = []
-    archived: list[tuple[bool, tuple[str, ...]]] = []
-    supervisor = hooked_supervisor(
-        manager,
-        prepare_final=lambda _spec, inspection: prepared.append(inspection.running),
-        stopped=lambda _spec, inspection, _members: archived.append(
-            (inspection.running, inspection.networks)
-        ),
-    )
-    lease = supervisor.acquire(
-        _spec(),
-        thread_id="athr_source",
-        owner="attempt:1",
-        activation_generation=1,
-        has_settled_context=True,
-        manifest=_members(),
-    )
-    initial_failure = RuntimeError("initial upload failed")
-
-    def capture(*_args):
-        manager.initial_archive_marker = b"prepared-initial-marker"
-        raise initial_failure
-
-    with pytest.raises(RuntimeError, match="initial upload failed") as raised:
-        supervisor.capture_initial_archive(
-            "athr_source",
-            lease.token,
-            capture=capture,
-        )
-
-    status = supervisor.status("athr_source")
-    assert raised.value is initial_failure
-    assert archive_failure_http_detail(raised.value) == (
-        "archive failure (phase=initial, type=RuntimeError)"
-    )
-    assert prepared == [True]
-    assert archived == [(False, ("agent-net",))]
-    assert manager.stop_count == 2
-    assert manager.items[_spec().container_name].networks == ()
-    assert status.running is False
-    assert status.snapshotting is False
-    assert all(event[0] != "thaw" for event in manager.events)
-
-
-def test_failed_marked_initial_archive_waits_for_concurrent_guard_stop() -> None:
-    class BlockingStopManager(_Manager):
-        def __init__(self) -> None:
-            super().__init__()
-            self.stop_entered = threading.Event()
-            self.stop_release = threading.Event()
-
-        def stop(self, spec, **kwargs):
-            self.stop_entered.set()
-            assert self.stop_release.wait(timeout=60)
-            return super().stop(spec, **kwargs)
-
-    manager = BlockingStopManager()
-    supervisor = hooked_supervisor(
-        manager,
-        prepare_final=lambda *_args: None,
-        stopped=lambda *_args: None,
-    )
-    fresh_members = [
-        SharedMemberManifest(
-            thread_id="athr_source",
-            context_status="new",
-            resident_slot_id=0,
-        )
-    ]
-    lease = supervisor.acquire(
-        _spec(),
-        thread_id="athr_source",
-        owner="attempt:1",
-        activation_generation=1,
-        has_settled_context=False,
-        manifest=fresh_members,
-    )
-    capture_entered = threading.Event()
-    preservation_collided = threading.Event()
-    capture_finished = threading.Event()
-    capture_errors: list[BaseException] = []
-    guard_errors: list[BaseException] = []
-    stop_if_idle = supervisor._lifecycle.stop_if_idle
-
-    def observed_stop_if_idle(*args, **kwargs):
-        try:
-            return stop_if_idle(*args, **kwargs)
-        except SessionBusy:
-            if kwargs.get("reason") == "orphaned_attempt":
-                preservation_collided.set()
-            raise
-
-    supervisor._lifecycle.stop_if_idle = observed_stop_if_idle  # type: ignore[method-assign]
-
-    def capture(*_args):
-        manager.initial_archive_marker = b"prepared-initial-marker"
-        capture_entered.set()
-        assert manager.stop_entered.wait(timeout=30)
-        raise RuntimeError("initial upload failed")
-
-    def run_capture() -> None:
-        try:
-            supervisor.capture_initial_archive(
-                "athr_source",
-                lease.token,
-                capture=capture,
-            )
-        except BaseException as exc:  # pragma: no cover - asserted below
-            capture_errors.append(exc)
-        finally:
-            capture_finished.set()
-
-    def run_guard_stop() -> None:
-        try:
-            supervisor.stop_if_idle(
-                "athr_source",
-                generation=1,
-                reason="unguarded",
-                defer_archive=True,
-            )
-        except BaseException as exc:  # pragma: no cover - asserted below
-            guard_errors.append(exc)
-
-    capture_thread = threading.Thread(target=run_capture)
-    guard_thread = threading.Thread(target=run_guard_stop)
-    capture_thread.start()
-    assert capture_entered.wait(timeout=30)
-    guard_thread.start()
-    assert manager.stop_entered.wait(timeout=30)
-    assert preservation_collided.wait(timeout=30)
-    # The preservation cleanup must wait for the already-owned stop instead of
-    # sampling RUNNING and permanently retaining the snapshot barrier.
-    assert capture_finished.wait(timeout=0.2) is False
-    manager.stop_release.set()
-    capture_thread.join(timeout=30)
-    guard_thread.join(timeout=30)
-
-    assert not capture_thread.is_alive()
-    assert not guard_thread.is_alive()
-    assert guard_errors == []
-    assert len(capture_errors) == 1
-    assert isinstance(capture_errors[0], SessionBusy)
-    status = supervisor.status("athr_source")
-    assert status.running is False
-    assert status.snapshotting is False
-    assert supervisor.shutdown_archive_candidate_count() == 1
-    assert all(event[0] != "thaw" for event in manager.events)
-
-
-def test_failed_final_upload_keeps_the_stopped_bridge_and_never_thaws(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    manager = _Manager()
-    prepared: list[bool] = []
-
-    class ProviderError(RuntimeError):
-        def __init__(self, *, code: str, status: int, unsafe: str) -> None:
-            super().__init__(unsafe)
-            self.response = {
-                "Error": {"Code": code, "Message": unsafe},
-                "ResponseMetadata": {
-                    "HTTPStatusCode": status,
-                    "HTTPHeaders": {"authorization": unsafe},
-                },
-                "Body": unsafe,
-            }
-
-    initial_unsafe = "https://initial.invalid/private-key?credential=initial-secret"
-    final_unsafe = "https://final.invalid/object-key?credential=final-secret"
-    final_failure = RuntimeError("final upload failed")
-    final_failure.__cause__ = ProviderError(
-        code="SlowDown",
-        status=503,
-        unsafe=final_unsafe,
-    )
-
-    def archive(*_args) -> None:
-        raise final_failure
-
-    supervisor = hooked_supervisor(
-        manager,
-        prepare_final=lambda _spec, inspection: prepared.append(inspection.running),
-        stopped=archive,
-    )
-    lease = supervisor.acquire(
-        _spec(),
-        thread_id="athr_source",
-        owner="attempt:1",
-        activation_generation=1,
-        has_settled_context=True,
-        manifest=_members(),
-    )
-    initial_failure = RuntimeError("initial upload failed")
-    initial_failure.__cause__ = ProviderError(
-        code="AccessDenied",
-        status=403,
-        unsafe=initial_unsafe,
-    )
-
-    def capture(*_args):
-        manager.initial_archive_marker = b"prepared-initial-marker"
-        raise initial_failure
-
-    with pytest.raises(RuntimeError, match="final upload failed") as raised:
-        supervisor.capture_initial_archive(
-            "athr_source",
-            lease.token,
-            capture=capture,
-        )
-
-    status = supervisor.status("athr_source")
-    assert raised.value is final_failure
-    assert raised.value.__cause__ is initial_failure
-    safe_detail = archive_failure_http_detail(raised.value)
-    assert safe_detail == (
-        "archive failure (phase=initial, type=ProviderError, code=AccessDenied, status=403); "
-        "archive failure (phase=fail_stop_final, type=ProviderError, code=SlowDown, status=503)"
-    )
-    assert initial_unsafe not in safe_detail
-    assert final_unsafe not in safe_detail
-    assert initial_unsafe not in caplog.text
-    assert final_unsafe not in caplog.text
-    assert initial_unsafe not in " ".join(getattr(raised.value, "__notes__", ()))
-    assert final_unsafe not in " ".join(getattr(raised.value, "__notes__", ()))
-    assert any(
-        getattr(record, "detail", None)
-        == "archive failure (phase=fail_stop_final, type=ProviderError, "
-        "code=SlowDown, status=503)"
-        for record in caplog.records
-    )
-    assert prepared == [True]
-    assert manager.stop_count == 1
-    assert manager.items[_spec().container_name].networks == ("agent-net",)
-    assert status.running is False
-    assert status.snapshotting is False
-    assert supervisor.shutdown_archive_candidate_count() == 1
-    assert all(event[0] != "thaw" for event in manager.events)
-    with pytest.raises(SessionBusy, match="final archive retry"):
-        supervisor.operation_opened("athr_source")
-
-
-def test_failed_initial_preservation_stop_releases_barrier_after_exact_retry() -> None:
-    class StopFailureManager(_Manager):
-        def __init__(self) -> None:
-            super().__init__()
-            self.fail_stop_once = True
-
-        def stop(self, spec, **kwargs):
-            if self.fail_stop_once:
-                self.fail_stop_once = False
-                self.stop_count += 1
-                raise SandboxError("docker stop failed")
-            return super().stop(spec, **kwargs)
-
-    manager = StopFailureManager()
-    archive_calls: list[object] = []
-    supervisor = hooked_supervisor(
-        manager,
-        prepare_final=lambda *_args: None,
-        stopped=lambda *args: archive_calls.append(args),
-    )
-    fresh_members = [
-        SharedMemberManifest(
-            thread_id="athr_source",
-            context_status="new",
-            resident_slot_id=0,
-        )
-    ]
-    lease = supervisor.acquire(
-        _spec(),
-        thread_id="athr_source",
-        owner="attempt:1",
-        activation_generation=1,
-        has_settled_context=False,
-        manifest=fresh_members,
-    )
-    initial_failure = RuntimeError("initial upload failed")
-
-    def capture(*_args):
-        manager.initial_archive_marker = b"prepared-initial-marker"
-        raise initial_failure
-
-    with pytest.raises(SandboxError, match="docker stop failed") as raised:
-        supervisor.capture_initial_archive(
-            "athr_source",
-            lease.token,
-            capture=capture,
-        )
-
-    status = supervisor.status("athr_source")
-    assert raised.value.__cause__ is initial_failure
-    assert manager.stop_count == 1
-    assert archive_calls == []
-    assert status.running is True
-    assert status.snapshotting is True
-    assert supervisor.shutdown_archive_candidate_count() == 1
-    assert all(event[0] != "thaw" for event in manager.events)
-    with pytest.raises(SessionBusy, match="snapshot capture"):
-        supervisor.operation_opened("athr_source")
-
-    stopped = supervisor.stop_if_idle(
-        "athr_source",
-        generation=1,
-        reason="orphaned_attempt",
-    )
-
-    assert stopped.running is False
-    assert stopped.snapshotting is False
-    assert manager.stop_count == 3
-    assert len(archive_calls) == 1
-    assert supervisor.shutdown_archive_candidate_count() == 0
-    assert all(event[0] != "thaw" for event in manager.events)
-
-    replacement = supervisor.acquire(
-        _spec(),
-        thread_id="athr_source",
-        owner="attempt:2",
-        activation_generation=2,
-        has_settled_context=False,
-        manifest=fresh_members,
-        expected_container_id="container-shared",
-    )
-
-    assert replacement.token
-    assert supervisor.status("athr_source").running is True
-    assert supervisor.status("athr_source").snapshotting is False
-    supervisor.abandon("athr_source", replacement.token, lost=False)
-
-
-def test_failed_initial_archive_before_marker_thaws_without_stopping() -> None:
-    manager = _Manager()
-    prepared: list[bool] = []
-    archived: list[object] = []
-    supervisor = hooked_supervisor(
-        manager,
-        prepare_final=lambda _spec, inspection: prepared.append(inspection.running),
-        stopped=lambda *args: archived.append(args),
-    )
-    lease = supervisor.acquire(
-        _spec(),
-        thread_id="athr_source",
-        owner="attempt:1",
-        activation_generation=1,
-        has_settled_context=True,
-        manifest=_members(),
-    )
-    initial_failure = RuntimeError("initial capture failed before marker")
-
-    with pytest.raises(RuntimeError, match="before marker") as raised:
-        supervisor.capture_initial_archive(
-            "athr_source",
-            lease.token,
-            capture=lambda *_args: (_ for _ in ()).throw(initial_failure),
-        )
-
-    status = supervisor.status("athr_source")
-    assert raised.value is initial_failure
-    assert prepared == []
-    assert archived == []
-    assert manager.stop_count == 0
-    assert status.running is True
-    assert status.snapshotting is False
-    assert manager.events[0] == ("freeze", (0, 1))
-    assert manager.events[1][0] == "thaw"
-
-
-@pytest.mark.parametrize("entrypoint", ["operation", "terminal"])
-def test_failed_start_marker_completion_is_retried_by_same_mutation_entrypoint(
-    entrypoint: str,
-) -> None:
-    manager = _Manager()
-    completions = 0
-
-    def complete(_spec, inspection) -> None:
-        nonlocal completions
-        assert inspection.running is True
-        completions += 1
-        if completions == 1:
-            raise RuntimeError("marker clear failed")
-
-    supervisor = hooked_supervisor(
-        manager,
-        prepare_start=lambda _spec, inspection: (
-            None if not inspection.running else pytest.fail("start fence requires stopped state")
-        ),
-        started=complete,
-    )
+    checkpoints: list[tuple] = []
+    supervisor = hooked_supervisor(manager, stopped=lambda *args: checkpoints.append(args))
     supervisor.register_manifest(_spec(), _members())
-    manager.stop(_spec(), release_networks=False)
-    opened = (
-        supervisor.operation_opened if entrypoint == "operation" else supervisor.terminal_opened
-    )
-
-    with pytest.raises(RuntimeError, match="marker clear failed"):
-        opened("athr_source")
-
-    token, descriptor = opened("athr_source")
-
-    assert token
-    assert descriptor.running is True
-    assert completions == 2
-    assert manager.stop_count == 1
-    if entrypoint == "operation":
-        supervisor.operation_closed("athr_source", token)
-    else:
-        supervisor.terminal_closed("athr_source", token)
-
-
-def test_pending_final_archive_retries_after_external_bridge_removal() -> None:
-    manager = _Manager()
-    archive_calls = 0
-
-    def archive(_spec, _inspection, _members) -> None:
-        nonlocal archive_calls
-        archive_calls += 1
-        if archive_calls == 1:
-            raise RuntimeError("upload response lost")
-
-    supervisor = hooked_supervisor(
-        manager,
-        prepare_final=lambda *_args: None,
-        stopped=archive,
-    )
-    supervisor.register_manifest(_spec(), _members())
-
-    with pytest.raises(RuntimeError, match="upload response lost"):
-        supervisor.stop_if_idle("athr_source", generation=1)
+    supervisor.stop_if_idle("athr_source", generation=1, only_stop=True)
     stopped = manager.items[_spec().container_name]
     assert stopped.running is False
     assert stopped.networks == ("agent-net",)
+    assert checkpoints == []
     manager.items[_spec().container_name] = replace(stopped, networks=())
     supervisor.register_manifest(
         _spec(),
@@ -583,43 +72,11 @@ def test_pending_final_archive_retries_after_external_bridge_removal() -> None:
     assert descriptor.running is False
     assert descriptor.resident_state == "stopped"
     assert supervisor.status("athr_peer").resident_state == "lost"
-    assert archive_calls == 2
+    assert len(checkpoints) == 1
     assert manager.items[_spec().container_name].networks == ()
 
 
-def test_direct_orphan_archive_retry_clears_the_admission_fence() -> None:
-    manager = _Manager()
-    spec = _spec()
-    manager.items[spec.container_name] = manager._inspection(spec, running=True)
-    manager.read_running_final_archive_marker = (  # type: ignore[method-assign]
-        lambda *_args, **_kwargs: b"durable-pending-marker"
-    )
-    archive_calls = 0
-
-    def archive(_spec, _inspection, _members) -> None:
-        nonlocal archive_calls
-        archive_calls += 1
-        if archive_calls == 1:
-            raise RuntimeError("upload failed")
-
-    supervisor = hooked_supervisor(manager, stopped=archive)
-
-    descriptors = supervisor.reconcile()
-
-    assert [item.thread_id for item in descriptors] == [spec.thread_id]
-    assert archive_calls == 1
-    with pytest.raises(SessionBusy, match="final archive"):
-        supervisor.operation_opened(spec.thread_id)
-
-    stopped = supervisor.stop_if_idle(spec.thread_id, generation=spec.generation)
-    token, _ = supervisor.operation_opened(spec.thread_id)
-
-    assert stopped.running is False
-    assert archive_calls == 2
-    supervisor.operation_closed(spec.thread_id, token)
-
-
-def test_ambiguous_post_start_failure_remains_pending_until_exact_stop_retry() -> None:
+def test_ambiguous_post_start_failure_stays_unfinished_until_exact_stop_retry() -> None:
     class UncertainStartManager(_Manager):
         def __init__(self) -> None:
             super().__init__()
@@ -651,9 +108,6 @@ def test_ambiguous_post_start_failure_remains_pending_until_exact_stop_retry() -
     archived: list[tuple] = []
     supervisor = hooked_supervisor(
         manager,
-        prepare_start=lambda *_args: None,
-        started=lambda *_args: None,
-        prepare_final=lambda *_args: None,
         stopped=lambda *args: archived.append(args),
     )
     supervisor.register_manifest(_spec(), _members())
@@ -669,7 +123,7 @@ def test_ambiguous_post_start_failure_remains_pending_until_exact_stop_retry() -
             manifest=_members(),
             expected_container_id="container-shared",
         )
-    with pytest.raises(SessionBusy, match="final archive retry"):
+    with pytest.raises(SessionBusy, match="stop is not finished"):
         supervisor.acquire(
             _spec(),
             thread_id="athr_source",
@@ -1865,9 +1319,45 @@ def test_abandon_leaves_a_turn_in_admission_its_own_member_lock():
     assert member.current_turn is None
 
 
-def test_shutdown_flushes_then_prepares_stops_archives_and_releases_bridge() -> None:
+def test_shutdown_flushes_stops_checkpoints_and_then_releases_the_bridge() -> None:
     events: list[str] = []
-    manager, supervisor = _archive_shutdown_group(events=events)
+
+    class Manager(_Manager):
+        def stop(self, spec, **kwargs):
+            events.append("stop:release" if kwargs.get("release_networks", True) else "stop:retain")
+            return super().stop(spec, **kwargs)
+
+    manager, factory = Manager(), _TransportFactory()
+    supervisor = hooked_supervisor(
+        manager,
+        transport_factory=factory,
+        owe_checkpoint=lambda *_args: events.append("owe"),
+        stopped=lambda *_args: events.append("checkpoint"),
+    )
+    supervisor.register_manifest(_spec(), _members())
+    for index, member in enumerate(_members()):
+        lease = supervisor.acquire(
+            _spec(),
+            thread_id=member.thread_id,
+            owner=f"attempt:{index}",
+            activation_generation=1,
+            has_settled_context=True,
+            manifest=_members(),
+            expected_container_id="container-shared",
+        )
+        launch = _launch(member.thread_id, native_session_id=member.native_session_id, slot=index)
+        supervisor.ensure_resident(member.thread_id, lease.token, launch)
+        supervisor.settle(
+            member.thread_id, lease.token, job_id=f"ajob_{index}", context_status="live"
+        )
+        transport = factory.transports[index]
+        transport.close = (  # type: ignore[method-assign]
+            lambda index=index, close=transport.close: (
+                events.append(f"transport.close:{index}"),
+                close(),
+            )
+        )
+    events.clear()
 
     supervisor.quiesce()
     supervisor.stop_all_for_shutdown()
@@ -1875,35 +1365,30 @@ def test_shutdown_flushes_then_prepares_stops_archives_and_releases_bridge() -> 
     assert events == [
         "transport.close:0",
         "transport.close:1",
-        "prepare",
+        "owe",
         "stop:retain",
-        "archive",
+        "checkpoint",
         "stop:release",
     ]
     assert manager.items[_spec().container_name].networks == ()
 
 
-def test_shutdown_stops_what_runs_before_it_retries_an_archive_that_waits() -> None:
+def test_shutdown_stops_what_runs_before_it_finishes_an_earlier_stop() -> None:
     """The time a shutdown has can end after the first of them."""
     manager = _Manager()
     waiting = replace(_spec(), thread_id="athr_waiting", sandbox_id="asbx_waiting")
     running = replace(_spec(), thread_id="athr_running", sandbox_id="asbx_running")
-    archived: list[str] = []
-
-    def stopped(spec, *_args) -> None:
-        archived.append(spec.sandbox_id)
-        if archived == ["asbx_waiting"]:
-            raise SandboxError("the archive could not be stored")
-
-    supervisor = hooked_supervisor(manager, stopped=stopped)
+    taken: list[str] = []
+    supervisor = hooked_supervisor(
+        manager, stopped=lambda spec, *_args: taken.append(spec.sandbox_id)
+    )
     for spec in (waiting, running):
         manager.items[spec.container_name] = manager._inspection(spec, running=True)
         supervisor.register_manifest(spec, [replace(_members()[0], thread_id=spec.thread_id)])
-    with pytest.raises(SandboxError, match="could not be stored"):
-        supervisor.stop_if_idle(waiting.thread_id, generation=waiting.generation)
+    supervisor.stop_if_idle(waiting.thread_id, generation=waiting.generation, only_stop=True)
 
     supervisor.quiesce()
     supervisor.stop_all_for_shutdown()
 
-    assert archived == ["asbx_waiting", "asbx_running", "asbx_waiting"]
+    assert taken == ["asbx_running", "asbx_waiting"]
     assert not any(item.running for item in manager.items.values())

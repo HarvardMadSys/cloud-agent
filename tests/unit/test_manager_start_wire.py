@@ -347,12 +347,8 @@ def test_a_probe_and_its_answer(wire, supervisor):
     assert resident == json.loads(answered)
 
 
-def _conflict(
-    error: SessionBusy | SessionLeaseLost, *, action: str = "create", disk_full: bool = False
-) -> Exception:
+def _conflict(error: SessionBusy | SessionLeaseLost, *, action: str = "create") -> Exception:
     error.container_action = action
-    if isinstance(error, SessionBusy):
-        error.disk_full = disk_full
     return error
 
 
@@ -389,11 +385,6 @@ ACQUIRE_REFUSALS = {
         _conflict(SessionInTransition("a check runs"), action="none"), "transition", "none"
     ),
     "busy": _conflicted(_conflict(SessionBusy("another turn is active")), "busy", "create"),
-    "disk full": _conflicted(
-        _conflict(SessionBusy("the final archive waits"), action="reuse", disk_full=True),
-        "disk_full",
-        "reuse",
-    ),
     "changed": _conflicted(
         _conflict(SessionChanged("the lifecycle changed"), action="start"), "changed", "start"
     ),

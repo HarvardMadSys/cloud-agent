@@ -125,7 +125,7 @@ class SettingsRoutes:
             **context.archive_controller.status(),
             "supervisor_ready": context.supervisor_start.ready,
             "shutdown_candidates": (
-                context.supervisor.shutdown_archive_candidate_count()
+                context.supervisor.shutdown_candidate_count()
                 if context.supervisor_start.ready
                 else 0
             ),

@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING
 import uvicorn
 from fastapi import Depends, FastAPI
 
+from cloud_agent_host.archive.old_initial_uploads import remove_old_initial_uploads
 from cloud_agent_host.archive.sandbox_archive_presigned import (
     PresignedS3ArchiveClient,
     RelayArchiveSigner,
@@ -28,7 +29,6 @@ from cloud_agent_host.archive.sandbox_checkpoints import (
     SandboxCheckpointCapture,
     SandboxCheckpointStore,
 )
-from cloud_agent_host.archive.sandbox_initial_uploads import INITIAL_UPLOAD_DIRNAME
 from cloud_agent_host.container.chat_sandbox import ChatSandboxManager
 from cloud_agent_host.container.sandbox import (
     KATA_RUNTIME,
@@ -114,7 +114,7 @@ MAX_WORKSPACE_COMMANDS_PER_WORKSPACE = 4
 MAX_ENVIRONMENT_PREPARATIONS = 64
 #: Turns' own steps and reads of containers at once, of which a turn has one at a time.
 MAX_CONTAINER_STEPS = 64
-#: Requested group stops at once. The host has one capture slot for the final archives they store.
+#: Requested group stops at once. The host has one capture slot for the checkpoints they take.
 MAX_REQUESTED_STOPS = 8
 #: How long an ending sandbox manager waits for open requests before it cuts them. A terminal's
 #: stream has no end of its own, and the running sandboxes are stopped only after this wait.
@@ -161,6 +161,11 @@ def _local_settings() -> dict[str, float]:
     return values
 
 
+def _archive_state_dir() -> Path:
+    """The archive state directory, the sandbox manager's alone: no sandbox mounts it."""
+    return Path(os.environ.get("AGENT_SANDBOX_ARCHIVE_STATE_DIR") or DEFAULT_ARCHIVE_STATE_DIR)
+
+
 def _archive_parts(
     retained_manager: ChatSandboxManager, *, token: str, incidents: SandboxIncidents
 ) -> tuple[SandboxArchiveController, SandboxCheckpointStore]:
@@ -169,8 +174,7 @@ def _archive_parts(
     The control plane signs its S3 requests, asked through this host's archive relay with the
     sandbox manager's own ``token``.
     """
-    # The archive state directory is the sandbox manager's alone; no sandbox mounts it.
-    state_dir = Path(os.environ.get("AGENT_SANDBOX_ARCHIVE_STATE_DIR") or DEFAULT_ARCHIVE_STATE_DIR)
+    state_dir = _archive_state_dir()
     checkpoint_store = SandboxCheckpointStore(state_dir / "checkpoints")
     checkpoint_capture = SandboxCheckpointCapture(
         docker_binary=retained_manager.backend.docker_binary,
@@ -187,7 +191,6 @@ def _archive_parts(
         namespace=retained_manager.backend.sandbox_namespace,
         s3_client=PresignedS3ArchiveClient(RelayArchiveSigner(token=token)),
         checkpoint_capture=checkpoint_capture,
-        initial_upload_dir=state_dir / INITIAL_UPLOAD_DIRNAME,
         on_unarchived=incidents.observe_unarchived,
     )
     return controller, checkpoint_store
@@ -243,11 +246,17 @@ def _lifespan(
             # A replacement sandbox manager cannot reattach a previous one's Docker execs:
             # reconciliation stops each running group it discovers for the first time.
             if archive_controller is not None:
+                if context.retained_manager is not None:
+                    remove_old_initial_uploads(
+                        _archive_state_dir(),
+                        namespace=context.retained_manager.backend.sandbox_namespace,
+                    )
                 archive_controller.start()
                 archive_started = True
             else:
                 # With archives, reconciliation, which can stop and release containers, waits
-                # until the runner delivers the database's archive policy.
+                # until the runner delivers the database's archive policy: it says whether a stop
+                # gets a checkpoint.
                 context.supervisor_start()
             context.terminals.start()
             context.ephemeral_sign_ins.start()
@@ -321,7 +330,7 @@ async def _shut_down(
     if context.supervisor_start.ready:
         supervisor = context.supervisor
         if context.archive_controller is not None:
-            # Before any upload: the time this process has can end during one.
+            # Before any checkpoint: the time this process has can end during one.
             cleanup("shared_sandbox_stop_running", supervisor.stop_running_for_shutdown)
             cleanup("shared_supervisor_quiesce", supervisor.quiesce)
             cleanup(

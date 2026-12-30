@@ -148,7 +148,7 @@ class _Uploads(_Storage):
         if self.down:
             raise S3ArchiveUnreachable("the connection broke off")
         if retry is None:
-            self.began("checkpoint")
+            self.began()
             return
         self.uploading.set()
         until = time.monotonic() + _WAIT_S
@@ -307,7 +307,7 @@ def _sweep(host: _Host, _spec: ChatSandboxSpec) -> None:
 
 
 def _stop_directly(host: _Host, spec: ChatSandboxSpec) -> None:
-    """A stop that uploads its archive itself, as a restarted manager's recovery does."""
+    """A stop that takes its checkpoint itself."""
     host.supervisor.stop_if_idle(spec.thread_id, generation=1)
 
 
@@ -331,8 +331,7 @@ def test_another_chats_stop_never_waits_for_a_running_retry(
     _wait_until(lambda: _retry_ended(host, owing))
     machine.storage.open.set()
     stopping.join(timeout=_WAIT_S)
-    _wait_until(lambda: not host.supervisor._finals.busy())
-    assert machine.state(other) == "uploaded"
+    _wait_until(lambda: not host.supervisor._stops.busy())
     _open_file(host, other)
 
     assert time.monotonic() - began < _AT_ONCE_S
@@ -375,25 +374,25 @@ def test_a_stop_that_comes_for_its_turn_ends_a_retry_before_its_container_stops(
     host.close()
 
 
-def test_a_retry_begins_only_after_the_finals_that_are_queued(machine) -> None:
+def test_a_retry_begins_only_after_the_stops_that_are_queued(machine) -> None:
     owing, first, second = machine.groups("owing", "first", "second")
     machine.owing_checkpoints(owing)
     host = machine.manager()
     host.supervisor.reconcile()
     machine.storage.open.clear()
     machine.storage.uploading.clear()
-    machine.queued_finals(host, first, second)
+    machine.queued_stops(host, first, second)
     assert machine.storage.uploading.wait(timeout=_WAIT_S)
     commands = len(machine.images.commands)
 
     host.supervisor._checkpoints.run_due()
 
     assert len(machine.images.commands) == commands
-    assert host.supervisor._finals.busy()
+    assert host.supervisor._stops.busy()
     owed = machine.owed(host, owing)
     assert owed is not None and owed.recoveries == 0
     machine.storage.open.set()
-    _wait_until(lambda: not host.supervisor._finals.busy())
+    _wait_until(lambda: not host.supervisor._stops.busy())
     # Not even its time had to pass again.
     host.supervisor._checkpoints.run_due()
     assert machine.owed(host, owing) is None
@@ -507,7 +506,7 @@ def test_a_try_that_found_the_hosts_slot_taken_is_not_counted(machine) -> None:
     machine.assert_everything_is_stored(host, spec)
 
 
-@pytest.mark.parametrize("fault", ["container", "marker", "slot", "record"])
+@pytest.mark.parametrize("fault", ["container", "slot", "record"])
 def test_a_checkpoint_that_can_never_be_begun_is_given_up(
     machine, monkeypatch, caplog, fault: str
 ) -> None:
@@ -527,8 +526,7 @@ def test_a_checkpoint_that_can_never_be_begun_is_given_up(
 
     owner, name = {
         "container": (machine.containers, "inspect"),
-        "marker": (host.controller, "_existing_final_marker"),
-        "slot": (host.controller, "_slot_for_policy_locked"),
+        "slot": (host.controller, "_checkpoint_slot_locked"),
         "record": (SandboxCheckpointStore, "owe"),
     }[fault]
     with monkeypatch.context() as patch:
@@ -578,40 +576,40 @@ def test_after_an_outage_every_chat_that_owes_a_checkpoint_can_be_used(machine) 
     host.close()
 
 
-def test_a_restarted_manager_keeps_no_chat_behind_the_archives_of_others(machine) -> None:
-    """A chat that owes only its checkpoint is not queued behind stops whose archive is missing."""
-    archiving, owing = machine.groups("archiving", "owing")
+def test_a_restarted_manager_finishes_every_stop_before_any_checkpoint(machine) -> None:
+    """A chat whose manager was killed is not queued behind the checkpoints of others."""
+    stopped, owing = machine.groups("stopped", "owing")
     machine.owing_checkpoints(owing)
     # A manager killed during the checkpoint had not removed the network yet either.
-    stopped = machine.containers.items[owing.container_name]
-    machine.containers.items[owing.container_name] = replace(stopped, networks=("agent-net",))
+    container = machine.containers.items[owing.container_name]
+    machine.containers.items[owing.container_name] = replace(container, networks=("agent-net",))
     host = machine.manager()
-    machine.used(host, archiving)
-    host.supervisor.stop_if_idle(archiving.thread_id, generation=1, defer_archive=True)
+    machine.used(host, stopped)
+    host.supervisor.stop_if_idle(stopped.thread_id, generation=1, only_stop=True)
     machine.storage.open.clear()
     machine.storage.uploading.clear()
 
     host = machine.started()
+    assert all(not item.networks for item in machine.containers.items.values())
     assert machine.storage.uploading.wait(timeout=_WAIT_S)
     began = time.monotonic()
     _open_file(host, owing)
     assert time.monotonic() - began < _AT_ONCE_S
 
     machine.storage.open.set()
-    _wait_until(lambda: machine.storage.checkpoints == Counter([archiving.sandbox_id]))
+    _wait_until(lambda: machine.storage.checkpoints[stopped.sandbox_id] == 1)
     host.close()
 
 
-def test_after_its_archive_a_restarted_managers_recovery_lets_go_of_the_chat(machine) -> None:
+def test_a_chat_does_not_wait_for_the_checkpoint_of_a_stop_that_a_restart_finished(machine) -> None:
     (spec,) = machine.groups("chat")
     host = machine.manager()
     machine.used(host, spec)
-    host.supervisor.stop_if_idle(spec.thread_id, generation=1, defer_archive=True)
+    host.supervisor.stop_if_idle(spec.thread_id, generation=1, only_stop=True)
     _steps(machine).hold = "commit"
 
     host = machine.started()
     assert _steps(machine).reached.wait(timeout=_WAIT_S)
-    assert machine.state(spec) == "uploaded"
     began = time.monotonic()
     _open_file(host, spec)
 
@@ -622,20 +620,18 @@ def test_after_its_archive_a_restarted_managers_recovery_lets_go_of_the_chat(mac
     host.close()
 
 
-def test_after_a_failed_archive_is_stored_its_recovery_lets_go_of_the_chat(machine) -> None:
+def test_a_listing_that_finishes_a_stop_leaves_its_checkpoint_to_a_retry(machine) -> None:
     (spec,) = machine.groups("chat")
     host = machine.started()
     machine.used(host, spec)
-    machine.storage.refuses_finals = True
+    machine.containers.refused_stops = 1
     host.now[0] += 61
     host.supervisor.sweep()
-    assert machine.state(spec) == "pending"
-    machine.storage.refuses_finals = False
+    assert machine.containers.running() == {spec.container_name}
     _steps(machine).hold = "commit"
 
     host.supervisor.list(background_recovery=True)
     assert _steps(machine).reached.wait(timeout=_WAIT_S)
-    assert machine.state(spec) == "uploaded"
     began = time.monotonic()
     _open_file(host, spec)
 

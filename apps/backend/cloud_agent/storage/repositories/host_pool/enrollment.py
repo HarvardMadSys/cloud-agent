@@ -220,6 +220,8 @@ class EnrollmentMixin(HostPoolBase):
                     settings_local = NULL,
                     sandbox_archive_settings_applied_revision = NULL,
                     host_loops = '{{}}'::jsonb,
+                    -- COMPAT(remove-after=2027-01-31): only hosts of
+                    -- earlier releases write lifecycle archives.
                     -- The lifecycle archive namespace is the replaced
                     -- runner's deployment; the new one's first lifecycle
                     -- request records its own.

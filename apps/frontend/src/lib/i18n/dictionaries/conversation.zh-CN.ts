@@ -12,6 +12,7 @@ export const conversationZhCN: Record<keyof typeof conversationEn, string> = {
   'conversation.viewingExecution': '正在查看第 {number} 次执行',
   'conversation.markdownImage': '图片：{alt}',
   'conversation.markdownImageUntitled': '图片',
+  'conversation.markdownTaskDone': '已完成',
   'runState.queued': '排队中',
   'runState.settingUp': '正在准备',
   'runState.starting': '正在启动 Agent',

@@ -1,4 +1,4 @@
-"""A left-behind container's removal, through the archive lifecycle that stopped it."""
+"""A left-behind container's removal, through the stop that left it."""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ import pytest
 from tests.support.process_backend import ProcessBackend
 from tests.unit.test_sandbox_archives import _Uploader
 from tests.unit.test_sandbox_checkpoints import BASE, NEW, _FakeDocker, _Image
-from tests.unit.test_shared_session_supervisor import _FinalMarkerManager, _members
+from tests.unit.test_shared_session_supervisor import _Manager, _members
 
 from cloud_agent.sandbox_manager.sandbox_commands import held_sandboxes
 from cloud_agent.sandbox_manager.sandbox_manager_client import (
@@ -26,7 +26,6 @@ from cloud_agent_host.archive.sandbox_archive_runtime import SandboxArchiveContr
 from cloud_agent_host.archive.sandbox_archive_s3 import (
     SandboxArchiveReceipt,
     SandboxArchiveS3Uploader,
-    lifecycle_object_key,
 )
 from cloud_agent_host.archive.sandbox_archives import SandboxArchiveService
 from cloud_agent_host.archive.sandbox_capture_gate import CaptureGate
@@ -39,7 +38,6 @@ from cloud_agent_host.container.chat_sandbox import (
     ChatSandboxSpec,
     ChatSandboxStatus,
 )
-from cloud_agent_host.container.chat_sandbox_models import ArchiveExportTooLarge
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.sandbox_manager import create_app
 from cloud_agent_host.session_lifecycle import SessionLeaseLost
@@ -61,7 +59,7 @@ _TOKEN = "host-secret"
 _HOST = "runner-a"
 _NAMESPACE = "pool-east"
 _BRIDGE = "agent-net"
-_REFUSED = "sandbox lifecycle archive must finish before deletion"
+_REFUSED = "the sandbox's last operation must finish before deletion"
 _POLICY = SandboxArchivePolicy(
     enabled=True,
     region="us-east-1",
@@ -84,8 +82,8 @@ def _spec() -> ChatSandboxSpec:
     )
 
 
-class _Docker(_FinalMarkerManager):
-    """Containers, their final marker, and their group bridge, as Docker keeps them."""
+class _Docker(_Manager):
+    """Containers and their group bridge, as Docker keeps them."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -94,8 +92,6 @@ class _Docker(_FinalMarkerManager):
         self.release_gate = threading.Event()
         self.releases = 0
         self.removals = 0
-        self.exports: list[str] = []
-        self.workspace = b"/workspace as stopped"
 
     def start(self, spec: ChatSandboxSpec, **kwargs: Any):
         started = super().start(spec, **kwargs)
@@ -135,16 +131,6 @@ class _Docker(_FinalMarkerManager):
             raise outcome
         return super().release_stopped_networks(spec, expected_container_id=expected_container_id)
 
-    def export_archive(self, spec, path, destination, *, max_bytes, **_kwargs: Any) -> int:
-        assert self.items[spec.container_name].running is False
-        if path == "/home/agent/.freeinference-platform":
-            raise FileNotFoundError(path)
-        self.exports.append(path)
-        payload = self.workspace if path == "/workspace" else f"{path} as stopped".encode()
-        if len(payload) > max_bytes:
-            raise ArchiveExportTooLarge(f"chat sandbox archive for {path!r} exceeds its byte limit")
-        return destination.write(payload)
-
     def require_stopped_archive(self, spec: ChatSandboxSpec, *, container_id: str):
         current = self.items.get(spec.container_name)
         if current is None or current.container_id != container_id:
@@ -168,9 +154,8 @@ class _Bucket:
     def uploader(self, config: SandboxArchivePolicy) -> _BucketUploader:
         return _BucketUploader(config, self)
 
-    def keys(self, phase: str) -> list[str]:
-        suffix = {"final": "/final.tar.gz", "checkpoint": ".oci.tar"}[phase]
-        return sorted(key for key in self.objects if key.endswith(suffix))
+    def checkpoints(self) -> list[str]:
+        return sorted(key for key in self.objects if key.endswith(".oci.tar"))
 
 
 class _BucketUploader(_Uploader):
@@ -181,17 +166,6 @@ class _BucketUploader(_Uploader):
         self.bucket = bucket
         #: The checkpoint retry these uploads are for, which may be told to stop.
         self.retry: RunningRetry | None = None
-
-    def upload(self, **kwargs: Any) -> SandboxArchiveReceipt:
-        receipt = super().upload(**kwargs)
-        key = lifecycle_object_key(
-            namespace_sha256=hashlib.sha256(kwargs["namespace"].encode()).hexdigest(),
-            sandbox_sha256=hashlib.sha256(kwargs["sandbox_id"].encode()).hexdigest(),
-            generation=kwargs["generation"],
-            phase=kwargs["phase"],
-        )
-        self.bucket.objects[key] = self.calls[-1]["payload"]
-        return replace(receipt, key=key)
 
     def giving_way(self, retry: RunningRetry) -> _BucketUploader:
         uploader = copy.copy(self)
@@ -209,7 +183,6 @@ class _BucketUploader(_Uploader):
         )
         self.bucket.objects[key] = body
         return SandboxArchiveReceipt(
-            phase="checkpoint",
             bucket=self.config.bucket,
             key=key,
             size=len(body),
@@ -266,7 +239,6 @@ def _host(
     def service(config: SandboxArchivePolicy) -> SandboxArchiveService:
         return SandboxArchiveService(
             manager,
-            namespace=_NAMESPACE,
             uploader=cast("SandboxArchiveS3Uploader", bucket.uploader(config)),
             capture_slots=CaptureGate(1),
             retry_delay_s=0,
@@ -356,7 +328,7 @@ def _http(host: _Host) -> httpx.AsyncClient:
 
 
 def _stopped_docker(spec: ChatSandboxSpec) -> _Docker:
-    """A group created earlier and cleanly stopped: no bridge, no final marker."""
+    """A group created earlier whose stop was finished: it has no bridge."""
     docker = _Docker()
     docker.items[spec.container_name] = replace(
         docker._inspection(spec, running=False), networks=()
@@ -364,11 +336,9 @@ def _stopped_docker(spec: ChatSandboxSpec) -> _Docker:
     return docker
 
 
-def _assert_archived_once(docker: _Docker, bucket: _Bucket, host: _Host, spec) -> None:
-    """The stop stored one final archive and one checkpoint, of this exact container."""
-    assert len(bucket.keys("final")) == 1
-    assert len(bucket.keys("checkpoint")) == 1
-    assert docker.exports == ["/workspace", "/agent-state"]
+def _assert_checkpointed_once(bucket: _Bucket, host: _Host, spec) -> None:
+    """The stop stored one checkpoint, of this exact container, and nothing else."""
+    assert len(bucket.objects) == len(bucket.checkpoints()) == 1
     receipt = host.checkpoints.latest(spec.sandbox_id)
     assert receipt is not None
     assert receipt.container_id == "container-shared"
@@ -393,7 +363,7 @@ async def test_a_cleanly_stopped_and_checkpointed_group_is_removed_in_one_pass(t
             current = docker.items[spec.container_name]
             assert current.running is False
             assert current.networks == ()
-            _assert_archived_once(docker, bucket, host, spec)
+            _assert_checkpointed_once(bucket, host, spec)
             (row,) = (await _client(http).send(READ_INVENTORY, InventoryRequest())).sandboxes
             assert row.checkpoint is not None
             assert row.checkpoint["container_id"] == "container-shared"
@@ -422,9 +392,9 @@ async def test_a_failed_bridge_release_after_the_checkpoint_is_retried_until_rem
     try:
         async with _http(host) as http:
             await _deliver_policy(http)
-            # The sweep logs the failed stop; the archive and checkpoint are stored.
+            # The sweep logs the failed stop; the checkpoint is stored.
             _idle_stop_after_files(host, spec)
-            _assert_archived_once(docker, bucket, host, spec)
+            _assert_checkpointed_once(bucket, host, spec)
             assert docker.items[spec.container_name].networks == (_BRIDGE,)
 
             # Wait until the listing's retry holds the bridge cleanup, then
@@ -446,9 +416,9 @@ async def test_a_failed_bridge_release_after_the_checkpoint_is_retried_until_rem
 
         assert receipt["deleted"] is True
         assert docker.removals == 1
-        # The retry finished the stop it had; nothing was archived again.
+        # The retry finished the stop it had; no checkpoint was taken again.
         assert docker.releases == 2
-        _assert_archived_once(docker, bucket, host, spec)
+        _assert_checkpointed_once(bucket, host, spec)
     finally:
         docker.release_gate.set()
         host.close()
@@ -482,7 +452,7 @@ async def test_a_bridge_release_that_keeps_failing_refuses_every_removal_and_del
         assert docker.removals == 0
         assert docker.items[spec.container_name].networks == (_BRIDGE,)
         assert _discard_receipts(tmp_path) == []
-        _assert_archived_once(docker, bucket, host, spec)
+        _assert_checkpointed_once(bucket, host, spec)
     finally:
         host.close()
 
@@ -492,7 +462,7 @@ async def test_a_bridge_release_that_keeps_failing_refuses_every_removal_and_del
 async def test_a_restarted_sandbox_manager_finishes_or_keeps_refusing_by_its_bridge(
     tmp_path, still_failing: bool
 ):
-    """A restart finds the stopped container with its bridge and uploaded marker."""
+    """A restart finds the stopped container with its bridge."""
     spec = _spec()
     docker = _stopped_docker(spec)
     bucket = _Bucket()
@@ -524,6 +494,6 @@ async def test_a_restarted_sandbox_manager_finishes_or_keeps_refusing_by_its_bri
                 receipt = await _release_pass(_client(http))
                 assert receipt["deleted"] is True
                 assert docker.removals == 1
-        _assert_archived_once(docker, bucket, restarted, spec)
+        _assert_checkpointed_once(bucket, restarted, spec)
     finally:
         restarted.close()

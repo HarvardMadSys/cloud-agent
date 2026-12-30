@@ -190,13 +190,10 @@ def test_a_first_turn_that_finds_its_checkout_prepared_reports_where_it_started(
     """Its earlier attempt was lost, and with it the commits that it would have reported."""
     unknown = tuple(replace(entry, base_sha=None) for entry in project.request.repositories)
 
-    def configure(_manager, supervisor):
-        supervisor.initial_archive_status.return_value = {
-            "enabled": True,
-            "prepared": True,
-            "stored": True,
-            "base_sha": "d" * 64,
-        }
+    changes = {"repo": None, "base_sha": None, "repositories": unknown}
+
+    def configure(manager, _supervisor):
+        manager.markers.found_workspace.return_value = "finished"
 
     monkeypatch.setattr(
         shared_live_attempt,
@@ -208,7 +205,8 @@ def test_a_first_turn_that_finds_its_checkout_prepared_reports_where_it_started(
         monkeypatch,
         Source(),
         container_action="start",
-        job_changes={"repo": None, "base_sha": None, "repositories": unknown},
+        job_changes=changes,
+        reservation={"container_id": "same-container"},
         configure=configure,
     )
 

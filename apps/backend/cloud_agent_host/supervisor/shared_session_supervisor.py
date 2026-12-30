@@ -16,7 +16,6 @@ from functools import partial
 from typing import TYPE_CHECKING
 
 from cloud_agent_host.archive.archive_failure_diagnostics import _safe_error_type
-from cloud_agent_host.archive.sandbox_archives import ArchiveNoSpace
 from cloud_agent_host.loops import HostLoops
 from cloud_agent_host.observe.member_resources import (
     MEMBER_WINDOW_SAMPLE_INTERVAL_MS,
@@ -30,15 +29,10 @@ from cloud_agent_host.session_lifecycle import (
     SessionLeaseLost,
 )
 from cloud_agent_host.supervisor.checkpoint_retry_worker import CheckpointRetryWorker
-from cloud_agent_host.supervisor.final_archive_worker import (
-    FinalArchiveWorker,
-    FinalArchiveWorkerUnavailable,
-)
 from cloud_agent_host.supervisor.group_environment import GroupEnvironmentPreparation
 from cloud_agent_host.supervisor.group_lifecycle_controller import GroupLifecycleController
 from cloud_agent_host.supervisor.group_reconciliation import GroupReconciler
 from cloud_agent_host.supervisor.group_registration import GroupRegistration
-from cloud_agent_host.supervisor.initial_archive_capture import InitialArchiveCapture
 from cloud_agent_host.supervisor.member_sessions import MemberSessions
 from cloud_agent_host.supervisor.member_sign_ins import on_sign_in_end, sign_in_wait
 from cloud_agent_host.supervisor.member_window_sampler import WindowSampler
@@ -48,6 +42,10 @@ from cloud_agent_host.supervisor.run_recorder import RunRecorder
 from cloud_agent_host.supervisor.shared_session_state import (
     SharedSessionDescriptor,
     SharedSessionState,
+)
+from cloud_agent_host.supervisor.stop_checkpoint_worker import (
+    StopCheckpointWorker,
+    StopCheckpointWorkerUnavailable,
 )
 from cloud_agent_host.supervisor.turn_leases import TurnLeases
 from cloud_agent_host.supervisor.workspace_copy import WorkspaceCopies
@@ -62,7 +60,7 @@ if TYPE_CHECKING:
     from cloud_agent_host.loops import LoopPass
     from cloud_agent_host.memory_room import MemoryProbe
     from cloud_agent_host.supervisor.group_archive_policy import GroupArchivePolicy
-    from cloud_agent_host.supervisor.group_lifecycle_controller import StoppedFinal, StopReason
+    from cloud_agent_host.supervisor.group_lifecycle_controller import HandedOffStop, StopReason
 
 logger = logging.getLogger("cloud_agent_host.shared_session_supervisor")
 
@@ -103,14 +101,14 @@ class SharedChatSessionSupervisor:
         self._thread: threading.Thread | None = None
         self._guard_thread: threading.Thread | None = None
         self._lifecycle = GroupLifecycleController(self._state)
-        self._finals = FinalArchiveWorker(
-            self._finish_final, on_work=lambda: self._checkpoints.give_way()
+        self._stops = StopCheckpointWorker(
+            self._finish_stop, on_work=lambda: self._checkpoints.give_way()
         )
         self._checkpoints = CheckpointRetryWorker(
-            self._state, busy=self._finals.busy, loops=self._loops
+            self._state, busy=self._stops.busy, loops=self._loops
         )
         self._memory = MemoryRelief(
-            self._state, lifecycle=self._lifecycle, probe=memory, hand_off=self._hand_off_final
+            self._state, lifecycle=self._lifecycle, probe=memory, hand_off=self._hand_off_stop
         )
         self._lifecycle.make_room = self._memory.before_start
         self._runs = RunRecorder(self._state, loops=self._loops)
@@ -136,7 +134,6 @@ class SharedChatSessionSupervisor:
             ),
         )
         self._environment = GroupEnvironmentPreparation(self._state, lifecycle=self._lifecycle)
-        self._initial_archive = InitialArchiveCapture(self._state, lifecycle=self._lifecycle)
         self._windows = WindowSampler(self._state)
         self._references = WorkspaceReferences(self._state, lifecycle=self._lifecycle)
         self._history = WorkspaceHistory(self._state, lifecycle=self._lifecycle)
@@ -160,7 +157,7 @@ class SharedChatSessionSupervisor:
 
         self.stop_if_idle = self._lifecycle.stop_if_idle
         self.stop_all_for_shutdown = self._lifecycle.stop_all_for_shutdown
-        self.shutdown_archive_candidate_count = self._lifecycle.shutdown_archive_candidate_count
+        self.shutdown_candidate_count = self._lifecycle.shutdown_candidate_count
         self.begin_archive = self._lifecycle.begin_archive
         self.abort_archive = self._lifecycle.abort_archive
         self.commit_archive = self._lifecycle.commit_archive
@@ -191,7 +188,6 @@ class SharedChatSessionSupervisor:
         self.prepare_environment = self._environment.prepare_environment
         self.forget_installation = self._environment.forget_installation
         self.cancel_environment = self._environment.cancel_environment
-        self.capture_initial_archive = self._initial_archive.capture_initial_archive
 
         self.sample_open_windows = self._windows.sample_open_windows
         self.take_reported_checkpoint = self._windows.take_reported_checkpoint
@@ -234,10 +230,10 @@ class SharedChatSessionSupervisor:
         with self._state.lock:
             if self._thread is not None and self._thread.is_alive():
                 return
-        # Reconciliation may upload a final archive, so it runs without the metadata lock.
+        # Reconciliation may stop containers, so it runs without the metadata lock.
         self._recovery.start()
-        self._finals.start()
-        self.reconcile(background_finals=True)
+        self._stops.start()
+        self.reconcile()
         with self._state.lock:
             if self._thread is not None and self._thread.is_alive():
                 return
@@ -290,7 +286,7 @@ class SharedChatSessionSupervisor:
         """End the background threads, then stop every running group and upload nothing.
 
         A sandbox manager that ends does this before :meth:`quiesce`, whose uploads can outlast
-        the time it has. A stopped group's archive survives that; a running group's does not.
+        the time it has: a group that still ran then would be killed with its history not flushed.
         """
         self._end_background_threads()
         self._lifecycle.stop_running_for_shutdown()
@@ -299,9 +295,9 @@ class SharedChatSessionSupervisor:
         """Stop background admission without detaching live native transports."""
         # Each upload is bounded by the archive service's own deadline, so wait for all of them
         # instead of closing the service underneath one: the threads first, as the sweep may
-        # still hand the worker a final.
+        # still hand the worker a stop.
         self._end_background_threads()
-        self._finals.quiesce()
+        self._stops.quiesce()
         self._recovery.quiesce()
         self._checkpoints.quiesce()
 
@@ -354,8 +350,8 @@ class SharedChatSessionSupervisor:
 
         When none did and the server's memory is short, stop one that is idle.
 
-        The background sweep hands each stop's final archive to the archive worker, so it
-        never waits for an upload; a final the worker cannot take, its stop uploads itself. That
+        The background sweep hands each stop on to the worker that takes its checkpoint, so it
+        never waits for an upload; one the worker cannot take is finished here. That
         can take minutes, so each group it is done with counts as a success of ``this_pass``.
         """
         now = self._state.clock()
@@ -368,7 +364,7 @@ class SharedChatSessionSupervisor:
                 and group.idle_deadline <= now
                 and group.lifecycle.is_quiescent()
             ]
-        hand_off = self._hand_off_final if background else None
+        hand_off = self._hand_off_stop if background else None
         stopped: list[SharedSessionDescriptor] = []
         for sandbox_id, thread_id, generation in candidates:
             with bind(sandbox_id=sandbox_id):
@@ -400,46 +396,44 @@ class SharedChatSessionSupervisor:
         reason: StopReason,
         member_activation_generations: dict[str, int] | None,
     ) -> SharedSessionDescriptor:
-        """Stop a group the control plane named, once its final archive can be uploaded at once.
+        """Stop a group the control plane named, once its checkpoint can be taken at once.
 
         Until then its container stays up and the chat takes messages: one that arrives refuses
-        the stop by its fence. The archive worker uploads the final.
+        the stop by its fence. The worker takes the checkpoint and finishes the stop.
         """
-        with self._finals.turn():
+        with self._stops.turn():
             return self.stop_if_idle(
                 thread_id,
                 generation=generation,
                 activation_generation=activation_generation,
                 reason=reason,
                 member_activation_generations=member_activation_generations,
-                hand_off=self._hand_off_final,
+                hand_off=self._hand_off_stop,
             )
 
     def refuse_waiting_stops(self) -> None:
         """End every :meth:`stop_in_turn` that still waits; a shutdown first waits for them all."""
-        self._finals.refuse_turns()
+        self._stops.refuse_turns()
 
-    def _hand_off_final(self, final: StoppedFinal) -> None:
-        """Give the archive worker one final a stop owes.
+    def _hand_off_stop(self, stop: HandedOffStop) -> None:
+        """Give the worker one stop whose checkpoint is still to be taken.
 
         Only a worker thread that could not start is logged here, under its own event: the
-        stop then uploads the final itself.
+        caller then finishes the stop itself.
         """
         try:
-            self._finals.hand_off(final)
-        except FinalArchiveWorkerUnavailable as exc:
-            _log_final_worker_start_failure(
-                final.requested.thread_id, final.check.spec.generation, exc
-            )
+            self._stops.hand_off(stop)
+        except StopCheckpointWorkerUnavailable as exc:
+            _log_worker_start_failure(stop.requested.thread_id, stop.check.spec.generation, exc)
             raise
 
-    def _finish_final(self, final: StoppedFinal) -> None:
-        """Upload one final a stop handed on, on the archive worker's thread."""
-        with bind(sandbox_id=final.check.spec.sandbox_id):
+    def _finish_stop(self, stop: HandedOffStop) -> None:
+        """Finish one stop that was handed on, on the worker's thread."""
+        with bind(sandbox_id=stop.check.spec.sandbox_id):
             try:
-                self._lifecycle.finish_stopped_final(final)
+                self._lifecycle.finish_handed_off_stop(stop)
             except Exception as exc:
-                _log_idle_stop_failure(final.requested.thread_id, final.check.spec.generation, exc)
+                _log_idle_stop_failure(stop.requested.thread_id, stop.check.spec.generation, exc)
 
     def _sample_loop(self) -> None:
         """Census every open window once a second until the supervisor stops."""
@@ -480,13 +474,7 @@ class SharedChatSessionSupervisor:
 
 
 def _log_idle_stop_failure(thread_id: str, generation: int, exc: Exception) -> None:
-    """Log a failed idle stop, or the final it handed on, by its error type only.
-
-    An archive provider's message can carry what a log must not. A full disk was logged by the
-    archive that found it.
-    """
-    if isinstance(exc, ArchiveNoSpace):
-        return
+    """Log a failed idle stop, or the rest of one it handed on, by its error type only."""
     logger.error(
         "idle shared sandbox could not be stopped",
         extra={
@@ -498,14 +486,14 @@ def _log_idle_stop_failure(thread_id: str, generation: int, exc: Exception) -> N
     )
 
 
-def _log_final_worker_start_failure(
-    thread_id: str, generation: int, exc: FinalArchiveWorkerUnavailable
+def _log_worker_start_failure(
+    thread_id: str, generation: int, exc: StopCheckpointWorkerUnavailable
 ) -> None:
-    """Log an archive worker whose thread could not start for an idle stop's final."""
+    """Log a worker whose thread could not start for an idle stop."""
     logger.error(
-        "final archive worker could not start; the idle stop uploads its final itself",
+        "stop checkpoint worker could not start; the idle stop takes its checkpoint itself",
         extra={
-            "event": "shared_chat_final_archive_worker_start_failed",
+            "event": "shared_chat_stop_checkpoint_worker_start_failed",
             "thread_id": thread_id,
             "generation": generation,
             "error_type": exc.error_type,

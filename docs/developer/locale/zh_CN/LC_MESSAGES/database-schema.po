@@ -553,6 +553,10 @@ msgid "`agent_signup_domains_to_setting`"
 msgstr ""
 
 #: ../developer/database-schema.md
+msgid "`agent_local_signup_domains`"
+msgstr ""
+
+#: ../developer/database-schema.md
 msgid ""
 "Locks the row of `agent_settings` before the change, and after it writes "
 "the domains of the table into the setting `accounts.signup_domains`, with"
@@ -779,10 +783,6 @@ msgid ""
 "First-run setup: the pending one-time setup code, or the time setup "
 "closed."
 msgstr "首次设置：尚未使用的一次性设置码，或者设置结束的时间。"
-
-#: ../developer/database-schema.md
-msgid "`agent_local_signup_domains`"
-msgstr ""
 
 #: ../developer/database-schema.md
 msgid ""
@@ -1250,6 +1250,18 @@ msgid "What the records of one span add up to: one answer, text, tool call, requ
 msgstr "一个 span 的各条记录合成的结果：attempt 中的一次回答、一段文本、一次工具调用、一次请求或一个进程，包括它的类型、名称、时间、状态和各项事实（fact）。`opened` 和 `ended` 指出它在日志中的记录，其文本保存在日志中。旁边还记着它的输入和输出有多长，以字符数和估算的 token 数表示。"
 
 #: ../developer/database-schema.md
+msgid "`agent_attempt_totals`"
+msgstr ""
+
+#: ../developer/database-schema.md
+msgid "What the spans of an attempt that is over add up to: its tool calls, times and reported tokens, how many model requests its agents made and how large they were, and the estimated tokens of its texts by category. An attempt without a row is added up as it is read, with the same result."
+msgstr "一次已经结束的 attempt 的各个 span 的合计：工具调用、时间和报告的 token，它的智能体发出了多少次模型请求、这些请求有多大，以及它的文本按类别估算的 token 数。没有对应行的 attempt 在读取时求和，结果相同。"
+
+#: ../developer/database-schema.md
+msgid "`0202_attempt_totals.py`"
+msgstr ""
+
+#: ../developer/database-schema.md
 msgid "`agent_attempt_resources`"
 msgstr ""
 
@@ -1298,18 +1310,6 @@ msgstr ""
 #: ../developer/database-schema.md
 msgid "An attempt's token counts and times as earlier releases added them up. No longer read or written."
 msgstr "较早版本对一次 attempt 的 token 计数和时间所做的汇总。不再读取，也不再写入。"
-
-#: ../developer/database-schema.md
-msgid "`agent_attempt_totals`"
-msgstr ""
-
-#: ../developer/database-schema.md
-msgid "What the spans of an attempt that is over add up to: its tool calls, times and reported tokens, how many model requests its agents made and how large they were, and the estimated tokens of its texts by category. An attempt without a row is added up as it is read, with the same result."
-msgstr "一次已经结束的 attempt 的各个 span 的合计：工具调用、时间和报告的 token，它的智能体发出了多少次模型请求、这些请求有多大，以及它的文本按类别估算的 token 数。没有对应行的 attempt 在读取时求和，结果相同。"
-
-#: ../developer/database-schema.md
-msgid "`0202_attempt_totals.py`"
-msgstr ""
 
 #: ../developer/database-schema.md
 msgid "`agent_attempt_incident_marks`"
@@ -1499,17 +1499,15 @@ msgid ""
 "`draining`, `offline` or `disabled`), the hash of its credential, its "
 "slots, capacity and reported settings, the settings saved for it with the"
 " revision that counts their changes, when each of its loops last "
-"succeeded (`host_loops`, `0197_host_loops.py`), its drain fence, the server node it "
-"runs on, and the lifecycle archive namespace named by the first lifecycle"
-" request granted to it since enrolling, the only one its credential may "
-"then use (the SHA-256 digest of its Compose project name, which is not "
-"secret)."
+"succeeded (`host_loops`, `0197_host_loops.py`), its drain fence, the "
+"server node it runs on, and the lifecycle archive namespace named by the "
+"first lifecycle request granted to it since enrolling, the only one its "
+"credential may then use (the SHA-256 digest of its Compose project name, "
+"which is not secret; only hosts of earlier releases make such requests)."
 msgstr ""
-"一台主机，以注册名为键：`status`（`enrolling`、`online`、`draining`、`offl"
-"ine` 或 `disabled`）、凭据的哈希、槽位、容量和上报的设置、为它保存的设置及"
-"记录其变更次数的修订号、各循环最近一次成功的时间（`host_loops`，`0197_host_loops.py`）、排空栅栏、它所在的服务器节点，以及它自注册以来第一"
-"个获准的生命周期请求所指明的生命周期归档命名空间——此后它的凭据只能使用这"
-"一个命名空间（即它的 Compose 项目名的 SHA-256 摘要，这个名称并不保密）。"
+"一台主机，以注册名为键：`status`（`enrolling`、`online`、`draining`、`offline` 或 "
+"`disabled`）、凭据的哈希、槽位、容量和上报的设置、为它保存的设置及记录其变更次数的修订号、各循环最近一次成功的时间（`host_loops`，`0197_host_loops.py`）、排空栅栏、它所在的服务器节点，以及它自注册以来第一个获准的生命周期请求所指明的生命周期归档命名空间——此后它的凭据只能使用这一个命名空间（即它的"
+" Compose 项目名的 SHA-256 摘要，这个名称并不保密；只有较早版本的主机才会发出这种请求）。"
 
 #: ../developer/database-schema.md
 msgid "`baseline/hosts.py`"
