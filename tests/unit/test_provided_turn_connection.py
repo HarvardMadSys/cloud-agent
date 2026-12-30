@@ -11,7 +11,7 @@ from tests.support.owners import CONNECTION_ID, connection_row
 from tests.support.storage import partial_storage
 
 from cloud_agent.application.job_admission import require_connection_source
-from cloud_agent.application.model_connections import (
+from cloud_agent.application.models.model_connections import (
     access_for_job,
     claim_model_connection,
     operator_connection_cipher,

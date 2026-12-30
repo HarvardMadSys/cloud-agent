@@ -11,7 +11,7 @@ from __future__ import annotations
 import asyncio
 from typing import TYPE_CHECKING, Any
 
-from cloud_agent.application.operator_model_charges import report, write_charge
+from cloud_agent.application.models.operator_model_charges import report, write_charge
 from cloud_agent.domain.operator_models import ChargeOutcomeUnknown
 from cloud_agent.logging_utils import get_logger
 
@@ -20,7 +20,7 @@ if TYPE_CHECKING:
 
     from starlette.types import ASGIApp, Receive, Scope, Send
 
-    from cloud_agent.application.operator_model_charges import Charge
+    from cloud_agent.application.models.operator_model_charges import Charge
     from cloud_agent.storage.assembly import Storage
 
 logger = get_logger("cloud_agent.model_relay")
