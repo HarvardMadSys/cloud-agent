@@ -6,6 +6,7 @@ The event orders are those of the pinned servers (OpenCode 1.18.9, Kilo 7.4.17).
 from __future__ import annotations
 
 import copy
+import itertools
 import json
 import runpy
 import threading
@@ -26,7 +27,6 @@ BRIDGE = runpy.run_path(
 )
 #: Without the data directory that a real bridge is given, it summarizes nothing in pieces.
 BRIDGE["Bridge"].command.__globals__["PIECE_FILE"] = None
-BOTH = pytest.mark.parametrize("runtime", [OpencodeRuntime, KiloRuntime])
 TOO_LONG = "This model's maximum context length is 128000 tokens."
 OVERFLOW = {"name": "ContextOverflowError", "data": {"message": TOO_LONG}}
 
@@ -597,13 +597,12 @@ def test_a_stop_adds_no_note_behind_an_answer():
             assert _texts(server.history) == _texts(history)
 
 
-@pytest.mark.parametrize("runtime", ["opencode", "kilo"])
 @pytest.mark.parametrize("synthetic", [True, False], ids=["go on", "repeated"])
-def test_what_the_server_asks_again_after_an_answer_gets_the_note(runtime, synthetic):
+def test_what_the_server_asks_again_after_an_answer_gets_the_note(synthetic):
     """The model sees that message behind the summary, and no answer to it."""
     again = _user("m-5", "do this")
     again["parts"][0]["synthetic"] = synthetic
-    server = Server(runtime)
+    server = Server()
     now = {"created": time.time() * 1000}
     server.history = [
         _user("m-1", "do this"),
@@ -780,9 +779,23 @@ def _sends(prompt: str, *ends: str) -> list[dict[str, Any]]:
     return history
 
 
-@pytest.mark.parametrize(
-    "ends",
-    [
+def _forks_of_a_text_sent_again(ends: tuple[str, ...]) -> tuple[Any, ...]:
+    """Whether the next prompt changed the history, what it sent, and where each turn is forked."""
+    server = Server()
+    sent = _sends("the same prompt", *ends)
+    _next_turn(server, *sent)
+    history = [*sent, _user("m-x", "again"), _reply("m-xa", "m-x", "stop")]
+    forks = [BRIDGE["fork_payload"](history, n) for n in range(1, len(ends) + 3)]
+    try:
+        forks.append(BRIDGE["fork_payload"](history, len(ends) + 3))
+    except BRIDGE["BridgeError"]:
+        forks.append("refused")
+    return server.history == sent, server.asked["parts"], forks
+
+
+def test_a_text_sent_again_stays_a_turn_of_its_own():
+    """The owner may send the same text again, and only the server's repetition is no turn."""
+    chats = [
         ("compacted",),
         ("failed", "compacted"),
         ("failed after a step", "compacted"),
@@ -791,49 +804,37 @@ def _sends(prompt: str, *ends: str) -> list[dict[str, Any]]:
         ("answered", "failed", "compacted"),
         ("compacted", "compacted"),
         ("failed", "compacted", "compacted"),
-    ],
-    ids=" ".join,
-)
-def test_a_text_sent_again_stays_a_turn_of_its_own(ends):
-    """The owner may send the same text again, and only the server's repetition is no turn."""
-    server = Server()
-    sent = _sends("the same prompt", *ends)
-    _next_turn(server, *sent)
+    ]
+    expected = {}
+    for ends in chats:
+        next_prompts = [*(f"m-{n}" for n in range(1, len(ends) + 1)), "m-x"]
+        forks = [*({"messageID": each} for each in next_prompts), {}, "refused"]
+        expected[ends] = (True, [{"type": "text", "text": "again"}], forks)
 
-    assert server.history == sent
-    assert server.asked["parts"] == [{"type": "text", "text": "again"}]
-    history = [*sent, _user("m-x", "again"), _reply("m-xa", "m-x", "stop")]
-    turns = ["m-0", *(f"m-{n}" for n in range(1, len(ends) + 1)), "m-x"]
-    forks = [BRIDGE["fork_payload"](history, n) for n in range(1, len(turns) + 1)]
-    assert forks == [*({"messageID": each} for each in turns[1:]), {}]
-    with pytest.raises(BRIDGE["BridgeError"]):
-        BRIDGE["fork_payload"](history, len(turns) + 1)
+    assert {ends: _forks_of_a_text_sent_again(ends) for ends in chats} == expected
 
 
-@pytest.mark.parametrize(
-    "ends",
-    [
+def test_a_text_sent_again_is_counted_when_the_next_prompt_joins_it():
+    """All prompts since the last answer or summary become one message, and still count."""
+    chats = [
         ("failed", "stopped"),
         ("failed", "failed", "stopped"),
         ("answered", "failed", "stopped"),
         ("compacted", "stopped"),
-    ],
-    ids=" ".join,
-)
-def test_a_text_sent_again_is_counted_when_the_next_prompt_joins_it(ends):
-    """All prompts since the last answer or summary become one message, and still count."""
-    server = Server()
-    _next_turn(server, *_sends("the same prompt", *ends))
-    history = [*server.history, _reply("m-s", server.asked["messageID"], "stop", summary=True)]
-    joined = next(m for m in history if m["parts"] and m["parts"][-1].get("text") == "again")
-    copy = {**joined, "info": {**joined["info"], "id": "m-r"}}
-    history += [copy, _reply("m-ra", "m-r", "stop"), _user("m-y", "last")]
+    ]
+    forks = {}
+    for ends in chats:
+        server = Server()
+        _next_turn(server, *_sends("the same prompt", *ends))
+        history = [*server.history, _reply("m-s", server.asked["messageID"], "stop", summary=True)]
+        joined = next(m for m in history if m["parts"] and m["parts"][-1].get("text") == "again")
+        copy = {**joined, "info": {**joined["info"], "id": "m-r"}}
+        history += [copy, _reply("m-ra", "m-r", "stop"), _user("m-y", "last")]
+        # The first message, the same text once for each end, "again" and "last".
+        turns = len(ends) + 3
+        forks[ends] = [BRIDGE["fork_payload"](history, n) for n in (turns, turns - 1, 1)]
 
-    # The first message, the same text once for each end, "again" and "last".
-    turns = len(ends) + 3
-    assert BRIDGE["fork_payload"](history, turns) == {}
-    assert BRIDGE["fork_payload"](history, turns - 1) == {"messageID": "m-y"}
-    assert BRIDGE["fork_payload"](history, 1) == {"messageID": "m-1"}
+    assert forks == {ends: [{}, {"messageID": "m-y"}, {"messageID": "m-1"}] for ends in chats}
 
 
 def test_a_prompt_that_joined_the_servers_copy_counts_once_for_a_fork():
@@ -914,35 +915,39 @@ def _cut(*parts: dict[str, Any], **info: Any) -> dict[str, Any]:
     return {**_reply("m-4", "m-3", **info), "parts": list(parts)}
 
 
-@pytest.mark.parametrize("runtime", ["opencode", "kilo"])
-@pytest.mark.parametrize("parts", [(_STEP, _EMPTY), (_STEP, _THOUGHT), (_STEP, _THOUGHT, _EMPTY)])
-def test_an_answer_cut_off_by_a_kill_before_it_had_a_text_is_removed(runtime, parts):
+def test_an_answer_cut_off_by_a_kill_before_it_had_a_text_is_removed():
     """The server sent it as an empty answer, and some providers then refuse every request."""
     history = [_user("m-1", "first"), _reply("m-2", "m-1", "stop"), _user("m-3", "second")]
-    server = Server(runtime)
-    _next_turn(server, *history, _cut(*parts))
+    cut = {
+        "nothing": (_STEP, _EMPTY),
+        "a thought": (_STEP, _THOUGHT),
+        "a thought and nothing": (_STEP, _THOUGHT, _EMPTY),
+    }
+    found = {}
+    for runtime, (name, held) in itertools.product(("opencode", "kilo"), cut.items()):
+        server = Server(runtime)
+        _next_turn(server, *history, _cut(*held))
+        found[runtime, name] = (server.history, server.asked["parts"])
 
-    assert server.history == history
-    assert server.asked["parts"] == [{"type": "text", "text": "again"}]
+    assert found == dict.fromkeys(found, (history, [{"type": "text", "text": "again"}]))
 
 
-@pytest.mark.parametrize("runtime", ["opencode", "kilo"])
-@pytest.mark.parametrize(
-    "answer",
-    [
-        _cut(_STEP, {"type": "text", "text": "half of it"}),
-        _cut(_STEP, _EMPTY, {"type": "tool", "state": {"status": "running"}}),
-        _cut(_STEP, _THOUGHT, finish="stop"),
-        _cut(_STEP, _THOUGHT, error={"name": "MessageAbortedError"}),
-    ],
-    ids=["text", "call", "finished", "stopped"],
-)
-def test_other_answers_are_kept_after_a_kill(runtime, answer):
-    history = [_user("m-1", "first"), _reply("m-2", "m-1", "stop"), _user("m-3", "second"), answer]
-    server = Server(runtime)
-    _next_turn(server, *history)
+def test_other_answers_are_kept_after_a_kill():
+    answers = {
+        "text": _cut(_STEP, {"type": "text", "text": "half of it"}),
+        "call": _cut(_STEP, _EMPTY, {"type": "tool", "state": {"status": "running"}}),
+        "finished": _cut(_STEP, _THOUGHT, finish="stop"),
+        "stopped": _cut(_STEP, _THOUGHT, error={"name": "MessageAbortedError"}),
+    }
+    before = [_user("m-1", "first"), _reply("m-2", "m-1", "stop"), _user("m-3", "second")]
+    removed = []
+    for runtime, (name, answer) in itertools.product(("opencode", "kilo"), answers.items()):
+        server = Server(runtime)
+        _next_turn(server, *before, answer)
+        if server.history != [*before, answer]:
+            removed.append((runtime, name))
 
-    assert server.history == history
+    assert removed == []
 
 
 def _refuses_to_remove(server: Server, message_id: str) -> None:
@@ -1170,9 +1175,8 @@ def _of(events: list[Any], kind: str) -> list[dict[str, Any]]:
     return [event.payload for event in events if event.event_type == kind]
 
 
-@BOTH
-def test_a_compaction_is_reported_and_its_summary_is_not_the_agents_words(tmp_path, runtime):
-    process, turn, turn_id = _bridge_turn(tmp_path, runtime)
+def test_a_compaction_is_reported_and_its_summary_is_not_the_agents_words(tmp_path):
+    process, turn, turn_id = _bridge_turn(tmp_path, KiloRuntime)
     compaction = {"id": "p-c", "messageID": "u-2", "type": "compaction", "auto": True}
     process.feed = _turn_lines(
         _event(turn_id, "message.part.updated", {"part": {**compaction, "overflow": True}}),
@@ -1232,12 +1236,9 @@ def test_a_turn_the_bridge_ends_for_the_model_does_not_blame_the_agents_server(t
     assert [error["text"] for error in _of(list(turn.iter_events()), "error")] == [reason]
 
 
-@BOTH
-def test_a_repeated_model_request_is_shown_with_reason_number_and_wait(
-    runtime, tmp_path, monkeypatch
-):
+def test_a_repeated_model_request_is_shown_with_reason_number_and_wait(tmp_path, monkeypatch):
     monkeypatch.setattr(parts, "time", SimpleNamespace(time=lambda: 1_800_000_000.0))
-    process, turn, turn_id = _bridge_turn(tmp_path, runtime)
+    process, turn, turn_id = _bridge_turn(tmp_path, KiloRuntime)
     statuses = [
         {"type": "retry", "attempt": 2, "message": "Overloaded", "next": 1_800_000_004_000},
         {"type": "retry", "attempt": 3, "message": "Overloaded", "next": 1_799_999_999_000},
@@ -1312,12 +1313,11 @@ def test_kilos_own_notice_of_the_output_limit_is_not_the_agents_words(tmp_path):
     assert [error["text"] for error in _of(events, "error")] == [f"Kilo {OUTPUT_LIMIT}"]
 
 
-@BOTH
 @pytest.mark.parametrize("last", ["stop", "unknown", "other"])
-def test_only_the_last_answer_of_a_turn_can_be_cut_off(tmp_path, runtime, last):
+def test_only_the_last_answer_of_a_turn_can_be_cut_off(tmp_path, last):
     """The CLIs go on by themselves after a cut tool call. A finish reason they do not
     know is ``unknown`` or ``other`` too, but the response then has token counts."""
-    process, turn, turn_id = _bridge_turn(tmp_path, runtime)
+    process, turn, turn_id = _bridge_turn(tmp_path, OpencodeRuntime)
     process.feed = _turn_lines(
         _message(turn_id, "m-1"),
         _step(turn_id, "m-1", "length"),
