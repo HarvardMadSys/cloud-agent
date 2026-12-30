@@ -37,6 +37,7 @@ from cloud_agent.api._owner_auth import (
     owner_stream_guard,
     require_agent_owner,
 )
+from cloud_agent.api._sensitive_routes import never_cached, no_store
 from cloud_agent.api._stream_slots import DOWNLOAD_SLOTS
 from cloud_agent.api.deps import get_agent_app_credentials, get_storage, require_store
 from cloud_agent.api.errors import as_http_exception, typed_error
@@ -149,7 +150,7 @@ if TYPE_CHECKING:
     from cloud_agent_shared.contract.call import Call
 
 
-router = APIRouter(prefix="/v1/agent")
+router = APIRouter(prefix="/v1/agent", dependencies=[Depends(never_cached)])
 
 _TERMINAL_ID_PATTERN = r"^term_[A-Za-z0-9_-]{1,80}$"
 
@@ -775,7 +776,7 @@ async def create_agent_job_terminal(
         user=user,
         store=store,
     )
-    return JSONResponse(answer)
+    return no_store(JSONResponse(answer))
 
 
 @router.post("/jobs/{job_id}/kept-sign-in", response_model=AgentKeptSignInResponse)

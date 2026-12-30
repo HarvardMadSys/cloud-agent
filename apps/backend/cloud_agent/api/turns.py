@@ -29,6 +29,7 @@ from cloud_agent.api._job_views import (
 from cloud_agent.api._owner_auth import _owned_job, require_agent_owner
 from cloud_agent.api._parameters import IdempotencyKey  # noqa: TC001 — FastAPI resolves it.
 from cloud_agent.api._progress_answer import answer_with_progress
+from cloud_agent.api._sensitive_routes import never_cached
 from cloud_agent.api.deps import (
     get_agent_app_credentials,
     get_github_app,
@@ -91,7 +92,7 @@ if TYPE_CHECKING:
     from cloud_agent.storage.assembly import Storage
 
 
-router = APIRouter(prefix="/v1/agent")
+router = APIRouter(prefix="/v1/agent", dependencies=[Depends(never_cached)])
 
 logger = get_logger("cloud_agent.api.routes")
 

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi import APIRouter, Depends, HTTPException, Query
 
 from cloud_agent.api._job_views import _iso, _job_response
 from cloud_agent.api._owner_auth import require_agent_owner
@@ -13,6 +13,7 @@ from cloud_agent.api._project_filter import (
     TemporaryFilter,
     require_single_project_filter,
 )
+from cloud_agent.api._sensitive_routes import never_cached
 from cloud_agent.api.deps import get_storage, require_store
 from cloud_agent.application.residency import close_released_residencies
 from cloud_agent.domain.read_receipts import READ_RECEIPT_BATCH_SIZE
@@ -43,7 +44,7 @@ if TYPE_CHECKING:
     from cloud_agent.storage.assembly import Storage
 
 
-router = APIRouter(prefix="/v1/agent")
+router = APIRouter(prefix="/v1/agent", dependencies=[Depends(never_cached)])
 
 logger = get_logger("cloud_agent.api.routes")
 
@@ -140,14 +141,12 @@ async def delete_agent_sessions(
 
 @router.get("/conversations/read-receipts", response_model=AgentReadReceiptsResponse)
 async def list_agent_read_receipts(
-    response: Response,
     cursor: int | None = Query(None, ge=0, le=9223372036854775807),
     limit: int = Query(READ_RECEIPT_BATCH_SIZE, ge=1, le=READ_RECEIPT_BATCH_SIZE),
     user: dict[str, Any] = Depends(require_agent_owner),
     store: Storage | None = Depends(get_storage),
 ) -> AgentReadReceiptsResponse:
     """Restore account read progress, including chats outside the sidebar page."""
-    response.headers["Cache-Control"] = "no-store"
     page = await require_store(store).conversation_queries.list_read_receipts(
         user_id=user["user_id"], after=cursor, limit=limit
     )
@@ -157,12 +156,10 @@ async def list_agent_read_receipts(
 @router.post("/conversations/read-receipts", response_model=AgentReadReceiptsResponse)
 async def merge_agent_read_receipts(
     body: AgentReadReceiptsRequest,
-    response: Response,
     user: dict[str, Any] = Depends(require_agent_owner),
     store: Storage | None = Depends(get_storage),
 ) -> AgentReadReceiptsResponse:
     """Persist explicit completed attempts without ever marking later results read."""
-    response.headers["Cache-Control"] = "no-store"
     receipts = await require_store(store).conversation_commands.merge_read_receipts(
         user_id=user["user_id"], receipts=[receipt.model_dump() for receipt in body.receipts]
     )
@@ -173,14 +170,12 @@ async def merge_agent_read_receipts(
 
 @router.get("/notifications/state", response_model=AgentNotificationStateResponse)
 async def get_agent_notification_state(
-    response: Response,
     limit: int = Query(200, ge=1, le=200),
     cursor: str | None = Query(None, min_length=1, max_length=32768),
     user: dict[str, Any] = Depends(require_agent_owner),
     store: Storage | None = Depends(get_storage),
 ) -> AgentNotificationStateResponse:
     """Bootstrap live turns, then page only durable owner changes."""
-    response.headers["Cache-Control"] = "no-store"
     try:
         page = await require_store(store).conversation_queries.notification_state(
             user_id=user["user_id"], cursor=cursor, limit=limit
@@ -259,13 +254,11 @@ async def list_agent_conversations(
 
 @router.get("/projects", response_model=AgentProjectListResponse)
 async def list_agent_projects(
-    response: Response,
     archived: bool = Query(False),
     user: dict[str, Any] = Depends(require_agent_owner),
     store: Storage | None = Depends(get_storage),
 ) -> AgentProjectListResponse:
     """Summarize the caller's projects for the sidebar's task tree."""
-    response.headers["Cache-Control"] = "no-store"
     job_store = require_store(store)
     projects = await job_store.conversation_queries.list_projects(
         user_id=user["user_id"], archived=archived

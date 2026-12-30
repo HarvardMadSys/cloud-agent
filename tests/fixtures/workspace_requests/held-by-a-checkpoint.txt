@@ -135,3 +135,4 @@ store sandbox.terminal_control_route
 log warning agent_terminal_settled_resume_failed
 store conversation_queries.get_job
 answer 200 {"id":"{job}","state":"succeeded","cancel_requested":true}
+  with {"cache-control": "no-store"}
