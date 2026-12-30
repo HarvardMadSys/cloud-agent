@@ -1,5 +1,6 @@
 'use client';
 
+import '@/lib/i18n/dictionaries/workspacePanes';
 import { useT } from '@/components/providers';
 import { Button } from '@/components/ui/Button';
 import type { RecordedFileSelection } from '../conversation/recordedTurnOutputs';

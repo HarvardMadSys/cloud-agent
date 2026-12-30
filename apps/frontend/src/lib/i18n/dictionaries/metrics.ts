@@ -1,6 +1,8 @@
+import { english } from '../english';
+
 // One definition per number, the same wherever it is shown.
 
-export const metricsEn = {
+export const metricsEn = english({
   'metric.recordedExecution':
     'From each run’s start to its end, summed over the runs. The Trajectory, Context and the status line on the composer all show this number.',
   'metric.usingTools':
@@ -20,4 +22,4 @@ export const metricsEn = {
     'As the agent reported it. Its counters do not say whether its input count includes this.',
   'metric.cacheWrite':
     'Input the provider stored in its prompt cache for later requests. It is part of the input tokens, not added to them.',
-};
+});

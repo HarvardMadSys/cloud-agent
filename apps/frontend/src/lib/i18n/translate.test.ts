@@ -77,6 +77,7 @@ describe('loadDictionary', () => {
       adminRequests += 1;
       return importOriginal();
     });
+    await import('./dictionaries/agents');
     await import('./dictionaries/accountAdmin');
     await import('./dictionaries/providedModels');
     const {
