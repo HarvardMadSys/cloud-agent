@@ -70,18 +70,40 @@ async def _done_or_waiting_for_a_lock(scene: _Scene, work: Awaitable[Any]) -> as
 async def test_a_message_goes_first_when_its_turn_ends_before_the_goal_waits_for_it(
     scene: _Scene, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The settlement finds the turn running, and it ends before the goal is parked behind it."""
+    """The goal is due. The settlement finds the turn running, and then it ends."""
     await scene.first_turn(goal=_OBJECTIVE)
-    await scene.send()
     await scene.settle()
     _once_after(
         monkeypatch, scene.api.store.pending_messages, "settle_queue", scene.finish_is_stored
     )
 
-    await scene.wakeup_pass()
+    await scene.send()
 
     assert await _turns(scene) == [("human", "succeeded"), ("human", "queued")]
     assert await _parked_behind(scene) == [(await scene.api.turns(scene.chat))[-1]["id"]]
+
+
+async def test_a_message_goes_first_when_the_end_of_its_turn_makes_the_goal_due(
+    scene: _Scene, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A round of the goal ends just after the settlement of a message sent behind it."""
+    await scene.round_runs()
+    await scene.settle()
+    _once_after(
+        monkeypatch, scene.api.store.pending_messages, "settle_queue", scene.finish_is_stored
+    )
+
+    await scene.send()
+
+    # The goal is left to whoever ended the turn, who looks at the message first.
+    assert await _turns(scene) == [("human", "succeeded"), ("goal", "succeeded")]
+    assert await _parked_behind(scene) == [None]
+    await scene.advance()
+    assert await _turns(scene) == [
+        ("human", "succeeded"),
+        ("goal", "succeeded"),
+        ("human", "queued"),
+    ]
 
 
 async def test_an_end_that_meets_the_goal_as_it_is_parked_frees_it(
@@ -103,3 +125,51 @@ async def test_an_end_that_meets_the_goal_as_it_is_parked_frees_it(
     assert await _parked_behind(scene) == [None]
     await scene.wakeup_pass()
     assert await _turns(scene) == [("human", "succeeded"), ("goal", "queued")]
+
+
+async def test_the_loops_go_on_where_a_finish_could_not_look(
+    scene: _Scene, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Every look at the messages fails as the turn ends. Its host still hears that it has ended."""
+    await scene.round_runs()
+    await scene.send()
+    await scene.settle()
+
+    async def broken(**_kwargs: Any) -> None:
+        raise ConnectionError("no database")
+
+    with monkeypatch.context() as failing:
+        failing.setattr(scene.api.store.pending_messages, "settle_queue", broken)
+        await scene.finish("succeeded")
+    assert await _turns(scene) == [("human", "succeeded"), ("goal", "succeeded")]
+
+    # The goal's wakeup waits out its backoff, and is still ahead of nothing that the owner sent.
+    await scene.api.pool.execute("UPDATE agent_goal_wakeups SET not_before = NOW()")
+    await scene.wakeup_pass()
+    assert (await _turns(scene))[2:] == [("human", "queued")]
+    await scene.newest_runs()
+    await scene.settle()
+    await scene.finish("succeeded")
+    assert (await _turns(scene))[2:] == [("human", "succeeded"), ("goal", "queued")]
+
+
+async def test_a_look_that_fails_once_does_not_hold_the_goal_up(
+    scene: _Scene, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The goal is judged in the same finish, which looks at the messages again for it."""
+    await scene.round_runs()
+    await scene.settle()
+    real, failed = scene.api.store.pending_messages.settle_queue, False
+
+    async def fails_once(**kwargs: Any) -> Any:
+        nonlocal failed
+        if not failed:
+            failed = True
+            raise ConnectionError("no database")
+        return await real(**kwargs)
+
+    monkeypatch.setattr(scene.api.store.pending_messages, "settle_queue", fails_once)
+    await scene.finish("succeeded")
+
+    assert failed
+    assert (await _turns(scene))[2:] == [("goal", "queued")]

@@ -10,6 +10,8 @@ from __future__ import annotations
 import uuid
 from typing import TYPE_CHECKING
 
+from cloud_agent.domain.goals import WAITS_FOR_MESSAGE, WAITS_FOR_TURN
+
 if TYPE_CHECKING:
     from typing import Any
 
@@ -195,6 +197,46 @@ async def arm_stopped_turn_wakeup(conn: Any, *, thread_id: str, job_id: str) -> 
     """
     await void_goal_wakeups(conn, thread_id, "the owner stopped the turn")
     await arm_goal_wakeup(conn, thread_id=thread_id, trigger="finish", trigger_ref=f"job:{job_id}")
+
+
+#: Of a wakeup: nobody is judging it. Whoever does looks at the chat again before it is put back.
+_NOT_TAKEN_SQL = """state = 'pending' AND waiting_job_id IS NULL
+          AND (lease_expires_at IS NULL OR lease_expires_at < clock_timestamp())"""
+
+
+async def park_wakeups(conn: Any, *, thread_id: str, job_id: str) -> None:
+    """Have the goal wait for a person's new turn, in the transaction that makes it.
+
+    A wakeup that was put back for a while would otherwise miss the end of a shorter turn. The goal
+    is judged at that end, whatever it was put back for. The caller holds the conversation's lock.
+    """
+    await conn.execute(
+        f"""
+        UPDATE agent_goal_wakeups
+        SET waiting_job_id = $2, detail = $3, not_before = LEAST(not_before, NOW()),
+            lease_owner = NULL, lease_expires_at = NULL, updated_at = NOW()
+        WHERE thread_id = $1 AND {_NOT_TAKEN_SQL}
+        """,
+        thread_id,
+        job_id,
+        WAITS_FOR_TURN,
+    )
+
+
+async def end_wait_for_message(conn: Any, *, thread_id: str) -> None:
+    """Make a goal due that waits for a message, now that the message is deleted or held.
+
+    Another message may wait behind it. The look at the chat that follows sends that one first.
+    The caller holds the conversation's lock.
+    """
+    await conn.execute(
+        f"""
+        UPDATE agent_goal_wakeups SET not_before = NOW(), updated_at = NOW()
+        WHERE thread_id = $1 AND {_NOT_TAKEN_SQL} AND not_before > NOW() AND detail = $2
+        """,
+        thread_id,
+        WAITS_FOR_MESSAGE,
+    )
 
 
 async def free_parked_wakeups(conn: Any, *, job_id: str) -> None:

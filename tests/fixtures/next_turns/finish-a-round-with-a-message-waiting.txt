@@ -18,9 +18,6 @@ locks, in order
 
 locks, in order
   - agent_threads chat-1: no key update
-
-locks, in order
-  - agent_threads chat-1: no key update
   - agent_goal_wakeups new: update
 
 rows

@@ -7,7 +7,6 @@ one next to the round it created. That round is an ordinary queued turn.
 
 from __future__ import annotations
 
-import asyncio
 import logging
 from typing import TYPE_CHECKING, Any
 
@@ -19,13 +18,19 @@ from cloud_agent.application.conversation_access import (
     chat_repository_access,
     require_allowed,
 )
-from cloud_agent.application.detached_work import start_detached
 from cloud_agent.application.goals.decision import GoalContext, decide
 from cloud_agent.application.goals.prompts import render_round_prompt
 from cloud_agent.application.goals.retry_policy import capped_backoff, is_exhausted, wakeup_backoff
 from cloud_agent.application.pending_messages import settle_queue
 from cloud_agent.domain.execution import TERMINAL_STATES
-from cloud_agent.domain.goals import GOAL_REPORT_RUNTIMES, MAX_REASON_CHARS, GoalAction, GoalReport
+from cloud_agent.domain.goals import (
+    GOAL_REPORT_RUNTIMES,
+    MAX_REASON_CHARS,
+    WAITS_FOR_MESSAGE,
+    WAITS_FOR_TURN,
+    GoalAction,
+    GoalReport,
+)
 from cloud_agent.domain.queued_turns import MAX_QUEUED_TURNS_SETTING, QueuedTurnLimitReached
 from cloud_agent.settings import integer_setting
 from cloud_agent.source_control.entitlement import (
@@ -39,6 +44,7 @@ from cloud_agent_shared.log_context import bind
 if TYPE_CHECKING:
     from datetime import datetime
 
+    from cloud_agent.domain.pending_messages import SettleOutcome
     from cloud_agent.source_control.source_control_runtime import GitHubAppSource
 
 logger = logging.getLogger(__name__)
@@ -47,11 +53,9 @@ logger = logging.getLogger(__name__)
 _OWNER_HAS_SPOKEN = "the owner has spoken since"
 #: How many wakeups one pass consumes at most.
 WAKEUPS_PER_PASS = 8
-#: How often one wakeup is judged again because the turn it was to wait for has ended meanwhile.
+#: How often one wakeup is judged again because the turn it was to wait for has ended meanwhile, or
+#: a message has come that goes first.
 _JUDGE_ROUNDS = 3
-#: How long setting or resuming a goal waits for its first round. The check of the owner's access
-#: to the repository may ask GitHub.
-START_WAIT_S = 5.0
 
 
 def client_request_id_for(*, thread_id: str, goal_id: str, trigger_ref: str) -> str:
@@ -67,9 +71,8 @@ async def run_goal_wakeups(
     store: Any,
     github_app: GitHubAppSource | None = None,
     owners: Any | None = None,
-    thread_id: str | None = None,
 ) -> int:
-    """Consume a bounded batch of due wakeups, ``thread_id``'s or everyone's; return how many.
+    """Consume a bounded batch of everyone's due wakeups; return how many.
 
     A GitHub App this process cannot load stops the pass before it claims: a
     claim spends one of a wakeup's attempts, and without credentials the
@@ -86,7 +89,6 @@ async def run_goal_wakeups(
     began: datetime | None = None
     for consumed in range(WAKEUPS_PER_PASS):
         claimed = await store.goal_wakeups.claim_wakeups(
-            thread_id=thread_id,
             max_queued_turns_per_user=integer_setting(MAX_QUEUED_TURNS_SETTING),
             limit=1,
             unchanged_since=began,
@@ -96,19 +98,28 @@ async def run_goal_wakeups(
         # One armed or put back from here on is for the next pass.
         began = began or claimed[0]["updated_at"]
         with bind(thread_id=claimed[0].get("thread_id")):
-            await _consume_or_retry(
+            await consume_or_retry(
                 store=store, wakeup=claimed[0], app_credentials=app_credentials, owners=owners
             )
     return WAKEUPS_PER_PASS
 
 
-async def _consume_or_retry(
-    *, store: Any, wakeup: dict[str, Any], app_credentials: Any | None, owners: Any | None
+async def consume_or_retry(
+    *,
+    store: Any,
+    wakeup: dict[str, Any],
+    app_credentials: Any | None,
+    owners: Any | None,
+    settled: SettleOutcome | None = None,
 ) -> None:
     """Consume one claimed wakeup; a failure puts it back for later, or pauses its goal."""
     try:
         await consume_wakeup(
-            store=store, wakeup=wakeup, app_credentials=app_credentials, owners=owners
+            store=store,
+            wakeup=wakeup,
+            app_credentials=app_credentials,
+            owners=owners,
+            settled=settled,
         )
     except RepoAccessUnavailable:
         await _retry_later(store, wakeup, "repository access is temporarily unavailable; retrying")
@@ -128,94 +139,43 @@ def _warn(event: str, wakeup: dict[str, Any]) -> None:
     )
 
 
-async def continue_after_finish(
-    *,
-    store: Any,
-    job_id: str,
-    thread_id: str | None,
-    github_app: GitHubAppSource | None = None,
-    owners: Any | None = None,
-) -> int:
-    """Drain what a finished turn made due, before the runner is acknowledged.
-
-    The owner's page stops polling a conversation that looks finished, so its
-    next round cannot wait for the reaper. Other conversations' wakeups can.
-    """
-    if thread_id is None:
-        return 0
-    logger.info(
-        "agent_goal_finish_drain",
-        extra={"event": "agent_goal_finish_drain", "job_id": job_id, "thread_id": thread_id},
-    )
-    return await run_goal_wakeups(
-        store=store, github_app=github_app, owners=owners, thread_id=thread_id
-    )
-
-
-#: The start under way of each chat, so that requests in quick succession do not start one each.
-_starts: dict[str, asyncio.Task[None]] = {}
-#: The chats whose goal was written since their start last looked for a wakeup.
-_written: set[str] = set()
-
-
-async def start_goal(
-    *,
-    store: Any,
-    thread_id: str,
-    github_app: GitHubAppSource | None,
-    owners: Any,
-) -> None:
-    """Consume the wakeup that setting or resuming a goal has just stored.
-
-    Waits up to :data:`START_WAIT_S`, so that the caller's answer finds the round, and goes on
-    without the caller after that. The wakeup is durable and leased: a pass at the same moment
-    takes it or finds it taken, and one that fails here is left to the pass. A chat has one start
-    at a time, which looks again for a write that came meanwhile.
-    """
-
-    async def consume() -> None:
-        try:
-            while thread_id in _written:
-                _written.discard(thread_id)
-                await run_goal_wakeups(
-                    store=store, github_app=github_app, owners=owners, thread_id=thread_id
-                )
-        except Exception:
-            logger.warning(
-                "agent_goal_start_failed",
-                extra={"event": "agent_goal_start_failed", "thread_id": thread_id},
-                exc_info=True,
-            )
-        finally:
-            _written.discard(thread_id)
-            del _starts[thread_id]
-
-    _written.add(thread_id)
-    if thread_id not in _starts:
-        _starts[thread_id] = start_detached(consume())
-    await asyncio.wait({_starts[thread_id]}, timeout=START_WAIT_S)
-
-
 async def consume_wakeup(
     *,
     store: Any,
     wakeup: dict[str, Any],
     app_credentials: Any | None = None,
     owners: Any | None = None,
+    settled: SettleOutcome | None = None,
 ) -> str:
-    """Judge one goal, write what follows atomically, and return the decision's kind."""
+    """Judge one goal, write what follows atomically, and return the decision's kind.
+
+    ``settled`` is how the caller left the chat's messages, after it claimed the wakeup. Without
+    it they are settled here.
+    """
     for _ in range(_JUDGE_ROUNDS):
-        decided = await _judge(store, wakeup=wakeup, app_credentials=app_credentials, owners=owners)
+        decided = await _judge(
+            store,
+            wakeup=wakeup,
+            app_credentials=app_credentials,
+            owners=owners,
+            settled=settled,
+        )
         if decided is not None:
             return decided
-    await _release(store, wakeup, "turns kept ending while it was judged")
+        settled = None
+    await _release(store, wakeup, "turns or messages kept coming while it was judged")
     return "wait"
 
 
 async def _judge(
-    store: Any, *, wakeup: dict[str, Any], app_credentials: Any | None, owners: Any | None
+    store: Any,
+    *,
+    wakeup: dict[str, Any],
+    app_credentials: Any | None,
+    owners: Any | None,
+    settled: SettleOutcome | None,
 ) -> str | None:
-    """What one look at the chat decides, or ``None`` if a turn ended during it."""
+    """What one look at the chat decides, or ``None`` if it has to be looked at again."""
     thread_id = str(wakeup["thread_id"])
     goal = await store.goals.get_goal(thread_id=thread_id)
     stale = _superseded(goal, wakeup)
@@ -229,10 +189,14 @@ async def _judge(
         return await _stop(
             store, wakeup=wakeup, action=decide(context), turn_job_id=context.turn_job_id
         )
-    # The owner's waiting message goes before any round the goal would add.
-    settled = await settle_queue(
-        store, thread_id=thread_id, owners=owners, app_credentials=app_credentials
-    )
+    # The owner's waiting message goes before any round the goal would add. One that could not be
+    # checked is asked about once more: often only a single request failed.
+    if settled is None or settled.unchecked:
+        settled = await settle_queue(
+            store, thread_id=thread_id, owners=owners, app_credentials=app_credentials
+        )
+    if settled.unchecked:
+        return await _wait_for_message(store, wakeup)
     if settled.over_limit:
         return await _wait_for_queue_room(store, wakeup)
     if settled.live or settled.job is not None:
@@ -314,10 +278,27 @@ async def _wait_behind_turn(store: Any, wakeup: dict[str, Any]) -> str | None:
         await _release(
             store,
             wakeup,
-            "waiting for the turn already in this conversation",
+            WAITS_FOR_TURN,
             waiting_job_id=live,
             conn=conn,
         )
+    return "wait"
+
+
+async def _wait_for_message(store: Any, wakeup: dict[str, Any]) -> str | None:
+    """Put the goal back while a message is due; ``None`` if none is any more, or a turn is live.
+
+    Under the chat's lock, as every write that ends this wait. Such a write makes the wakeup due
+    or parks it, so one put back after it would wait for nothing. The chat is looked at again.
+    """
+    thread_id = wakeup["thread_id"]
+    async with store.goal_wakeups.transaction() as conn:
+        await store.goals.lock_goal_state(thread_id=thread_id, conn=conn)
+        if await store.goals.live_turn_id(thread_id=thread_id, conn=conn) is not None:
+            return None
+        if not await store.goals.has_due_message(thread_id=thread_id, conn=conn):
+            return None
+        await _retry_later(store, wakeup, WAITS_FOR_MESSAGE, conn)
     return "wait"
 
 
@@ -555,8 +536,11 @@ def _completed_by(wakeup: dict[str, Any]) -> str | None:
 
 async def _queue_round(
     store: Any, *, wakeup: dict[str, Any], goal: dict[str, Any], context: GoalContext
-) -> str:
-    """Create the next automatic round inside the wakeup's own transaction."""
+) -> str | None:
+    """Create the next automatic round inside the wakeup's own transaction.
+
+    ``None`` if a message has become due since the queue was settled: it goes first.
+    """
     thread_id = wakeup["thread_id"]
     goal_id, revision = goal["goal_id"], goal["revision"]
     round_number = context.rounds_used + 1
@@ -578,6 +562,8 @@ async def _queue_round(
                 conn=conn,
             )
             return "wait"
+        if await store.goals.has_due_message(thread_id=thread_id, conn=conn):
+            return None
         try:
             created = await store.conversation_commands.create_goal_round(
                 conn=conn,
@@ -646,8 +632,7 @@ async def _retry_or_pause(store: Any, wakeup: dict[str, Any]) -> None:
 
 __all__ = [
     "client_request_id_for",
+    "consume_or_retry",
     "consume_wakeup",
-    "continue_after_finish",
     "run_goal_wakeups",
-    "start_goal",
 ]
