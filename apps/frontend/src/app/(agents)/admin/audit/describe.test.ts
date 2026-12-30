@@ -647,6 +647,24 @@ describe('an entry in a list', () => {
     ).toEqual({ what: 'Changed signup enabled', target: null, values: ['Off → On'] });
   });
 
+  it('says which domains came into the list and which went, though the list may be cut', () => {
+    const domains = (added: string[], removed: string[]) =>
+      row('agent.settings.update', {
+        changes: {
+          'accounts.signup_domains': { previous: 'a.edu, b…', value: 'a.edu, c…', added, removed },
+        },
+      }).values;
+    expect(domains(['lab.edu'], [])).toEqual(['Added lab.edu']);
+    expect(domains(['lab.edu', '*.lab.edu'], ['old.edu'])).toEqual([
+      'Added lab.edu, *.lab.edu, removed old.edu',
+    ]);
+    // As text of another form, which means the same.
+    expect(domains([], [])).toEqual(['a.edu, b… → a.edu, c…']);
+    expect(domains([], ['1.edu', '2.edu', '3.edu', '4.edu', '5.edu'])).toEqual([
+      'Removed 1.edu, 2.edu, 3.edu and 2 more',
+    ]);
+  });
+
   it('names the server it was changed on, and says what a cleared value goes back to', () => {
     const changes = memory(8192, null);
     expect(row('agent.runner_host.set_settings', { host: 'compute-1', changes })).toEqual({

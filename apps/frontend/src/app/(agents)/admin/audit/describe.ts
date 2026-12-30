@@ -459,14 +459,15 @@ export function recordedChanges(
   entry: AdminAuditLogEntry,
   definitions: NamedSetting[],
   names?: RecordNames,
-): { field: string; before: string; after: string }[] {
+): { field: string; before: string; after: string; moved?: string }[] {
   const save = SETTING_SAVES[entry.action];
   const show = (value: unknown, field: string) =>
     save && value === null ? save.cleared : changeValue(value, field, definitions, names);
-  return auditChanges(entry.details).map(({ field, before, after: value }) => ({
+  return auditChanges(entry.details).map(({ field, before, after: value, moved }) => ({
     field: fieldName(field, definitions),
     before: show(before, field),
     after: show(value, field),
+    moved,
   }));
 }
 
@@ -475,7 +476,10 @@ export interface ListedEntry {
   what: string;
   /** The account it was about, where `what` does not name it. */
   target: string | null;
-  /** `4 GiB → 8 GiB`, or `Memory: 4 GiB → 8 GiB` for each of several, where `what` has none. */
+  /**
+   * `4 GiB → 8 GiB`, or `Memory: 4 GiB → 8 GiB` for each of several, where `what` has none. Of a
+   * list, `Added lab.edu`.
+   */
   values: string[];
 }
 
@@ -492,7 +496,7 @@ export function describeRow(
   const changes = recordedChanges(entry, definitions, names).filter(
     ({ field }) => field !== 'revision',
   );
-  const pairs = changes.map(({ before, after: value }) => `${before} → ${value}`);
+  const pairs = changes.map(({ before, after: value, moved }) => moved ?? `${before} → ${value}`);
   const each = changes.map(({ field }, at) => `${field}: ${pairs[at]}`);
   const save = SETTING_SAVES[entry.action];
   if (save && changes.length > 0) {

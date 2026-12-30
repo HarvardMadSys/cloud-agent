@@ -98,8 +98,15 @@ function serverChoices(servers: ServerChoices, saved: string) {
   return [{ value: '', label: 'Any server' }, ...choices];
 }
 
-function warningOf({ key, refers_to }: SettingDefinition, { available }: ServerChoices) {
+function warningOf(
+  { key, refers_to, when_empty }: SettingDefinition,
+  { available }: ServerChoices,
+) {
   if (key === WEB_APP_URL) return webAppUrlWarning;
+  if (when_empty) {
+    return (value: SettingValue) =>
+      (Array.isArray(value) ? value.length : value) ? null : when_empty;
+  }
   if (refers_to !== 'server' || !available) return undefined;
   return (value: SettingValue) =>
     value && !available.includes(String(value))

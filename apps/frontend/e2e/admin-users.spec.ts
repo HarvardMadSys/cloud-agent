@@ -103,14 +103,10 @@ async function asAdministrator(page: Page, listed: URL[]) {
   await page.route('**/api/v1/admin/accounts/01LEAD/credentials', (route) =>
     route.fulfill({ json: { credentials: leadCredentials } }),
   );
-  await page.route('**/api/v1/admin/accounts/signup-domains', (route) =>
-    route.fulfill({
-      json: {
-        approval_policy: 'domains',
-        domains: [{ domain: 'example.test', is_wildcard: false }],
-      },
-    }),
-  );
+  await new SettingsServer({
+    'application/accounts.approval_policy': { value: 'domains' },
+    'application/accounts.signup_domains': { value: 'example.test' },
+  }).route(page);
   await page.route('**/api/admin/agent/usage?*', (route) =>
     route.fulfill({
       json: { summary: { run_count: 214, totals: { tokens_in: 8_000_000, tokens_out: 200_000 } } },
