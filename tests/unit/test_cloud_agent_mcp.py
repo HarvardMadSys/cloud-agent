@@ -113,16 +113,13 @@ def test_the_gateway_and_the_platform_agree_on_its_contract():
     assert gateway.ADMISSION_OWNER_UID == 0
 
 
-@pytest.mark.parametrize(
-    ("alias", "tool"),
-    [
+def test_tools_are_named_as_the_relay_names_them():
+    cases = [
         ("playwright", "browser_navigate"),
         ("x" * 40, "y" * 40),
         ("dev", ""),
-    ],
-)
-def test_tools_are_named_as_the_relay_names_them(alias, tool):
-    assert gateway.presented_name(alias, tool) == presented_name(alias, tool)
+    ]
+    assert not [case for case in cases if gateway.presented_name(*case) != presented_name(*case)]
 
 
 # -- admissions -------------------------------------------------------------------

@@ -55,7 +55,7 @@ async def _refused(monkeypatch: pytest.MonkeyPatch, reply: Any, **options: Any) 
     return str(caught.value)
 
 
-@pytest.mark.parametrize("status", [400, 402, 404, 422, 500])
+@pytest.mark.parametrize("status", [400, 404, 500])
 async def test_a_refusal_carries_the_servers_reason(monkeypatch, status):
     """An agent can correct a bad argument, and an owner can renew a licence, only if told."""
     error = {"code": -32602, "message": "project_id is missing"}

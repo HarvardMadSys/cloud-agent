@@ -12,9 +12,8 @@ def matches_resource_template(template, uri):
     return resource_templates.matches_resource_template(template, uri, MatchBudget())
 
 
-@pytest.mark.parametrize(
-    "template,uri",
-    [
+def test_resource_template_expansions():
+    cases = [
         ("repo://files/{path}", "repo://files/README%20notes.md"),
         ("repo://files/{path}", "repo://files/a%2Fb"),
         ("repo://files/{+path}", "repo://files/a/b?revision=main"),
@@ -50,15 +49,12 @@ def matches_resource_template(template, uri):
         ("file:///{path}", "file:///home%2Fcaf%c3%a9.txt"),
         ("notes://caf%c3%a9/{id}/{part}{?format}", "notes://caf%C3%A9/7/?format=md"),
         ("notes://café/{id}{?format,page}", "notes://caf%c3%a9/7?format="),
-    ],
-)
-def test_resource_template_expansions(template, uri):
-    assert matches_resource_template(template, uri)
+    ]
+    assert not [case for case in cases if not matches_resource_template(*case)]
 
 
-@pytest.mark.parametrize(
-    "template,uri",
-    [
+def test_resource_templates_do_not_widen_literal_or_encoding_boundaries():
+    cases = [
         ("repo://files/{path}", "repo://files/a/b"),
         ("repo://files/{path}", "repo://files/a?secret=1"),
         ("repo://files/{path}", "repo://other/a"),
@@ -82,10 +78,8 @@ def test_resource_template_expansions(template, uri):
         ("repo://{x}{?x}", "repo://?x=a"),
         ("repo://{x*}{?x}", "repo://a,b?x=a"),
         ("repo://search{?options*}", "repo://search?sort=1&sort=2"),
-    ],
-)
-def test_resource_templates_do_not_widen_literal_or_encoding_boundaries(template, uri):
-    assert not matches_resource_template(template, uri)
+    ]
+    assert not [case for case in cases if matches_resource_template(*case)]
 
 
 @pytest.mark.timeout(2)
@@ -96,9 +90,8 @@ def test_adversarial_templates_and_uris_are_bounded():
     assert not matches_resource_template("repo://{+path}", "repo://" + "x" * 9000)
 
 
-@pytest.mark.parametrize(
-    ("value", "operator"),
-    [
+def test_repeated_variables_recreate_the_same_scalar_list_or_map():
+    cases = [
         *(({"key": "a=b,c=d"}, operator) for operator in ["", "+", "#", ".", "/", ";", "?", "&"]),
         # One operator of each way to join and escape.
         *(
@@ -106,12 +99,10 @@ def test_adversarial_templates_and_uris_are_bounded():
             for value in ["a/b", "中", ["a,b", "c"]]
             for operator in ["", "+", ".", "?"]
         ),
-    ],
-)
-def test_repeated_variables_recreate_the_same_scalar_list_or_map(value, operator):
-    template = "repo:" + "{" + operator + "x*}" + "/again/{x}"
-    uri = URITemplate(template).expand({"x": value})
-    assert matches_resource_template(template, uri)
+    ]
+    templates = [("repo:{" + operator + "x*}/again/{x}", value) for value, operator in cases]
+    uris = [(template, URITemplate(template).expand({"x": value})) for template, value in templates]
+    assert not [case for case in uris if not matches_resource_template(*case)]
 
 
 @pytest.mark.timeout(2)
@@ -176,9 +167,8 @@ def test_templates_ruled_out_by_their_literals_still_spend_the_limit(template):
             assert not resource_templates.matches_resource_template(template, uri, budget)
 
 
-@pytest.mark.parametrize(
-    ("template", "uri", "matches"),
-    [
+def test_the_literals_of_a_template_rule_out_only_mismatches():
+    cases = [
         # A literal may stand more than once, or in a value as well.
         ("a://{x}/b/{y}", "a://b/b/b/b", False),
         ("a://{+x}/b/{y}", "a://b/b/b/b", True),
@@ -191,7 +181,5 @@ def test_templates_ruled_out_by_their_literals_still_spend_the_limit(template):
         ("a://{x}/caf\u00e9/{y}", "a://1/caf%c3%A9/2", True),
         ("a://{x}/50%2f/{y}", "a://1/50%2F/2", True),
         ("a://{x}/caf\udce9/{y}", "a://1/caf/2", False),
-    ],
-)
-def test_the_literals_of_a_template_rule_out_only_mismatches(template, uri, matches):
-    assert matches_resource_template(template, uri) is matches
+    ]
+    assert not [case for case in cases if matches_resource_template(*case[:2]) is not case[2]]
