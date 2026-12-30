@@ -11,6 +11,7 @@ import { pluginSelectionEn } from './pluginSelection';
 import { workspacePanesEn } from './workspacePanes';
 import { accountAdminEn } from './accountAdmin';
 import { accountImpactEn } from './accountImpact';
+import { accountValuesEn } from './accountValues';
 import { providedModelsEn } from './providedModels';
 import { providerSignInEn } from './providerSignIn';
 import { termsReaderEn } from './termsReader';
@@ -81,6 +82,7 @@ export const en = {
   ...workspacePanesEn,
   ...accountAdminEn,
   ...accountImpactEn,
+  ...accountValuesEn,
   ...providedModelsEn,
   ...providerSignInEn,
   ...termsReaderEn,

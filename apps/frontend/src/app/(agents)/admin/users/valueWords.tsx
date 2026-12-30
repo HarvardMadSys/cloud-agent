@@ -5,6 +5,7 @@ import { useLocale } from '@/components/providers/LocaleProvider';
 import { ValueWordsProvider, type ValueWords } from '@/components/features/admin/values/valueWords';
 import type { ReviewWords } from '@/components/features/admin/values/reviewWords';
 import { cachedListFormat } from '@/lib/intlCache';
+import '@/lib/i18n/dictionaries/accountValues';
 import { LOCALE_HTML_LANG } from '@/lib/i18n/locales';
 
 /** Around the page of one user: what the parts for changing values say on it. */
