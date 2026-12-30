@@ -162,12 +162,19 @@ function columnsOf(
       key: 'person',
       label: t('adminAccounts.mail.person'),
       cell: (row) => {
-        const [name = row.email] = shownAs(row.account_id);
+        const [name] = shownAs(row.account_id);
         return (
           <>
-            <AccountName id={row.account_id} label={name} localized />
-            {/* The address it went to, which the account may have changed since. */}
-            {name !== row.email && <RowLine className="pl-[26px]">{row.email}</RowLine>}
+            <AccountName id={row.account_id} label={name ?? row.email} localized />
+            {/* Under a name, the address it went to, which the account may have changed since. The
+                line is there before the names are read, so that none of the rows moves. */}
+            <RowLine className="pl-[26px]">
+              {name === undefined
+                ? '\u00a0'
+                : name === row.email
+                  ? t('adminAccounts.unnamed')
+                  : row.email}
+            </RowLine>
           </>
         );
       },

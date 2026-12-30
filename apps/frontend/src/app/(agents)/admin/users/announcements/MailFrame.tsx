@@ -11,7 +11,7 @@ export function MailFrame({
   html,
   children,
 }: {
-  /** Left out where it is not known. */
+  /** Left out where the page does not say it, and empty while it is read. Null: none is set. */
   sender?: string | null;
   subject: string | null;
   html: string | null;
@@ -25,9 +25,11 @@ export function MailFrame({
         look="plain"
         className="border-b border-border bg-surface-muted px-[18px] py-3.5 !grid-cols-[4rem_minmax(0,1fr)]"
       >
-        {sender && (
-          <Fact label={t('adminAccounts.mail.from')}>
-            <span className="block [overflow-wrap:anywhere]">{sender}</span>
+        {sender !== undefined && (
+          <Fact label={t('adminAccounts.mail.from')} tone={sender === null ? 'muted' : undefined}>
+            <span className="block min-h-5 [overflow-wrap:anywhere]">
+              {sender ?? t('adminAccounts.mail.noSender')}
+            </span>
           </Fact>
         )}
         <Fact label={t('adminAccounts.mail.subject')}>
