@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test';
 import { autoscalingPool } from '../src/test/autoscaling';
 import { routeAdmin } from './adminTabFixtures';
+import { settled } from './motion';
 import { expect, test } from './network-change';
 
 const strip = (page: Page) => page.getByLabel('All servers', { exact: true });
@@ -86,6 +87,38 @@ test('a pool that failed servers have stopped is started again', async ({ page }
   await expect(drawer).toBeHidden();
   await expect(strip(page).getByRole('button', { name: 'Auto-scaling On' })).toBeFocused();
 });
+
+for (const [path, width] of [
+  ['/admin/servers', 1440],
+  ['/admin/servers', 390],
+  ['/admin/settings/auto-scaling', 1440],
+  ['/admin/settings/auto-scaling', 390],
+] as const)
+  test(`Try again on ${path} moves nothing at ${width}px, and the focus to what is said`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await routeAdmin(page);
+    await routeStoppedPool(page);
+    await page.goto(path);
+    const inDrawer = path === '/admin/servers';
+    if (inDrawer) await strip(page).getByRole('button', { name: 'Auto-scaling Stopped' }).click();
+    const place = inDrawer
+      ? page.getByRole('dialog', { name: 'Auto-scaling' })
+      : page.locator('#agents-workspace');
+    // What stands under the notice.
+    const under = inDrawer
+      ? place.getByText('Servers', { exact: true })
+      : page.getByRole('switch', { name: 'Auto-scaling' });
+    const button = place.getByRole('button', { name: 'Try again' });
+    await expect(button).toBeVisible();
+    await settled(place);
+    const before = await under.boundingBox();
+    await button.press('Enter');
+    await expect(button).toBeHidden();
+    await expect(place.locator(':focus')).toHaveText('On');
+    expect(await under.boundingBox()).toEqual(before);
+  });
 
 test('the Overview says that the pool is stopped, and leads to what starts it again', async ({
   page,

@@ -281,8 +281,8 @@ describe('the drawer of auto-scaling', () => {
       expect(button()).toBeNull();
       expect(screen.queryByText('Three failed.')).toBeNull();
       expect(screen.queryByText('Stopped')).toBeNull();
-      // Nothing outside the drawer gets the focus of the button that is gone.
-      expect(screen.getByRole('dialog')).toContainElement(document.activeElement as HTMLElement);
+      // The state has the focus of the button that is gone.
+      expect(document.activeElement).toHaveTextContent(/^On$/);
       expect(reread).toHaveBeenCalledTimes(1);
     });
 

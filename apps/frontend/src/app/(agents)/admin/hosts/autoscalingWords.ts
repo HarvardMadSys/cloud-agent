@@ -201,6 +201,13 @@ export function poolReasons(pool: CloudLabAutoscalingSnapshot): string[] {
   return [looks(pool) ? '' : away, controllerReason(pool)].filter(Boolean);
 }
 
+/** What there is to say beside its state. */
+export function poolSays(pool: CloudLabAutoscalingSnapshot): string[] {
+  const reasons = poolReasons(pool);
+  const { why } = poolState(pool);
+  return reasons.length || !why ? reasons : [why];
+}
+
 const DECIDED: Record<string, string> = {
   disabled: 'Nothing, it is off',
   steady: 'No change',

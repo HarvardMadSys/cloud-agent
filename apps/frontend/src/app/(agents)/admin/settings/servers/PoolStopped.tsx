@@ -8,8 +8,9 @@ import { StatusText } from '@/components/ui/StatusText';
 
 import { LIST_LINK } from '../../console';
 import type { PoolRead } from '../../hosts/AutoscalingDrawer';
-import { poolReasons, poolState, poolTokenAt } from '../../hosts/autoscalingWords';
+import { poolSays, poolState, poolTokenAt } from '../../hosts/autoscalingWords';
 import { TryAutoscalingAgain } from '../../hosts/TryAutoscalingAgain';
+import { useAfterTryAgain } from '../../hosts/useAfterTryAgain';
 import { ReadNotice } from '../../ReadNotice';
 
 /**
@@ -33,6 +34,19 @@ export function PoolStopped({
   const { tone, state } = pool ? poolState(pool) : { tone: 'neutral' as const, state: '' };
   const stopped = state === 'Stopped' || state === 'Not working';
   const account = pool && poolTokenAt(pool);
+  const { box, said, room, onPool } = useAfterTryAgain(pool, replace);
+  const words = pool && (
+    <>
+      <p ref={said} tabIndex={-1} className="ui-focus-ring w-fit rounded-sm font-medium leading-6">
+        <StatusText tone={tone}>{state}</StatusText>
+      </p>
+      {poolSays(pool).map((reason) => (
+        <p key={reason} className="mt-1 text-pretty leading-5 [overflow-wrap:anywhere]">
+          {reason}
+        </p>
+      ))}
+    </>
+  );
   return (
     <>
       <ReadNotice
@@ -41,29 +55,26 @@ export function PoolStopped({
         onRetry={retry}
         className="py-3"
       />
-      {pool && stopped ? (
-        <Callout
-          role="status"
-          tone={tone === 'error' ? 'error' : 'warning'}
-          className="my-3 text-sm"
-        >
-          <StatusText tone={tone} className="font-medium leading-6">
-            {state}
-          </StatusText>
-          {poolReasons(pool).map((reason) => (
-            <p key={reason} className="mt-1 text-pretty leading-5 [overflow-wrap:anywhere]">
-              {reason}
-            </p>
-          ))}
-          {account && (
-            <p className="mt-1 leading-5">
-              <Link href={account} className={LIST_LINK}>
-                Open the account
-              </Link>
-            </p>
+      {pool && (stopped || room !== undefined) ? (
+        <div ref={box} style={{ minHeight: room }} className="my-3 grid text-sm">
+          {stopped ? (
+            <Callout role="status" tone={tone === 'error' ? 'error' : 'warning'}>
+              {words}
+              {account && (
+                <p className="mt-1 leading-5">
+                  <Link href={account} className={LIST_LINK}>
+                    Open the account
+                  </Link>
+                </p>
+              )}
+              <TryAutoscalingAgain pool={pool} onPool={onPool} onAnswered={retry} />
+            </Callout>
+          ) : (
+            <div role="status" className="rounded-lg border border-border px-3 py-2">
+              {words}
+            </div>
           )}
-          <TryAutoscalingAgain pool={pool} onPool={replace} onAnswered={retry} />
-        </Callout>
+        </div>
       ) : null}
     </>
   );
