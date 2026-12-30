@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import type { ComponentProps, ReactNode } from 'react';
+import { useInsertionEffect, type ComponentProps, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { RowMenu } from '@/components/ui/RowMenu';
@@ -9,6 +9,7 @@ import { SKELETON_DELAY_MS } from '@/lib/useSkeleton';
 
 import { ListStale } from './ListHead';
 import { rowOpener } from './listKeyboard';
+import { forgetOpenedRow } from './openedRow';
 import { ListTable, RowLine, RowName, type ListColumn } from './ListTable';
 import { ENGLISH_LIST_WORDS, ListWordsProvider } from './listWords';
 
@@ -177,6 +178,121 @@ describe('the rows', () => {
     window.history.replaceState(null, '');
     render(table({ columns: links, rows }));
     expect(document.body).toHaveFocus();
+  });
+
+  describe('on the way back, without the one that was opened', () => {
+    const columns = [
+      {
+        key: 'id',
+        label: 'Server',
+        cell: ({ id }: Server) => <RowName href={`#${id}`}>{id}</RowName>,
+      },
+    ];
+    const rows = Array.from({ length: 12 }, (_, at) => ({ id: `server-${at}`, turns: at }));
+    const list = (shown: Server[], hasMore: boolean, later = 0) => (
+      <main>{table({ columns, rows: shown, pages: { later, hasMore } })}</main>
+    );
+    const without = (...gone: number[]) => rows.filter(({ turns }) => !gone.includes(turns));
+    const link = (id: string) => screen.getByRole('link', { name: id });
+    beforeEach(() => {
+      const { container } = render(list(rows, true, 2));
+      container.querySelector('main')!.scrollTop = 400;
+      fireEvent.click(link('server-5'));
+      cleanup();
+    });
+    afterEach(() => window.history.replaceState(null, ''));
+
+    it('keep how many pages there were in the entry of the list', () => {
+      expect(window.history.state.openedRow).toMatchObject({ later: 2, at: 5, scrolled: 400 });
+      render(list(rows, true));
+      expect(window.history.state.openedRow).toMatchObject({ later: 2 });
+    });
+
+    it('have the focus on the row now in its place', () => {
+      for (const [shown, hasMore, focused] of [
+        [without(5), true, 'server-6'],
+        [without(5, 6), true, 'server-7'],
+        [without(4, 5), true, 'server-6'],
+        // Read to the end, the list has none of the three.
+        [without(4, 5, 6), false, 'server-8'],
+        [rows.slice(0, 3), false, 'server-2'],
+      ] as const) {
+        render(list(shown, hasMore));
+        expect(link(focused)).toHaveFocus();
+        cleanup();
+      }
+    });
+
+    it('have none in its place while it may be on a later page, until that is read', () => {
+      const { container, rerender } = render(list(rows.slice(0, 4), true));
+      const main = container.querySelector('main')!;
+      expect(main.scrollTop).toBe(400);
+      expect(screen.getByRole('table')).toHaveFocus();
+      // The swipe that went back.
+      fireEvent.wheel(main, { deltaX: 40, deltaY: 1 });
+      rerender(list(rows, true));
+      expect(link('server-5')).toHaveFocus();
+    });
+
+    it('stay where the reader went meanwhile', () => {
+      const { container, rerender } = render(list(rows.slice(0, 4), true));
+      const main = container.querySelector('main')!;
+      fireEvent.wheel(main, { deltaY: 40 });
+      main.scrollTop = 90;
+      rerender(list(rows, true));
+      expect(main.scrollTop).toBe(90);
+      expect(screen.getByRole('table')).toHaveFocus();
+    });
+
+    it('are waited for, while the router writes the entry anew', () => {
+      const waiting = (shown: Server[] | null) => table({ columns, rows: shown, loading: !shown });
+      const { rerender } = render(waiting(null));
+      window.history.replaceState({ router: 'its own' }, '');
+      rerender(waiting(rows));
+      expect(link('server-5')).toHaveFocus();
+      // The entry has it for the next return.
+      expect(window.history.state).toMatchObject({ router: 'its own', openedRow: { at: 5 } });
+    });
+
+    it('do not return to it once other filters are chosen', () => {
+      const waiting = (shown: Server[] | null) => table({ columns, rows: shown, loading: !shown });
+      const { rerender } = render(waiting(null));
+      forgetOpenedRow();
+      rerender(waiting(rows));
+      expect(document.body).toHaveFocus();
+      window.history.replaceState(null, '');
+      rerender(waiting(rows.slice(1)));
+      expect(document.body).toHaveFocus();
+      expect(window.history.state?.openedRow).toBeUndefined();
+    });
+
+    it('leave the entry of another visit alone, as by the link in the sidebar', () => {
+      // The router adds the entry as the page is drawn, not before.
+      function At({ to }: { to: string }) {
+        useInsertionEffect(() => {
+          if (to !== '/') window.history.pushState({ router: 'its own' }, '', to);
+        }, [to]);
+        return list(rows, true);
+      }
+      const { rerender } = render(<At to="/" />);
+      expect(link('server-5')).toHaveFocus();
+      rerender(<At to="/?view=all" />);
+      expect(window.history.state).toEqual({ router: 'its own' });
+      rerender(<At to="/?view=all" />);
+      expect(window.history.state).toEqual({ router: 'its own' });
+      window.history.replaceState(null, '', '/');
+    });
+
+    it('have the focus on what says that there are none, where it was the only one', () => {
+      render(<main>{table({ columns, rows: [], filtered: true })}</main>);
+      expect(document.body).not.toHaveFocus();
+      expect(document.activeElement).toHaveTextContent(/^No servers match/);
+    });
+
+    it('are those of another list, which begins at its top', () => {
+      render(<main>{table({ name: 'admin:other', columns, rows })}</main>);
+      expect(document.body).toHaveFocus();
+    });
   });
 
   it('are walked with j and k, and one is marked while it is open', () => {
