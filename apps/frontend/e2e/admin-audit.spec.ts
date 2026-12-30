@@ -1,4 +1,5 @@
 import { type Locator, type Page } from '@playwright/test';
+import { configurationOf } from '../src/test/settings';
 import { hintRoom } from './hintRoom';
 import { settled } from './motion';
 import { expect, test } from './network-change';
@@ -77,30 +78,8 @@ async function asAdministrator(page: Page, asked: URL[], entries: object[] = ENT
       },
     }),
   );
-  await page.route('**/api/admin/agent/runner-hosts', (route) =>
-    route.fulfill({
-      json: {
-        hosts: [],
-        active_host: null,
-        runtime_versions: {},
-        observed_at: null,
-        execution_profile: 'untrusted-kata-v1',
-        host_settings: {},
-        host_setting_definitions: [
-          {
-            key: 'agent_timeout_s',
-            env: 'AGENT_TIMEOUT_S',
-            label: 'Longest turn',
-            description: '',
-            unit: 'seconds',
-            default: 3600,
-            minimum: 60,
-            maximum: 86400,
-            scope: 'runner',
-          },
-        ],
-      },
-    }),
+  await page.route('**/api/admin/agent/configuration', (route) =>
+    route.fulfill({ json: configurationOf() }),
   );
   await page.route('**/api/admin/agent/audit-log?*', (route) => {
     asked.push(new URL(route.request().url()));
@@ -436,8 +415,13 @@ test.describe('at the width an administrator reads it', () => {
     const before = await tops();
     answer();
     await expect(page.getByRole('button', { name: 'Added the SSH key Lab key' })).toBeVisible();
-    await expect(rows.nth(1)).toContainText('that was removed since (conn-old)');
+    await expect(rows.nth(1)).toContainText('conn-old (removed)');
     expect(await tops()).toEqual(before);
+    // Whole in the entry, where the row has no room for it.
+    await rows.nth(1).getByRole('button').first().click();
+    await expect(
+      page.getByRole('dialog', { name: 'Added the cloud account or SSH key conn-old (removed)' }),
+    ).toBeVisible();
   });
 
   test('the controls are as tall as fields and buttons are in the rest of the app', async ({

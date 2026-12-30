@@ -31,7 +31,7 @@ import type { SettingChange } from '@/lib/api/adminConfiguration';
 
 import { useAdminView } from '../adminKept';
 import { AuditActor } from '../audit/AuditActor';
-import { describeActorByName } from '../audit/describe';
+import { describeActorByName } from '../audit/actors';
 import { auditHref } from '../audit/filters';
 import { DETAIL_LINK } from '../console';
 import { LoadMore } from '../CursorList';

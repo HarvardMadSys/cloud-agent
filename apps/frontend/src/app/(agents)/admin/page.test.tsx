@@ -36,6 +36,9 @@ vi.mock('@/lib/api/adminOverview', () => ({
   getSecurityChecks: vi.fn(),
 }));
 vi.mock('@/lib/api/adminSettings', () => ({ getAgentAdminSettings: vi.fn() }));
+vi.mock('@/lib/api/adminConfiguration', () => ({
+  getConfiguration: async () => configurationOf(),
+}));
 vi.mock('@/lib/api/adminUsage', () => ({ getAdminUsage: vi.fn() }));
 vi.mock('@/lib/api/adminSandboxes', () => ({ getAdminSandboxes: vi.fn() }));
 vi.mock('@/lib/api/queueStatus', () => ({ getAdminQueueStatus: vi.fn() }));
@@ -56,6 +59,7 @@ import { getAdminUsage } from '@/lib/api/adminUsage';
 import { getComputeConnections, getComputeOperations, getComputeServers } from '@/lib/api/compute';
 import { getAdminQueueStatus } from '@/lib/api/queueStatus';
 import { appQueryClient } from '@/lib/query/appQueryClient';
+import { configurationOf } from '@/test/settings';
 
 import { adminQueueQuery } from './adminReads';
 import AdminOverviewPage from './page';
@@ -439,12 +443,6 @@ describe('the admin Overview', () => {
       ...[18, 17, 16, 15, 14].map((id) => auditEntry(id, { outcome: 'refused' })),
     ];
     vi.mocked(getAdminOverview).mockResolvedValue(quietOverview({ sensitive_events: sent }));
-    vi.mocked(getAgentAdminSettings).mockResolvedValue({
-      ...SETTINGS,
-      definitions: [
-        { key: 'accounts.signup_enabled', label: 'Public sign-up' },
-      ] as AgentAdminSettings['definitions'],
-    });
     render(<AdminOverviewPage />);
     const changes = await part('Recent changes');
     const rows = texts(changes);

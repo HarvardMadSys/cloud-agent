@@ -12,27 +12,18 @@ import { listAdminAuditLog } from '@/lib/api/admin';
 import type { ServerName } from '@/lib/api/serverNames';
 
 import { useAdminView } from '../adminKept';
-import { useApplicationDefinitions } from '../adminReads';
 import { AdminPage } from '../AdminPage';
 import { LoadMore } from '../CursorList';
 import { ReadNotice } from '../ReadNotice';
 import { auditLog } from '../reads/audit';
-import { runnerPool } from '../reads/servers';
-import { configuration } from '../reads/settings';
 import { useServerNames } from '../serverNames';
 import { AdminRequired, Time } from '../shared';
-import { useAdminRead } from '../useAdminRead';
 import { useCursorPages } from '../useCursorPages';
 import { useQueryFilters } from '../useQueryFilters';
 import { auditColumns } from './auditColumns';
 import { AUDIT_LIST, AuditDrawer, LinkedEntry } from './AuditDrawer';
 import { AuditHead } from './AuditExport';
-import {
-  auditListFilters,
-  useLinkedAccount,
-  withCategory,
-  type LinkedName,
-} from './auditListFilters';
+import { auditListFilters, useLinkedAccount, withCategory } from './auditListFilters';
 import type { NamedSetting } from './changes';
 import {
   auditFiltersFromQuery,
@@ -63,38 +54,19 @@ const merge = (previous: AuditPage, next: AuditPage): AuditPage => ({
 
 const NO_ENTRIES: AdminAuditLogEntry[] = [];
 
-/** Without these a settings change still reads, with the setting's key in place of its name. */
-const NO_DEFINITIONS: NamedSetting[] = [];
-
-/** What each setting a change names is called now. */
-function useSettingDefinitions(onDenied: () => void): NamedSetting[] {
-  const { data } = useAdminRead(useAdminView(runnerPool), 0, onDenied);
-  const servers: NamedSetting[] = data?.pool.host_setting_definitions ?? NO_DEFINITIONS;
-  const application: NamedSetting[] = useApplicationDefinitions() ?? NO_DEFINITIONS;
-  return useMemo(() => [...servers, ...application], [servers, application]);
-}
-
 /** "Memory", or "Memory on cedar" for one server's own value. Its key where it has no name. */
-function useSettingName(
-  setting: SettingPlace | null,
-  servers: Map<string, ServerName>,
-  onDenied: () => void,
-): LinkedName {
-  const { data, error } = useAdminRead(useAdminView(configuration), 0, onDenied, setting !== null);
-  if (setting === null) return { name: null, pending: false };
-  const { key, host, allocation_id: lease } = setting;
+function settingName(
+  { document, key, host, allocation_id: lease }: SettingPlace,
+  definitions: NamedSetting[],
+  servers: ReadonlyMap<string, ServerName>,
+): string {
   // One server's own value is of a setting that every server has.
-  const document = setting.document === 'server' ? 'servers' : setting.document;
-  const named = data?.pages
-    .flatMap(({ groups }) => groups.flatMap(({ settings }) => settings))
-    .find((one) => one.document === document && one.key === key);
+  const among = document === 'server' ? 'servers' : document;
+  const named = definitions.find((one) => one.document === among && one.key === key);
   const server = host
     ? (servers.get(host)?.name ?? host)
     : lease && ([...servers.values()].find((one) => one.allocationId === lease)?.name ?? lease);
-  return {
-    name: `${named?.label ?? key}${server ? ` on ${server}` : ''}`,
-    pending: data === null && error === null,
-  };
+  return `${named?.label ?? key}${server ? ` on ${server}` : ''}`;
 }
 
 const openEntry = ({ entry }: AuditFilters) => (entry === null ? null : String(entry));
@@ -118,7 +90,6 @@ export default function AdminAuditLogPage() {
   const [failures, setFailures] = useState<AdminAuditLogResponse['write_failures'] | null>(null);
   const [denied, setDenied] = useState(false);
   const onDenied = useCallback(() => setDenied(true), []);
-  const definitions = useSettingDefinitions(onDenied);
 
   const queryKey = rowsQuery(filters);
   const query = useMemo(() => auditQuery(auditFiltersFromQuery(queryKey)), [queryKey]);
@@ -143,8 +114,11 @@ export default function AdminAuditLogPage() {
   const [refreshes, setRefreshes] = useState(0);
   const servers = useServerNames(refreshes);
   const records = useRecordNames(servers, shown, refreshes);
-  const { names } = records;
-  const setting = useSettingName(filters.setting, servers, onDenied);
+  const { names, definitions } = records;
+  const setting = {
+    name: filters.setting && settingName(filters.setting, definitions, servers),
+    pending: names.readingSettings,
+  };
   // Of the whole log, so they stay while other filters are read.
   if (page && page.write_failures !== failures) setFailures(page.write_failures);
 
@@ -166,7 +140,7 @@ export default function AdminAuditLogPage() {
   const clear = canClear(filters) ? () => setFilters(clearedFilters) : undefined;
   return (
     <AdminPage section="audit">
-      <AuditHead query={queryKey} since={page?.since} definitions={definitions} />
+      <AuditHead query={queryKey} since={page?.since} />
       {failures && failures.count > 0 && <WriteFailures failures={failures} />}
       {page && list.error !== null && (
         <ListStale

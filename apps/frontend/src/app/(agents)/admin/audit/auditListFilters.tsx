@@ -127,21 +127,24 @@ export function useLinkedAccount(
   });
 }
 
-/** The one account or thing whose history a link opened. */
-function scopeFilter(
-  { user, object }: AuditFilters,
-  account: LinkedName,
+/** The account whose history a link opened. */
+function accountFilter(
+  { user }: AuditFilters,
+  { name, pending }: LinkedName,
   change: Change,
 ): ListFilter[] {
-  const onRemove = () => change({ user: null, object: null });
-  if (user !== null) {
-    const { name, pending } = account;
-    const applied = name ?? shortId(user);
-    return [linkFilter({ key: 'scope', label: 'Only about', applied, pending, onRemove })];
-  }
+  if (user === null) return [];
+  const applied = name ?? shortId(user);
+  const onRemove = () => change({ user: null });
+  return [linkFilter({ key: 'user', label: 'Only about', applied, pending, onRemove })];
+}
+
+/** The thing whose history a link opened. No link has an account too, but an address may. */
+function objectFilter({ user, object }: AuditFilters, change: Change): ListFilter[] {
   if (object === null) return [];
+  const label = user === null ? 'Only about' : 'And about';
   const applied = `${object.type} ${object.id}`;
-  return [linkFilter({ key: 'scope', label: 'Only about', applied, onRemove })];
+  return [linkFilter({ key: 'object', label, applied, onRemove: () => change({ object: null }) })];
 }
 
 /** The setting whose changes a link opened. */
@@ -161,7 +164,8 @@ export function auditListFilters(
   const { category, action } = filters;
   const other = OTHER_KINDS.find((kind) => kind.key === category);
   return [
-    ...scopeFilter(filters, account, change),
+    ...accountFilter(filters, account, change),
+    ...objectFilter(filters, change),
     ...settingFilter(setting, change),
     choiceFilter({
       key: 'kind',

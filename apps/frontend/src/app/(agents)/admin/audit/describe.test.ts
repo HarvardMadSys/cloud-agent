@@ -717,8 +717,8 @@ describe('an entry in a list', () => {
     ['create', 'conn-key', 'Added the SSH key Lab key'],
     ['update', 'conn-key', 'Updated the SSH key Lab key'],
     ['create', 'conn-lab', 'Added the cloud account Lab account'],
-    ['create', 'conn-gone', 'Added a cloud account or SSH key that was removed since (conn-gone)'],
-    ['remove', 'conn-gone', 'Removed a cloud account or SSH key (conn-gone)'],
+    ['create', 'conn-gone', 'Added the cloud account or SSH key conn-gone (removed)'],
+    ['remove', 'conn-gone', 'Removed the cloud account or SSH key conn-gone'],
     ['create', 'conn-new', 'Added the cloud account or SSH key conn-new'],
   ])('names the account or key it was about: %s %s', (what, id, sentence) => {
     const over = { target_type: 'compute_connection', target_id: id };

@@ -4,15 +4,19 @@ import '@testing-library/jest-dom/vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { getAgentRunnerHosts, listAdminAuditLog } from '@/lib/api/admin';
+import { listAdminAuditLog } from '@/lib/api/admin';
 import type { AdminAuditLogEntry } from '@/lib/api/admin';
+import { getConfiguration } from '@/lib/api/adminConfiguration';
 import { getComputeConnections } from '@/lib/api/compute';
 import { appQueryClient } from '@/lib/query/appQueryClient';
 import { saveFile } from '@/lib/saveFile';
+import { APIError } from '@/lib/utils/errors';
 import { auditEntry } from '@/test/adminOverview';
+import { configurationOf } from '@/test/settings';
 
 import { followAddressBar, search } from '../searchParamsTestFixtures';
 import AdminAuditLogPage from './page';
+import { NAMES_WAIT_MS } from './useRecordNames';
 
 vi.mock('next/navigation', async () =>
   (await import('../searchParamsTestFixtures')).navigationMock(),
@@ -24,11 +28,12 @@ vi.mock('@/components/providers/AuthProvider', () => ({ useSignedInAccount: () =
 vi.mock('@/lib/api/adminSettings', () => ({
   getAgentAdminSettings: async () => ({ revision: 1, definitions: [], settings: {} }),
 }));
-vi.mock('@/lib/api/admin', () => ({ listAdminAuditLog: vi.fn(), getAgentRunnerHosts: vi.fn() }));
+vi.mock('@/lib/api/admin', () => ({ listAdminAuditLog: vi.fn() }));
 vi.mock('@/lib/api/compute', () => ({
   getComputeServers: async () => ({ allocations: [], hosts: [] }),
   getComputeConnections: vi.fn(),
 }));
+vi.mock('@/lib/api/adminConfiguration', () => ({ getConfiguration: vi.fn() }));
 vi.mock('@/lib/saveFile', () => ({ saveFile: vi.fn() }));
 
 const list = vi.mocked(listAdminAuditLog);
@@ -67,20 +72,23 @@ const open = async () => {
   render(<AdminAuditLogPage />);
   await waitFor(() => expect(rows().length).toBeGreaterThan(0));
 };
+const savedRows = async () => {
+  const { entries } = JSON.parse(await vi.mocked(saveFile).mock.calls[0][0].text());
+  return entries.map(({ description }: { description: string }) => description);
+};
 const exported = async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Export' }));
   fireEvent.click(screen.getByRole('menuitem', { name: 'Export JSON' }));
   await waitFor(() => expect(saveFile).toHaveBeenCalled());
-  const { entries } = JSON.parse(await vi.mocked(saveFile).mock.calls[0][0].text());
-  return entries.map(({ description }: { description: string }) => description);
+  return savedRows();
 };
 
 beforeEach(() => {
   appQueryClient.clear();
   followAddressBar();
   window.history.replaceState(null, '', '/admin/audit');
-  vi.mocked(getAgentRunnerHosts).mockResolvedValue({ host_setting_definitions: [] } as never);
   connections.mockReset().mockResolvedValue(named());
+  vi.mocked(getConfiguration).mockReset().mockResolvedValue(configurationOf());
   vi.mocked(saveFile).mockReset();
 });
 afterEach(() => {
@@ -109,8 +117,8 @@ describe('the names of keys and cloud accounts in the Audit log', () => {
     await waitFor(() =>
       expect(rows()).toEqual([
         'Added the SSH key Key new',
-        'Added a cloud account or SSH key that was removed since (gone-one)',
-        'Added a cloud account or SSH key that was removed since (gone-two)',
+        'Added the cloud account or SSH key gone-one (removed)',
+        'Added the cloud account or SSH key gone-two (removed)',
       ]),
     );
     expect(connections).toHaveBeenCalledTimes(2);
@@ -125,10 +133,15 @@ describe('the names of keys and cloud accounts in the Audit log', () => {
     expect(outline(row)).not.toBeNull();
     expect(row).toHaveTextContent('Added the cloud account or SSH key lab');
     expect(row).not.toHaveTextContent('removed');
+    fireEvent.click(within(row).getAllByRole('button')[0]);
+    const drawer = await screen.findByRole('dialog');
+    expect(outline(within(drawer).getByRole('heading'))).not.toBeNull();
 
     await act(async () => answer(named('lab')));
     expect(rows()).toEqual(['Added the SSH key Key lab']);
     expect(outline(row)).toBeNull();
+    expect(within(drawer).getByRole('heading')).toHaveTextContent(/^Added the SSH key Key lab$/);
+    expect(outline(drawer)).toBeNull();
   });
 
   it('that cannot be read leave the ID, and a notice that reads them again', async () => {
@@ -144,6 +157,19 @@ describe('the names of keys and cloud accounts in the Audit log', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Retry the names' }));
     await waitFor(() => expect(rows()).toEqual(['Added the SSH key Key lab']));
     expect(notice).not.toBeInTheDocument();
+  });
+
+  it('that the server refuses are not known, and not told as removed', async () => {
+    connections.mockRejectedValue(new APIError('forbidden', 'Forbidden', 403));
+    holds(added('lab'));
+    await open();
+    await screen.findByText(
+      'Could not read the names of cloud accounts and SSH keys: The server refused.',
+    );
+    expect(rows()).toEqual(['Added the cloud account or SSH key lab']);
+    connections.mockResolvedValue(named('lab'));
+    fireEvent.click(screen.getByRole('button', { name: 'Retry the names' }));
+    await waitFor(() => expect(rows()).toEqual(['Added the SSH key Key lab']));
   });
 
   it('are read for the entry of a link too, which may be among none of the rows', async () => {
@@ -181,7 +207,7 @@ describe('the names of keys and cloud accounts in the Audit log', () => {
     await act(async () => answer(named('lab')));
     expect(await said).toEqual([
       'Added the SSH key Key lab',
-      'Added a cloud account or SSH key that was removed since (gone-one)',
+      'Added the cloud account or SSH key gone-one (removed)',
     ]);
   });
 
@@ -190,6 +216,63 @@ describe('the names of keys and cloud accounts in the Audit log', () => {
     holds(added('lab'));
     await open();
     expect(await exported()).toEqual(['Added the cloud account or SSH key lab']);
+  });
+});
+
+describe('a name that never comes', () => {
+  beforeEach(() => void vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] }));
+  afterEach(() => void vi.useRealTimers());
+
+  it('holds an export for some seconds, which says what it waits for', async () => {
+    connections.mockReturnValue(new Promise(() => {}));
+    holds(added('lab'));
+    render(<AdminAuditLogPage />);
+    await act(async () => {});
+    fireEvent.click(screen.getByRole('button', { name: 'Export' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Export JSON' }));
+    await act(async () => {});
+    expect(screen.getByText('Read 1 row. Waiting for the names…')).toBeInTheDocument();
+    expect(saveFile).not.toHaveBeenCalled();
+
+    await act(async () => vi.advanceTimersByTime(NAMES_WAIT_MS));
+    expect(await savedRows()).toEqual(['Added the cloud account or SSH key lab']);
+  });
+});
+
+describe('the names of settings in the Audit log', () => {
+  const smtp = auditEntry(1, {
+    action: 'agent.settings.update',
+    target_type: 'setting',
+    target_id: 'application',
+    target_label: null,
+    details: {
+      changes: {
+        'accounts.smtp_port': { previous: 0, value: 587 },
+        'accounts.smtp_security': { previous: 'starttls', value: 'none' },
+      },
+    },
+  });
+
+  it('come with the words that their page has for a value', async () => {
+    holds(smtp);
+    await open();
+    expect(
+      await screen.findByText('SMTP port: Automatic → 587, SMTP security: STARTTLS → None'),
+    ).toBeVisible();
+  });
+
+  it('have an outline until they are read, and are the keys where they cannot be', async () => {
+    let fail = () => {};
+    vi.mocked(getConfiguration).mockReturnValue(
+      new Promise((_, reject) => (fail = () => reject(new Error('Connection lost')))),
+    );
+    holds(smtp);
+    await open();
+    const [, row] = screen.getAllByRole('row');
+    expect(outline(row)).not.toBeNull();
+    await act(async () => fail());
+    expect(outline(row)).toBeNull();
+    expect(row).toHaveTextContent('accounts smtp port: 0 → 587');
   });
 });
 

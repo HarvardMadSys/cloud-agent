@@ -1,28 +1,6 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 
-vi.mock('@/lib/api/adminSettings', () => ({
-  getAgentAdminSettings: async () => ({
-    revision: 1,
-    definitions: [
-      {
-        key: 'accounts.session_ttl_days',
-        label: 'Sign in again after',
-        former_label: 'Session lifetime (days)',
-        unit: 'days',
-        description: '',
-        category: 'Accounts',
-        kind: 'integer',
-        default: 30,
-        secret: false,
-      },
-    ],
-    values: {},
-    secret_configured: {},
-    setup: { required: false, groups: [], bootstrap_missing: [] },
-  }),
-}));
-
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -30,6 +8,7 @@ import type { AccountEntry } from '@/lib/api/accounts';
 import { lookupAccounts } from '@/lib/api/accountLookup';
 import type { AdminAuditLogEntry, AdminAuditLogResponse } from '@/lib/api/admin';
 import { openSelect } from '@/components/ui/__tests__/select';
+import { configurationOf } from '@/test/settings';
 import { inTimeZone } from '@/test/timeZone';
 
 vi.mock('next/navigation', async () =>
@@ -38,10 +17,7 @@ vi.mock('next/navigation', async () =>
 vi.mock('@/components/providers', () => ({
   useAuth: () => ({ state: { user: { id: 'u-me' } } }),
 }));
-vi.mock('@/lib/api/admin', () => ({
-  listAdminAuditLog: vi.fn(),
-  getAgentRunnerHosts: vi.fn(),
-}));
+vi.mock('@/lib/api/admin', () => ({ listAdminAuditLog: vi.fn() }));
 vi.mock('@/lib/api/compute', () => ({
   getComputeServers: async () => ({
     allocations: [{ id: 'allocation-1', name: 'hazel' }],
@@ -51,16 +27,21 @@ vi.mock('@/lib/api/compute', () => ({
     connections: [{ id: 'conn-key', name: 'Lab key', provider_id: 'existing_ssh' }],
   }),
 }));
+vi.mock('@/lib/api/adminSettings', () => ({
+  getAgentAdminSettings: async () => ({ revision: 1, definitions: [], settings: {} }),
+}));
+vi.mock('@/lib/api/adminConfiguration', () => ({
+  getConfiguration: async () => configurationOf(),
+}));
 vi.mock('@/lib/saveFile', () => ({ saveFile: vi.fn() }));
 
-import { getAgentRunnerHosts, listAdminAuditLog } from '@/lib/api/admin';
+import { listAdminAuditLog } from '@/lib/api/admin';
 import { saveFile } from '@/lib/saveFile';
 
 import { followAddressBar, search } from '../searchParamsTestFixtures';
 import AdminAuditLogPage from './page';
 
 const list = vi.mocked(listAdminAuditLog);
-const pool = vi.mocked(getAgentRunnerHosts);
 const save = vi.mocked(saveFile);
 
 function entry(id: number, over: Partial<AdminAuditLogEntry> = {}): AdminAuditLogEntry {
@@ -126,29 +107,6 @@ beforeEach(() => {
   window.history.replaceState(null, '', '/admin/audit');
   save.mockReset();
   list.mockReset().mockResolvedValue(page([]));
-  pool.mockReset().mockResolvedValue({
-    host_settings_revision: 0,
-    hosts: [],
-    active_host: null,
-    runtime_versions: {},
-    observed_at: null,
-    host_setting_definitions: [
-      {
-        key: 'agent_timeout_s',
-        env: 'AGENT_TIMEOUT_S',
-        label: 'Longest turn',
-        description: '',
-        unit: 'seconds',
-        default: 3600,
-        minimum: 60,
-        maximum: 86400,
-        scope: 'runner',
-        guide: '',
-      },
-    ],
-    execution_profile: 'untrusted-kata-v1',
-    host_settings: {},
-  });
 });
 
 afterEach(() => {

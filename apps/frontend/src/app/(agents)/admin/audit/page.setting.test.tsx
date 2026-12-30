@@ -4,7 +4,7 @@ import '@testing-library/jest-dom/vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { getAgentRunnerHosts, listAdminAuditLog } from '@/lib/api/admin';
+import { listAdminAuditLog } from '@/lib/api/admin';
 import { getConfiguration } from '@/lib/api/adminConfiguration';
 import { appQueryClient } from '@/lib/query/appQueryClient';
 import { configurationOf } from '@/test/settings';
@@ -21,7 +21,7 @@ vi.mock('@/components/providers', () => ({
 vi.mock('@/lib/api/adminSettings', () => ({
   getAgentAdminSettings: async () => ({ revision: 1, definitions: [], settings: {} }),
 }));
-vi.mock('@/lib/api/admin', () => ({ listAdminAuditLog: vi.fn(), getAgentRunnerHosts: vi.fn() }));
+vi.mock('@/lib/api/admin', () => ({ listAdminAuditLog: vi.fn() }));
 vi.mock('@/lib/api/compute', () => ({
   getComputeServers: async () => ({
     allocations: [{ id: 'allocation-1', name: 'hazel' }],
@@ -42,7 +42,6 @@ beforeEach(() => {
   appQueryClient.clear();
   followAddressBar();
   window.history.replaceState(null, '', '/admin/audit');
-  vi.mocked(getAgentRunnerHosts).mockResolvedValue({ host_setting_definitions: [] } as never);
   vi.mocked(getConfiguration).mockReset().mockResolvedValue(configurationOf());
   vi.mocked(listAdminAuditLog)
     .mockReset()
@@ -107,4 +106,20 @@ describe('the Audit log of one setting', () => {
     expect(cross()).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Clear filters' })).not.toBeInTheDocument();
   });
+});
+
+it('has a chip for each where an address names an account and a thing', async () => {
+  search.value = 'user=acct-7&target_type=host&target_id=runner-a';
+  window.history.replaceState(null, '', `/admin/audit?${search.value}`);
+  render(<AdminAuditLogPage />);
+  await screen.findByText('No entries match');
+  expect(asked()).toMatchObject({ user: 'acct-7', target: { type: 'host', id: 'runner-a' } });
+  expect(screen.getByText('And about').parentElement).toHaveTextContent('host runner-a');
+  expect(screen.queryByRole('button', { name: 'Clear filters' })).not.toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Remove the filter Only about' }));
+  await waitFor(() =>
+    expect(asked()).toMatchObject({ user: null, target: { type: 'host', id: 'runner-a' } }),
+  );
+  expect(screen.getByText('Only about').parentElement).toHaveTextContent('host runner-a');
 });
