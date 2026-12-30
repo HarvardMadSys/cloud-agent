@@ -48,9 +48,6 @@ vi.mock('next/navigation', () => ({
   useRouter: () => router,
   useSearchParams: () => new URLSearchParams(address.query),
 }));
-vi.mock('@/lib/api/adminConfiguration', () => ({
-  getConfiguration: async () => ({ setup: { required: false, groups: [] } }),
-}));
 
 const NOON = '2026-12-19T12:00:00Z';
 // Access withdrawn from an account that is still active, the one People's
