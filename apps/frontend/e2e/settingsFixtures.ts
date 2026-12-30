@@ -97,6 +97,8 @@ const ANSWERS: Record<string, unknown> = {
     first_name: 'Browser',
     last_name: 'Owner',
     image_data_url: null,
+    companion: 'pikachu',
+    companion_chosen: false,
     companion_data_url: null,
     revision: 1,
   },

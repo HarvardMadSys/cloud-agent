@@ -208,6 +208,8 @@ describe('an applicant the team would know only by an id', () => {
     image_data_url: null,
     revision: 4,
     email: '',
+    companion: 'pikachu',
+    companion_chosen: false,
     companion_data_url: 'data:image/svg+xml;base64,PHN2Zy8+',
   };
 

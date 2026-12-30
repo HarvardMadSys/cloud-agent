@@ -10,19 +10,20 @@ from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
+from tests.support.due_chats import advance_due
 from tests.support.log_ids import ids_now
 from tests.support.storage import partial_storage
 
 from cloud_agent.application import (
     compute_retirement,
     owner_termination,
-    pending_messages,
     residency,
     send_now,
     session_fork,
     ssh_servers,
 )
-from cloud_agent.application.goals import controller
+from cloud_agent.application.turns import advance
+from cloud_agent.domain.pending_messages import SettleOutcome
 from cloud_agent.mcp.host import McpHost, SessionKey
 from cloud_agent.measurement.measurement_writer import MeasurementWriter
 from cloud_agent.sandbox_manager import sandbox_manager_routing
@@ -171,22 +172,15 @@ async def test_terminals_to_resume(seen: _Seen, monkeypatch) -> None:
     assert seen == _FORK_IDS
 
 
-async def test_waiting_queues(seen: _Seen, monkeypatch) -> None:
-    monkeypatch.setattr(
-        pending_messages, "settle_queue_with", seen.step(pending_messages.SettleOutcome())
+async def test_chats_to_advance(seen: _Seen, monkeypatch) -> None:
+    monkeypatch.setattr(advance, "settle_queue", seen.step(SettleOutcome()))
+    due = AsyncMock(return_value=["athr_1", "athr_2"])
+    store: Any = SimpleNamespace(
+        conversation_queries=SimpleNamespace(chats_to_advance=due),
+        goal_wakeups=SimpleNamespace(claim_wakeups=AsyncMock(return_value=[])),
     )
-    messages = SimpleNamespace(threads_to_settle=AsyncMock(return_value=["athr_1", "athr_2"]))
-    store: Any = SimpleNamespace(pending_messages=messages)
-    await pending_messages.settle_waiting_queues(store, owners=None, github_app=None)
+    await advance_due(store, owners=None)
     assert seen == [{"thread_id": "athr_1"}, {"thread_id": "athr_2"}]
-
-
-async def test_goals_to_continue(seen: _Seen, monkeypatch) -> None:
-    monkeypatch.setattr(controller, "consume_wakeup", seen.step())
-    wakeup = {"id": 1, "thread_id": "athr_1", "updated_at": datetime.now(UTC)}
-    wakeups = SimpleNamespace(claim_wakeups=AsyncMock(side_effect=[[wakeup], []]))
-    await controller.run_goal_wakeups(store=SimpleNamespace(goal_wakeups=wakeups))
-    assert seen == [{"thread_id": "athr_1"}]
 
 
 async def test_residencies_to_close(seen: _Seen) -> None:

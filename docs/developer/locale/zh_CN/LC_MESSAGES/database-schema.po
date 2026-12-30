@@ -790,8 +790,8 @@ msgid "`agent_user_profiles`"
 msgstr ""
 
 #: ../developer/database-schema.md
-msgid "An owner's display name and profile picture."
-msgstr "所有者的显示名称和头像。"
+msgid "An owner's display name, profile picture and chosen companion."
+msgstr "所有者的显示名称、头像和所选的宝可梦伙伴。"
 
 #: ../developer/database-schema.md
 msgid "`agent_oauth_states`"

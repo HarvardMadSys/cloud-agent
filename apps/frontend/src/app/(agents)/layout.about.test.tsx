@@ -84,6 +84,8 @@ beforeEach(() => {
     last_name: 'Lovelace',
     image_data_url: null,
     revision: 1,
+    companion: 'pikachu',
+    companion_chosen: false,
     companion_data_url: '',
   });
   vi.stubGlobal(

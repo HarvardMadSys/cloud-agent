@@ -134,6 +134,12 @@ def test_invalid_numeric_values_are_refused_without_echo(value):
         settings.encode_changes({"max_attempts": value})
 
 
+def test_a_refused_port_is_named_without_its_unit():
+    with pytest.raises(ValueError) as cause:
+        settings.encode_changes({"accounts.smtp_port": 65_536})
+    assert str(cause.value) == "Invalid value for SMTP port (accounts.smtp_port)"
+
+
 def test_a_text_over_its_limit_is_refused_with_the_limit():
     """The Terms of Service take a text of ordinary length; most settings are shorter."""
     terms = "You agree to use the service responsibly. " * 1000

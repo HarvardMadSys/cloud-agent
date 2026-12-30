@@ -17,6 +17,8 @@ from cloud_agent.profile.user_avatar import (
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
+    from cloud_agent.schemas.user_profile import CompanionSpecies
+
 #: Requests read for one view, newest first.
 ACTIVITY_LIMIT = 50
 _FOCUS_AREAS = (
@@ -116,7 +118,9 @@ def _suggestions(requests: Sequence[str]) -> list[WorkSuggestion]:
     return suggestions[:3]
 
 
-def build_insights(user_id: str, messages: Sequence[str]) -> WorkInsights:
+def build_insights(
+    user_id: str, messages: Sequence[str], companion: CompanionSpecies | None = None
+) -> WorkInsights:
     """Derive insights from the owner's own lines, newest message first."""
     requests = []
     focus_counts: Counter[str] = Counter()
@@ -131,5 +135,5 @@ def build_insights(user_id: str, messages: Sequence[str]) -> WorkInsights:
     focus_areas = [area for area, _ in focus_counts.most_common(6)]
     return WorkInsights(
         suggestions=_suggestions(requests),
-        avatar=generate_user_avatar(user_id, focus_areas=focus_areas),
+        avatar=generate_user_avatar(user_id, companion=companion, focus_areas=focus_areas),
     )

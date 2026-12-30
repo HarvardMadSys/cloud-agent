@@ -557,6 +557,7 @@ Inside `components/features/agents/`, each concern has its own folder:
 | `adapt/` | The Job and Thread API-shape adapters, Chat's rows of a turn's spans, and the event, diff and job-state readers they share |
 | `conversation/` | Transcript, turns, tool activity, turn navigation and the side chat |
 | `composer/` | Message input, the new-task composer, model and repository pickers, queued messages |
+| `reading/` | The shown turn as the page reads it: its row and stream, the conversation's older turns, and the workspace's Git status |
 | `sidebar/` | Conversation list, folders, search, archive and getting started |
 | `workspace/` | Workspace files and tabs, terminals, recorded diffs, temporary workspaces |
 | `trajectory/` | Trajectory view, step inspector, and the steps made of a turn's spans |

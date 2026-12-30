@@ -4,6 +4,7 @@ import type { RefObject } from 'react';
 import type { NimboReaction } from '../reactions';
 import { useArrival } from './arrival';
 import { useBackAfterAway } from './backAfterAway';
+import { useCompanions } from './companions';
 import { useDeepThought, type NimboReasoning } from './deepThought';
 import { useFileCatch } from './fileCatch';
 import { useLateNight } from './lateNight';
@@ -42,6 +43,7 @@ export function useNimboSources(room: NimboRoom): (NimboReaction | null)[] {
     useBackAfterAway(),
     ...usePromptText(room),
     useFileCatch(room),
+    useCompanions(),
     useLoadShown(room.account !== undefined),
     useOfflineShown(),
     useStartFailed(starting),

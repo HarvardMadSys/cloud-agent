@@ -14,6 +14,7 @@ import {
 } from '@/components/ui/SettingsRows';
 import { Badge } from '@/components/ui/Badge';
 import { StatusText } from '@/components/ui/StatusText';
+import { PageAction } from '@/components/ui/PageAction';
 import { SettingsPage } from '@/components/ui/SettingsPage';
 import { ownTeams } from '@/components/features/agents/accountReads';
 import { Button } from '@/components/ui/Button';
@@ -79,14 +80,14 @@ function Teams() {
       title={t('teams.title')}
       headingRef={heading}
       action={
-        <Button
+        <PageAction
           ref={createButton}
           aria-expanded={creating}
           aria-controls={creating ? createFormId : undefined}
           onClick={() => setCreating((value) => !value)}
         >
           {t('teams.create.label')}
-        </Button>
+        </PageAction>
       }
     >
       <div ref={page}>

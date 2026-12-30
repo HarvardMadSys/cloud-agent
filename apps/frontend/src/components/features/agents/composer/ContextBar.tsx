@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, type RefObject } from 'react';
 import { useT } from '@/components/providers';
 import { CloseIcon } from '@/components/ui/icons';
-import { useAddedFade } from '../conversation/useArrivals';
+import { useAddedFade } from '@/components/features/agents/useArrivals';
 
 export interface ContextChip {
   key: string;

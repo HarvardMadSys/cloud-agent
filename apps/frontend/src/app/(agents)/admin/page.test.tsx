@@ -39,7 +39,11 @@ vi.mock('@/lib/api/adminSettings', () => ({ getAgentAdminSettings: vi.fn() }));
 vi.mock('@/lib/api/adminUsage', () => ({ getAdminUsage: vi.fn() }));
 vi.mock('@/lib/api/adminSandboxes', () => ({ getAdminSandboxes: vi.fn() }));
 vi.mock('@/lib/api/queueStatus', () => ({ getAdminQueueStatus: vi.fn() }));
-vi.mock('@/lib/api/compute', () => ({ getComputeServers: vi.fn(), getComputeOperations: vi.fn() }));
+vi.mock('@/lib/api/compute', () => ({
+  getComputeServers: vi.fn(),
+  getComputeOperations: vi.fn(),
+  getComputeConnections: vi.fn(),
+}));
 vi.mock('@/lib/api/admin', () => ({ getAgentRunnerHosts: vi.fn(), listAdminAuditLog: vi.fn() }));
 
 import { lookupAccounts } from '@/lib/api/accountLookup';
@@ -49,7 +53,7 @@ import { getAdminOverview, getSecurityChecks } from '@/lib/api/adminOverview';
 import { getAdminSandboxes } from '@/lib/api/adminSandboxes';
 import { getAgentAdminSettings } from '@/lib/api/adminSettings';
 import { getAdminUsage } from '@/lib/api/adminUsage';
-import { getComputeOperations, getComputeServers } from '@/lib/api/compute';
+import { getComputeConnections, getComputeOperations, getComputeServers } from '@/lib/api/compute';
 import { getAdminQueueStatus } from '@/lib/api/queueStatus';
 import { appQueryClient } from '@/lib/query/appQueryClient';
 
@@ -214,6 +218,7 @@ beforeEach(() => {
   vi.mocked(getAdminQueueStatus).mockResolvedValue(QUEUE);
   answerServers(inventory());
   vi.mocked(getComputeOperations).mockResolvedValue({ operations: [] });
+  vi.mocked(getComputeConnections).mockResolvedValue({ connections: [] });
   vi.mocked(listAdminAuditLog).mockResolvedValue(NOTHING_LOST);
   vi.mocked(getAdminSandboxes).mockResolvedValue(sandboxes([1, 0], [0, 0], [0, 2]));
   vi.mocked(getAdminUsage).mockImplementation(async (filters) => week(filters));
@@ -464,6 +469,86 @@ describe('the admin Overview', () => {
     );
   });
 
+  /** A change of what holds an SSH key, which the log has only the ID of. */
+  const keyAdded = auditEntry(11, {
+    action: 'agent.compute.connection.create',
+    target_type: 'compute_connection',
+    target_id: 'conn-key',
+    details: { connection_id: 'conn-key' },
+  });
+  const keyed = () =>
+    vi.mocked(getComputeConnections).mockResolvedValue({
+      connections: [{ id: 'conn-key', name: 'Lab key', provider_id: 'existing_ssh' }],
+    } as Awaited<ReturnType<typeof getComputeConnections>>);
+
+  it('has an outline for the name of a key until it is read', async () => {
+    let answer = () => {};
+    vi.mocked(getComputeConnections).mockReturnValue(
+      new Promise((resolve) => (answer = () => resolve({ connections: [] }))),
+    );
+    vi.mocked(getAdminOverview).mockResolvedValue(quietOverview({ sensitive_events: [keyAdded] }));
+    render(<AdminOverviewPage />);
+    const changes = await part('Recent changes');
+    const [change] = await within(changes).findAllByRole('link', { name: /^Added/ });
+    expect(change).toHaveAccessibleName('Added the cloud account or SSH key conn-key');
+    expect(change.querySelector('[class*="animate-pulse"]')).not.toBeNull();
+    keyed();
+    await act(async () => answer());
+    expect(
+      await within(changes).findByRole('link', { name: 'Added the SSH key Lab key' }),
+    ).toBeInTheDocument();
+    expect(changes.querySelector('[class*="animate-pulse"]')).toBeNull();
+  });
+
+  it('says that the name of a key could not be read, with its ID, and reads it again', async () => {
+    vi.mocked(getComputeConnections).mockRejectedValue(new Error('Connection lost'));
+    vi.mocked(getAdminOverview).mockResolvedValue(quietOverview({ sensitive_events: [keyAdded] }));
+    render(<AdminOverviewPage />);
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      /^Could not load the names of cloud accounts and SSH keys\. Connection lost\.Try again$/,
+    );
+    const changes = await part('Recent changes');
+    expect(changes).toHaveTextContent('Added the cloud account or SSH key conn-key');
+
+    keyed();
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(
+      await within(changes).findByRole('link', { name: 'Added the SSH key Lab key' }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(getAdminOverview).toHaveBeenCalledTimes(1);
+  });
+
+  it('outlines a week without turns as one line where the last one had none, and no other', async () => {
+    const withTurns = async (filters: Parameters<typeof week>[0]) => week(filters);
+    const without = async (filters: Parameters<typeof week>[0]) => ({
+      ...week(filters),
+      summary: aggregate(0, null),
+    });
+    /** How many bones stand for the turns per day while they are read. */
+    const bones = async () => {
+      appQueryClient.clear();
+      vi.mocked(getAdminUsage).mockReturnValue(new Promise(() => {}));
+      render(<AdminOverviewPage />);
+      const turns = await part('Turns per day');
+      const count = turns.querySelectorAll('[class*="animate-pulse"]').length;
+      cleanup();
+      return count;
+    };
+    const visit = async (answer: typeof withTurns, said: string | RegExp) => {
+      vi.mocked(getAdminUsage).mockImplementation(answer);
+      render(<AdminOverviewPage />);
+      await screen.findAllByText(said);
+      cleanup();
+    };
+    await visit(withTurns, '1,204');
+    expect(await bones()).toBeGreaterThan(1);
+    await visit(without, 'No turns in the last 7 days');
+    expect(await bones()).toBe(1);
+    await visit(withTurns, '1,204');
+    expect(await bones()).toBeGreaterThan(1);
+  });
+
   it('says so when there is nothing to show', async () => {
     answerServers({ ...inventory(), allocations: [], hosts: [] });
     vi.mocked(getAdminOverview).mockResolvedValue(quietOverview());
@@ -473,6 +558,9 @@ describe('the admin Overview', () => {
       by_user: { group_count: 0, groups: [], other: null },
     }));
     render(<AdminOverviewPage />);
+    const strip = await screen.findByLabelText('Headline figures');
+    // The server adds up nothing for no turns, and nothing is what they used.
+    expect(await within(strip).findByRole('link', { name: 'Tokens 0' })).toBeInTheDocument();
     expect(await part('Leases ending first')).toHaveTextContent('No server has a lease that ends');
     expect(await part('Recent changes')).toHaveTextContent('None of these changes yet');
     expect(await screen.findAllByText('No turns in the last 7 days')).toHaveLength(2);

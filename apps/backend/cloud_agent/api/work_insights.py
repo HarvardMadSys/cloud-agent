@@ -25,7 +25,8 @@ async def read_insights(
 ) -> WorkInsights:
     """Derive the owner's suggestions and avatar from their latest requests."""
     response.headers["Cache-Control"] = "no-store"
-    messages = await require_store(store).work_insights.recent_requests(
-        user["user_id"], ACTIVITY_LIMIT
-    )
-    return current_insights(user["user_id"], messages)
+    user_id = user["user_id"]
+    storage = require_store(store)
+    messages = await storage.work_insights.recent_requests(user_id, ACTIVITY_LIMIT)
+    chosen = await storage.user_profile.companions([user_id])
+    return current_insights(user_id, messages, chosen.get(user_id))

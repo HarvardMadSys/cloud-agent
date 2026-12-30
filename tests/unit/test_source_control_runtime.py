@@ -645,9 +645,7 @@ async def test_the_lifespan_hands_the_loops_the_provider_not_a_snapshot(
         await asyncio.Event().wait()
 
     monkeypatch.setattr("cloud_agent.bootstrap.loops.reap_expired_attempts", recording("reaper"))
-    monkeypatch.setattr(
-        "cloud_agent.bootstrap.loops.run_pending_message_maintenance", recording("queue")
-    )
+    monkeypatch.setattr("cloud_agent.bootstrap.loops.run_conversation_advance", recording("queue"))
     monkeypatch.setattr(
         "cloud_agent.workers.sandbox_deletion.coordinate_sandbox_deletions",
         recording("sandbox_deletion"),

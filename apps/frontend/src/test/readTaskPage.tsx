@@ -1,7 +1,7 @@
 import { vi } from 'vitest';
 import { getAgentJob, getAgentJobThread, type AgentJobApi } from '@/lib/api/agents';
 import { JobDetail } from '@/components/features/agents/job-detail/JobDetail';
-import { useAgentJob } from '@/components/features/agents/useAgentJob';
+import { useAgentJob } from '@/components/features/agents/reading/useAgentJob';
 import { threadFields } from './agentJobs';
 
 // Import this after `jobDetailPage`, whose API it answers for.

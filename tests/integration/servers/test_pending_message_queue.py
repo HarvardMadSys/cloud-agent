@@ -19,6 +19,7 @@ import pytest_asyncio
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from tests.support.db import db_config
+from tests.support.due_chats import advance_due
 from tests.support.model_connections import (
     OWNER_ID as _OWNER,
     use_test_cipher,
@@ -31,8 +32,7 @@ from cloud_agent import settings
 from cloud_agent.api import errors, routes, uploads, worker
 from cloud_agent.api._owner_auth import authenticate_agent_owner
 from cloud_agent.api.deps import get_agent_app_credentials, get_owner_directory
-from cloud_agent.application.goals.controller import run_goal_wakeups
-from cloud_agent.application.pending_messages import settle_queue, settle_waiting_queues
+from cloud_agent.application.pending_messages import settle_queue
 from cloud_agent.application.turns.advance import advance
 from cloud_agent.domain.attachments import AttachmentError
 from cloud_agent.domain.conversation_refusals import ConversationChanged
@@ -625,12 +625,12 @@ async def test_a_github_app_that_cannot_load_holds_a_message_back_without_refusi
     queue = await api.queue(thread_id)
     assert [(row["state"], row["last_error"]) for row in queue["messages"]] == [("queued", None)]
     assert (queue["queue_paused_reason"], queue["queue_settled_job_id"]) == (None, job["id"])
-    assert thread_id in await api.store.pending_messages.threads_to_settle()
-    await settle_waiting_queues(api.store, owners=api.owners, github_app=app)
+    assert thread_id in await api.store.conversation_queries.chats_to_advance(limit=50)
+    await advance_due(api.store, owners=api.owners, github_app=app)
     assert [turn["task_prompt"] for turn in await api.turns(thread_id)] == ["fix it"]
 
     app.loaded = True
-    await settle_waiting_queues(api.store, owners=api.owners, github_app=app)
+    await advance_due(api.store, owners=api.owners, github_app=app)
 
     assert [turn["task_prompt"] for turn in await api.turns(thread_id)] == ["fix it", "next step"]
     assert (await api.queue(thread_id))["messages"] == []
@@ -682,7 +682,7 @@ async def test_a_github_app_that_cannot_load_does_not_stop_an_owner_withdrawing_
     # runs: nothing the owner withdrew or held is sent.
     await api.finish(running)
     app.loaded = True
-    await settle_waiting_queues(api.store, owners=api.owners, github_app=app)
+    await advance_due(api.store, owners=api.owners, github_app=app)
 
     assert [turn["task_prompt"] for turn in await api.turns(thread_id)] == ["fix it"]
     queue = await api.queue(thread_id)
@@ -1594,8 +1594,7 @@ async def test_a_round_the_goal_withdraws_lets_the_owners_waiting_message_go_nex
     )
     assert written.status_code == 200, written.text
 
-    await run_goal_wakeups(store=api.store, owners=api.owners)
-    await settle_waiting_queues(api.store, owners=api.owners, github_app=None)
+    await advance_due(api.store, owners=api.owners)
 
     turns = await api.turns(thread_id)
     assert [(turn["turn_source"], turn["state"]) for turn in turns] == [
@@ -1641,7 +1640,7 @@ async def test_a_stale_round_the_sweep_withdraws_lets_the_owners_waiting_message
     await api.store.attempt_commands.reap_expired()
 
     await api.store.goals.sweep_goal_scheduling(arm_after_seconds=60, stalled_after_seconds=3600)
-    await settle_waiting_queues(api.store, owners=api.owners, github_app=None)
+    await advance_due(api.store, owners=api.owners)
 
     assert [
         (turn["turn_source"], turn["state"], turn["task_prompt"])
@@ -1827,14 +1826,14 @@ async def test_a_waiting_message_stays_in_line_at_the_limit_and_goes_once_there_
 
     await api.finish(running)
     for _ in range(3):
-        await settle_waiting_queues(api.store, owners=api.owners, github_app=None)
+        await advance_due(api.store, owners=api.owners)
 
     queue = await api.queue(thread_id)
     assert queue["messages"] == before and queue["queue_paused_reason"] is None
     assert len(await api.turns(thread_id)) == 1
 
     await api.start(other)
-    await settle_waiting_queues(api.store, owners=api.owners, github_app=None)
+    await advance_due(api.store, owners=api.owners)
     assert [turn["task_prompt"] for turn in await api.turns(thread_id)] == ["fix it", "then this"]
     assert (await api.queue(thread_id))["messages"] == []
 
@@ -1878,7 +1877,7 @@ async def test_a_goal_waits_at_the_limit_and_continues_once_there_is_room(
         await _wakeups_are_due(api)
         # The deployment's pass leaves the goal alone. The look at its own chat, which
         # follows a finished turn, takes the wakeup and puts it back.
-        assert await run_goal_wakeups(store=api.store, owners=api.owners) == 0
+        assert await advance_due(api.store, owners=api.owners) == 0
         own_look = await advance(
             api.store, thread_id=thread_id, owners=api.owners, github_app=None, wait_for_goal=True
         )
@@ -1896,7 +1895,7 @@ async def test_a_goal_waits_at_the_limit_and_continues_once_there_is_room(
 
     await api.start(other)
     await _wakeups_are_due(api)
-    await run_goal_wakeups(store=api.store, owners=api.owners)
+    await advance_due(api.store, owners=api.owners)
     turns = await api.turns(thread_id)
     # The owner's waiting message goes before the round.
     assert [turn["turn_source"] for turn in turns] == [

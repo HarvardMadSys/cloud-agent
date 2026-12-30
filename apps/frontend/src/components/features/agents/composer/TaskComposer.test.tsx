@@ -41,6 +41,8 @@ beforeEach(() => {
     last_name: '',
     image_data_url: null,
     revision: 0,
+    companion: 'pikachu',
+    companion_chosen: false,
     companion_data_url: 'data:image/svg+xml,<svg id="fixed"></svg>',
   });
   localStorage.clear();
@@ -113,7 +115,11 @@ function config(overrides: Partial<AgentConfigApi> = {}): AgentConfigApi {
 
 function userProfile(overrides: Partial<WorkInsights> = {}): WorkInsights {
   return {
-    avatar: { data_url: 'data:image/svg+xml,<svg></svg>', style: 'illustrated' },
+    avatar: {
+      data_url: 'data:image/svg+xml,<svg></svg>',
+      species: 'pikachu',
+      style: 'illustrated',
+    },
     suggestions: [
       {
         id: 'success-checks',

@@ -176,9 +176,10 @@ async def list_members(
     owners: LocalOwnerDirectory = Depends(get_owner_directory),
 ) -> TeamMemberListResponse:
     """List active members, owner first, with display names and account emails."""
-    members = await require_store(store).teams.list_members(user["user_id"], team_id)
+    storage = require_store(store)
+    members = await storage.teams.list_members(user["user_id"], team_id)
     return TeamMemberListResponse(
-        members=await flows.member_responses(owners, user["user_id"], members)
+        members=await flows.member_responses(storage, owners, user["user_id"], members)
     )
 
 
@@ -292,7 +293,8 @@ async def claim_invitation(
     owners: LocalOwnerDirectory = Depends(get_owner_directory),
 ) -> OwnJoinRequestResponse:
     """Ask to join with a link; the owner or an admin still has to approve."""
-    request = await require_store(store).teams.claim_invitation(
+    storage = require_store(store)
+    request = await storage.teams.claim_invitation(
         user["user_id"], token_hash=flows.hash_invitation_token(body.token)
     )
     (response,) = await flows.own_request_responses(owners, [request])
@@ -306,7 +308,8 @@ async def list_own_join_requests(
     owners: LocalOwnerDirectory = Depends(get_owner_directory),
 ) -> OwnJoinRequestListResponse:
     """The caller's own recent requests and where each stands."""
-    requests = await require_store(store).teams.list_own_join_requests(user["user_id"])
+    storage = require_store(store)
+    requests = await storage.teams.list_own_join_requests(user["user_id"])
     return OwnJoinRequestListResponse(requests=await flows.own_request_responses(owners, requests))
 
 
@@ -318,8 +321,11 @@ async def list_join_requests(
     owners: LocalOwnerDirectory = Depends(get_owner_directory),
 ) -> JoinRequestListResponse:
     """List pending requests for an owner or admin to decide."""
-    requests = await require_store(store).teams.list_join_requests(user["user_id"], team_id)
-    return JoinRequestListResponse(requests=await flows.applicant_responses(owners, requests))
+    storage = require_store(store)
+    requests = await storage.teams.list_join_requests(user["user_id"], team_id)
+    return JoinRequestListResponse(
+        requests=await flows.applicant_responses(storage, owners, requests)
+    )
 
 
 @router.post(

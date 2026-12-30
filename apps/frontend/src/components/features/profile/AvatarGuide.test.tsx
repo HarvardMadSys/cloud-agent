@@ -20,6 +20,8 @@ const profile: UserProfile = {
   last_name: 'Yang',
   image_data_url: null,
   revision: 3,
+  companion: 'pikachu',
+  companion_chosen: false,
   companion_data_url: 'data:image/svg+xml,<svg id="alice-companion"></svg>',
 };
 
@@ -120,9 +122,9 @@ describe('how the avatar is generated', () => {
     expect(within(guide).getByText('Your Pokémon companion')).toBeVisible();
     expect(
       within(guide).getByText(
-        /Pikachu, Bulbasaur, Charmander, Squirtle, Eevee, Gengar and Jigglypuff/,
+        /Pikachu, Bulbasaur, Charmander, Squirtle, Eevee, Gengar or Jigglypuff/,
       ),
-    ).toHaveTextContent('Your account always gets the same one of');
+    ).toHaveTextContent('you can choose another at any time');
     expect(within(guide).getByText('Habitat palette')).toBeVisible();
     expect(within(guide).getByText(/backdrop, halo and platform take the colors/)).toBeVisible();
     expect(within(guide).getByText('Work orbit')).toBeVisible();

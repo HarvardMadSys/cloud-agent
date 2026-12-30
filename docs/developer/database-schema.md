@@ -213,7 +213,7 @@ passwords as Argon2id hashes.
 | `agent_local_signup_domains` | One email domain on the approval policy's allowlist, exact or with its subdomains. | `baseline/accounts.py` |
 | `agent_local_broadcasts` | One administrator mail to accounts: its audience, its body and its send state. | `baseline/accounts.py` |
 | `agent_local_broadcast_recipients` | One account a broadcast goes to, with the address it had when the broadcast was created and the delivery outcome. | `baseline/accounts.py` |
-| `agent_user_profiles` | An owner's display name and profile picture. | `baseline/accounts.py` |
+| `agent_user_profiles` | An owner's display name, profile picture and chosen companion. | `baseline/accounts.py` |
 | `agent_oauth_states` | One pending single-use OAuth state: connecting GitHub or GitLab, signing in at a model provider, creating the GitHub App, or signing in with the deployment's sign-in provider. `user_id` binds it to whoever started the flow, which is not always an owner. | `baseline/connections.py` |
 
 ### Teams

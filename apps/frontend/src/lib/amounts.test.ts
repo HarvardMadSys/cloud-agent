@@ -21,6 +21,7 @@ describe('amounts', () => {
     [1, 'cores', '1 core'],
     [6, 'per hour', '6 per hour'],
     [4096, 'count', '4,096'],
+    [39_135, 'port', '39135'],
     [0.5, undefined, '0.5'],
     [0, 'seconds', '0 seconds'],
   ])('says %s %s as %s', (value, unit, words) => {
@@ -31,6 +32,7 @@ describe('amounts', () => {
     expect(amountSizes('minutes').map(({ name }) => name)).toEqual(['minutes', 'hours', 'days']);
     expect(amountSizes('MiB').map(({ name }) => name)).toEqual(['MB', 'GB', 'TB']);
     expect(amountSizes('count')).toEqual([]);
+    expect(amountSizes('port')).toEqual([]);
   });
 
   it.each([
