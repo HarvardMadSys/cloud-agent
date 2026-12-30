@@ -262,7 +262,7 @@ const WORDS: Record<Exclude<Cause, 'unknown'>, (of: Waiting) => ReactNode> = {
   archives_off: (of) => (
     <>
       Its <Sandbox {...of} /> is only in its S3 checkpoint, and{' '}
-      <Link href="/admin/settings?tab=sandbox" className={LINK}>
+      <Link href="/admin/settings/sandboxes#enabled" className={LINK}>
         Sandbox archives
       </Link>{' '}
       is off.

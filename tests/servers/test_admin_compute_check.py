@@ -290,7 +290,7 @@ async def test_a_check_asks_for_the_one_key_when_settings_name_none(check_api):
     response = await client.post("/admin/agent/servers/check", headers=ADMIN, json=check_body())
     assert response.status_code == 422, response.text
     assert response.json()["detail"]["code"] == "ssh_connection_required"
-    assert "Settings → Compute" in response.json()["detail"]["message"]
+    assert "Settings → Servers" in response.json()["detail"]["message"]
     assert not machine.calls
     assert_nothing_recorded(repo)
 

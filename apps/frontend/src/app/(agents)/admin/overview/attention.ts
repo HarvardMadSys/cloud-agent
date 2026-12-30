@@ -8,7 +8,7 @@ import type { ComputeOperation } from '@/lib/api/compute';
 import type { AdminQueueStatus } from '@/lib/api/queueStatus';
 
 import { queueNoticeText } from '../AdminQueueNotice';
-import { listed } from '../settings/settingSecrets';
+import { listed } from '../settings/catalogue';
 import { number } from '../shared';
 import { namesOf, type AttentionItem } from './attentionItem';
 import { AUDIT_HREF, failedTurnsHref, PENDING_HREF, sandboxHref, spanSince } from './present';
@@ -44,7 +44,7 @@ function queueItems(queue: AdminQueueStatus): AttentionItem[] {
       tone: 'error',
       text: LEADS[queue.alarm] ?? 'Turns are not starting',
       detail: notice.text,
-      action: notice.href === SETTINGS_HREF ? 'Set up' : 'Open',
+      action: notice.href.startsWith(SETTINGS_HREF) ? 'Set up' : 'Open',
       href: notice.href,
     },
   ];

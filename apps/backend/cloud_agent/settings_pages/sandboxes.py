@@ -51,6 +51,7 @@ PAGE = SettingsPage(
                 Setting(
                     "active_host",
                     "Start on",
+                    former_label="New sandbox location",
                     document="servers",
                     default="",
                     refers_to="server",
@@ -104,6 +105,7 @@ PAGE = SettingsPage(
                 Setting(
                     "enabled",
                     "Archive to S3",
+                    former_label="Enable sandbox archives",
                     search_words="access key workload identity KMS versioning",
                     document="sandbox-archive",
                     default=False,
@@ -112,8 +114,10 @@ PAGE = SettingsPage(
                     ),
                     description=(
                         "Keeps a first and a last copy of each sandbox in S3. While off, a deleted "
-                        "task's sandbox is removed without a copy."
+                        "task's sandbox is removed without a copy. Servers hold no S3 credential: "
+                        "the control plane signs each of their requests."
                     ),
+                    guide="operations.md#sandbox-archives",
                 ),
             ),
         ),
@@ -123,14 +127,19 @@ PAGE = SettingsPage(
                 Setting(
                     "checkpoints_enabled",
                     "Restorable checkpoints",
+                    former_label="Save restorable checkpoints",
                     search_words="checkpoint restore migration",
                     document="sandbox-archive",
                     default=True,
-                    description="Each clean stop also keeps a copy to restore the sandbox from.",
+                    description=(
+                        "Each clean stop also keeps a copy to restore the sandbox from, on another "
+                        "server too. Each stop takes longer."
+                    ),
                 ),
                 Setting(
                     "bucket",
                     "Bucket",
+                    former_label="S3 bucket",
                     search_words="s3_uri destination",
                     document="sandbox-archive",
                     default=SANDBOX_ARCHIVE_BUCKET,
@@ -142,6 +151,7 @@ PAGE = SettingsPage(
                 Setting(
                     "region",
                     "Region",
+                    former_label="AWS region",
                     document="sandbox-archive",
                     default="",
                     maximum_length=128,
@@ -151,15 +161,20 @@ PAGE = SettingsPage(
                 Setting(
                     "aws_access_key_id",
                     "Access key ID",
+                    former_label="AWS access key ID",
                     document="sandbox-archive",
                     default="",
                     check=_empty_or(is_access_key_id),
                     hint="Enter a 20-character AWS access key ID.",
-                    description="Without one, the control plane uses its own workload identity.",
+                    description=(
+                        "Without one, the control plane uses its own workload identity, which needs "
+                        "the bucket owner and the KMS key."
+                    ),
                 ),
                 Setting(
                     "aws_secret_access_key",
                     "Secret access key",
+                    former_label="AWS secret access key",
                     document="sandbox-archive",
                     default="",
                     secret=True,
@@ -171,6 +186,7 @@ PAGE = SettingsPage(
                 Setting(
                     "expected_bucket_owner",
                     "Bucket owner",
+                    former_label="Expected bucket owner",
                     document="sandbox-archive",
                     default="",
                     check=_empty_or(is_account_id),
@@ -179,6 +195,7 @@ PAGE = SettingsPage(
                 Setting(
                     "kms_key_arn",
                     "KMS key ARN",
+                    former_label="Customer-managed KMS key ARN",
                     document="sandbox-archive",
                     default="",
                     maximum_length=2048,
@@ -194,6 +211,7 @@ PAGE = SettingsPage(
                 Setting(
                     "max_archive_bytes",
                     "Largest archive",
+                    former_label="Maximum archive bytes",
                     document="sandbox-archive",
                     default=DEFAULT_MAX_ARCHIVE_BYTES,
                     minimum=1,
@@ -203,6 +221,7 @@ PAGE = SettingsPage(
                 Setting(
                     "multipart_threshold_bytes",
                     "Upload in parts from",
+                    former_label="Multipart threshold bytes",
                     document="sandbox-archive",
                     default=DEFAULT_MULTIPART_THRESHOLD_BYTES,
                     minimum=1,
@@ -212,6 +231,7 @@ PAGE = SettingsPage(
                 Setting(
                     "multipart_part_bytes",
                     "Part size",
+                    former_label="Multipart part bytes",
                     document="sandbox-archive",
                     default=DEFAULT_MULTIPART_PART_BYTES,
                     minimum=MIN_MULTIPART_PART_BYTES,

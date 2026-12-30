@@ -5,10 +5,10 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 /** What the browser tells of a move between the pages of this tab before it makes it. */
 interface Move extends Event {
   navigationType: string;
-  destination: { url: string; index: number };
+  destination: { url: string; key: string };
 }
 interface Pages extends EventTarget {
-  currentEntry: { index: number } | null;
+  traverseTo(key: string): { committed: Promise<unknown>; finished: Promise<unknown> };
 }
 
 /** How long a move that was allowed has to begin. */
@@ -26,16 +26,19 @@ function followedLink(event: MouseEvent): HTMLAnchorElement | null {
 /**
  * Asks before the administrator leaves an editor whose changes are not saved: through a link, Back
  * or Forward, and, in the browser's own words, by closing or reloading the tab. Links inside the
- * editor, whose address is the page's own, go through.
+ * editor go through: those to the page's own address, or to one that `inside` accepts.
  */
-export function useLeaveGuard(unsaved: boolean) {
+export function useLeaveGuard(unsaved: boolean, inside?: (pathname: string) => boolean) {
   /** Goes where the administrator was going. Null while nobody is leaving. */
   const [leave, setLeave] = useState<(() => void) | null>(null);
   const open = useRef(false);
+  const within = useRef(inside);
+  within.current = inside;
 
   useEffect(() => {
     if (!unsaved) return undefined;
     const page = window.location.pathname;
+    const stays = (path: string) => (within.current ? within.current(path) : path === page);
     open.current = false;
     const ask = (go: () => void) =>
       setLeave(() => () => {
@@ -54,7 +57,7 @@ export function useLeaveGuard(unsaved: boolean) {
     // Before the page's own handlers, which would follow the link.
     const press = (event: MouseEvent) => {
       const link = open.current ? null : followedLink(event);
-      if (!link || link.pathname === page) return;
+      if (!link || stays(link.pathname)) return;
       event.preventDefault();
       event.stopImmediatePropagation();
       ask(() => link.click());
@@ -65,10 +68,14 @@ export function useLeaveGuard(unsaved: boolean) {
     const move = (event: Event) => {
       const { navigationType, destination, cancelable } = event as Move;
       if (open.current || navigationType !== 'traverse' || !cancelable) return;
-      if (new URL(destination.url).pathname === page) return;
-      const steps = destination.index - (navigation?.currentEntry?.index ?? 0);
+      if (stays(new URL(destination.url).pathname)) return;
       event.preventDefault();
-      ask(() => window.history.go(steps));
+      // `history.go` counts from the page that was held back, and so goes nowhere or too far.
+      ask(() => {
+        const left = navigation?.traverseTo(destination.key);
+        left?.committed.catch(() => undefined);
+        left?.finished.catch(() => undefined);
+      });
     };
     window.addEventListener('beforeunload', close);
     document.addEventListener('click', press, true);

@@ -116,7 +116,11 @@ describe('a named SSH key', () => {
     const { container } = render(<OneSshKeyNote sshKey={key()} />);
 
     expect(container).toHaveTextContent(
-      'SSH keyNode keySHA256:nodeKeyAdded 2h agoChange it under SSH key',
+      'SSH keyNode keySHA256:nodeKeyAdded 2h agoChange it in Settings → Servers',
+    );
+    expect(screen.getByRole('link')).toHaveAttribute(
+      'href',
+      '/admin/settings/servers#compute-setting-ssh-key',
     );
   });
 });

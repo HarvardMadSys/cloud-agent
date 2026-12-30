@@ -136,7 +136,7 @@ def bootstrap_reasons(codes: Iterable[str]) -> list[dict[str, str]]:
 
 
 SSH_KEY_REQUIRED = (
-    "Choose the SSH key new servers sign in with, under SSH key in Settings → Compute."
+    "Choose the SSH key new servers sign in with, under SSH key in Settings → Servers."
 )
 
 

@@ -1,5 +1,6 @@
 import { noUnknownCalls } from './fixture';
 import { expect, test } from './network-change';
+import { SettingsServer } from './settingsServer';
 
 const tableNames = [
   'agent_admin_audit_log',
@@ -48,6 +49,7 @@ for (const variant of [
   }, testInfo) => {
     await page.setViewportSize({ width: variant.width, height: variant.height });
     await page.addInitScript((theme) => localStorage.setItem('agents.theme', theme), variant.theme);
+    await new SettingsServer().route(page);
     await page.route('**/api/admin/agent/database-tools', (route) =>
       route.fulfill({ json: { enabled: false, available: false, url: null } }),
     );

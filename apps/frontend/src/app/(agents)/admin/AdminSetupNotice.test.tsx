@@ -39,7 +39,7 @@ describe('administrator setup notification', () => {
     expect(await screen.findByRole('status')).toHaveTextContent('Gateway sign-in');
     expect(screen.getByRole('link', { name: 'Complete missing settings' })).toHaveAttribute(
       'href',
-      '/admin/settings',
+      '/admin/settings?show=setup',
     );
   });
 

@@ -8,7 +8,7 @@ import { getAgentAdminSettings, type AgentAdminSettings } from '@/lib/api/adminS
 import { getAdminQueueStatus, type AdminQueueStatus } from '@/lib/api/queueStatus';
 import { isUnanswered } from '@/lib/api/serverReach';
 import { appQueryClient } from '@/lib/query/appQueryClient';
-import { APIError } from '@/lib/utils/errors';
+import { APIError, getErrorMessage } from '@/lib/utils/errors';
 import { pollWhileVisible } from '@/lib/visiblePolling';
 
 import { accessDenied } from './shared';
@@ -19,9 +19,8 @@ import { accessDenied } from './shared';
 // the background. A failed read keeps the answer before it; a refused one empties it, as signing
 // out does.
 //
-// A change this tab makes is shown at once (`saveAdminSettings`, `settingsChanged`). Another
-// administrator's arrives with the next background read, or when the Settings page opens, which
-// always reads the settings itself.
+// A change this tab makes is read at once (`settingsChanged`). Another administrator's arrives with
+// the next background read, or once the settings pages have read it (`useSettingsRevision`).
 
 /** The settings answer is large, and a page needs only its setup status. */
 export const ADMIN_SETTINGS_REFRESH_MS = 5 * 60_000;
@@ -87,10 +86,9 @@ function sharedRead<T>(
   });
 }
 
-/** `recoveryToken` reads them for administrator setup, which has no session. */
-export function adminSettingsQuery(account: Account, recoveryToken?: string) {
+export function adminSettingsQuery(account: Account) {
   return sharedRead(account, 'settings', ADMIN_SETTINGS_REFRESH_MS, (signal) =>
-    getAgentAdminSettings(signal, recoveryToken),
+    getAgentAdminSettings(signal),
   );
 }
 
@@ -102,8 +100,27 @@ const setupOf = (settings: AgentAdminSettings) => settings.setup;
 
 /** Undefined until the settings are read, or when they cannot be. */
 export function useAdminSetup(): AgentAdminSettings['setup'] {
+  return useAdminSetupRead().setup;
+}
+
+export interface AdminSetupRead {
+  setup: AgentAdminSettings['setup'];
+  /** Null where it was read, and while it is being read. */
+  failed: string | null;
+  retry: () => void;
+}
+
+/** The same with why it could not be read, for the page that lists what is left. */
+export function useAdminSetupRead(): AdminSetupRead {
   const query = adminSettingsQuery(useSignedInAccount());
-  return useQuery({ ...query, select: setupOf }, appQueryClient).data;
+  const { data, error, isSuccess, refetch } = useQuery(
+    { ...query, select: setupOf },
+    appQueryClient,
+  );
+  let failed: string | null = null;
+  if (!data && error) failed = getErrorMessage(error);
+  else if (!data && isSuccess) failed = 'The server does not say it.';
+  return { setup: data, failed, retry: () => void refetch() };
 }
 
 const definitionsOf = (settings: AgentAdminSettings) => settings.definitions;
@@ -160,9 +177,8 @@ export async function readAdminSettings(
   client: QueryClient,
   account: Account,
   signal: AbortSignal,
-  recoveryToken?: string,
 ): Promise<AgentAdminSettings> {
-  const query = { ...adminSettingsQuery(account, recoveryToken), staleTime: 0 };
+  const query = { ...adminSettingsQuery(account), staleTime: 0 };
   const answers = () => client.getQueryState(query.queryKey)?.dataUpdateCount ?? 0;
   const before = answers();
   for (;;) {
@@ -178,38 +194,23 @@ export async function readAdminSettings(
   }
 }
 
-/**
- * Sends a save of the settings and shares its answer. Until it arrives the shared answers count as
- * old, and a read begun before it is dropped, since it may hold the settings from before the save.
- */
-export async function saveAdminSettings(
-  client: QueryClient,
-  account: Account,
-  signal: AbortSignal,
-  send: () => Promise<AgentAdminSettings>,
-): Promise<void> {
-  const { queryKey } = adminSettingsQuery(account);
-  void client.cancelQueries({ queryKey });
-  void client.invalidateQueries({ queryKey: accountReads(account), refetchType: 'none' });
-  try {
-    const saved = await send();
-    void client.cancelQueries({ queryKey });
-    // Not kept once the session it was made in has ended, nor over a later save already read.
-    client.setQueryData(queryKey, (current) =>
-      current && current.revision > saved.revision ? current : current && saved,
-    );
-    void client.invalidateQueries({ queryKey: adminQueueQuery(account).queryKey });
-  } catch (cause) {
-    settingsChangeFailed(account, signal, cause, client);
-    throw cause;
-  }
-}
-
-/** Once the settings may have changed by another route, such as creating the GitHub App. */
+/** Once this tab has changed the settings, or may have, as by creating the GitHub App. */
 export function settingsChanged(account: Account, client: QueryClient = appQueryClient) {
   const reads = { queryKey: accountReads(account) };
   void client.cancelQueries(reads);
   void client.invalidateQueries(reads);
+}
+
+/** Reads the shared settings again where a page has read a later revision of them. */
+export function useSettingsRevision(revision: number | undefined) {
+  const account = useSignedInAccount();
+  useEffect(() => {
+    if (revision === undefined) return;
+    const { queryKey } = adminSettingsQuery(account);
+    const shared = appQueryClient.getQueryState(queryKey);
+    if (!shared?.data || shared.fetchStatus === 'fetching') return;
+    if (shared.data.revision < revision) settingsChanged(account);
+  }, [account, revision]);
 }
 
 /**
@@ -220,8 +221,8 @@ export function settingsChanged(account: Account, client: QueryClient = appQuery
  */
 export function settingsChangeFailed(
   account: Account,
-  signal: AbortSignal,
   cause: unknown,
+  signal?: AbortSignal,
   client: QueryClient = appQueryClient,
 ) {
   const reads = { queryKey: accountReads(account) };
@@ -230,7 +231,7 @@ export function settingsChangeFailed(
       .getQueryCache()
       .findAll(reads)
       .forEach((query) => query.reset());
-  } else if (signal.aborted || isUnanswered(cause)) {
+  } else if (signal?.aborted || isUnanswered(cause)) {
     void client.invalidateQueries({ ...reads, refetchType: 'none' });
     setTimeout(() => settingsChanged(account, client), ADMIN_UNANSWERED_CHANGE_MS);
   } else {

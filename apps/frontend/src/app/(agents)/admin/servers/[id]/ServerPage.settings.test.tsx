@@ -83,9 +83,9 @@ describe('runtime settings', () => {
 
     const panel = await screen.findByRole('region', { name: 'Sandbox settings for runner-a' });
     const about = within(openAbout('Sandbox'));
-    expect(about.getByRole('link', { name: 'Settings › Sandbox' })).toHaveAttribute(
+    expect(about.getByRole('link', { name: 'Settings › Sandboxes' })).toHaveAttribute(
       'href',
-      '/admin/settings?tab=sandbox',
+      '/admin/settings/sandboxes',
     );
     expect(screen.queryByLabelText('Longest turn for all servers')).not.toBeInTheDocument();
     const timeout = within(panel).getByRole('rowheader', { name: 'Longest turn' }).closest('tr')!;

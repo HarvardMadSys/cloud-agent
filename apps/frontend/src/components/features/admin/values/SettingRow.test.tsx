@@ -93,6 +93,59 @@ describe('the control of a setting', () => {
   });
 });
 
+describe('a number that is not known here while there is none', () => {
+  const turns = field('turns', 'number', {
+    label: 'Turns at once',
+    default: '',
+    unset: 'The number from its installation',
+    minimum: 2,
+    maximum: 128,
+  });
+  const control = () => screen.getByRole('textbox', { name: 'Turns at once' });
+  const type = (value: string) => fireEvent.change(control(), { target: { value } });
+
+  it('leaves its field empty and says what it is', () => {
+    editor([turns]);
+    expect(control()).toHaveValue('');
+    expect(control()).toHaveAccessibleDescription('The number from its installation');
+    expect(control()).toBeValid();
+    type('12');
+    expect(screen.getByText('Was the number from its installation')).toBeVisible();
+    type('');
+    expect(screen.getByText('The number from its installation')).toBeVisible();
+  });
+
+  it('is given up by emptying the field, which says why it takes no other text', () => {
+    editor([turns], { turns: 12 });
+    expect(control()).not.toHaveAccessibleDescription();
+    type('');
+    expect(screen.getByText('Was 12')).toBeVisible();
+    expect(control()).toBeValid();
+    type('many');
+    expect(control()).toBeInvalid();
+    expect(screen.getByRole('alert')).toHaveTextContent('Enter a number.');
+    cleanup();
+    editor([turns]);
+    type('many');
+    expect(screen.getByRole('alert')).toHaveTextContent('Enter a number.');
+  });
+
+  it('is given up from its notes', async () => {
+    const said = row(turns, { value: 12 });
+    const notes = await about('Turns at once');
+    expect(within(notes).getByText('Default').nextElementSibling).toHaveTextContent(
+      'The number from its installation',
+    );
+    fireEvent.click(within(notes).getByRole('button', { name: 'Use default' }));
+    expect(said.onChange).toHaveBeenCalledWith(turns, null);
+    cleanup();
+    row(turns);
+    expect(
+      within(await about('Turns at once')).queryByRole('button', { name: 'Use default' }),
+    ).not.toBeInTheDocument();
+  });
+});
+
 describe('a secret', () => {
   const password = field('password', 'secret', { label: 'Mail password' });
 
@@ -145,6 +198,26 @@ describe('the line under a name', () => {
     expect(screen.queryByText('Default 4')).not.toBeInTheDocument();
   });
 
+  it('says what every server has where this one differs, and the way back to it', () => {
+    const said = row(turns, { value: 6, everyServer: 5, own: true });
+    expect(screen.getByText('Every server: 5')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Use here too' }));
+    expect(said.onChange).toHaveBeenCalledWith(turns, null);
+  });
+
+  it('says nothing where a server has what every server has, not even the default', () => {
+    row(turns, { value: 5, everyServer: 5 });
+    expect(
+      screen.getByRole('textbox', { name: 'Running turns' }),
+    ).not.toHaveAccessibleDescription();
+    cleanup();
+    row(turns, { value: 5, everyServer: 5, draft: 7 });
+    expect(screen.getByText('Was 5, as every server')).toBeVisible();
+    cleanup();
+    row(turns, { value: 6, everyServer: 5, own: true, draft: 7 });
+    expect(screen.getByText('Was 6')).toBeVisible();
+  });
+
   it('describes the control, with the warning and the refusal', () => {
     row({ ...turns, warn: () => 'That is many.' }, { value: 6, draft: 8, refusal: 'At most 7.' });
     const control = screen.getByRole('textbox', { name: 'Running turns' });
@@ -166,7 +239,7 @@ describe('the notes of a setting', () => {
         maximum: 86_400,
         appliesTo: 'New turns',
       }),
-      { value: 14_400, everyServer: 10_800 },
+      { value: 14_400, everyServer: 10_800, own: true },
     );
     const notes = await about('Longest turn');
     for (const said of [
@@ -200,5 +273,58 @@ describe('the notes of a setting', () => {
 
     row(turns);
     expect(within(await about('Running turns')).queryAllByRole('button')).toEqual([]);
+  });
+
+  describe('of one server', () => {
+    const turns = field('turns', 'number', { label: 'Running turns', default: 4 });
+    const actions = async (over: Partial<ComponentProps<typeof SettingRow>>) => {
+      const onKeep = vi.fn();
+      const said = row(turns, { value: 5, everyServer: 5, onKeep, ...over });
+      const buttons = within(await about('Running turns')).queryAllByRole('button');
+      return { ...said, onKeep, buttons, names: buttons.map((button) => button.textContent) };
+    };
+
+    it('offer to keep what every server has', async () => {
+      const { names, buttons, onKeep } = await actions({});
+      expect(names).toEqual(['Keep this value here']);
+      fireEvent.click(buttons[0]);
+      expect(onKeep).toHaveBeenCalledWith(turns);
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
+
+    it('offer the way back from a value of its own', async () => {
+      const { names, buttons, onChange } = await actions({ value: 5, own: true });
+      expect(names).toEqual(['Use the value for every server']);
+      fireEvent.click(buttons[0]);
+      expect(onChange).toHaveBeenCalledWith(turns, null);
+    });
+
+    it.each<[string, Partial<ComponentProps<typeof SettingRow>>]>([
+      ['is entered and not saved', { draft: 7 }],
+      ['has no editor that can keep it', { onKeep: undefined }],
+    ])('offer nothing where the value %s', async (_, over) => {
+      expect((await actions(over)).names).toEqual([]);
+    });
+
+    it('offer nothing where the value cannot be changed', async () => {
+      row({ ...turns, readOnly: 'Set by auto-scaling' }, { everyServer: 5, onKeep: vi.fn() });
+      expect(within(await about('Running turns')).queryAllByRole('button')).toEqual([]);
+    });
+  });
+
+  it('asks when the setting was changed only once the notes are opened', async () => {
+    const turns = field('turns', 'number', { label: 'Running turns', default: 4 });
+    const read = vi.fn(() => 'Yesterday, 18:20');
+    const LastChange = () => <>{read()}</>;
+    row(turns, { lastChange: ({ key }) => <LastChange key={key} /> });
+    expect(read).not.toHaveBeenCalled();
+    const notes = await about('Running turns');
+    expect(within(notes).getByText('Changed').nextElementSibling).toHaveTextContent(
+      'Yesterday, 18:20',
+    );
+    cleanup();
+
+    row(turns);
+    expect(within(await about('Running turns')).queryByText('Changed')).not.toBeInTheDocument();
   });
 });

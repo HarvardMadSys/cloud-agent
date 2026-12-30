@@ -54,9 +54,7 @@ async function openInTurn(
   await page.goto(address);
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
   // The outline is on screen before anything answers, so what replaces it can move it.
-  // The settings tabs with cards of their own say so in a line instead.
-  if (!address.includes('?tab='))
-    await expect(page.locator('[data-outline]').first()).toBeVisible();
+  await expect(page.locator('[data-outline]').first()).toBeVisible();
   for (const read of order) {
     await step(page, read);
     await reads.answer(read);
@@ -116,10 +114,10 @@ for (const [name, viewport] of [
       });
     }
 
-    for (const tab of ['sandbox', 'compute'])
-      test(`the ${tab} settings stay where they are as each read answers`, async ({ page }) => {
-        const order = readsOf('/admin/settings').reverse();
-        await openInTurn(page, `/admin/settings?tab=${tab}`, order, 'few');
+    for (const subject of ['sandboxes', 'servers', 'security'])
+      test(`the ${subject} settings stay where they are as each read answers`, async ({ page }) => {
+        const order = readsOf('/admin/settings/general').reverse();
+        await openInTurn(page, `/admin/settings/${subject}`, order, 'few');
         await expectSteady(page);
       });
   });
@@ -300,7 +298,6 @@ const NAMES = {
   '/admin/models': 'Models',
   '/admin/security': 'Security',
   '/admin/database': 'Database',
-  '/admin/settings': 'Settings',
 } satisfies Partial<Record<AdminPath, string>>;
 
 /** Which outlines were drawn, frame by frame, and how opaque each was. */
@@ -391,8 +388,9 @@ test.describe("a page opened from the console's links", () => {
 test('the bar of unsaved settings stands above the notices', async ({ page }) => {
   await page.setViewportSize(PHONE);
   const replies = { queue: ALARM, settings: settings(true) };
-  await openInTurn(page, '/admin/settings', readsOf('/admin/settings'), 'few', replies);
-  await page.getByRole('tabpanel').getByRole('textbox').first().fill('changed');
+  const address = '/admin/settings/general';
+  await openInTurn(page, address, readsOf(address), 'few', replies);
+  await page.locator('[data-setting]').getByRole('textbox').first().fill('changed');
   const bar = page.getByRole('region', { name: 'Unsaved changes' });
   await settled(bar);
   await expect(bar.getByRole('button', { name: 'Review' })).toBeInViewport({ ratio: 1 });

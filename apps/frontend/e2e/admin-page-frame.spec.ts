@@ -1,7 +1,9 @@
 import { type Page } from '@playwright/test';
-import { answerTo, settings } from './adminPages';
+import { SETTINGS_PAGES } from '../src/test/settings';
+import { answerTo } from './adminPages';
 import { ADMIN_DETAILS, ADMIN_TABS, routeAdmin } from './adminTabFixtures';
 import { expect, test } from './network-change';
+import { SettingsServer } from './settingsServer';
 
 // Every admin page scrolls with the app's main column and has no scroll box of its own, so what
 // sticks on a page sticks to the window, and a phone never scrolls one sideways.
@@ -16,42 +18,45 @@ const OTHERS = [
 /** One word, which no line can break by itself. */
 const WIDE = 'aNameThatIsWiderThanAPhone'.repeat(4);
 
-const SETTINGS_TABS = [
-  { tab: 'general', answered: 'Appearance setting 0' },
-  { tab: 'accounts', answered: 'Accounts setting 0' },
-  { tab: 'content', answered: 'Attachments setting 0' },
-  { tab: 'models-category', answered: 'Model sign-in setting 0' },
-  { tab: 'integrations', answered: 'Source control setting 0' },
-  { tab: 'compute', answered: 'Compute setting 0' },
-  { tab: 'sandbox', answered: 'Longest turn' },
-  { tab: 'operations', answered: 'Operations setting 0' },
+const SUBJECTS = [
+  { subject: 'general', answered: 'Service name' },
+  { subject: 'sign-in', answered: 'Issuer' },
+  { subject: 'messages', answered: 'SMTP host' },
+  { subject: 'tasks', answered: 'Running turns' },
+  { subject: 'models', answered: 'Authorization page' },
+  { subject: 'integrations', answered: 'Callback address' },
+  { subject: 'sandboxes', answered: 'Longest turn' },
+  { subject: 'servers', answered: 'Package registry' },
+  { subject: 'auto-scaling', answered: 'Auto-scaling' },
+  { subject: 'security', answered: 'Backup download' },
+  { subject: 'alerts', answered: 'Webhook' },
 ];
+
+/** Every text of the settings, saved as one long word. */
+const LONG_VALUES = Object.fromEntries(
+  SETTINGS_PAGES.flatMap(({ groups }) =>
+    groups.flatMap(({ settings }) =>
+      settings
+        .filter(({ kind, secret, choices, refers_to: refersTo }) =>
+          Boolean(kind === 'string' && !secret && !choices && !refersTo),
+        )
+        .map(({ document, key }) => [`${document}/${key}`, { value: WIDE }]),
+    ),
+  ),
+);
 
 /** The settings pages with values wider than a phone, where only their own boxes can hold them. */
 async function routeLongSettings(page: Page) {
   await routeAdmin(page);
-  const saved = settings();
-  const pool = answerTo('hosts', 'many') as object;
+  await new SettingsServer(LONG_VALUES).route(page);
+  const pool = answerTo('hosts', 'many') as { hosts: object[] };
   const answers = {
-    settings: {
-      ...saved,
-      values: Object.fromEntries(Object.keys(saved.values).map((key) => [key, WIDE])),
-    },
     'runner-hosts': {
       ...pool,
-      host_setting_definitions: [
-        {
-          key: 'agent_timeout_s',
-          label: 'Longest turn',
-          env: 'AGENT_TIMEOUT_S',
-          description: 'How long one turn may run.',
-          unit: 'seconds',
-          default: 3600,
-          minimum: 60,
-          maximum: 86400,
-          scope: 'runner',
-        },
-      ],
+      hosts: pool.hosts.map((host) => ({
+        ...host,
+        runtime_versions_available: { 'claude-code': ['2.1.0', '2.1.0-beta.20261201'] },
+      })),
     },
     'admin-tokens': {
       tokens: [
@@ -110,14 +115,14 @@ for (const width of [390, 1280])
         await expect(shown.first()).toBeVisible();
         await expectOneScroller(page);
       });
-    for (const { tab, answered } of SETTINGS_TABS)
-      test(`the ${tab} settings scroll with the main column alone, and not sideways`, async ({
+    for (const { subject, answered } of SUBJECTS)
+      test(`the ${subject} settings scroll with the main column alone, and not sideways`, async ({
         page,
       }) => {
         await routeLongSettings(page);
-        await page.goto(`/admin/settings?tab=${tab}`);
-        const panel = page.getByRole('main').getByRole('tabpanel');
-        await expect(panel.getByText(answered).first()).toBeVisible();
+        await page.goto(`/admin/settings/${subject}`);
+        const main = page.locator('#agents-workspace');
+        await expect(main.getByText(answered).filter({ visible: true }).first()).toBeVisible();
         await expectOneScroller(page);
       });
     test('Security with a long token scrolls with the main column alone, and not sideways', async ({
@@ -132,8 +137,8 @@ for (const width of [390, 1280])
     });
     test('the bar of unsaved settings fits the window', async ({ page }) => {
       await routeLongSettings(page);
-      await page.goto('/admin/settings?tab=accounts');
-      await page.getByRole('textbox', { name: 'Accounts setting 0' }).fill(`${WIDE}2`);
+      await page.goto('/admin/settings/general');
+      await page.getByRole('textbox', { name: 'Service name' }).fill(`${WIDE}2`);
       const review = page.getByRole('button', { name: 'Review', exact: true });
       await expect(review).toBeEnabled();
       await expect(review).toBeInViewport({ ratio: 1 });

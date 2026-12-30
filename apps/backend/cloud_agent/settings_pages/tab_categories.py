@@ -1,7 +1,7 @@
-"""The category of each setting, which the tabs of the present Settings page go by.
+"""The category of each setting in the answer of ``/admin/agent/settings``.
 
-``ENVIRONMENT.md`` names it as well. It follows from the setting's page and group, so a new setting
-needs nothing here. The category goes when the web app takes its pages from ``SETTINGS_PAGES``.
+The tabs of the former Settings page went by it, which a browser may still have open. It follows
+from the setting's page and group, so a new setting needs nothing here.
 """
 
 from __future__ import annotations

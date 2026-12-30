@@ -6,7 +6,7 @@ import { useState } from 'react';
 import { FormField } from '@/components/ui/FormField';
 import { useDocumentTitle } from '@/components/ui/DocumentTitle';
 import { Button, buttonClass } from '@/components/ui/Button';
-import ApplicationSettings from '../(agents)/admin/settings/ApplicationSettings';
+import { ConfigurationSetup } from '../(agents)/admin/settings/ConfigurationSetup';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { PageHeader } from '@/components/ui/PageHeader';
 
@@ -36,10 +36,10 @@ export default function SetupPage() {
               Go to sign-in
             </Link>
           </div>
-          <ApplicationSettings
+          <ConfigurationSetup
             key={attempt}
             recoveryToken={token}
-            onAccessDenied={() => {
+            onDenied={() => {
               lock();
               setDenied(true);
             }}

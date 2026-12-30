@@ -6,10 +6,9 @@ import { AdminQueueNotice } from './AdminQueueNotice';
 import { AdminSetupNotice } from './AdminSetupNotice';
 import { useAdminTitle } from './useAdminTitle';
 
-/** The Overview has a line of its own for each, and Settings marks what is not set up. */
+/** The Overview has a line of its own for each. */
 const SAID_ON_PAGE: Partial<Record<AdminSectionKey, ('queue' | 'setup')[]>> = {
   overview: ['queue', 'setup'],
-  settings: ['setup'],
 };
 
 /**

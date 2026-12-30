@@ -47,7 +47,7 @@ _SCHEMES = {"postgresql", "postgres", "postgresql+asyncpg", "postgres+asyncpg"}
 
 TURNED_OFF = (
     "Database backup download is turned off. Turn on Backup download "
-    "in Admin → Settings → Operations → Database tools."
+    "in Admin → Settings → Security."
 )
 
 _running = False

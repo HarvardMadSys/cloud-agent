@@ -1,3 +1,5 @@
+import type { ReactNode } from 'react';
+
 import { About } from '@/components/ui/About';
 import { Button, buttonClass } from '@/components/ui/Button';
 import { CopyButton } from '@/components/ui/CopyButton';
@@ -6,7 +8,7 @@ import { UrlText } from '@/components/ui/UrlText';
 
 import { LearnMore } from '../LearnMore';
 import type { Saved, SettingField } from './types';
-import { allowedInWords, isChange, valueInWords } from './words';
+import { allowedInWords, isChange, rolloutInWords, valueInWords } from './words';
 
 const SMALL = 'px-2.5 text-xs';
 
@@ -16,8 +18,12 @@ interface SettingInfoProps {
   /** Its address in the console, for a link to give to somebody. */
   link?: string;
   onReset: () => void;
+  /** Gives the server a value of its own, the one that it has from every server. */
+  onKeep?: () => void;
   /** Opens every value it had. */
   onHistory?: () => void;
+  /** When it was changed last, and by whom. */
+  lastChange?: ReactNode;
   className?: string;
 }
 
@@ -27,6 +33,7 @@ function InfoActions({
   saved,
   link,
   onReset,
+  onKeep,
   onHistory,
   close,
 }: SettingInfoProps & { close: () => void }) {
@@ -56,6 +63,11 @@ function InfoActions({
           {reset}
         </Button>
       ) : null}
+      {onKeep ? (
+        <Button look="ghost" onClick={act(onKeep)} className={SMALL}>
+          Keep this value here
+        </Button>
+      ) : null}
       {link ? (
         <CopyButton
           text={link}
@@ -71,14 +83,32 @@ function InfoActions({
 const canReset = (field: SettingField, saved: Saved) =>
   field.readOnly === undefined && isChange(field, saved, null);
 
+/** Where on the servers the value is used, and what they have instead. */
+function OnServers({ field, saved }: Pick<SettingInfoProps, 'field' | 'saved'>) {
+  const { everyServer, ownOn, rollout } = saved;
+  return (
+    <>
+      {everyServer === undefined ? null : (
+        <Fact label="Every server">{valueInWords(field, everyServer)}</Fact>
+      )}
+      {ownOn?.length ? (
+        <Fact label="Own value on">
+          {ownOn.map(({ server, value }) => `${server}: ${valueInWords(field, value)}`).join(', ')}
+        </Fact>
+      ) : null}
+      {rollout ? <Fact label="In use on">{rolloutInWords(rollout)}</Fact> : null}
+    </>
+  );
+}
+
 /**
  * The (i) beside a setting's name: what it does, what it may be, and what is seldom done with it.
  */
 export function SettingInfo(props: SettingInfoProps) {
-  const { field, saved, link, onHistory, className } = props;
+  const { field, saved, link, onKeep, onHistory, lastChange, className } = props;
   const { description, guide } = field;
   const allowed = allowedInWords(field);
-  const acts = canReset(field, saved) || link || onHistory;
+  const acts = canReset(field, saved) || link || onKeep || onHistory;
   return (
     <About
       name={field.label}
@@ -96,11 +126,10 @@ export function SettingInfo(props: SettingInfoProps) {
         {field.kind === 'secret' ? null : (
           <Fact label="Default">{valueInWords(field, field.default)}</Fact>
         )}
-        {saved.everyServer === undefined ? null : (
-          <Fact label="Every server">{valueInWords(field, saved.everyServer)}</Fact>
-        )}
+        <OnServers field={field} saved={saved} />
         {allowed ? <Fact label="Allowed">{allowed}</Fact> : null}
         {field.appliesTo ? <Fact label="Applies to">{field.appliesTo}</Fact> : null}
+        {lastChange ? <Fact label="Changed">{lastChange}</Fact> : null}
         <Fact label="Key">
           <code className="font-mono">{field.key}</code>
         </Fact>

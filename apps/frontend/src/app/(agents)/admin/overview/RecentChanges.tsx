@@ -7,8 +7,9 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import type { AdminAuditLogEntry } from '@/lib/api/admin';
 import type { AdminOverview } from '@/lib/api/adminOverview';
 
-import { auditOutcome, describeActor } from '../audit/describe';
+import { describeActorByName } from '../audit/actors';
 import { ComingName } from '../audit/ComingName';
+import { auditOutcome } from '../audit/describe';
 import { isAboutConnection, waitsForName } from '../audit/recordNames';
 import { timeTitle } from '../shared';
 import type { PartRead } from '../useAdminRead';
@@ -64,15 +65,6 @@ export function RecentChanges({
   );
 }
 
-/** An account by its name alone, with its ID under the pointer. The Audit log shows both. */
-function actorOf(entry: AdminAuditLogEntry, userId: string | null) {
-  const actor = describeActor(entry, userId);
-  const own = entry.actor_label;
-  return own && actor.label.startsWith(`${own} (`) && !entry.actor_deleted && !entry.actor_erased
-    ? { ...actor, label: own }
-    : actor;
-}
-
 function Change({
   entry,
   names,
@@ -84,7 +76,7 @@ function Change({
 }) {
   const { text, detail } = recentChange(entry, names);
   const waits = waitsForName(entry, names.records);
-  const actor = actorOf(entry, userId);
+  const actor = describeActorByName(entry, userId);
   const outcome = auditOutcome(entry);
   return (
     <li className={ROW}>

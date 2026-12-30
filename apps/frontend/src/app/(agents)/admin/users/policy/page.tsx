@@ -2,7 +2,7 @@
 // Sign-up policy, adapted from HybridInference dashboard/admin/SignupPolicySection
 // and admin/login_events: the signup domain allowlist (exact domains, or
 // `*.` for subdomains) that the `domains` approval policy approves. The switches
-// themselves are in Admin → Settings → Accounts.
+// themselves are in Admin → Settings → Sign-in.
 import Link from 'next/link';
 import { useCallback, useState, type FormEvent } from 'react';
 import { MovingRows } from '@/components/ui/MovingRows';

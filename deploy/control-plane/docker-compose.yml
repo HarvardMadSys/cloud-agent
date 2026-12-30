@@ -130,7 +130,7 @@ services:
       AGENT_SMTP_USERNAME: ${AGENT_SMTP_USERNAME:-}
       AGENT_SMTP_PASSWORD: ${AGENT_SMTP_PASSWORD:-}
       AGENT_SMTP_FROM: ${AGENT_SMTP_FROM:-}
-      # Initial values of Admin → Settings → Accounts, imported once.
+      # Initial values of Sign-in in Admin → Settings, imported once.
       AGENT_LOCAL_SIGNUP_REQUIRE_EMAIL_VERIFICATION: ${AGENT_LOCAL_SIGNUP_REQUIRE_EMAIL_VERIFICATION:-true}
       AGENT_LOCAL_SIGNUP_APPROVAL: ${AGENT_LOCAL_SIGNUP_APPROVAL:-manual}
       AGENT_LOCAL_SIGNUP_ADMIN_NOTIFY: ${AGENT_LOCAL_SIGNUP_ADMIN_NOTIFY:-true}

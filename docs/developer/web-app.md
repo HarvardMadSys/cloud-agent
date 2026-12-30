@@ -3033,6 +3033,12 @@ the review before a save, Undo after it, and the question before the page is
 left. What a setting needs beside its value, such as a unit, the names of its
 choices or what follows from a change, is a field of `SettingField`.
 
+The pages of Admin → Settings are drawn from what `GET /admin/agent/configuration`
+publishes, so a new setting is declared on the server
+([`settings_pages`](../../apps/backend/cloud_agent/settings_pages)) and needs
+nothing here. One layout draws every subject, with one editor, so a change that is
+not saved stays while the administrator goes from one subject to another.
+
 What parts and pages do is shared too:
 
 | For | Use | Note |

@@ -32,6 +32,9 @@ vi.mock('@/lib/api/admin', async (original) => ({
   ...(await original<typeof import('@/lib/api/admin')>()),
   listAdminAuditLog: vi.fn(),
 }));
+vi.mock('@/lib/api/adminSettings', () => ({
+  getAgentAdminSettings: () => new Promise(() => {}),
+}));
 vi.mock('@/lib/api/compute', async (original) => ({
   ...(await original<typeof import('@/lib/api/compute')>()),
   createAutomaticComputeSetup: vi.fn(),
@@ -272,12 +275,12 @@ describe('Server setup', () => {
     expect(missing).toHaveTextContent('Redeploy the control plane with a release bundle.');
     expect(within(missing).getByRole('link', { name: 'Set the key' })).toHaveAttribute(
       'href',
-      expect.stringContaining('#application-setting-compute_encryption_key'),
+      '/admin/settings#compute_encryption_key',
     );
     // Keys are saved already, so which of them is the administrator's to say.
     expect(within(missing).getByRole('link', { name: 'Choose a key' })).toHaveAttribute(
       'href',
-      '/admin/settings?tab=compute#compute-setting-ssh-key',
+      '/admin/settings/servers#compute-setting-ssh-key',
     );
     expect(screen.getByRole('button', { name: 'Prepare' })).toBeDisabled();
     expect(screen.getByRole('link', { name: 'Add by hand' })).toHaveAttribute(
