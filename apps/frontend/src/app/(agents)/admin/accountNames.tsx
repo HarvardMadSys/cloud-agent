@@ -3,6 +3,7 @@
 // page load; an id with no account, or a failed lookup, shows the end of the id.
 import { useCallback, useEffect, useSyncExternalStore, type ReactNode } from 'react';
 import { useLocale } from '@/components/providers/LocaleProvider';
+import { Bone } from '@/components/ui/Bone';
 import { EmailText } from '@/components/ui/UrlText';
 import type { AccountEntry } from '@/lib/api/accounts';
 import { lookupAccounts } from '@/lib/api/accountLookup';
@@ -268,14 +269,19 @@ export function useShownNames(values: (string | null | undefined)[]) {
   );
 }
 
-/** An erased account keeps the closed state, so erased is read first. */
 /** The line under a name that has no email or ID to put there. */
-function withoutEmail(account: AccountEntry | null | undefined, id: string, t: Translator): string {
+function withoutEmail(
+  account: AccountEntry | null | undefined,
+  id: string,
+  t: Translator,
+): ReactNode {
   if (account) return t('adminAccounts.unnamed');
   if (account === null) return t('adminAccounts.missingTitle');
-  return failed.has(id) ? t('adminAccounts.mail.unread') : '\u00a0';
+  if (failed.has(id)) return t('adminAccounts.mail.unread');
+  return <Bone className="inline-block h-2 w-28 align-middle" />;
 }
 
+/** An erased account keeps the closed state, so erased is read first. */
 function stateOf(
   account: AccountEntry | null | undefined,
   gone: { deleted: boolean; erased: boolean },
@@ -291,14 +297,25 @@ function stateOf(
  * Where the two do not fit on one line, the second gives way first, and goes once only a few
  * letters fit. Stacked, it has the lines under the name, so that two people with one name differ.
  */
-function Words({ shown, label, stacked }: { shown: Shown; label?: string; stacked: boolean }) {
-  const secondary = label ? null : shown.secondary;
+function Words({
+  shown,
+  label,
+  alone,
+  stacked,
+}: {
+  shown: Shown;
+  label?: string;
+  alone: boolean;
+  stacked: boolean;
+}) {
+  const secondary = label || alone ? null : shown.secondary;
   const idAlone = !label && shown.idOnly && !shown.secondary;
   const mono = shown.idOnly ? 'font-mono' : '';
   if (stacked) {
     return (
       <span className="min-w-0 [overflow-wrap:anywhere]">
-        <span className={idAlone ? 'font-mono' : ''}>
+        {/* Another font makes a line taller, unless its own line is lower. */}
+        <span className={idAlone ? 'font-mono leading-4' : ''}>
           <EmailText>{label ?? shown.primary}</EmailText>
         </span>
         {secondary && ' '}
@@ -342,6 +359,7 @@ export function AccountName({
   label,
   localized = false,
   withState = true,
+  withContact = true,
   stacked = false,
   reach,
   className = '',
@@ -357,6 +375,8 @@ export function AccountName({
   localized?: boolean;
   /** Off where the page shows the account's status itself. */
   withState?: boolean;
+  /** Off in a line that goes on after the name: an email without room there leaves a gap. */
+  withContact?: boolean;
   /** The email or ID whole, on lines of its own: for a fact that is this account alone. */
   stacked?: boolean;
   /** Classes that make the name and its initial larger to press, where the place has the room. */
@@ -383,7 +403,7 @@ export function AccountName({
       same={account ? sameNameAs(account) : null}
       t={t}
       lang={lang}
-      name={<Words shown={shown} label={label} stacked={stacked} />}
+      name={<Words shown={shown} label={label} alone={!withContact} stacked={stacked} />}
       nameClassName={account ? underlined : ''}
       stacked={stacked}
       reach={reach}

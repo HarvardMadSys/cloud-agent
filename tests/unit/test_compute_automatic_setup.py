@@ -23,6 +23,7 @@ from cloud_agent.application.compute_resources import ComputeCommands
 from cloud_agent.application.compute_setup import AutomaticComputeSetup, validate_host_bundle
 from cloud_agent.domain.compute import ComputeRefusal
 from cloud_agent.domain.compute_values import AutomaticDeploymentSetup
+from cloud_agent.domain.configuration import ConfigurationChanged
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
 from cloud_agent.ports.external.compute_provider import ProviderError, SshConnection
 from cloud_agent.providers.compute.compute_registry import ComputeProviderRegistry
@@ -58,6 +59,9 @@ class MemoryRepository:
         self.defaults: dict[str, dict[str, Any]] = {}
         self.yield_on_insert = False
         self.activation_calls = 0
+        #: The revision of the values that each run was made from.
+        self.reviewed: list[int | None] = []
+        self.changed_meanwhile = False
         #: The one SSH key every machine signs in with.
         self.key: str | None = "control-key"
 
@@ -73,13 +77,23 @@ class MemoryRepository:
     async def sign_in_key(self) -> str | None:
         return self.key
 
+    async def compare_setup_request(self, saved: dict[str, Any], *, reviewed_revision: int) -> None:
+        if self.changed_meanwhile:
+            raise ConfigurationChanged([])
+
     async def save_setup_request(
-        self, saved: dict[str, Any], *, actor_id: str, admin_ip: str
+        self,
+        saved: dict[str, Any],
+        *,
+        reviewed_revision: int | None = None,
+        actor_id: str,
+        admin_ip: str,
     ) -> None:
         # As the store does: only while its key exists.
         named = saved.get("request", {}).get("control", {}).get("connection_id")
         if named and named not in self.connections:
             raise StorageConflict(ConflictCode.RECORD_NOT_FOUND)
+        self.reviewed.append(reviewed_revision)
         self.defaults["automatic_setup"] = deepcopy(saved)
 
     async def list_deployment_profiles(self) -> list[dict[str, Any]]:
@@ -771,7 +785,49 @@ async def test_values_saved_since_a_run_are_what_the_next_one_starts_from(
     # The interrupted run had other values, so it is not offered again.
     assert (status["values_changed"], status["pending_request_id"]) == (True, None)
     control = {k: v for k, v in values["control"].items() if k != "connection_id"}
+    # A value that was cleared stays so.
+    del values["dns_server"]
     assert status["defaults"] == {**values, "control": control, "slots": 5}
+
+
+@pytest.mark.asyncio
+async def test_a_run_that_is_offered_again_is_not_said_to_have_finished(
+    harness: Harness,
+) -> None:
+    """An earlier release kept no word that a run finished, and one of its slots was removed."""
+    result = await harness.restart().create(request(), **BY_ADMIN)
+    del harness.repository.defaults["automatic_setup"]["completed"]
+    del harness.repository.profiles[result["profiles"][0]["id"]]
+
+    status = await harness.restart().read_status()
+
+    assert status["pending_request_id"] == "prepare-one"
+    assert status["finished_request_ids"] == []
+
+
+@pytest.mark.asyncio
+async def test_a_run_says_which_saved_values_it_was_made_from(harness: Harness) -> None:
+    first = await harness.commands().create_automatic_setup(
+        request(reviewed_revision=7), **BY_ADMIN
+    )
+    assert harness.repository.reviewed == [7]
+    # They are no input of it: it is the same run after a later review.
+    again = await harness.commands().create_automatic_setup(
+        request(reviewed_revision=9), **BY_ADMIN
+    )
+    assert again == first
+    saved = harness.repository.defaults["automatic_setup"]["request"]
+    assert "reviewed_revision" not in saved
+
+
+@pytest.mark.asyncio
+async def test_a_run_that_is_refused_signs_in_to_no_machine(harness: Harness) -> None:
+    """Somebody else may have changed the address since the form was opened."""
+    harness.repository.changed_meanwhile = True
+    with pytest.raises(ConfigurationChanged):
+        await harness.restart().create(request(reviewed_revision=7), **BY_ADMIN)
+    assert harness.tunnels.calls == []
+    assert harness.repository.defaults == {}
 
 
 @pytest.mark.asyncio

@@ -1,12 +1,12 @@
 """The records that a turn's resource report stands for.
 
 A report comes once, at the end: what the sandbox's kernel counted of the attempt, of each tool
-call, and of every process it saw. It goes when hosts write records themselves.
+call, and of every process it saw.
 """
 
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any, Final
 
 from cloud_agent_shared.trajectory.facts import is_count
@@ -14,7 +14,6 @@ from cloud_agent_shared.trajectory.records import ATTEMPT, Note, Open, Window, k
 
 if TYPE_CHECKING:
     from collections.abc import Collection, Iterable, Mapping
-    from datetime import datetime
 
     from cloud_agent_shared.trajectory.records import Clock, Record
     from cloud_agent_shared.trajectory.spans import Span
@@ -110,7 +109,7 @@ def _times(
     span: Span, call: Mapping[str, Any]
 ) -> tuple[Window | None, dict[str, Any], dict[str, Any]]:
     """What a report's times say of a call, as its window, as facts, and as they came."""
-    started_at, length = known_time(call.get("started_at")), call.get("duration_ms")
+    started_at, length = _moment(call.get("started_at")), call.get("duration_ms")
     told = _plain({name: call.get(name) for name in ("started_at", "duration_ms")})
     exact = call.get("timing_source") == "exact"
     if not is_count(length) or not (exact or span.clock == "stored"):
@@ -145,7 +144,7 @@ def _of_process(
     alone = len(places) == len(during) == 1
     # A call without a span is only known by its place in the report.
     unplaced = {"tool_call_seqs": list(places)} if len(during) < len(places) else {}
-    started_at, after = known_time(process.get("started_at")), process.get("started_offset_ms")
+    started_at, after = _moment(process.get("started_at")), process.get("started_offset_ms")
     clock: Clock = "exact"
     if started_at is None and began is not None and is_count(after):
         # Hosts from before events had times counted from the turn's start, known to about a second.
@@ -167,8 +166,18 @@ def _of_process(
     )
 
 
+def _moment(told: Any) -> datetime | None:
+    """A time as the control plane stored it, or as a host's JSON writes it."""
+    if isinstance(told, str):
+        try:
+            told = datetime.fromisoformat(told)
+        except ValueError:
+            return None
+    return known_time(told)
+
+
 def _plain(call: Mapping[str, Any]) -> dict[str, Any]:
-    started_at = known_time(call.get("started_at"))
+    started_at = _moment(call.get("started_at"))
     return _rest(call, "started_at") | (
         {} if started_at is None else {"started_at": started_at.isoformat()}
     )

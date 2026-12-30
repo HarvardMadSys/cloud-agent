@@ -200,6 +200,9 @@ class ComputeAutomaticSetupStatus(BaseModel):
     """
 
     revision: ComputeDefaultsRevision
+    #: A run may name this revision as ``reviewed_revision``. An earlier release refuses the field, and
+    #: does not say this.
+    compares_revision: Literal[True] = True
     available: bool
     deployment_sha: str | None
     blocked_reasons: list[ComputeBlockedReason]
