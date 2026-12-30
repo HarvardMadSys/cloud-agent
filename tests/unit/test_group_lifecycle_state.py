@@ -253,13 +253,13 @@ _ROWS: list[tuple[str, dict[str, Any], Callable[[GroupLifecycleState], object], 
     (
         "at_release",
         {"snapshotting": True},
-        lambda life: life.at_release_locked(lambda: None),
+        lambda life: life.at_release_locked("chat", lambda: None),
         ("exclusive:initial_archive",),
     ),
     (
         "at_release/released",
         {},
-        lambda life: life.at_release_locked(lambda: None),
+        lambda life: life.at_release_locked("chat", lambda: None),
         AssertionError,
     ),
     (

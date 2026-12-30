@@ -595,8 +595,14 @@ class ManagerContext:
         """What starts :meth:`resume_left_terminals` on this loop, from any thread."""
         loop = asyncio.get_running_loop()
 
+        async def resume() -> None:
+            try:
+                await self.resume_left_terminals(thread_id)
+            except Exception:
+                logger.exception("shared_terminals_later_resume_failed thread_id=%s", thread_id)
+
         def start() -> None:
-            task = loop.create_task(self.resume_left_terminals(thread_id))
+            task = loop.create_task(resume())
             self.later_resumes.add(task)
             task.add_done_callback(self.later_resumes.discard)
 

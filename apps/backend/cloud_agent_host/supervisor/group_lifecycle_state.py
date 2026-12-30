@@ -190,7 +190,7 @@ class GroupLifecycleState:
     #: Advanced by every transition that supersedes an observation made without the lock.
     generation: int = 0
     #: What the next release of the exclusive workspace calls.
-    _at_release: list[Callable[[], None]] = field(default_factory=list, repr=False)
+    _at_release: dict[str, Callable[[], None]] = field(default_factory=dict, repr=False)
 
     @property
     def archive_request_id(self) -> str | None:
@@ -469,21 +469,21 @@ class GroupLifecycleState:
         self._release_exclusive()
 
     @_transition
-    def at_release_locked(self, call: Callable[[], None]) -> None:
-        """Have ``call`` made once, when the exclusive workspace held now is released.
+    def at_release_locked(self, name: str, call: Callable[[], None]) -> None:
+        """Have one ``call`` of each ``name`` made when the exclusive workspace held now is released.
 
         It runs under the lock, in whichever thread releases, and may neither wait nor raise.
         """
         self._expect(
             self.exclusive is not None, "a release was waited for, but nothing holds the workspace"
         )
-        self._at_release.append(call)
+        self._at_release.setdefault(name, call)
 
     def _release_exclusive(self) -> None:
         self.exclusive = None
         self.condition.notify_all()
-        calls, self._at_release = self._at_release, []
-        for call in calls:
+        calls, self._at_release = self._at_release, {}
+        for call in calls.values():
             call()
 
     @_transition

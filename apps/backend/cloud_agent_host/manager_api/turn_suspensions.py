@@ -109,16 +109,17 @@ class TurnSuspensions:
     ) -> None:
         """End the suspension of a turn that is done, unless its chat is at work now.
 
-        If something holds the workspace, ``retry`` is called when it is released.
+        If something holds the workspace, ``retry`` is called when it is released. Somebody who
+        takes it meanwhile waits for one shell at most; the others are resumed by the retry.
 
         A newer turn may count on the same job's suspension. It ends this one with its own.
         """
-        with leases.ended(turn.thread_id, turn.token, retry) as over:
-            if over:
-                self._end(turn)
+        with leases.ended(turn.thread_id, turn.token, retry) as go_on:
+            if go_on is not None:
+                self._end(turn, go_on)
 
-    def _end(self, turn: TurnSuspension) -> None:
-        """Resume for the turn, which keeps its suspension if that cannot be confirmed."""
-        self._terminals.resume(turn.origin, job_id=turn.job_id)
-        with self._lock:
-            self._held.pop(turn, None)
+    def _end(self, turn: TurnSuspension, go_on: Callable[[], bool] | None = None) -> None:
+        """Resume for the turn, which keeps its suspension if that is not done or not confirmed."""
+        if self._terminals.resume(turn.origin, job_id=turn.job_id, go_on=go_on)["ok"]:
+            with self._lock:
+                self._held.pop(turn, None)

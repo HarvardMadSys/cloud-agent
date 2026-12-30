@@ -24,6 +24,7 @@ from tests.support.supervisor_stand_ins import StandInManager, StandInTransportF
 from tests.unit.test_shared_session_supervisor import _launch, _members, _spec
 
 from cloud_agent_host.sandbox_manager_client import SandboxManagerError
+from cloud_agent_host.supervisor import turn_leases
 from cloud_agent_host.supervisor.group_lifecycle_state import ExclusiveHolder
 from cloud_agent_host.supervisor.workspace_history import held_still
 from cloud_agent_shared.contract.manager_members import (
@@ -567,3 +568,117 @@ def test_the_control_planes_own_requests_and_the_turns_count_as_one(host, arrive
     host.resume(token)
     assert not host.shell.frozen
     assert host.terminals.resume(origin, job_id="ajob_1") == {"ok": True, "resumed": 0}
+
+
+def test_a_chat_asks_once_at_each_release_whatever_its_turns_left(host):
+    state = host.supervisor._state
+    older = host.acquire(1)
+    host.suspend(older)
+    host.shell.broken = True
+    host.abandon(older)
+    host.shell.broken = False
+    newer = host.acquire(2)
+    host.suspend(newer, job="ajob_2")
+    group, _ = state.member(_CHAT)
+    with state.lock:
+        hold = group.life.begin_exclusive_locked(ExclusiveHolder.HISTORY)
+    host.abandon(newer)
+    assert len(host._context.turn_suspensions.left(_CHAT)) == 2
+
+    for _ in range(8):
+        assert len(group.life._at_release) == 1
+        with state.lock:
+            group.life.end_exclusive_locked(hold)
+            hold = group.life.begin_exclusive_locked(ExclusiveHolder.HISTORY)
+        host.later_resumes_end()
+
+    with state.lock:
+        group.life.end_exclusive_locked(hold)
+    host.later_resumes_end()
+    assert not host.shell.frozen
+    assert host._context.turn_suspensions.left(_CHAT) == []
+
+
+def test_a_resume_gives_way_after_one_shell_and_does_the_rest_at_the_release(host):
+    state = host.supervisor._state
+    second = _Shell()
+    host.terminals._sessions[_spec().thread_id]["second"] = second
+    token = host.acquire(1)
+    host.suspend(token)
+    group, _ = state.member(_CHAT)
+    holds: list[Any] = []
+
+    def is_taken() -> None:
+        with state.lock:
+            holds.append(group.life.begin_exclusive_locked(ExclusiveHolder.HISTORY))
+
+    host.shell.meanwhile = is_taken
+    host.abandon(token)
+
+    assert (host.shell.frozen, second.frozen) == (False, True)
+    assert not group.operation_tokens, "the holder still waits"
+
+    host.shell.meanwhile = None
+    with state.lock:
+        group.life.end_exclusive_locked(holds[0])
+    host.later_resumes_end()
+    assert (host.shell.frozen, second.frozen) == (False, False)
+
+
+def test_a_newer_turn_stops_the_shells_that_an_unfinished_resume_let_go(host):
+    second = _Shell()
+    host.terminals._sessions[_spec().thread_id]["second"] = second
+    token = host.acquire(1)
+    host.suspend(token)
+    second.broken = True
+    host.abandon(token)
+    assert (host.shell.frozen, second.frozen) == (False, True)
+
+    second.broken = False
+    newer = host.acquire(2)
+    host.suspend(newer, job="ajob_2")
+    assert (host.shell.frozen, second.frozen) == (True, True)
+    host.resume(newer, job="ajob_2")
+    assert (host.shell.frozen, second.frozen) == (False, False)
+
+
+@pytest.mark.parametrize("ends_in_time", [True, False])
+def test_a_setup_for_a_new_terminal_waits_a_little_for_a_resume(host, monkeypatch, ends_in_time):
+    monkeypatch.setattr(turn_leases, "RESUME_WAIT_S", 10.0 if ends_in_time else 0.1)
+    token = host.acquire(1)
+    host.suspend(token)
+    host._context.environment_preparation = SimpleNamespace(
+        status=lambda *_args: {}, prepare=lambda *_args, **_more: {"ready": True}
+    )
+    environment = BoundEnvironment(binding_id="bind", setup_script="make")
+    with ThreadPoolExecutor(1) as beside:
+        setups: list[Future[Any]] = []
+
+        def opens_a_terminal() -> None:
+            setups.append(beside.submit(host.client.prepare_environment, _CHAT, environment))
+            if ends_in_time:
+                time.sleep(0.5)
+                assert not setups[0].done()
+            else:
+                with pytest.raises(SandboxManagerError):
+                    setups[0].result(timeout=10)
+
+        host.shell.meanwhile = opens_a_terminal
+        host.abandon(token)
+        if ends_in_time:
+            assert setups[0].result(timeout=10) == {"ready": True}
+    assert not host.shell.frozen
+
+
+def test_a_later_resume_that_fails_in_an_unforeseen_way_is_logged(host, monkeypatch, caplog):
+    token = host.acquire(1)
+    host.suspend(token)
+
+    def fails(*_args: Any, **_more: Any) -> None:
+        raise RuntimeError("a fault")
+
+    with host.workspace_held(ExclusiveHolder.HISTORY):
+        host.abandon(token)
+        monkeypatch.setattr(host._context.turn_suspensions, "resume_left", fails)
+
+    assert "shared_terminals_later_resume_failed" in caplog.text

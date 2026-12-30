@@ -23,6 +23,7 @@ from cloud_agent_host.supervisor.shared_session_state import (
     _Member,
     _SameRun,
 )
+from cloud_agent_host.supervisor.turn_leases import wait_for_resume_locked
 from cloud_agent_host.supervisor.unresumed_writers import (
     finish_thaw,
     freeze_writers,
@@ -109,6 +110,7 @@ class GroupEnvironmentPreparation:
         current = self._manager.inspect(group.spec.container_name)
         receipt = preparer.status(backend, environment.binding_id)
         with self._state.lock:
+            wait_for_resume_locked(self._state, group)
             self._state.accept_observation_locked(fence, current)
             if receipt.get("ready") and prepared_in(receipt, group.inspection):
                 return receipt
