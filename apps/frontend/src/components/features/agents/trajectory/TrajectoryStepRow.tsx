@@ -4,6 +4,7 @@ import { memo } from 'react';
 
 import { useT } from '@/components/providers';
 import { LiveDot } from '@/components/ui/LiveDot';
+import { Button } from '@/components/ui/Button';
 import { ACTOR_INK, SUBAGENT_INK, TOOL_INK } from '@/design/colors/trajectory';
 import { formatDuration } from '@/lib/metricFormat';
 import type { Translator } from '@/lib/i18n/translate';
@@ -131,13 +132,13 @@ export function TurnHeader({
         {t('turnNavigation.turn', { turn: step.turnNo })}
       </span>
       {row.runDetails ? (
-        <button
-          type="button"
+        <Button
+          look="text"
           onClick={() => onOpenRun(step.jobId, step.turnNo)}
-          className="ui-focus-ring -mr-1.5 ml-auto rounded-md px-1.5 py-0.5 text-[12px] text-secondary ui-press hover:bg-surface-hover hover:text-foreground"
+          className="-my-[3px] ml-auto"
         >
           {t('trajectory.runDetails')}
-        </button>
+        </Button>
       ) : null}
     </div>
   );

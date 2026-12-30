@@ -83,11 +83,6 @@ const RULES: { name: string; use: string; pattern: RegExp; allowed: Record<strin
       // Not converted yet.
       'app/(agents)/admin/': 'its pages',
       'components/features/admin/': 'its pages',
-      'components/features/agents/context/commands/CommandRow.tsx': 'the ways to its step and run',
-      'components/features/agents/context/dashboard/SelectedRequest.tsx':
-        'the ways to its step and run',
-      'components/features/agents/trajectory/TrajectoryToolbar.tsx':
-        'Download log, and the range that it clears',
       // The shared parts themselves.
       'components/ui/Button.tsx': 'the button',
       'components/ui/IconButton.tsx': 'an icon alone',
@@ -283,7 +278,7 @@ const code = (file: string) =>
 
 /**
  * The code with its class lists written out: the constants of the same file, and `ui-button*` where
- * `Button` or `buttonClass` adds `ui-button`, which a link in a text does not have.
+ * `Button` or `buttonClass` adds `ui-button`, which words alone and a link in a text do not have.
  */
 function inFull(text: string) {
   let full = text;
@@ -297,7 +292,7 @@ function inFull(text: string) {
   return full
     .replace(/\$\{buttonClass\([^)]*\)\}/g, 'ui-button*')
     .replace(
-      /<Button\b(?!(?:(?!<\/?[A-Za-z])[\s\S])*?look="link")(?:(?!<\/?[A-Za-z])[\s\S])*?className=\{?["'`]/g,
+      /<Button\b(?!(?:(?!<\/?[A-Za-z])[\s\S])*?look="(?:link|text)")(?:(?!<\/?[A-Za-z])[\s\S])*?className=\{?["'`]/g,
       '$&ui-button* ',
     );
 }

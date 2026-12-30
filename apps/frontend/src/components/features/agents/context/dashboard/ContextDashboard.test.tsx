@@ -675,18 +675,18 @@ describe('ContextDashboard', () => {
     expect(within(trend).queryByRole('button', { name: 'All' })).not.toBeInTheDocument();
     expect(within(trend).getByText('Showing 11–130 of 130')).toBeInTheDocument();
     const overview = within(trend).getByRole('button', { name: 'Overview' });
-    expect(overview).toHaveAttribute('aria-pressed', 'false');
-    expect(overview.className).not.toMatch(/text-accent/);
     openAdvanced(trend);
     const adaptive = within(trend).getByRole('button', { name: 'Adaptive' });
+    expect(overview).toHaveAttribute('aria-pressed', 'false');
+    expect(adaptive).toHaveAttribute('aria-pressed', 'false');
     fireEvent.click(adaptive);
-    expect(adaptive.className).toMatch(/text-accent/);
-    expect(overview.className).not.toMatch(/text-accent/);
+    expect(adaptive).toHaveAttribute('aria-pressed', 'true');
+    expect(overview).toHaveAttribute('aria-pressed', 'false');
     fireEvent.click(adaptive);
+    expect(adaptive).toHaveAttribute('aria-pressed', 'false');
     fireEvent.click(overview);
     expect(overview).toHaveAttribute('aria-pressed', 'true');
-    expect(overview.className).toMatch(/text-accent/);
-    expect(adaptive.className).not.toMatch(/text-accent/);
+    expect(adaptive).toHaveAttribute('aria-pressed', 'false');
     expect(within(trend).getByText('Showing 1–130 of 130')).toBeInTheDocument();
     expect(
       within(trend).getByRole('group', { name: /Context chart\. Columns: 130\./ }),

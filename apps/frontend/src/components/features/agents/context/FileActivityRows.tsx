@@ -6,6 +6,7 @@ import { DisclosedChange, Disclosing } from '@/components/ui/Disclosing';
 import { DisclosureChevron } from '@/components/ui/DisclosureChevron';
 import { RetryNotice } from '@/components/ui/RetryNotice';
 import { ShowMore } from '@/components/ui/ShowMore';
+import { Button } from '@/components/ui/Button';
 import type { Translator } from '@/lib/i18n/translate';
 import {
   getAgentFileOperations,
@@ -335,9 +336,9 @@ function OperationRow({
           <span className={CHANGE_INK.deleted}>{churn.removed}</span>
         </span>
       ) : null}
-      <span className="ml-auto flex shrink-0 gap-0.5">
-        <button
-          type="button"
+      <span className="-my-[5px] ml-auto flex shrink-0 gap-0.5 [@media(pointer:coarse)]:my-0">
+        <Button
+          look="text"
           onClick={() =>
             onOpenPoint({
               jobId: operation.job_id,
@@ -345,17 +346,17 @@ function OperationRow({
               spanId: operation.span_id,
             })
           }
-          className="ui-focus-ring rounded px-1 text-[12px] text-secondary hover:bg-surface-raised hover:text-foreground [@media(pointer:coarse)]:min-h-11"
+          className="px-1"
         >
           {t('files.ops.step')}
-        </button>
-        <button
-          type="button"
+        </Button>
+        <Button
+          look="text"
           onClick={() => onOpenTurn(operation.job_id, operation.turn_no)}
-          className="ui-focus-ring rounded px-1 text-[12px] text-secondary hover:bg-surface-raised hover:text-foreground [@media(pointer:coarse)]:min-h-11"
+          className="px-1"
         >
           {t('files.ops.turnLink')}
-        </button>
+        </Button>
       </span>
     </li>
   );

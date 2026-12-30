@@ -8,6 +8,7 @@ import { useLocale } from '@/components/providers';
 import { DisclosureChevron } from '@/components/ui/DisclosureChevron';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { TERM_CLASS } from '@/components/ui/Term';
+import { FilterChip } from '@/components/ui/FilterChip';
 import type { Granularity, Mode } from './trendModel';
 import { DNA_MAX_COLUMNS } from './useDnaBands';
 
@@ -40,14 +41,6 @@ export function advancedInUse(state: TrendState, applies: Applies): number {
     state.adaptive && !applies.overview,
   ];
   return changed.filter(Boolean).length;
-}
-
-const CONTROL =
-  'ui-focus-ring ui-press inline-flex min-h-7 items-center rounded-md px-2.5 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:min-h-11';
-const CONTROL_OFF = 'bg-surface-muted text-secondary hover:text-foreground';
-
-function controlClass(on: boolean): string {
-  return `${CONTROL} ${on ? 'bg-accent-subtle text-accent' : CONTROL_OFF}`;
 }
 
 /** Whether a column is one request or one run. */
@@ -100,23 +93,21 @@ export function TrendControls({
   const inUse = advancedInUse(state, { overview, dnaAllowed, hasDuration });
   return (
     <div className="flex flex-wrap items-center gap-1.5">
-      <button
-        type="button"
-        aria-pressed={overview}
+      <FilterChip
+        pressed={overview}
         disabled={!hasPoints}
         onClick={() => onOverview(!overview)}
         title={t('dashboard.trend.overviewTip')}
-        className={controlClass(overview)}
       >
         <span className={TERM_CLASS}>{t('dashboard.trend.overview')}</span>
-      </button>
+      </FilterChip>
       <button
         type="button"
         aria-expanded={advanced}
         aria-controls={advancedId}
         onClick={() => onAdvanced(!advanced)}
-        // Open is not a setting that is on, so it takes no accent.
-        className={`${CONTROL} ${advanced ? 'bg-surface-hover text-foreground' : CONTROL_OFF}`}
+        // As large as the chips beside it. Open is not a setting that is on, so it has no hairline.
+        className="ui-focus-ring ui-press-wide inline-flex min-h-7 items-center rounded-md px-2 text-xs font-medium text-secondary ready:hover:bg-surface-hover ready:hover:text-foreground aria-expanded:text-foreground [@media(pointer:coarse)]:min-h-11"
       >
         {!advanced && inUse > 0
           ? t('dashboard.trend.advancedInUse', { count: inUse })
@@ -210,16 +201,14 @@ export function AdvancedControls({
           },
         ]}
       />
-      <button
-        type="button"
-        aria-pressed={state.adaptive}
+      <FilterChip
+        pressed={state.adaptive}
         disabled={overview}
         onClick={() => update({ adaptive: !state.adaptive })}
         title={overview ? t('dashboard.trend.overviewTip') : t('dashboard.trend.adaptiveTip')}
-        className={controlClass(state.adaptive)}
       >
         <span className={TERM_CLASS}>{t('dashboard.trend.adaptive')}</span>
-      </button>
+      </FilterChip>
     </div>
   );
 }
