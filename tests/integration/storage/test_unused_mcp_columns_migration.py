@@ -1,4 +1,4 @@
-"""The migration 0211: two MCP columns go, and a control plane that runs meanwhile serves on."""
+"""The migration 0212: two MCP columns go, and a control plane that runs meanwhile serves on."""
 
 from __future__ import annotations
 
@@ -16,8 +16,8 @@ if TYPE_CHECKING:
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
-_BEFORE = "0210_host_records"
-_REVISION = "0211_drop_unused_mcp_columns"
+_BEFORE = "0211_lease_revision"
+_REVISION = "0212_drop_unused_mcp_columns"
 _DROPPED = {
     ("agent_mcp_connections", "request_timeout_s", "double precision", "YES", None),
     ("agent_mcp_capabilities", "support", "jsonb", "NO", "'{}'::jsonb"),
