@@ -758,6 +758,7 @@ class _SharedLiveAttempt:
             expected_container_id=str(self.lease["container_id"]),
             preparation_id=self.job.job_id,
             base_sha=self.base_sha,
+            new_container=self.startup_container_action == "create",
             # The bundle durable on the host fixes the bytes; S3 can follow.
         )
         archive_enabled = initial_archive.get("enabled")
