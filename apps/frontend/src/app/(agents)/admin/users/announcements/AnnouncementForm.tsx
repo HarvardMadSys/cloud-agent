@@ -6,6 +6,7 @@
 import Link from 'next/link';
 import { useId, useRef, useState, type ReactNode } from 'react';
 import toast from 'react-hot-toast';
+import { dateTime } from '@/components/features/admin/dates';
 import { FIELD_LABEL, FIELD_LAYOUT, FormField } from '@/components/ui/FormField';
 import { RetryNotice } from '@/components/ui/RetryNotice';
 import { Section } from '@/components/ui/Section';
@@ -28,7 +29,6 @@ import { useAdminView } from '../../adminKept';
 import { mailPeople } from '../../reads/users';
 import { useAdminRead } from '../../useAdminRead';
 import { DETAIL_COLUMN, DETAIL_LINK, Notice } from '../../console';
-import { dateTime } from '../../shared';
 import { ADMISSIONS, STATUSES } from './describe';
 import { MailFrame } from './MailFrame';
 import {
@@ -434,7 +434,7 @@ export function AnnouncementForm({
 
   const agreed = ({ recipient_count: count, subject, takes_request_key }: MailPreview) => {
     const earlier = doubtAt(takes_request_key);
-    const at = sendAt && dateTime(sendAt.toISOString(), { locale });
+    const at = sendAt && dateTime(sendAt.toISOString(), { locale, zone: true });
     const question: [TranslationKey, TranslationKey] = at
       ? ['adminAccounts.mail.confirmScheduleTextOne', 'adminAccounts.mail.confirmScheduleText']
       : ['adminAccounts.mail.confirmSendTextOne', 'adminAccounts.mail.confirmSendText'];

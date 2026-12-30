@@ -32,6 +32,7 @@ import { saveFile } from '@/lib/saveFile';
 import AdminUsagePageComponent from './page';
 import { chooseOption } from '@/components/ui/__tests__/select';
 import { deferred } from '@/test/deferred';
+import { inYear } from '@/test/inYear';
 import { search } from '../searchParamsTestFixtures';
 import {
   aggregate,
@@ -44,6 +45,8 @@ import {
   reporting,
   usage,
 } from './usageTestFixtures';
+
+inYear(2026);
 
 const DAY_MS = 86_400_000;
 
@@ -70,14 +73,14 @@ describe('admin usage page', () => {
     expect(Date.parse(comparison.until!) - Date.parse(comparison.since!)).toBe(7 * DAY_MS);
     expect(screen.getByLabelText('Turn created')).toHaveTextContent('Last 7 days');
 
-    const day = screen.getByRole('link', { name: 'Sep 3 · 4 turns' });
+    const day = screen.getByRole('link', { name: '3 Sep · 4 turns' });
     expect(params(day.getAttribute('href'))).toEqual({
       since: '2026-09-03T00:00:00Z',
       until: '2026-09-04T00:00:00Z',
     });
     expect(day.getAttribute('href')!.startsWith('/admin/activity?')).toBe(true);
     expect(
-      screen.getByRole('link', { name: 'Sep 4 (part of the day) · no turns' }),
+      screen.getByRole('link', { name: '4 Sep (part of the day) · no turns' }),
     ).toBeInTheDocument();
 
     expect(
@@ -129,7 +132,7 @@ describe('admin usage page', () => {
       'aria-pressed',
       'true',
     );
-    expect(screen.getByRole('link', { name: 'Sep 3 · 413 · 4 turns' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '3 Sep · 413 · 4 turns' })).toBeInTheDocument();
   });
 
   it('narrows the whole page to a user and keeps the window', async () => {
@@ -188,14 +191,14 @@ describe('admin usage page', () => {
     it.each([
       ['From', '2026-09-29', 'From is after To.'],
       ['To', '2026-09-20', 'From is after To.'],
-      ['To', '2026-09-29', 'To is after today, Sep 28 UTC.'],
+      ['To', '2026-09-29', 'To is after today, 28 Sep UTC.'],
       ['From', '2026-06-30', 'Choose at most 90 days.'],
       ['From', '0202-09-21', 'Type both days in full.'],
       ['To', '', 'Type both days in full.'],
     ])('keeps the window while %s is %s, and says why', async (field, value, reason) => {
       await open();
       pickDay(field, value);
-      expect(screen.getByText(`${reason} Showing Sep 21 – Sep 28.`)).toBeInTheDocument();
+      expect(screen.getByText(`${reason} Showing 21 Sep to 28 Sep.`)).toBeInTheDocument();
       expect(screen.getByLabelText(field)).toHaveValue(value);
       expect(screen.getByLabelText(field)).toHaveAttribute('aria-invalid', 'true');
       expect(getAdminUsage).toHaveBeenCalledTimes(2);
@@ -233,7 +236,7 @@ describe('admin usage page', () => {
 
       type('2026-09-02');
       act(() => vi.advanceTimersByTime(600));
-      expect(screen.getByText('From is after To. Showing Sep 21 – Sep 27.')).toBeInTheDocument();
+      expect(screen.getByText('From is after To. Showing 21 Sep to 27 Sep.')).toBeInTheDocument();
       expect(to).toHaveValue('2026-09-02');
 
       type('2026-09-26');
@@ -508,7 +511,7 @@ describe('admin usage page', () => {
     });
     expect(await screen.findByTitle('owner-two')).toBeInTheDocument();
     expect(screen.getByLabelText('Turn created')).toHaveTextContent('Dates…');
-    // The window ends as Aug 8 starts.
+    // The window ends as 8 Aug starts.
     expect(screen.getByLabelText('From')).toHaveValue('2026-08-01');
     expect(screen.getByLabelText('To')).toHaveValue('2026-08-07');
   });
@@ -665,13 +668,13 @@ describe('admin usage page', () => {
         .map((link) => link.getAttribute('aria-label'));
     // The latest day is read out until another is pointed at, and outlined as only part of a day so
     // far.
-    expect(bar(/^Sep 4 \(part of the day\)/)).toHaveClass('outline-2', 'outline-ramp-6');
-    expect(shown()).toEqual([expect.stringMatching(/^Sep 4/)]);
-    expect(bar(/^Sep 3/)).toHaveClass('bg-data-turns');
-    fireEvent.mouseEnter(within(chart).getByRole('link', { name: /^Sep 3/ }));
-    expect(shown()).toEqual([expect.stringMatching(/^Sep 3/)]);
-    expect(bar(/^Sep 3/)).toHaveClass('bg-ramp-6');
-    expect(bar(/^Sep 4/)).toHaveClass('outline-2', 'outline-data-turns');
+    expect(bar(/^4 Sep \(part of the day\)/)).toHaveClass('outline-2', 'outline-ramp-6');
+    expect(shown()).toEqual([expect.stringMatching(/^4 Sep/)]);
+    expect(bar(/^3 Sep/)).toHaveClass('bg-data-turns');
+    fireEvent.mouseEnter(within(chart).getByRole('link', { name: /^3 Sep/ }));
+    expect(shown()).toEqual([expect.stringMatching(/^3 Sep/)]);
+    expect(bar(/^3 Sep/)).toHaveClass('bg-ramp-6');
+    expect(bar(/^4 Sep/)).toHaveClass('outline-2', 'outline-data-turns');
   });
 
   it('draws no bar for a part of a day without tokens, and a bar for one with a few', async () => {
@@ -687,11 +690,11 @@ describe('admin usage page', () => {
     );
     render(<AdminUsagePageComponent />);
     await inputTokens();
-    const empty = bar(/^Sep 4 \(part of the day\)/);
+    const empty = bar(/^4 Sep \(part of the day\)/);
     expect(empty.style.height).toBe('0%');
     expect(empty.className).not.toMatch(/(?:^|\s)(?:bg|outline|border)-(?:muted|foreground)/);
     // A few tokens still draw the smallest bar, its outline inside its edge.
-    const few = bar(/^Sep 2 \(part of the day\)/);
+    const few = bar(/^2 Sep \(part of the day\)/);
     expect(few.style.height).toBe('2%');
     expect(few).toHaveClass('outline-2', '-outline-offset-2', 'outline-data-turns');
     expect(few.className).not.toMatch(/(?:^|\s)border/);
@@ -739,7 +742,7 @@ describe('admin usage page', () => {
         unpriced_requests: 0,
       },
     });
-    // The previous window's own record ends on Sep 3, a day this one counts too.
+    // The previous window's own record ends on 3 Sep, a day this one counts too.
     answer(
       usage({ provided_cost: cost(1_250_000, 1_000_000) }),
       usage({ provided_cost: cost(1_200_000, 0) }),
@@ -749,15 +752,15 @@ describe('admin usage page', () => {
     const reading = within(headline('Estimated cost').nextElementSibling as HTMLElement).getByText(
       '+25%',
     );
-    expect(reading).toHaveAttribute('title', 'Previous 8 UTC days, Aug 26 – Sep 2: $1.00');
-    expect(reading).toHaveTextContent('+25% from the previous 8 UTC days, Aug 26 – Sep 2');
+    expect(reading).toHaveAttribute('title', 'Previous 8 UTC days, 26 Aug to 2 Sep: $1.00');
+    expect(reading).toHaveTextContent('+25% from the previous 8 UTC days, 26 Aug to 2 Sep');
     expect(headline('Estimated cost')).toHaveTextContent('$1.25');
     expect(headline('Estimated cost').nextElementSibling).toHaveTextContent('provided models');
     expect(headline('Estimated cost').nextElementSibling).toHaveTextContent('whole UTC days');
     expect(screen.getByText('Estimated cost')).toHaveAttribute(
       'title',
       expect.stringMatching(
-        /^Provided models only: .* The relay records cost by whole UTC day, so this covers Sep 3 – Sep 10, which can start before the window and end after it\. An estimate, not a bill\./,
+        /^Provided models only: .* The relay records cost by whole UTC day, so this covers 3 Sep to 10 Sep, which can start before the window and end after it\. An estimate, not a bill\./,
       ),
     );
     const users = screen.getByRole('region', { name: 'Users' });
@@ -796,11 +799,11 @@ describe('admin usage page', () => {
     fireEvent.click(chart('Turns').getByRole('button', { name: 'Cost' }));
     const [first, second] = chart('Estimated cost').getAllByRole('link');
     expect(first).toHaveTextContent('$5.00');
-    expect(first).toHaveAttribute('title', 'Sep 3: $5.00 estimated');
+    expect(first).toHaveAttribute('title', '3 Sep: $5.00 estimated');
     expect(second).toHaveTextContent('<$0.01');
-    expect(second).toHaveAttribute('title', 'Sep 4: $0.0042 estimated');
+    expect(second).toHaveAttribute('title', '4 Sep: $0.0042 estimated');
     expect(
-      chart('Estimated cost').getByText('Sep 4 (whole UTC day) · <$0.01 estimated · 3 requests'),
+      chart('Estimated cost').getByText('4 Sep (whole UTC day) · <$0.01 estimated · 3 requests'),
     ).toBeInTheDocument();
 
     // A server older than this page sends the cost without its days.

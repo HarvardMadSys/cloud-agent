@@ -79,15 +79,15 @@ it('the headline figures, their exact values, changes and notes', async () => {
       'Estimated cost',
       '$48.32',
       '$48.31525',
-      'from $0.12 in the previous 8 UTC days, Aug 26 – Sep 2 · provided models · whole UTC days',
-      'Previous 8 UTC days, Aug 26 – Sep 2: $0.12 (403×)',
+      'from $0.12 in the previous 8 UTC days, 26 Aug to 2 Sep · provided models · whole UTC days',
+      'Previous 8 UTC days, 26 Aug to 2 Sep: $0.12 (403×)',
     ],
   ]);
 });
 
 it('the days, by each measure', () => {
   const read = () =>
-    screen.getAllByRole('link', { name: /^Sep \d+/ }).map((day) => day.getAttribute('aria-label'));
+    screen.getAllByRole('link', { name: /^\d+ Sep/ }).map((day) => day.getAttribute('aria-label'));
   const measured = Object.fromEntries(
     ['Turns', 'Input tokens', 'Output tokens'].map((name) => {
       fireEvent.click(
@@ -98,31 +98,31 @@ it('the days, by each measure', () => {
   );
   expect(measured).toEqual({
     Turns: [
-      'Sep 3 · 40 turns',
-      'Sep 4 · 50 turns',
-      'Sep 5 · 60 turns',
-      'Sep 6 · 70 turns',
-      'Sep 7 · 80 turns',
-      'Sep 8 · 90 turns',
-      'Sep 9 · 100 turns',
+      '3 Sep · 40 turns',
+      '4 Sep · 50 turns',
+      '5 Sep · 60 turns',
+      '6 Sep · 70 turns',
+      '7 Sep · 80 turns',
+      '8 Sep · 90 turns',
+      '9 Sep · 100 turns',
     ],
     'Input tokens': [
-      'Sep 3 · 1.6M · 40 turns',
-      'Sep 4 · 2M · 50 turns',
-      'Sep 5 · 2.4M · 60 turns',
-      'Sep 6 · 2.8M · 70 turns',
-      'Sep 7 · 3.2M · 80 turns',
-      'Sep 8 · 3.6M · 90 turns',
-      'Sep 9 · 4M · 100 turns',
+      '3 Sep · 1.6M · 40 turns',
+      '4 Sep · 2M · 50 turns',
+      '5 Sep · 2.4M · 60 turns',
+      '6 Sep · 2.8M · 70 turns',
+      '7 Sep · 3.2M · 80 turns',
+      '8 Sep · 3.6M · 90 turns',
+      '9 Sep · 4M · 100 turns',
     ],
     'Output tokens': [
-      'Sep 3 · 40K · 40 turns',
-      'Sep 4 · 50K · 50 turns',
-      'Sep 5 · 60K · 60 turns',
-      'Sep 6 · 70K · 70 turns',
-      'Sep 7 · 80K · 80 turns',
-      'Sep 8 · 90K · 90 turns',
-      'Sep 9 · 100K · 100 turns',
+      '3 Sep · 40K · 40 turns',
+      '4 Sep · 50K · 50 turns',
+      '5 Sep · 60K · 60 turns',
+      '6 Sep · 70K · 70 turns',
+      '7 Sep · 80K · 80 turns',
+      '8 Sep · 90K · 90 turns',
+      '9 Sep · 100K · 100 turns',
     ],
   });
 });

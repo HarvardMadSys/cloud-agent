@@ -11,6 +11,7 @@ from pydantic import Field
 
 from cloud_agent.api._owner_auth import _require_owned_job, require_agent_owner
 from cloud_agent.api._revalidation import revalidated_json
+from cloud_agent.api._sensitive_routes import never_cached, no_store
 from cloud_agent.api._trajectory_views import (
     history_json,
     record_json,
@@ -39,7 +40,7 @@ if TYPE_CHECKING:
     from cloud_agent.storage.assembly import Storage
 
 
-router = APIRouter(prefix="/v1/agent", tags=["trajectory"])
+router = APIRouter(prefix="/v1/agent", tags=["trajectory"], dependencies=[Depends(never_cached)])
 
 #: The spans of a page of history, and the records of a page of a log.
 _PAGE_SIZE: Final = 1_000
@@ -118,7 +119,7 @@ async def read_attempt_records(
         f'{{"records":[{items}],"has_more":{json.dumps(page.more)},'
         f'"whole":{json.dumps(page.whole)}}}'
     )
-    return Response(content, media_type="application/json")
+    return no_store(Response(content, media_type="application/json"))
 
 
 @router.get(

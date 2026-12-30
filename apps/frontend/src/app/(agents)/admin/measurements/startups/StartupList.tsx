@@ -11,7 +11,7 @@ import {
   RowName,
   type ListColumn,
 } from '@/components/features/admin/list/ListTable';
-import { listTime } from '@/components/features/admin/list/listTime';
+import { listTime, timeTitle } from '@/components/features/admin/dates';
 import { ListToolbar } from '@/components/features/admin/list/ListToolbar';
 import { Section } from '@/components/ui/Section';
 import type { AdminStartup, AdminStartupSummary, StartupState } from '@/lib/api/adminStartups';
@@ -19,7 +19,6 @@ import type { AdminStartup, AdminStartupSummary, StartupState } from '@/lib/api/
 import { LoadMore } from '../../CursorList';
 import type { startups } from '../../reads/startups';
 import { ServerName } from '../../serverName';
-import { timeTitle } from '../../shared';
 import type { CursorPages } from '../../useCursorPages';
 import { agentLine, turnLine } from './presentStartups';
 import { pathName, STATE_NAMES } from './startupNames';

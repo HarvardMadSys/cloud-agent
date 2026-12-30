@@ -1,4 +1,4 @@
-import { clockTime } from '@/components/features/admin/list/listTime';
+import { clockTime } from '@/components/features/admin/dates';
 import { Callout } from '@/components/ui/Callout';
 import { RetryNotice } from '@/components/ui/RetryNotice';
 

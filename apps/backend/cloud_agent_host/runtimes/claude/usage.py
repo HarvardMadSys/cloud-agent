@@ -19,7 +19,7 @@ from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from cloud_agent_host.harness_event import HarnessEvent
+    from cloud_agent_host.cli_events.harness_event import HarnessEvent
 
 #: Each counter in ``modelUsage`` and the one it is in ``usage``.
 _COUNTERS = {

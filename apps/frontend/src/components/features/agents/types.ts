@@ -268,6 +268,7 @@ export type LiveNote =
   | 'Waiting for first response'
   | 'Running tool call'
   | 'Waiting for LLM response'
+  | 'Retrying the request'
   | 'Receiving LLM response'
   | 'Summarizing the conversation';
 

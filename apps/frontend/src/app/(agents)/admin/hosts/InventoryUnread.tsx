@@ -1,3 +1,4 @@
+import { clockTime } from '@/components/features/admin/dates';
 import { RetryNotice } from '@/components/ui/RetryNotice';
 
 import { Time } from '../shared';
@@ -16,7 +17,11 @@ export default function InventoryUnread({
       message={error}
       detail={
         <>
-          Last updated <Time value={readAt} fallback="Not observed" />.
+          Last updated{' '}
+          <Time value={readAt} fallback="Not observed">
+            {clockTime(readAt)}
+          </Time>
+          .
         </>
       }
       label="Refresh resource state"

@@ -23,6 +23,7 @@ const NOTES: Record<LiveNote, TranslationKey> = {
   'Waiting for first response': 'liveStatus.firstResponse',
   'Running tool call': 'liveStatus.runningTool',
   'Waiting for LLM response': 'liveStatus.waiting',
+  'Retrying the request': 'liveStatus.retrying',
   'Receiving LLM response': 'liveStatus.receiving',
   'Summarizing the conversation': 'liveStatus.summarizing',
 };
@@ -41,6 +42,7 @@ const NOTED: ReadonlySet<RunState> = new Set([
   'runningTool',
   'answerWait',
   'thinking',
+  'retrying',
 ]);
 
 export function ActivityTimer({ startedAt }: { startedAt?: string }) {

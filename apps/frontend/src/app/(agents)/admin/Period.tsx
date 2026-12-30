@@ -1,7 +1,5 @@
+import { utcDayName, windowTitle } from '@/components/features/admin/dates';
 import { Select } from '@/components/ui/Select';
-
-import { utcDay } from './activity/turnSteps';
-import { dateTime } from './shared';
 
 /** The periods that end now, by their length in days. */
 export const PERIODS = [
@@ -20,14 +18,10 @@ export interface PeriodWindow {
 
 /** `26 Dec` or `20 Dec to 26 Dec`: the days a window touches. Its end is not in it. */
 export function windowDays({ since, until }: PeriodWindow): string {
-  const [first, last] = [utcDay(Date.parse(since ?? '')), utcDay(Date.parse(until ?? '') - 1)];
+  const [first, last] = [Date.parse(since ?? ''), Date.parse(until ?? '') - 1].map((day) =>
+    utcDayName(day),
+  );
   return first === last ? first : `${first} to ${last}`;
-}
-
-/** The exact ends of a window, local and then UTC. */
-function windowEnds({ since, until }: PeriodWindow): string {
-  const ends = (utc: boolean) => `${dateTime(since, { utc })} to ${dateTime(until, { utc })}`;
-  return `${ends(false)}\n${ends(true)}`;
 }
 
 /** `in the last 7 days`, or `from 20 Dec to 26 Dec`, inside a sentence. */
@@ -58,13 +52,14 @@ export function Period({
   return (
     <Select
       aria-label="Period"
-      title={linked ? windowEnds(window) : title}
+      title={linked ? windowTitle(window) : title}
       value={linked ? 'linked' : String(days)}
       onValueChange={(next) => {
         if (next !== 'linked') onChange(Number(next));
       }}
       options={linked ? [{ value: 'linked', label: windowDays(window) }, ...PERIODS] : PERIODS}
-      className="ui-input w-[8.25rem] shrink-0 px-2.5 text-[13px]"
+      // Of one width whatever is chosen, but two days that have their years need more.
+      className={`ui-input ${linked ? 'w-auto min-w-[8.25rem]' : 'w-[8.25rem]'} shrink-0 px-2.5 text-[13px]`}
     />
   );
 }

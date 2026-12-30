@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime  # noqa: TC003 — Pydantic resolves annotations at runtime.
-from typing import Annotated, Literal, Self, override
+from typing import Annotated, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -450,23 +450,6 @@ class AccountActionRequest(_Request):
     expected_version: int = Field(ge=1, le=2**62)
 
 
-class AccountNotesRequest(_Request):
-    """The administrator's note and the message a suspended account is shown."""
-
-    admin_note: str | None = Field(default=None, max_length=MAX_REASON_CHARS)
-    suspension_message: str | None = Field(default=None, max_length=MAX_REASON_CHARS)
-    expected_version: int = Field(ge=1, le=2**62)
-
-    def values(self) -> AccountValues:
-        """What it sets. An omitted field stays as it is; ``null`` or an empty text clears it."""
-        values: AccountValues = {}
-        if "admin_note" in self.model_fields_set:
-            values["admin_note"] = (self.admin_note or "").strip() or None
-        if "suspension_message" in self.model_fields_set:
-            values["suspension_message"] = (self.suspension_message or "").strip() or None
-        return values
-
-
 class RunningTurnsCap(_Request):
     """An account's cap on running turns: the deployment's, none, or a number of its own."""
 
@@ -486,24 +469,26 @@ class RunningTurnsCap(_Request):
         }
 
 
-class AccountRunningTurnsRequest(RunningTurnsCap):
-    """A new cap on running turns, at the version the administrator read."""
+class AccountValuesRequest(_Request):
+    """An account's limit, the administrator's note and the message it is shown while suspended.
 
-    expected_version: int = Field(ge=1, le=2**62)
-
-
-class AccountValuesRequest(AccountNotesRequest):
-    """An account's limit and notes, saved together or not at all.
-
-    One left out stays. ``null`` clears it, which for the limit is the deployment's.
+    Saved together or not at all. One left out stays. ``null`` clears it, which for the limit is the
+    deployment's, and so does an empty text.
     """
 
+    admin_note: str | None = Field(default=None, max_length=MAX_REASON_CHARS)
+    suspension_message: str | None = Field(default=None, max_length=MAX_REASON_CHARS)
+    expected_version: int = Field(ge=1, le=2**62)
     running_turns: RunningTurnsCap | None = None
     note: StorableName | None = Field(None, max_length=300, description="Why, for the audit record")
 
-    @override
     def values(self) -> AccountValues:
-        values = super().values()
+        """What it sets."""
+        values: AccountValues = {}
+        if "admin_note" in self.model_fields_set:
+            values["admin_note"] = (self.admin_note or "").strip() or None
+        if "suspension_message" in self.model_fields_set:
+            values["suspension_message"] = (self.suspension_message or "").strip() or None
         if "running_turns" in self.model_fields_set:
             cap = self.running_turns or RunningTurnsCap(mode="default")
             values.update(cap.values())
@@ -680,7 +665,8 @@ class BroadcastPreviewResponse(BaseModel):
     delivery_problem: str | None = None
     #: The address it would come from now; ``None`` while none is configured.
     sender: str | None = None
-    #: Whether a create takes ``request_key``. A server before this field refuses the key.
+    # COMPAT(remove-after=2027-01-31): no page from before 2026-12-31 is open, which asks this
+    # before it sends a ``request_key``.
     takes_request_key: Literal[True] = True
 
 

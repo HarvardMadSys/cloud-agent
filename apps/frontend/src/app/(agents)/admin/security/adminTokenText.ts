@@ -1,5 +1,6 @@
 import type { AdminToken, AdminTokenScope } from '@/lib/api/adminTokens';
 
+import { fullDay } from '@/components/features/admin/dates';
 import type { StatusTone } from '@/components/ui/StatusText';
 
 import { countOf } from '../shared';
@@ -71,11 +72,6 @@ export const NAME_RULE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 export const NAME_HINT =
   'Up to 64 letters, digits, dots, dashes and underscores, starting with a letter or digit.';
 
-/** In UTC, such as "Mar 21, 2027". */
-export function day(iso: string): string {
-  return new Date(iso).toLocaleDateString('en-US', { dateStyle: 'medium', timeZone: 'UTC' });
-}
-
 const BADGES: Record<string, { label: string; tone: StatusTone }> = {
   active: { label: 'Active', tone: 'success' },
   expired: { label: 'Expired', tone: 'neutral' },
@@ -101,7 +97,7 @@ export function stateBadge(token: AdminToken): { label: string; tone: StatusTone
 
 export function stateNote(token: AdminToken): string | null {
   if (token.state === 'revoked' && token.revoked_at) {
-    return `Revoked ${day(token.revoked_at)}.`;
+    return `Revoked ${fullDay(new Date(token.revoked_at))}.`;
   }
   if (token.state === 'key_rotated') {
     return 'Its requests are refused. Revoke it and create a new token for its job.';

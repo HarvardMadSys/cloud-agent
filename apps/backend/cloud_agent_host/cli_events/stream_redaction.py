@@ -10,7 +10,7 @@ import json
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, NamedTuple
 
-from cloud_agent_host.stream_deltas import ENDED_STREAM, STREAM, with_delta
+from cloud_agent_host.cli_events.stream_deltas import ENDED_STREAM, STREAM, with_delta
 from cloud_agent_shared.event_payloads import parsed_cli_line
 from cloud_agent_shared.secret_redaction import SecretRedactor
 
@@ -18,7 +18,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
     from datetime import datetime
 
-    from cloud_agent_host.normalized_event import NormalizedEvent
+    from cloud_agent_host.cli_events.normalized_event import NormalizedEvent
 
 
 class Row(NamedTuple):

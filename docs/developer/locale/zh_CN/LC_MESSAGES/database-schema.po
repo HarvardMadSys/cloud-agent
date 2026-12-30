@@ -1228,12 +1228,12 @@ msgstr ""
 "之前运行的所有轮次都是如此。来自两台机器的时间能对得多准，取决于这两台机器的时钟。"
 
 #: ../developer/database-schema.md
-msgid "An attempt's trajectory is a log of records and the spans they add up to. The log is the source: a span is written in the transaction that stores its records, by the rules in `cloud_agent_shared/trajectory/spans.py`, and can be made again from them. Both are written in the transaction that stores the attempt's events in `agent_job_events`, or its resource report in the three tables below. An attempt whose log would lack something has none while it runs. Once it is over, a worker makes the log that it lacks from those tables."
-msgstr "一次 attempt 的轨迹由记录（record）组成的日志和这些记录合成的 span 构成。日志是数据来源：span 按 `cloud_agent_shared/trajectory/spans.py` 中的规则，在保存其记录的同一个事务中写入，也可以由这些记录重新生成。两张表都在把 attempt 的事件存入 `agent_job_events`（或把它的资源报告存入下面三张表）的同一个事务中写入。如果日志会缺少内容，该 attempt 在运行期间就没有日志；它结束之后，后台任务会根据那些表补上所缺的日志。"
+msgid "An attempt's trajectory is a log of records and the spans they add up to. The log is the source: a span is written in the transaction that stores its records, by the rules in `cloud_agent_shared/trajectory/spans.py`, and can be made again from them. The host writes the records and uploads them, and the control plane adds its own, numbered below 0. Neither then writes a row to `agent_job_events` or to the three resource tables below."
+msgstr "一次 attempt 的轨迹由记录（record）组成的日志和这些记录合成的 span 构成。日志是数据来源：span 按 `cloud_agent_shared/trajectory/spans.py` 中的规则，在保存其记录的同一个事务中写入，也可以由这些记录重新生成。记录由主机写好并上传，控制平面再加上自己的记录，编号小于 0。这时两者都不会向 `agent_job_events` 或下面三张资源表写入行。"
 
 #: ../developer/database-schema.md
-msgid "The control plane also takes a log that the host itself writes, as records. Then no row goes to `agent_job_events` or to the three tables below. The hosts of this release upload events."
-msgstr "控制平面也接收主机自己写好的、由记录组成的日志。这时不会向 `agent_job_events` 或下面三张表写入行。本版本的主机上传的是事件。"
+msgid "A host of an earlier release uploads events and resource reports. The control plane stores them in those tables, and makes the records of them in the same transaction. An attempt whose log would lack something has none while it runs. Once it is over, a worker makes the log that it lacks from those tables."
+msgstr "较早版本的主机上传的是事件和资源报告。控制平面把它们存入那些表，并在同一个事务中由它们生成记录。如果日志会缺少内容，该 attempt 在运行期间就没有日志；它结束之后，后台任务会根据那些表补上所缺的日志。"
 
 #: ../developer/database-schema.md
 msgid "`agent_records`"

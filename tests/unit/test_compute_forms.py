@@ -83,6 +83,14 @@ def test_a_number_outside_its_limits_is_refused_alone(value) -> None:
     assert refusal.message.startswith("Invalid value for Lease length")
 
 
+def test_auto_scaling_has_no_setting_that_replaces_a_node() -> None:
+    left_out = {"rotation_enabled": True, "node_types": "r650", "max_node_age_seconds": 86400}
+    changes = {f"renewal_policy.{key}": value for key, value in left_out.items()}
+    [edit], refusals = checked_edits([Edit("autoscaling", changes)])
+    assert edit.changes == {}
+    assert {refusal.key for refusal in refusals} == changes.keys()
+
+
 def test_a_form_is_checked_and_written_by_its_model() -> None:
     form = COMPUTE_FORMS["server_setup"]
     written, refused = form.check(SETUP)
@@ -97,6 +105,25 @@ def test_a_form_is_checked_and_written_by_its_model() -> None:
     }
     refused = COMPUTE_FORMS["cloudlab"].check({"node_types": ["r650", "a b"]})[1]
     assert refused.keys() == {"node_types"}
+
+
+@pytest.mark.parametrize(
+    ("provider", "path", "value"),
+    [
+        ("cloudlab", "node_types", ["r6615", "r6615"]),
+        ("cloudlab", "node_type_binding", "invalid.parameter"),
+        # Longer than an SSH connection's user may be: the server would be created and billed, then
+        # refused.
+        ("cloudlab", "ssh_username", "u" * 65),
+        ("chameleon", "duration", 169),
+        ("chameleon", "node_types", ["compute_zen3", "compute_zen3"]),
+        ("chameleon", "image", "x; rm -rf /"),
+        ("chameleon", "ssh_username", "1root"),
+        ("chameleon", "ssh_username", "u" * 65),
+    ],
+)
+def test_a_default_that_a_provider_would_refuse_is_refused(provider, path, value) -> None:
+    assert COMPUTE_FORMS[provider].check({path: value})[1].keys() == {path}
 
 
 def test_each_value_of_the_pool_has_a_setting(monkeypatch) -> None:

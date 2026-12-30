@@ -10,6 +10,7 @@ from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from cloud_agent.api._owner_auth import require_agent_owner
+from cloud_agent.api._sensitive_routes import never_cached
 from cloud_agent.api._stream_slots import MCP_SIGN_IN_SLOTS
 from cloud_agent.api.deps import get_current_user, get_storage, require_local_admission
 from cloud_agent.api.errors import as_http_exception
@@ -37,7 +38,7 @@ if TYPE_CHECKING:
 #: One logger for every MCP owner route.
 logger = get_logger("cloud_agent.api.mcp_connections")
 
-router = APIRouter(prefix="/v1/agent/mcp", tags=["agent-mcp"])
+router = APIRouter(prefix="/v1/agent/mcp", tags=["agent-mcp"], dependencies=[Depends(never_cached)])
 
 
 class AuthorizeRequest(BaseModel):
