@@ -13,6 +13,7 @@ import { LanguageMenu } from '@/test/locale';
 import * as usage from '@/lib/api/adminUsage';
 import { deferred } from '@/test/deferred';
 import { openAbout } from '../../aboutTestFixtures';
+import { selectionFromQuery } from '../../activity/filters';
 import { ask, offered } from '../accessTestFixtures';
 import { onDomainList } from '../AccountFacts';
 import { ANSWER_MS } from '../answer';
@@ -196,10 +197,14 @@ describe('the page of one user', () => {
     const [filters] = vi.mocked(usage.getAdminUsage).mock.calls[0];
     expect(filters.user_id).toBe('01WITHDRAWN');
     expect(Date.parse(filters.until!) - Date.parse(filters.since!)).toBe(7 * 86_400_000);
-    expect(screen.getByRole('link', { name: 'Activity' })).toHaveAttribute(
-      'href',
-      '/admin/activity?user_id=01WITHDRAWN',
-    );
+    const activity = screen.getByRole('link', { name: 'Activity' }).getAttribute('href')!;
+    expect(activity).toBe('/admin/activity?days=7&user_id=01WITHDRAWN');
+    // Activity refuses a filter without its window.
+    expect(selectionFromQuery(activity.split('?')[1])).toMatchObject({
+      days: 7,
+      filters: { user_id: '01WITHDRAWN' },
+      error: null,
+    });
   });
 
   it('says that usage could not be read, and has the rest of the page', async () => {
