@@ -8,7 +8,6 @@ stream the prompt, and settle both sides.
 from __future__ import annotations
 
 import contextlib
-import re
 import threading
 import time
 from dataclasses import replace
@@ -327,9 +326,8 @@ class _SharedLiveAttempt:
         self.base_sha: str | None = None  # until the workspace is prepared or resumed
         self.repository_bases: dict[str, str] = {}
         self.imported_base: str | None = None
-        self.recovered_initial = False
         self.kept_prepared = False  # found the tree an unadmitted earlier turn prepared
-        self.workspace_prepared = False  # prepared one here
+        self.workspace_prepared = False  # prepared one here, and not yet on record
         self.binary_found: bool | None = None  # until the container was asked
         self.sandbox_full = False  # it had no process left for this turn
 
@@ -366,7 +364,7 @@ class _SharedLiveAttempt:
             self._mark_running,
             self._prepare_workspace,
             self._import_thread_uploads,
-            self._record_initial_archive,
+            self._report_checkout,
             self._preflight_runtime,
             self._prepare_agent,
             self._start_resident,
@@ -423,8 +421,8 @@ class _SharedLiveAttempt:
         """Start preparing a new chat's source, then acquire the group from the sandbox manager."""
         job, spec = self.job, self.spec
         if not self.has_context:
-            # Cannot touch the sandbox: its initial archive marker still has to
-            # be probed, and may make this source unnecessary.
+            # Cannot touch the sandbox: it may hold the workspace an earlier turn prepared, which
+            # makes this source unnecessary.
             self.source = GitSourcePrefetch(
                 SourceRequest.for_job(job),
                 uid=self.manager.backend.uid,
@@ -574,48 +572,9 @@ class _SharedLiveAttempt:
         if self.has_context:
             self._resume_workspace()
         else:
-            self._prepare_first_workspace()
+            self._prepare_new_workspace()
         if not self.repository_bases:
             self.repository_bases = missing_repository_bases(self.job.repositories, self.retained)
-
-    def _prepare_first_workspace(self) -> None:
-        # A container this acquire created holds no marker it wrote.
-        if self.startup_container_action != "create":
-            self._resolve_initial_archive()
-        if not self.recovered_initial:
-            self._prepare_new_workspace()
-
-    def _resolve_initial_archive(self) -> None:
-        # A previous activation may have committed the initial archive and died
-        # before returning its receipt. Resolve that marker before anything
-        # alters the prepared bytes it names.
-        supervisor, token = self._acquired()
-        self.begin_stage("initial_archive_status")
-        initial_status = supervisor.initial_archive_status(
-            self.spec,
-            thread_id=self.job.thread_id,
-            token=token,
-            members=self.manifest,
-            expected_container_id=str(self.lease["container_id"]),
-            preparation_id=self.job.job_id,
-        )
-        enabled, prepared, stored = (
-            initial_status.get(key) for key in ("enabled", "prepared", "stored")
-        )
-        recovered_base = initial_status.get("base_sha")
-        if (
-            enabled is prepared is stored is True
-            and isinstance(recovered_base, str)
-            and re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", recovered_base)
-        ):
-            self.base_sha = recovered_base
-            self.recovered_initial = True
-            self.reused_workspace = True
-            if self.source is not None:
-                self.source.discard()
-                self.source = None
-        elif not (isinstance(enabled, bool) and prepared is False and stored is False):
-            raise SandboxError("sandbox manager returned an invalid initial archive status")
 
     def _prepare_new_workspace(self) -> None:
         job, spec = self.job, self.spec
@@ -654,6 +613,7 @@ class _SharedLiveAttempt:
         self.begin_stage("workspace_permissions")
         if not self._needs_binary():
             self.manager.files.prepare_shared_workspace(spec)
+            self.workspace_prepared = True
             return
         # The preflight's question about PATH, which nothing from here to there changes: asked now,
         # its exec costs the turn no time of its own.
@@ -662,6 +622,7 @@ class _SharedLiveAttempt:
             lambda: self.manager.files.prepare_shared_workspace(spec),
             name="turn-binary-check",
         )
+        self.workspace_prepared = True
 
     def _needs_binary(self) -> bool:
         """Whether this turn may start a CLI that its container must hold on PATH.
@@ -715,23 +676,17 @@ class _SharedLiveAttempt:
                 control=self.control,
                 files=self.manager.files,
                 spec=self.spec,
-                # A recovered baseline already holds the earlier thread uploads; a
-                # replacement first turn can still add files of its own.
-                fresh_container=not (
-                    self.has_context or self.recovered_initial or self.kept_prepared
-                ),
+                # A kept workspace already holds the earlier thread uploads; a replacement first
+                # turn can still add files of its own.
+                fresh_container=not (self.has_context or self.kept_prepared),
                 container_id=str(self.lease["container_id"]),
             ),
         )
         if imported_uploads:
             self._lifecycle("uploads_imported", files=imported_uploads, path=CHAT_UPLOADS_DIR)
 
-    def _record_initial_archive(self) -> None:
-        """Capture a new chat's prepared workspace, then report the checkout."""
-        if self.recovered_initial:
-            self._lifecycle("initial_archive", enabled=True, stored=True, recovered=True)
-        elif not self.has_context:
-            self._capture_initial_archive()
+    def _report_checkout(self) -> None:
+        """Report the workspace the turn starts from."""
         # Nothing was cloned, so the owner is not told "repository ready".
         cloned = self.job.repo is not None or self.job.repositories
         kind: dict[str, Any] = {} if cloned else {"temporary": True}
@@ -742,42 +697,6 @@ class _SharedLiveAttempt:
             storage="docker_writable_layer",
             workspace_shared=True,
             **kind,
-        )
-
-    def _capture_initial_archive(self) -> None:
-        # The workspace is complete, and no resident CLI or prompt exists yet.
-        # The sandbox manager owns S3 access; the runner never holds cloud credentials.
-        assert self.base_sha is not None  # the workspace is prepared
-        supervisor, token = self._acquired()
-        self.begin_stage("initial_archive")
-        initial_archive = supervisor.capture_initial_archive(
-            self.spec,
-            thread_id=self.job.thread_id,
-            token=token,
-            members=self.manifest,
-            expected_container_id=str(self.lease["container_id"]),
-            preparation_id=self.job.job_id,
-            base_sha=self.base_sha,
-            new_container=self.startup_container_action == "create",
-            # The bundle durable on the host fixes the bytes; S3 can follow.
-        )
-        archive_enabled = initial_archive.get("enabled")
-        archive_stored = initial_archive.get("stored")
-        upload = initial_archive.get("upload")
-        # Not stored: its upload follows, or the workspace is too large to archive.
-        unstored = archive_stored is False and upload in ("pending", "skipped")
-        if not (
-            (archive_enabled is False and archive_stored is False and not unstored)
-            or (archive_enabled is True and (archive_stored is True or unstored))
-        ):
-            raise SandboxError("sandbox manager returned an invalid initial archive receipt")
-        # A stored initial archive is what recovers this tree; else the marker does.
-        self.workspace_prepared = archive_enabled is False or upload == "skipped"
-        self._lifecycle(
-            "initial_archive",
-            enabled=archive_enabled,
-            stored=archive_stored,
-            **({"upload": upload} if unstored else {}),
         )
 
     def _preflight_runtime(self) -> int | None:
@@ -800,7 +719,17 @@ class _SharedLiveAttempt:
         self.begin_stage("agent_network")
         # The environment's scripts and the CLI use the group's bridge: proved in place
         # before they start, unless the activation's own proof is recent enough.
-        self.retained.require_network(observer=self.startup)
+        prove_network = partial(self.retained.require_network, observer=self.startup)
+        if not self.workspace_prepared:
+            prove_network()
+        else:
+            self.workspace_prepared = False
+            # Before the terminals are free: from then on the workspace can hold the owner's work.
+            run_beside(
+                partial(prepared_workspace.leave_from, self),
+                prove_network,
+                name="turn-prepared-workspace",
+            )
         if job.ssh_access is not None:
             # A newer state the control plane already pushed wins: what it
             # closed stays closed.

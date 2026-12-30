@@ -10,7 +10,6 @@ from tests.unit.test_runner_host_settings import _JOB
 from tests.unit.test_runner_source_prefetch import _ARCHIVE, _BASE, Source, _run_turn
 
 from cloud_agent_host.container.chat_sandbox import CHAT_WORKDIR
-from cloud_agent_host.drivers import DriverError
 from cloud_agent_host.sandbox_manager_client import SandboxManagerError
 from cloud_agent_host.turn import shared_live_attempt
 from cloud_agent_host.turn.prepared_workspace import prepared_workspace_payload
@@ -47,6 +46,15 @@ def test_an_update_of_the_host_leaves_the_markers_there_valid():
     )
 
 
+def test_a_container_this_turn_created_has_no_marker_to_look_for(monkeypatch):
+    turn = _run_turn(monkeypatch, Source(), container_action="create", job_changes=_PINNED)
+
+    assert turn.result == 0
+    assert not turn.manager.markers.read_prepared_workspace_marker.called
+    assert not turn.manager.markers.read_initial_archive_marker.called
+    assert len(turn.imported) == 1
+
+
 def _phases(turn: Any, phase: str) -> list[dict[str, Any]]:
     events = [call.args[0] for call in turn.control.append_event.call_args_list]
     return [event.payload for event in events if event.payload.get("phase") == phase]
@@ -79,8 +87,6 @@ def test_a_first_turn_that_ends_before_its_prompt_leaves_its_tree(monkeypatch):
     (_spec, payload), options = turn.manager.markers.write_prepared_workspace_marker.call_args
     assert payload == _payload()
     assert options == {"expected_container_id": "same-container"}
-    # Left while the turn still held the group: before it gave the lease back.
-    assert turn.supervisor.abandon_shared.called
     # A container this turn created held no marker to look for.
     assert not turn.manager.markers.read_prepared_workspace_marker.called
 
@@ -105,14 +111,13 @@ def test_the_next_first_turn_keeps_that_tree_and_clones_nothing(monkeypatch, con
     assert turn.imported == [], "the tree is the one already there"
     turn.manager.files.reset_unsettled_state.assert_called_once()
     assert turn.manager.files.reset_unsettled_state.call_args.kwargs == {"keep_workspace": True}
-    # Taken, so a turn that goes on to admit its prompt leaves none behind.
-    (_spec, taken), _options = turn.manager.markers.delete_prepared_workspace_marker.call_args
-    assert taken == _payload()
+    # The tree is still what the marker names, whatever becomes of this turn.
+    assert not turn.manager.markers.delete_prepared_workspace_marker.called
     [checked_out] = _phases(turn, "checked_out")
     assert checked_out["reused"] is True and checked_out["base_sha"] == _BASE
     assert turn.finish.call_args.kwargs["base_sha"] == _BASE
     assert not turn.manager.files.prepare_shared_workspace.called
-    # The turn settled, so its chat's later turns are follow-ups: nothing is left.
+    # It is on record already.
     assert not turn.manager.markers.write_prepared_workspace_marker.called
 
 
@@ -141,25 +146,13 @@ def test_a_tree_prepared_for_anything_else_is_prepared_again(monkeypatch, change
     [(_spec, path, content)] = turn.imported
     assert (path, content) == (CHAT_WORKDIR, _ARCHIVE)
     assert turn.manager.files.reset_unsettled_state.call_args.kwargs == {"keep_workspace": False}
-    assert turn.manager.markers.delete_prepared_workspace_marker.called, "taken all the same"
+    names = [call[0] for call in turn.manager.method_calls]
+    # Its marker goes before the tree does, so that no later turn takes it for the new one.
+    assert names.index("markers.delete_prepared_workspace_marker") < names.index(
+        "files.reset_unsettled_state"
+    )
     [checked_out] = _phases(turn, "checked_out")
     assert checked_out["reused"] is False
-
-
-@pytest.mark.parametrize(
-    ("container_action", "job_changes"),
-    [("create", _PINNED), ("start", {"base_sha": None})],
-    ids=["created-here", "unpinned"],
-)
-def test_no_marker_is_looked_for_where_none_can_serve(monkeypatch, container_action, job_changes):
-    """A container the turn created, or a chat with no pinned commit."""
-    turn = _run_turn(
-        monkeypatch, Source(), container_action=container_action, job_changes=job_changes
-    )
-
-    assert turn.result == 0
-    assert not turn.manager.markers.read_prepared_workspace_marker.called
-    assert len(turn.imported) == 1
 
 
 def _record_steps(manager: Any, supervisor: Any) -> list[str]:
@@ -258,27 +251,6 @@ def test_no_installation_is_forgotten_where_none_is_lost(
     assert not turn.supervisor.forget_installation.called
 
 
-def test_a_turn_whose_prompt_was_admitted_leaves_no_tree(monkeypatch):
-    """Its CLI saw the prompt, so the tree may hold the agent's work."""
-
-    def broken_stream(**_kwargs: Any) -> Any:
-        raise DriverError("the CLI died mid-turn")
-
-    def break_stream(_manager: Any, _supervisor: Any) -> None:
-        monkeypatch.setattr(shared_live_attempt, "_stream_shared_agent_turn", broken_stream)
-
-    turn = _run_turn(
-        monkeypatch,
-        Source(),
-        container_action="create",
-        job_changes=_PINNED,
-        configure=break_stream,
-    )
-
-    assert turn.result == 2
-    assert not turn.manager.markers.write_prepared_workspace_marker.called
-
-
 def test_a_turn_that_fails_before_its_tree_is_prepared_leaves_none(monkeypatch):
     from cloud_agent_host.source_preparation import WorktreeError
 
@@ -313,94 +285,171 @@ def test_a_tree_that_cannot_be_left_does_not_change_how_the_turn_ends(monkeypatc
     assert turn.supervisor.abandon_shared.called
 
 
-def test_a_turn_that_lost_its_lease_leaves_no_tree(monkeypatch):
-    """Without the lease the container may be another activation's: nothing is written."""
-    from cloud_agent_host.claimed_job import LeaseLost
+_ORDER = pytest.mark.parametrize(
+    "job_changes",
+    [_PINNED, {"base_sha": None}, {"repo": None, "base_sha": None}],
+    ids=["pinned", "unpinned", "temporary"],
+)
 
-    def lose(_manager: Any, _supervisor: Any) -> None:
-        def probe(*_args: Any, **_kwargs: Any) -> Any:
-            raise LeaseLost("lease lost before prompt admission")
 
-        monkeypatch.setattr(shared_live_attempt, "probe_live_resident", probe)
+@_ORDER
+def test_a_tree_is_on_record_before_its_owner_can_change_it(monkeypatch, job_changes):
+    """The first prompt waits for no other step: a runner that dies from there on loses nothing."""
+    order: list[str] = []
+    resume = shared_live_attempt.resume_terminals
+
+    def resumed(*args: Any, **kwargs: Any) -> None:
+        order.append("terminals")
+        resume(*args, **kwargs)
+
+    monkeypatch.setattr(shared_live_attempt, "resume_terminals", resumed)
+
+    def record(manager: Any, _supervisor: Any) -> None:
+        manager.markers.write_prepared_workspace_marker.side_effect = lambda *_args, **_kwargs: (
+            order.append("marker")
+        )
 
     turn = _run_turn(
-        monkeypatch, Source(), container_action="create", job_changes=_PINNED, configure=lose
+        monkeypatch,
+        Source(),
+        container_action="create",
+        job_changes=job_changes,
+        configure=record,
     )
 
-    assert turn.result == 3
-    assert not turn.manager.markers.write_prepared_workspace_marker.called
+    assert turn.result == 0
+    assert order == ["marker", "terminals"]
+    (_spec, payload), _options = turn.manager.markers.write_prepared_workspace_marker.call_args
+    assert json.loads(payload)["base_sha"] == turn.finish.call_args.kwargs["base_sha"]
+    assert not any("archive" in call[0] for call in turn.supervisor.method_calls)
+
+
+def test_a_turn_that_ends_between_its_tree_and_its_agent_leaves_the_tree_on_record(monkeypatch):
+    """Ending, it frees the terminals too."""
+
+    def refuse(_manager: Any, _supervisor: Any) -> None:
+        monkeypatch.setattr(
+            shared_live_attempt, "runtime_version_unavailable", lambda *_args: "no such version"
+        )
+
+    turn = _run_turn(
+        monkeypatch,
+        Source(),
+        container_action="create",
+        job_changes=_PINNED,
+        configure=refuse,
+    )
+
+    assert turn.result != 0
+    (_spec, payload), _options = turn.manager.markers.write_prepared_workspace_marker.call_args
+    assert payload == _payload()
 
 
 @pytest.mark.parametrize(
-    ("container_action", "new"), [("create", True), ("start", False), ("reuse", False)]
+    "job_changes",
+    [{"base_sha": None}, {"repo": None, "base_sha": None}],
+    ids=["repository", "temporary"],
 )
-def test_the_archive_step_is_told_whether_this_turn_created_the_container(
-    monkeypatch, container_action, new
+def test_a_chat_that_named_no_commit_keeps_the_tree_and_the_commit_it_was_prepared_at(
+    monkeypatch, job_changes
 ):
-    turn = _run_turn(monkeypatch, Source(), container_action=container_action, job_changes=_PINNED)
+    """The branch may have moved on since; the owner's edits are in the tree that is there."""
+    repo = job_changes.get("repo", _JOB.repo)
+
+    def found(manager: Any, _supervisor: Any) -> None:
+        manager.markers.read_prepared_workspace_marker.return_value = _payload(
+            base_sha="d" * 40, repo=repo
+        )
+
+    turn = _run_turn(
+        monkeypatch,
+        Source(),
+        container_action="start",
+        job_changes=job_changes,
+        configure=found,
+    )
 
     assert turn.result == 0
-    assert turn.supervisor.capture_initial_archive.call_args.kwargs["new_container"] is new
+    assert turn.imported == []
+    assert turn.manager.files.reset_unsettled_state.call_args.kwargs == {"keep_workspace": True}
+    assert turn.finish.call_args.kwargs["base_sha"] == "d" * 40
 
 
-def test_where_an_initial_archive_is_kept_no_marker_is_left(monkeypatch):
-    """That archive recovers the tree, and a marker beside it would never be taken."""
-    refuse = _refuse_resident(monkeypatch)
-
-    def archived(manager: Any, supervisor: Any) -> None:
-        refuse(manager, supervisor)
-        supervisor.capture_initial_archive.return_value = {"enabled": True, "stored": True}
-
-    turn = _run_turn(
-        monkeypatch, Source(), container_action="create", job_changes=_PINNED, configure=archived
-    )
-
-    assert turn.result == 2
-    assert "subscription_sign_in_required" in turn.finish.call_args.args[1]
-    assert not turn.manager.markers.write_prepared_workspace_marker.called
-
-
-def test_a_workspace_too_large_to_archive_takes_the_turn_and_leaves_its_marker(monkeypatch):
-    """No archive holds the tree, so the marker is what keeps it for the next turn."""
-    refuse = _refuse_resident(monkeypatch)
-
-    def skipped(manager: Any, supervisor: Any) -> None:
-        refuse(manager, supervisor)
-        supervisor.capture_initial_archive.return_value = {
-            "enabled": True,
-            "stored": False,
-            "upload": "skipped",
-        }
+@pytest.mark.parametrize(
+    "marker",
+    [b"not json", b"[]", b'{"base_sha": "main"}', b'{"base_sha": null}'],
+)
+def test_a_marker_that_names_no_commit_keeps_no_tree(monkeypatch, marker):
+    def found(manager: Any, _supervisor: Any) -> None:
+        manager.markers.read_prepared_workspace_marker.return_value = marker
 
     turn = _run_turn(
-        monkeypatch, Source(), container_action="create", job_changes=_PINNED, configure=skipped
+        monkeypatch,
+        Source(),
+        container_action="start",
+        job_changes={"base_sha": None},
+        configure=found,
     )
 
-    # The turn went past the archive, to the sign-in this one stops at.
-    assert "subscription_sign_in_required" in turn.finish.call_args.args[1]
-    [archive] = _phases(turn, "initial_archive")
-    assert (archive["enabled"], archive["stored"], archive["upload"]) == (True, False, "skipped")
-    turn.manager.markers.write_prepared_workspace_marker.assert_called_once()
+    assert turn.result == 0
+    assert len(turn.imported) == 1
 
 
-def test_a_kept_tree_is_left_again_when_that_turn_also_ends_unadmitted(monkeypatch):
-    """Taken, still not signed in, so left once more for the turn after."""
-    refuse = _refuse_resident(monkeypatch)
+def _receipt(**changes: Any) -> bytes:
+    """The receipt that a release with initial archives left in a new chat's container."""
+    fields = {
+        "base_sha": _BASE,
+        "bundle_sha256": "e" * 64,
+        "bundle_size_bytes": 1234,
+        "container_id": "same-container",
+        "format_version": 2,
+        "generation": 1,
+        "namespace_sha256": "f" * 64,
+        "policy": {"bucket": "archives", "region": "us-east-2"},
+        "preparation_id": "ajob_1",
+        "sandbox_id": "asbx_1",
+    }
+    return json.dumps({**fields, **changes}, sort_keys=True, separators=(",", ":")).encode()
 
-    def found_and_refused(manager: Any, supervisor: Any) -> None:
-        manager.markers.read_prepared_workspace_marker.return_value = _payload()
-        refuse(manager, supervisor)
+
+@pytest.mark.parametrize("job_changes", [_PINNED, {"base_sha": None}], ids=["pinned", "unpinned"])
+def test_a_tree_an_earlier_release_archived_is_kept_and_put_on_record(monkeypatch, job_changes):
+    """The host was updated between a first turn with no prompt and the next one."""
+
+    def archived(manager: Any, _supervisor: Any) -> None:
+        manager.markers.read_initial_archive_marker.return_value = _receipt()
+
+    turn = _run_turn(
+        monkeypatch,
+        Source(),
+        container_action="start",
+        job_changes=job_changes,
+        configure=archived,
+    )
+
+    assert turn.result == 0
+    assert turn.imported == []
+    assert turn.finish.call_args.kwargs["base_sha"] == _BASE
+    (_spec, payload), _options = turn.manager.markers.write_prepared_workspace_marker.call_args
+    assert payload == _payload()
+
+
+@pytest.mark.parametrize(
+    "receipt",
+    [_receipt(container_id="another-container"), _receipt(base_sha="d" * 40), b"not json"],
+    ids=["another-container", "another-commit", "unreadable"],
+)
+def test_an_archives_receipt_of_anything_else_keeps_no_tree(monkeypatch, receipt):
+    def archived(manager: Any, _supervisor: Any) -> None:
+        manager.markers.read_initial_archive_marker.return_value = receipt
 
     turn = _run_turn(
         monkeypatch,
         Source(),
         container_action="start",
         job_changes=_PINNED,
-        configure=found_and_refused,
+        configure=archived,
     )
 
-    assert turn.result == 2
-    assert turn.imported == []
-    (_spec, taken), _options = turn.manager.markers.delete_prepared_workspace_marker.call_args
-    (_spec, left), _options = turn.manager.markers.write_prepared_workspace_marker.call_args
-    assert taken == left == _payload()
+    assert turn.result == 0
+    assert len(turn.imported) == 1

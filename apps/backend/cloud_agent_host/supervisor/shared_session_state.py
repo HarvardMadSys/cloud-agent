@@ -434,8 +434,6 @@ class SharedSessionState:
         if group.life.container_lost:
             raise RetainedChatLost("shared sandbox container identity was lost")
         group.inspection = inspection
-        if not inspection.running:
-            group.life.accepted_stopped_locked()
         return inspection
 
     def begin_lifecycle_check_locked(self, group: _Group) -> _LifecycleCheck:

@@ -99,6 +99,8 @@ def _run_turn(
     imported: list[tuple[Any, str, bytes]] = []
     manager = Mock()
     manager.backend = backend
+    manager.markers.read_prepared_workspace_marker.return_value = None
+    manager.markers.read_initial_archive_marker.return_value = None
     manager.files.import_archive.side_effect = lambda spec, path, archive: imported.append(
         (spec, path, archive.read())
     )
@@ -142,15 +144,6 @@ def _run_turn(
         return lease
 
     supervisor.acquire_shared.side_effect = acquire
-    supervisor.initial_archive_status.return_value = {
-        "enabled": False,
-        "prepared": False,
-        "stored": False,
-    }
-    supervisor.capture_initial_archive.return_value = {
-        "enabled": False,
-        "stored": False,
-    }
     supervisor.ensure_shared_resident.return_value = {
         "context_status": "live" if has_context else "new",
         "process_generation": 1,

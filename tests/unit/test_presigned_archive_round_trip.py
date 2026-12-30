@@ -118,26 +118,14 @@ def _upload(archive: Archive, phase: str, body: bytes) -> SandboxArchiveReceipt:
     )
 
 
-def _initial_exists(archive: Archive, body: bytes) -> bool:
-    return archive.uploader.initial_exists(
-        namespace=NAMESPACE,
-        sandbox_id=SANDBOX,
-        generation=1,
-        size=len(body),
-        sha256=hashlib.sha256(body).hexdigest(),
-    )
-
-
-def test_an_initial_archive_is_written_once_and_a_lost_answer_is_found_again(
+def test_an_initial_archive_is_written_once(
     archive: Archive,
 ) -> None:
     body = b"initial bundle"
 
-    missing = _initial_exists(archive, body)
     receipt = _upload(archive, "initial", body)
     with pytest.raises(SandboxArchiveAlreadyExists):
         _upload(archive, "initial", body)
-    found = _initial_exists(archive, body)
     with pytest.raises(SandboxArchiveUploadError, match="does not match"):
         _upload(archive, "initial", b"another bundle")
 
@@ -146,18 +134,14 @@ def test_an_initial_archive_is_written_once_and_a_lost_answer_is_found_again(
     assert len(archive.s3.versions[receipt.key]) == 1
     assert receipt.version_id == stored.version_id
     assert stored.checksum_sha256 == b64encode(hashlib.sha256(body).digest()).decode()
-    assert (missing, found) == (False, True)
     # Both retries met S3's own condition; the stored object's metadata told them apart.
     assert [code for code, _message in archive.s3.refused] == [
-        "NoSuchKey",
         "PreconditionFailed",
         "PreconditionFailed",
     ]
     assert archive.signer.batches == [
-        ["head_object"],
         ["put_object"],
         ["put_object"],
-        ["head_object"],
         ["head_object"],
         ["put_object"],
         ["head_object"],

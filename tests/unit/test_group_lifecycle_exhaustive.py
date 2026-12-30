@@ -62,9 +62,6 @@ _OLD_HOLDS: Final[dict[Blocker, Callable[[Any, bool], bool]]] = {
     Blocker.STARTING: lambda group, _: group.starting,
     Blocker.STOPPING: lambda group, _: group.stopping,
     Blocker.CONTAINER_LOST: lambda group, _: group.container_lost,
-    Blocker.INITIAL_ARCHIVE_PRESERVATION: lambda group, _: (
-        group.initial_archive_preservation_pending
-    ),
     Blocker.STOP_ARCHIVE_PENDING: lambda group, _: group.stop_archive_pending,
     Blocker.STOP_ARCHIVE_BLOCKED: lambda group, _: group.stop_archive_blocked,
     Blocker.ORPHAN_FINALIZATION: lambda group, _: group.orphan_finalization_pending,
@@ -81,33 +78,8 @@ _OLD_HOLDS: Final[dict[Blocker, Callable[[Any, bool], bool]]] = {
             for member in group.members.values()
         )
     ),
-    # Read by the initial archive's hand-written drain wait before it was a row.
     Blocker.OPEN_MUTATIONS: lambda group, _: bool(group.operation_tokens or group.terminal_tokens),
 }
-
-
-def _old_initial_archive_wait(group: Any) -> str | None:
-    """The initial archive's first wait, as ``capture_initial_archive`` wrote it."""
-    return (
-        "shared workspace start is in progress"
-        if group.starting
-        else "shared sandbox lifecycle check is in progress"
-        if group.lifecycle_check is not None
-        else None
-    )
-
-
-def _old_initial_archive_drain(group: Any) -> str | None:
-    """The wait under its raised barrier, as ``capture_initial_archive`` wrote it."""
-    return (
-        "shared workspace start is in progress"
-        if group.starting
-        else "shared sandbox lifecycle check is in progress"
-        if group.lifecycle_check is not None
-        else "shared workspace still has active mutations"
-        if group.operation_tokens or group.terminal_tokens
-        else None
-    )
 
 
 def _old_refusal(held: frozenset[Blocker], operation: Operation) -> tuple[type, str] | None:
@@ -136,7 +108,6 @@ def _old_flags(group: _Group) -> SimpleNamespace:
         starting=life.start is not None,
         stopping=life.stop is not None,
         container_lost=life.container_lost,
-        initial_archive_preservation_pending=life.initial_preservation,
         stop_archive_pending=life.final_archive is not None,
         stop_archive_blocked=life.final_archive is not None and life.final_archive.blocked,
         orphan_finalization_pending=life.orphan is not None,
@@ -193,7 +164,7 @@ def _stop_hold(kind: StopHolder | None) -> Hold | None:
 
 
 def every_state() -> Iterator[_Group]:
-    """Each of the 34,560 states, written into one reused group in turn."""
+    """Each of the 17,280 states, written into one reused group in turn."""
     spec = _spec()
     inspections = {running: _inspection(spec, running=running) for running in (True, False)}
     condition = threading.Condition(threading.RLock())
@@ -208,7 +179,6 @@ def every_state() -> Iterator[_Group]:
         check,
         failed,
         lost,
-        preservation,
         completion,
         final,
         orphan,
@@ -218,7 +188,6 @@ def every_state() -> Iterator[_Group]:
         (False, True),
         _STOPS,
         _EXCLUSIVES,
-        (False, True),
         (False, True),
         (False, True),
         (False, True),
@@ -234,7 +203,6 @@ def every_state() -> Iterator[_Group]:
         life.check = _CHECK if check else None
         life.last_start_failed = failed
         life.container_lost = lost
-        life.initial_preservation = preservation
         life.start_completion_pending = completion
         life.final_archive = final
         life.orphan = orphan
@@ -260,24 +228,7 @@ def test_every_state_admits_every_operation_as_the_flags_it_replaced_did() -> No
                 if new != was:
                     mismatches.append((operation, allow, group.life.combination()))
     assert mismatches == []
-    assert states == 46_080
-
-
-def test_the_initial_archive_waits_name_what_the_hand_written_waits_named() -> None:
-    token_maps: tuple[dict[str, str], ...] = ({}, {"t": "athr_source"})
-    for group in every_state():
-        old = _old_flags(group)
-        lifecycle = group.lifecycle
-        for tokens in token_maps:
-            group.operation_tokens = old.operation_tokens = tokens
-            for terminals in token_maps:
-                group.terminal_tokens = old.terminal_tokens = terminals
-                assert lifecycle.busy_reason(
-                    Operation.INITIAL_ARCHIVE_WAIT
-                ) == _old_initial_archive_wait(old)
-                assert lifecycle.busy_reason(
-                    Operation.INITIAL_ARCHIVE_DRAIN
-                ) == _old_initial_archive_drain(old)
+    assert states == 17_280
 
 
 # Invariant closure (A2 spec section 7.2, check 2): from every state that
@@ -299,10 +250,6 @@ def _closure_calls() -> list[tuple[str, Callable[[GroupLifecycleState], object]]
         ("hold_archive", lambda life: life.hold_archive_locked("request")),
         ("release_archive", lambda life: life.release_archive_locked("request")),
         ("end_exclusive", lambda life: life.end_exclusive_locked(life.exclusive)),
-        ("expect_exclusive", lambda life: life.expect_exclusive_locked(life.exclusive)),
-        ("preserve_initial", lambda life: life.preserve_initial_locked(life.exclusive)),
-        ("release_initial", lambda life: life.release_initial_locked(life.exclusive)),
-        ("accepted_stopped", lambda life: life.accepted_stopped_locked()),
         ("advance_generation", lambda life: life.advance_generation_locked()),
         ("begin_check", lambda life: life.begin_check_locked(object())),
         ("end_check", lambda life: life.end_check_locked(life.check)),
@@ -351,12 +298,11 @@ def _closure_calls() -> list[tuple[str, Callable[[GroupLifecycleState], object]]
 
 
 def _lifecycle_states() -> Iterator[tuple[Any, ...]]:
-    """The 8,640 lifecycle parts of the enumeration: no occupant or inspection."""
+    """The 4,320 lifecycle parts of the enumeration: no occupant or inspection."""
     return itertools.product(
         (False, True),
         _STOPS,
         _EXCLUSIVES,
-        (False, True),
         (False, True),
         (False, True),
         (False, True),
@@ -367,14 +313,13 @@ def _lifecycle_states() -> Iterator[tuple[Any, ...]]:
 
 
 def _build(condition: threading.Condition, parts: tuple[Any, ...]) -> GroupLifecycleState:
-    start, stop, exclusive, check, failed, lost, preservation, completion, final, orphan = parts
+    start, stop, exclusive, check, failed, lost, completion, final, orphan = parts
     return GroupLifecycleState(
         condition,
         start=Hold(START) if start else None,
         stop=_stop_hold(stop),
         exclusive=None if exclusive is None else Hold(exclusive),
         check=_CHECK if check else None,
-        initial_preservation=preservation,
         last_start_failed=failed,
         container_lost=lost,
         final_archive=final,
@@ -402,10 +347,9 @@ def test_no_transition_from_a_valid_state_breaks_a_proven_invariant() -> None:
                 except (AssertionError, StaleStartFence):
                     pass
     assert broken == []
-    # 8,640 less those with a stop of a stop or reconciliation but no check, with
-    # a start and a stop in progress (U1), or with a preserved initial archive
-    # whose barrier is not the initial archive's (I5).
-    assert valid == 3_600
+    # 4,320 less those with a stop of a stop or reconciliation but no check, or with
+    # a start and a stop in progress (U1).
+    assert valid == 2_160
 
 
 # Reachable combinations (A2 spec section 7.2, check 3). Starting from an idle
@@ -429,7 +373,6 @@ def _key(group: _Group) -> _Key:
         None if life.check is None else _CHECK_NAMES[id(life.check)],
         life.last_start_failed,
         life.container_lost,
-        life.initial_preservation,
         life.start_completion_pending,
         life.final_archive,
         life.orphan,
@@ -438,7 +381,7 @@ def _key(group: _Group) -> _Key:
 
 
 def _group_for(key: _Key, template: _Group) -> _Group:
-    start, stop, exclusive, check, failed, lost, preservation, completion, final, orphan, busy = key
+    start, stop, exclusive, check, failed, lost, completion, final, orphan, busy = key
     life = template.life
     group = _Group(
         spec=template.spec,
@@ -449,7 +392,6 @@ def _group_for(key: _Key, template: _Group) -> _Group:
             stop=_stop_hold(stop),
             exclusive=None if exclusive is None else Hold(exclusive),
             check=None if check is None else _CHECKS[check],
-            initial_preservation=preservation,
             last_start_failed=failed,
             container_lost=lost,
             final_archive=final,
@@ -475,11 +417,9 @@ def _steps(group: _Group) -> Iterator[Callable[[], object]]:
     owner = None if life.check is None else _CHECK_NAMES[id(life.check)]
     stop = None if life.stop is None else life.stop.kind
     exclusive = None if life.exclusive is None else life.exclusive.kind
-    # Anyone, at any time: a container loss, an accepted STOPPED inspection,
-    # a workspace operation opening (admitted as a mutation) and closing.
+    # Anyone, at any time: a container loss, a workspace
+    # operation opening (admitted as a mutation) and closing.
     yield life.mark_lost_locked
-    if not life.container_lost:
-        yield life.accepted_stopped_locked
     if not group.operation_tokens and _admits(group, Operation.MUTATION):
         yield lambda: group.operation_tokens.update(op="athr_source")
     if group.operation_tokens:
@@ -498,13 +438,10 @@ def _steps(group: _Group) -> Iterator[Callable[[], object]]:
         yield life.settle_archive_locked
         for outcome in (StartOutcome.COMPLETED, StartOutcome.FAILED):
             yield lambda o=outcome: life.end_start_locked(life.start, o)  # type: ignore[arg-type]
-    # The exclusive workspace (prepare_environment, capture_initial_archive).
+    # The exclusive workspace (prepare_environment, a history step).
     if exclusive is None and _admits(group, Operation.MUTATION):
         for holder in ExclusiveHolder:
             yield lambda h=holder: life.begin_exclusive_locked(h)
-    if exclusive is ExclusiveHolder.INITIAL_ARCHIVE:
-        yield lambda: life.preserve_initial_locked(life.exclusive)  # type: ignore[arg-type]
-        yield lambda: life.release_initial_locked(life.exclusive)  # type: ignore[arg-type]
     if exclusive is not None:
         yield lambda: life.end_exclusive_locked(life.exclusive)  # type: ignore[arg-type]
     # A stop (stop_if_idle): admitted, it checks the group, then stops it.

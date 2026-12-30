@@ -306,29 +306,6 @@ def test_any_holder_of_the_workspace_ends_the_suspension_as_it_lets_go(host, hol
     assert not host.shell.frozen
 
 
-@pytest.mark.parametrize("by_a_stop", [False, True])
-def test_an_archive_that_is_released_late_ends_the_suspension(host, by_a_stop: bool):
-    """It keeps the workspace after a failure, until its own release or the container's stop."""
-    token = host.acquire(1)
-    host.suspend(token)
-    state = host.supervisor._state
-    group, _ = state.member(_CHAT)
-    with state.lock:
-        hold = group.life.begin_exclusive_locked(ExclusiveHolder.INITIAL_ARCHIVE)
-        group.life.preserve_initial_locked(hold)
-    host.abandon(token)
-    assert host.shell.frozen
-
-    with state.lock:
-        if by_a_stop:
-            group.life.accepted_stopped_locked()
-        else:
-            group.life.release_initial_locked(hold)
-    host.later_resumes_end()
-
-    assert not host.shell.frozen
-
-
 def test_a_second_holder_that_follows_at_once_keeps_the_terminals_frozen(host):
     token = host.acquire(1)
     host.suspend(token)

@@ -85,7 +85,6 @@ class ExclusiveHolder(Enum):
 
     #: An environment preparation, or the resume of what an earlier freeze left stopped.
     ENVIRONMENT = "environment"
-    INITIAL_ARCHIVE = "initial_archive"
     #: A restore of the workspace to an earlier state.
     HISTORY = "history"
 
@@ -154,7 +153,6 @@ FLAG_NAMES: Final = (
     "snapshotting",
     "starting",
     "stopping",
-    "initial_archive_preservation_pending",
     "stop_archive_pending",
     "stop_archive_blocked",
     "orphan_finalization_pending",
@@ -176,9 +174,6 @@ class GroupLifecycleState:
     #: A retry of the last stop's checkpoint that runs now. It refuses no operation: a start
     #: abandons it and goes on.
     checkpoint_retry: RunningRetry | None = field(default=None, repr=False)
-    #: A failed initial archive could not rule out its durable preparation marker, and the
-    #: container is not yet stopped. Only an accepted STOPPED inspection releases it.
-    initial_preservation: bool = False
     last_start_failed: bool = False
     #: Set once and never cleared: a lost group never runs again.
     container_lost: bool = False
@@ -227,7 +222,6 @@ class GroupLifecycleState:
             "snapshotting": self.exclusive is not None,
             "starting": self.start is not None,
             "stopping": self.stop is not None,
-            "initial_archive_preservation_pending": self.initial_preservation,
             "stop_archive_pending": self.final_archive_pending,
             "stop_archive_blocked": self.final_archive_blocked,
             "orphan_finalization_pending": self.orphan is not None,
@@ -249,7 +243,6 @@ class GroupLifecycleState:
         for name, held in (
             ("start_failed", self.last_start_failed),
             ("container_lost", self.container_lost),
-            ("initial_preservation", self.initial_preservation),
             ("final_archive", self.final_archive_pending),
             ("final_archive_blocked", self.final_archive_blocked),
             ("orphan", self.orphan is not None),
@@ -265,12 +258,6 @@ class GroupLifecycleState:
         broken: list[str] = []
         if self.start is not None and self.stop is not None:
             broken.append("U1")
-        exclusive = self.exclusive
-        if self.initial_preservation and (
-            exclusive is None or exclusive.kind is not ExclusiveHolder.INITIAL_ARCHIVE
-        ):
-            # I5: a preserved initial archive still holds the exclusive workspace.
-            broken.append("I5")
         stop = self.stop
         under_check = (StopHolder.STOP, StopHolder.FINALIZE)
         if stop is not None and stop.kind in under_check and self.check is None:
@@ -458,13 +445,9 @@ class GroupLifecycleState:
 
     @_transition
     def end_exclusive_locked(self, hold: Hold) -> None:
-        """Release the caller's exclusive workspace; a preserved one ends by a stop instead."""
+        """Release the caller's exclusive workspace."""
         self._expect(
             self.exclusive is hold, "an exclusive workspace ended that is not the held one"
-        )
-        self._expect(
-            not self.initial_preservation,
-            "an exclusive workspace ended while the initial archive's writers are preserved",
         )
         self._release_exclusive()
 
@@ -485,55 +468,6 @@ class GroupLifecycleState:
         calls, self._at_release = self._at_release, {}
         for call in calls.values():
             call()
-
-    @_transition
-    def expect_exclusive_locked(self, hold: Hold) -> None:
-        """Check that the caller still holds the exclusive workspace; one that lost it regains it."""
-        held = self._expect(
-            self.exclusive is hold,
-            "an exclusive workspace was rechecked by a caller not holding it",
-        )
-        if not held and self.exclusive is None:
-            self.exclusive = hold
-
-    @_transition
-    def preserve_initial_locked(self, hold: Hold) -> None:
-        """Keep the initial archive's frozen writers until an accepted STOPPED inspection."""
-        self._expect(
-            hold is not None
-            and self.exclusive is hold
-            and hold.kind is ExclusiveHolder.INITIAL_ARCHIVE,
-            "an initial archive preserved its writers without holding the exclusive workspace",
-        )
-        self.initial_preservation = True
-
-    @_transition
-    def release_initial_locked(self, hold: Hold) -> None:
-        """Release the initial archive's preservation and its exclusive workspace."""
-        self._expect(
-            self.exclusive is hold,
-            "an initial archive released an exclusive workspace it does not hold",
-        )
-        self.initial_preservation = False
-        self._release_exclusive()
-
-    @_transition
-    def accepted_stopped_locked(self) -> None:
-        """An accepted inspection says the container stopped: release a preserved initial archive.
-
-        Another holder's exclusive workspace is never released here.
-        """
-        if not self.initial_preservation:
-            return
-        exclusive = self.exclusive
-        held = self._expect(
-            exclusive is not None and exclusive.kind is ExclusiveHolder.INITIAL_ARCHIVE,
-            "an initial archive was preserved without its exclusive workspace",
-        )
-        self.initial_preservation = False
-        if held:
-            self._release_exclusive()
-        self.condition.notify_all()
 
     @_transition
     def advance_generation_locked(self) -> int:

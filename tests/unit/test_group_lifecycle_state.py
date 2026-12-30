@@ -247,94 +247,20 @@ _ROWS: list[tuple[str, dict[str, Any], Callable[[GroupLifecycleState], object], 
     (
         "end_exclusive/another_holder",
         {"snapshotting": True},
-        lambda life: life.end_exclusive_locked(Hold(ExclusiveHolder.INITIAL_ARCHIVE)),
+        lambda life: life.end_exclusive_locked(Hold(ExclusiveHolder.ENVIRONMENT)),
         AssertionError,
     ),
     (
         "at_release",
         {"snapshotting": True},
         lambda life: life.at_release_locked("chat", lambda: None),
-        ("exclusive:initial_archive",),
+        ("exclusive:environment",),
     ),
     (
         "at_release/released",
         {},
         lambda life: life.at_release_locked("chat", lambda: None),
         AssertionError,
-    ),
-    (
-        "expect_exclusive",
-        {"snapshotting": True},
-        lambda life: life.expect_exclusive_locked(life.exclusive),
-        ("exclusive:initial_archive",),
-    ),
-    (
-        "expect_exclusive/released",
-        {},
-        lambda life: life.expect_exclusive_locked(Hold(ExclusiveHolder.INITIAL_ARCHIVE)),
-        AssertionError,
-    ),
-    (
-        "preserve_initial",
-        {"snapshotting": True},
-        lambda life: life.preserve_initial_locked(life.exclusive),
-        ("exclusive:initial_archive", "initial_preservation"),
-    ),
-    (
-        "preserve_initial/released",
-        {},
-        lambda life: life.preserve_initial_locked(Hold(ExclusiveHolder.INITIAL_ARCHIVE)),
-        AssertionError,
-    ),
-    (
-        "preserve_initial/environment",
-        {},
-        lambda life: life.preserve_initial_locked(
-            life.begin_exclusive_locked(ExclusiveHolder.ENVIRONMENT)
-        ),
-        AssertionError,
-    ),
-    (
-        "release_initial",
-        {"snapshotting": True, "initial_archive_preservation_pending": True},
-        lambda life: life.release_initial_locked(life.exclusive),
-        (),
-    ),
-    (
-        "release_initial/released_by_a_stopped_inspection",
-        {},
-        lambda life: life.release_initial_locked(Hold(ExclusiveHolder.INITIAL_ARCHIVE)),
-        AssertionError,
-    ),
-    (
-        "end_exclusive/preserved",
-        {"snapshotting": True, "initial_archive_preservation_pending": True},
-        lambda life: life.end_exclusive_locked(life.exclusive),
-        AssertionError,
-    ),
-    (
-        "release_initial/another_holder",
-        {"snapshotting": True},
-        lambda life: life.release_initial_locked(Hold(ExclusiveHolder.INITIAL_ARCHIVE)),
-        AssertionError,
-    ),
-    (
-        "accepted_stopped/preserved",
-        {"snapshotting": True, "initial_archive_preservation_pending": True},
-        lambda life: life.accepted_stopped_locked(),
-        (),
-    ),
-    (
-        "accepted_stopped/preserved_without_its_barrier",
-        {"initial_archive_preservation_pending": True, "snapshotting": False},
-        lambda life: life.accepted_stopped_locked(),
-        AssertionError,
-    ),
-    (
-        "accepted_stopped/nothing_preserved",
-        {"snapshotting": True},
-        lambda life: life.accepted_stopped_locked(),
-        ("exclusive:initial_archive",),
     ),
     # The lifecycle check, the generation and the loss.
     (
@@ -453,11 +379,10 @@ _ROWS: list[tuple[str, dict[str, Any], Callable[[GroupLifecycleState], object], 
             "stop_archive_blocked": True,
             "orphan_marker_unreadable": True,
             "start_archive_completion_pending": True,
-            "initial_archive_preservation_pending": True,
             "snapshotting": True,
         },
         lambda life: life.settle_archive_locked(),
-        ("stop:shutdown", "exclusive:initial_archive", "initial_preservation"),
+        ("stop:shutdown", "exclusive:environment"),
     ),
     (
         "settle_archive/outside_any_operation",
@@ -546,24 +471,6 @@ def test_the_check_and_the_loss_advance_the_generation() -> None:
         assert life.advance_generation_locked() == 3
 
 
-def test_a_stopped_inspection_never_releases_another_holders_exclusive_workspace(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    """Without strict checks (production), a stray preservation is dropped, the slot kept."""
-    life = new_state(initial_archive_preservation_pending=True)
-    life.exclusive = hold = Hold(ExclusiveHolder.ENVIRONMENT)
-    set_strict_checks(False)
-    try:
-        with life.condition, caplog.at_level(logging.WARNING):
-            life.accepted_stopped_locked()
-    finally:
-        set_strict_checks(True)
-    assert life.exclusive is hold
-    assert not life.initial_preservation
-    events = [getattr(record, "event", None) for record in caplog.records]
-    assert events == ["group_lifecycle_violation"]
-
-
 # The run label.
 
 
@@ -625,11 +532,6 @@ def test_a_transition_that_leaves_a_proven_invariant_broken_fails() -> None:
         life.check = None  # as no transition would: the stop outlives its check
         with pytest.raises(LifecycleInvariantError, match="stop_under_check"):
             life.advance_generation_locked()
-
-
-def test_a_preservation_without_the_initial_archives_barrier_breaks_i5() -> None:
-    life = new_state(initial_archive_preservation_pending=True, snapshotting=False)
-    assert life.check_invariants() == ["I5"]
 
 
 def test_a_start_and_a_stop_in_progress_at_once_break_u1() -> None:

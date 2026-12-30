@@ -35,7 +35,6 @@ from cloud_agent_host.archive.sandbox_archives import (
     ArchiveNoSpace,
     CaptureSlotTimeout,
     SandboxArchiveService,
-    SandboxInitialArchiveMarker,
     carried_by_checkpoint,
     check_marker_identity,
     decode_marker,
@@ -46,7 +45,6 @@ from cloud_agent_host.archive.sandbox_archives import (
     scratch_disk,
 )
 from cloud_agent_host.archive.sandbox_capture_gate import CaptureGate
-from cloud_agent_host.archive.sandbox_initial_uploads import InitialUploadSpool, InitialUploadWorker
 from cloud_agent_host.container.chat_sandbox_models import ArchiveExportTooLarge
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_shared.sandbox_archive_settings import SandboxArchivePolicy
@@ -72,7 +70,6 @@ _FINAL_MARKER_KEYS = frozenset(
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
-    from pathlib import Path
 
     from cloud_agent_host.archive.running_retry import RunningRetry
     from cloud_agent_host.archive.sandbox_archive_s3 import S3ArchiveClient
@@ -81,13 +78,11 @@ if TYPE_CHECKING:
         CheckpointRestore,
         SandboxCheckpointCapture,
     )
-    from cloud_agent_host.archive.sandbox_initial_uploads import SpooledInitialUpload
     from cloud_agent_host.container.chat_sandbox import (
         ChatSandboxInspection,
         ChatSandboxManager,
         ChatSandboxSpec,
     )
-    from cloud_agent_host.container.retained_backend import RetainedChatBackend
     from cloud_agent_host.member_manifest import SharedMemberManifest
     from cloud_agent_shared.environment_snapshots import EnvironmentSnapshotRef
     from cloud_agent_shared.sandbox_incidents import UnarchivedKind
@@ -284,7 +279,6 @@ class SandboxArchiveController:
         s3_client: S3ArchiveClient | None = None,
         service_factory: Callable[[SandboxArchivePolicy], SandboxArchiveService] | None = None,
         checkpoint_capture: SandboxCheckpointCapture | None = None,
-        initial_upload_dir: Path | None = None,
         on_unarchived: Callable[[UnarchivedKind, str, str, int | None], None] | None = None,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
@@ -306,17 +300,6 @@ class SandboxArchiveController:
                 checkpoint_capture.store, on_given_up=self._report_unarchived, clock=clock
             )
         )
-        # A first prompt waits only for its initial bundle to be durable here; a worker uploads it
-        # after. Without a directory every capture stores its bundle before it returns.
-        self._initial_uploads: InitialUploadSpool | None = None
-        self._initial_upload_worker: InitialUploadWorker | None = None
-        if initial_upload_dir is not None:
-            self._initial_uploads = InitialUploadSpool(
-                initial_upload_dir / hashlib.sha256(namespace.encode("utf-8")).hexdigest()
-            )
-            self._initial_upload_worker = InitialUploadWorker(
-                self._initial_uploads, self._upload_spooled_initial
-            )
         self._service_factory = service_factory or self._new_service
         # One admission gate for every policy revision's service, so rapid policy changes cannot
         # multiply the host's scratch-space bound. A capture someone waits on spools beside a
@@ -342,7 +325,6 @@ class SandboxArchiveController:
             uploader=SandboxArchiveS3Uploader(policy, client=self._s3_client),
             capture_slots=self._capture_slots,
             checkpoint_capture=self._checkpoint_capture,
-            initial_uploads=self._initial_uploads,
         )
 
     @property
@@ -369,52 +351,6 @@ class SandboxArchiveController:
             if self._current is not None:
                 self._current.service.start()
             self._started = True
-        self._start_initial_uploads()
-
-    def _start_initial_uploads(self) -> None:
-        """Upload what a restart left; without the directory, captures stay synchronous."""
-        if self._initial_uploads is None or self._initial_upload_worker is None:
-            return
-        try:
-            self._initial_uploads.start()
-        except OSError as exc:
-            logger.error(
-                "initial archive hand-off unavailable; captures store synchronously",
-                extra={
-                    "event": "sandbox_initial_archive_handoff_unavailable",
-                    "error_type": safe_archive_error_type(exc),
-                },
-            )
-            return
-        self._initial_upload_worker.start()
-
-    def _wake_initial_uploads(self) -> None:
-        if self._initial_upload_worker is not None:
-            self._initial_upload_worker.wake()
-
-    def _upload_spooled_initial(self, entry: SpooledInitialUpload) -> bool:
-        """Store one committed hand-off under the policy its marker pinned.
-
-        ``False`` until a policy has been delivered: until then nothing is signed for this host. A
-        disabled or rotated policy does not abandon it.
-        """
-        try:
-            marker = SandboxInitialArchiveMarker.decode(entry.marker)
-        except SandboxError:
-            assert self._initial_uploads is not None
-            # Written canonical and fsynced; unreadable, it names nothing.
-            self._initial_uploads.remove(entry)
-            raise
-        with self._condition:
-            if self._closed or not self._started or self._policy is None:
-                return False
-            slot = self._slot_for_policy_locked(marker.policy)
-            slot.active += 1
-        try:
-            slot.service.upload_spooled_initial(entry)
-        finally:
-            self._release(slot)
-        return True
 
     def leave_checkpoints(self) -> None:
         """Begin no more checkpoints of stops: this manager ends, and the next one takes them.
@@ -431,8 +367,6 @@ class SandboxArchiveController:
         What the background upload has not stored stays committed on disk for the next start. The S3
         client closes after every service that used it.
         """
-        if self._initial_upload_worker is not None:
-            self._initial_upload_worker.close()
         with self._condition:
             if self._closed:
                 return
@@ -474,8 +408,6 @@ class SandboxArchiveController:
                     self._condition.notify_all()
         finally:
             self._close_services(services_to_close)
-        # A restart's committed hand-offs wait for the first policy.
-        self._wake_initial_uploads()
         return self.status()
 
     def _already_applied_locked(self, policy: SandboxArchivePolicy) -> bool:
@@ -519,117 +451,6 @@ class SandboxArchiveController:
             "enabled": True,
             "applied_revision": slot.policy.revision,
         }
-
-    def probe_initial(
-        self,
-        backend: RetainedChatBackend,
-        *,
-        expected_container_id: str,
-        preparation_id: str,
-        marker_payload: bytes | None,
-    ) -> dict[str, object]:
-        """Probe using the immutable service revision acquired for this call.
-
-        ``marker_payload`` is as for :meth:`capture_initial`.
-        """
-        slot, marker = self._acquire_initial_slot(
-            backend, marker_payload, expected_container_id=expected_container_id
-        )
-        if slot is None:
-            return {"enabled": False, "prepared": False, "stored": False}
-        try:
-            # A later never-settled job may recover the baseline an earlier activation created,
-            # and must use that original identity throughout.
-            effective_preparation_id = preparation_id if marker is None else marker.preparation_id
-            return slot.service.probe_initial(
-                backend,
-                expected_container_id=expected_container_id,
-                preparation_id=effective_preparation_id,
-                marker_payload=marker_payload,
-            )
-        except ArchiveNoSpace as exc:
-            self._report_no_space(backend.spec, expected_container_id, exc)
-            raise
-        finally:
-            self._release(slot)
-
-    def initial_off(self) -> dict[str, object] | None:
-        """The answer of :meth:`capture_initial` without a marker while archives are off.
-
-        ``None`` while they are on, and an error until a policy has been delivered.
-        """
-        with self._condition:
-            self._running_policy_locked()
-            return {"enabled": False, "stored": False} if self._current is None else None
-
-    def capture_initial(
-        self,
-        backend: RetainedChatBackend,
-        *,
-        expected_container_id: str,
-        preparation_id: str,
-        base_sha: str,
-        marker_payload: bytes | None,
-    ) -> dict[str, object]:
-        """Capture using the immutable service revision acquired for this call.
-
-        ``marker_payload`` is the initial marker the supervisor read from this exact container under
-        the barrier it still holds, or ``None``: nothing else writes one there.
-
-        The answer is ``upload: pending`` once the bundle is durable in this host's hand-off spool,
-        and ``upload: skipped`` for a workspace too large to archive, whose chat goes on without
-        an initial archive.
-        """
-        slot, marker = self._acquire_initial_slot(
-            backend, marker_payload, expected_container_id=expected_container_id
-        )
-        if slot is None:
-            return {"enabled": False, "stored": False}
-        try:
-            if marker is not None:
-                if marker.base_sha != base_sha:
-                    raise SandboxError("initial archive marker does not match this preparation")
-                return slot.service.probe_initial(
-                    backend,
-                    expected_container_id=expected_container_id,
-                    preparation_id=marker.preparation_id,
-                    marker_payload=marker_payload,
-                )
-            try:
-                receipt = slot.service.capture_initial(
-                    backend,
-                    expected_container_id=expected_container_id,
-                    preparation_id=preparation_id,
-                    base_sha=base_sha,
-                    marker_payload=marker_payload,
-                )
-            except (ArchiveExportTooLarge, ArchiveBuildTooSlow) as exc:
-                # Only the build raises these, before anything is marked or stored. The person
-                # waiting is not asked to try a slow build again.
-                self._report_unarchived(
-                    "initial_archive_too_large",
-                    backend.spec.sandbox_id,
-                    expected_container_id,
-                    slot.policy.max_archive_bytes,
-                )
-                logger.warning(
-                    "sandbox initial archive skipped: the workspace is too large to archive",
-                    extra={
-                        "event": "sandbox_initial_archive_skipped",
-                        "sandbox_id": backend.spec.sandbox_id,
-                        "generation": backend.spec.generation,
-                        **_too_large_fields(slot.policy, exc),
-                    },
-                )
-                return {"enabled": True, "stored": False, "upload": "skipped"}
-        except ArchiveNoSpace as exc:
-            self._report_no_space(backend.spec, expected_container_id, exc)
-            raise
-        finally:
-            self._release(slot)
-        if receipt.get("upload") == "pending":
-            self._wake_initial_uploads()
-        return receipt
 
     def prepare_final(
         self,
@@ -1179,48 +1000,14 @@ class SandboxArchiveController:
         marker = self._existing_final_marker(spec, inspection, stopped=True)
         return marker is not None and marker.state in _COMPLETED_FINAL_STATES
 
-    def forget_sandbox(self, sandbox_id: str, *, before: int | None = None) -> None:
+    def forget_sandbox(self, sandbox_id: str) -> None:
         """Drop what this host kept to upload for a sandbox whose container it removed.
 
-        ``before`` limits this to generations older than the one that replaces them. The control
-        plane signs no upload for a sandbox this host does not hold, so no retry could store it.
+        The control plane signs no upload for a sandbox this host does not hold, so no retry could
+        store it.
         """
         if self._owed is not None:
             self._owed.settle(sandbox_id)
-        spool = self._initial_uploads
-        if spool is None:
-            return
-        try:
-            entries = spool.entries()
-        except FileNotFoundError:
-            return
-        except OSError as exc:
-            logger.warning(
-                "initial archives of a removed sandbox could not be looked for",
-                extra={
-                    "event": "sandbox_initial_archive_handoff_unreadable",
-                    "sandbox_id": sandbox_id,
-                    "error_type": safe_archive_error_type(exc),
-                },
-            )
-            return
-        for entry in entries:
-            try:
-                marker = SandboxInitialArchiveMarker.decode(entry.marker)
-            except SandboxError:
-                continue
-            if marker.sandbox_id != sandbox_id:
-                continue
-            if before is None or marker.generation < before:
-                spool.remove(entry)
-                logger.info(
-                    "initial sandbox archive dropped with its sandbox",
-                    extra={
-                        "event": "sandbox_initial_archive_dropped",
-                        "sandbox_id": sandbox_id,
-                        "generation": marker.generation,
-                    },
-                )
 
     def restore_checkpoint(self, sandbox_id: str, restore: CheckpointRestore) -> str:
         """Load a moved group's checkpoint image with the currently applied policy."""
@@ -1340,36 +1127,6 @@ class SandboxArchiveController:
             slot = _ServiceSlot(policy, service)
             self._retired.add(slot)
         return slot
-
-    def _acquire_initial_slot(
-        self,
-        backend: RetainedChatBackend,
-        payload: bytes | None,
-        *,
-        expected_container_id: str,
-    ) -> tuple[_ServiceSlot | None, SandboxInitialArchiveMarker | None]:
-        """Resolve a prepared baseline before consulting the current policy.
-
-        The root-owned marker is authoritative: recovery reconstructs its exact original service
-        even after the policy was disabled or rotated.
-        """
-        marker = None if payload is None else SandboxInitialArchiveMarker.decode(payload)
-        if marker is not None and carried_by_checkpoint(marker, backend.spec):
-            marker = None
-        if marker is not None and not names_container(
-            marker,
-            namespace=self._namespace,
-            spec=backend.spec,
-            container_id=expected_container_id,
-        ):
-            raise SandboxError("initial archive marker does not match this preparation")
-
-        with self._condition:
-            self._running_policy_locked()
-            slot = self._current if marker is None else self._slot_for_policy_locked(marker.policy)
-            if slot is not None:
-                slot.active += 1
-            return slot, marker
 
     def _release(self, slot: _ServiceSlot) -> None:
         with self._condition:

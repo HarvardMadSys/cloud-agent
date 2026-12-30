@@ -60,7 +60,7 @@ def _run(
 def root(tmp_path: Path) -> Path:
     # The programs refuse a parent anyone else may write to.
     tmp_path.chmod(0o755)
-    return tmp_path / markers.INITIAL_ARCHIVE_MARKER_ROOT.rsplit("/", 1)[-1]
+    return tmp_path / markers.MARKER_ROOT.rsplit("/", 1)[-1]
 
 
 def test_an_absent_marker_is_the_one_soft_outcome(root: Path) -> None:
@@ -158,7 +158,7 @@ def test_deleting_removes_only_the_marker_the_caller_read(root: Path) -> None:
 def test_the_markers_stay_where_retained_containers_carry_them() -> None:
     """Retained containers, their checkpoints and snapshots hold markers at this one path."""
     root = "/var/lib/freeinference-broker"
-    assert root == markers.INITIAL_ARCHIVE_MARKER_ROOT
+    assert root == markers.MARKER_ROOT
     assert f"{root}/{NAME}" == markers.FINAL_ARCHIVE_MARKER_PATH
 
 
@@ -177,9 +177,6 @@ PREPARED = (
 #: payload on stdin.
 INVOCATIONS = {
     "read_initial_archive_marker": (markers._READ_PROGRAM, INITIAL, (), False),
-    # The only safe retry proof: a different initial marker is never replaced.
-    "write_initial_archive_marker": (markers._WRITE_PROGRAM, INITIAL, ("0",), True),
-    "delete_initial_archive_marker": (markers._DELETE_PROGRAM, INITIAL, (), True),
     "read_environment_setup_marker": (markers._READ_PROGRAM, SETUP, (), False),
     "write_environment_setup_marker": (markers._WRITE_PROGRAM, SETUP, ("1",), True),
     "clear_environment_setup_marker": (markers._CLEAR_PROGRAM, SETUP, (), False),
@@ -227,7 +224,7 @@ def test_the_manager_runs_each_program_as_guest_root_trusting_only_root(
         "-I",
         "-c",
         program,
-        markers.INITIAL_ARCHIVE_MARKER_ROOT,
+        markers.MARKER_ROOT,
         name,
         str(limit),
         "0",
@@ -262,7 +259,7 @@ class _FullContainer:
         monkeypatch.setattr(manager.files, "export_archive", self._copy_out)
 
     def _copy_in(self, argv: list[str], *, stdin: BinaryIO, **_options: object) -> object:
-        parent, _, name = markers.INITIAL_ARCHIVE_MARKER_ROOT.rpartition("/")
+        parent, _, name = markers.MARKER_ROOT.rpartition("/")
         assert argv[1:] == ["cp", "-", f"{CONTAINER}:{parent}"]
         with tarfile.open(fileobj=stdin) as copied, io.BytesIO() as marker:
             directory, entry = copied.getmembers()

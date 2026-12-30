@@ -38,7 +38,6 @@ from cloud_agent_host.supervisor.group_environment import GroupEnvironmentPrepar
 from cloud_agent_host.supervisor.group_lifecycle_controller import GroupLifecycleController
 from cloud_agent_host.supervisor.group_reconciliation import GroupReconciler
 from cloud_agent_host.supervisor.group_registration import GroupRegistration
-from cloud_agent_host.supervisor.initial_archive_capture import InitialArchiveCapture
 from cloud_agent_host.supervisor.member_sessions import MemberSessions
 from cloud_agent_host.supervisor.member_sign_ins import on_sign_in_end, sign_in_wait
 from cloud_agent_host.supervisor.member_window_sampler import WindowSampler
@@ -136,7 +135,6 @@ class SharedChatSessionSupervisor:
             ),
         )
         self._environment = GroupEnvironmentPreparation(self._state, lifecycle=self._lifecycle)
-        self._initial_archive = InitialArchiveCapture(self._state, lifecycle=self._lifecycle)
         self._windows = WindowSampler(self._state)
         self._references = WorkspaceReferences(self._state, lifecycle=self._lifecycle)
         self._history = WorkspaceHistory(self._state, lifecycle=self._lifecycle)
@@ -191,7 +189,6 @@ class SharedChatSessionSupervisor:
         self.prepare_environment = self._environment.prepare_environment
         self.forget_installation = self._environment.forget_installation
         self.cancel_environment = self._environment.cancel_environment
-        self.capture_initial_archive = self._initial_archive.capture_initial_archive
 
         self.sample_open_windows = self._windows.sample_open_windows
         self.take_reported_checkpoint = self._windows.take_reported_checkpoint

@@ -410,25 +410,6 @@ def test_a_container_that_stopped_meanwhile_owes_no_thaw(tmp_path):
     assert chat.group.unresumed_writers is None
 
 
-def test_a_failed_thaw_of_the_initial_archive_is_owed_too(tmp_path):
-    chat = _Failing(tmp_path)
-
-    with pytest.raises(writers.WritersStillStopped):
-        chat.supervisor.capture_initial_archive(
-            "athr_source",
-            chat.lease.token,
-            capture=lambda _backend, _spec, _members, _marker: {"stored": True},
-        )
-    assert chat.group.life.exclusive is None
-    chat.supervisor.abandon("athr_source", chat.lease.token, lost=False)
-    chat.stuck = False
-
-    chat.acquire()
-
-    assert len(chat.thaws) == 2
-    assert chat.group.unresumed_writers is None
-
-
 def test_an_error_after_the_resume_ends_the_debt(tmp_path):
     """The manifest of a freeze that failed was never written, which its later thaw reports."""
     chat = _Failing(tmp_path)

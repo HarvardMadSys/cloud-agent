@@ -511,39 +511,6 @@ class SandboxArchiveS3Uploader:
                 body.seek(body_start)
         raise AssertionError("unreachable S3 archive retry state")
 
-    def initial_exists(
-        self,
-        *,
-        namespace: str,
-        sandbox_id: str,
-        generation: int,
-        size: int,
-        sha256: str,
-        deadline: float | None = None,
-    ) -> bool:
-        """Return whether the exact immutable baseline is already in S3.
-
-        It recovers a committed initial write whose response was lost. A missing key returns
-        ``False``; an object that is not this baseline raises.
-        """
-        self._check_deadline(deadline)
-        _validate_upload_size(size, maximum=self.config.max_archive_bytes)
-        _validate_sha256(sha256)
-        key = self._lifecycle_key(namespace, sandbox_id, generation, "initial")
-        try:
-            existing = self._get_client().head_object(**self._object_arguments(key))
-            self._check_deadline(deadline)
-        except Exception as exc:
-            self._check_deadline(deadline)
-            if _is_not_found(exc):
-                return False
-            raise
-        if not self._matching_initial_head(existing, size=size, digest=sha256):
-            raise SandboxArchiveUploadError(
-                "existing initial sandbox archive does not match its prepared marker"
-            )
-        return True
-
     def _check_deadline(self, deadline: float | None) -> None:
         if self._retry is not None:
             self._retry.require()

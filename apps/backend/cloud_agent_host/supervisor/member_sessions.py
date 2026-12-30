@@ -389,7 +389,7 @@ class MemberSessions:
             or member.turn_lock.locked()
             # A request on the chat's workspace that was already running.
             or thread_id in group.operation_tokens.values()
-            # Held through an Environment preparation, an initial archive and a start.
+            # Held through an Environment preparation and a start.
             or group.life.exclusive is not None
             or group.life.start is not None
         ):

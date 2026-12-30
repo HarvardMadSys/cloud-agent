@@ -863,7 +863,7 @@ def test_a_new_chat_whose_refused_request_created_the_container_skips_the_marker
 
     assert run.result == 0
     assert run.supervisor.acquire_shared.call_count == 2
-    run.supervisor.initial_archive_status.assert_not_called()
+    run.manager.markers.read_prepared_workspace_marker.assert_not_called()
 
 
 # ── through a real sandbox manager ─────────────────────────────────────────

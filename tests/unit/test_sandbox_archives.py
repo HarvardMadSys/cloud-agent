@@ -21,17 +21,13 @@ from cloud_agent_host.archive import sandbox_archive_bundle, sandbox_archives
 from cloud_agent_host.archive.sandbox_archive_bundle import SpooledSandboxArchive
 from cloud_agent_host.archive.sandbox_archive_s3 import (
     ArchivePhase,
-    SandboxArchiveAlreadyExists,
     SandboxArchiveReceipt,
     SandboxArchiveS3Uploader,
     archive_destination,
 )
 from cloud_agent_host.archive.sandbox_archives import (
-    DEFAULT_ARCHIVE_SPOOL_BUDGET_BYTES,
-    INITIAL_ARCHIVE_MARKER_FORMAT_VERSION,
     ArchiveBuildTooSlow,
     SandboxArchiveService,
-    SandboxInitialArchiveMarker,
 )
 from cloud_agent_host.archive.sandbox_capture_gate import CaptureGate
 from cloud_agent_host.container.chat_sandbox import (
@@ -41,7 +37,6 @@ from cloud_agent_host.container.chat_sandbox import (
     ChatSandboxStatus,
 )
 from cloud_agent_host.container.chat_sandbox_models import ArchiveExportTooLarge
-from cloud_agent_host.container.retained_backend import RetainedChatBackend
 from cloud_agent_host.member_manifest import SharedMemberManifest
 from cloud_agent_shared.errors import SandboxError
 from cloud_agent_shared.sandbox_archive_settings import (
@@ -59,8 +54,6 @@ _REGION = "us-east-1"
 _KMS_KEY = "arn:aws:kms:us-east-1:123456789012:key/12345678-1234-1234-1234-123456789abc"
 _NAMESPACE = "host-pool-east"
 _CONTAINER_ID = "container-exact-123"
-_BASE_SHA = "b" * 40
-_PREPARATION_ID = "ajob_initial"
 
 
 def _config() -> SandboxArchivePolicy:
@@ -122,8 +115,6 @@ class _Manager:
             "/home/agent/.freeinference-platform": b"platform state",
         }
         self.export_calls: list[dict[str, object]] = []
-        self.marker: bytes | None = None
-        self.marker_writes: list[tuple[bytes, str]] = []
 
     def inspect(self, container_name: str) -> ChatSandboxInspection | None:
         if container_name != self.current.name:
@@ -158,40 +149,6 @@ class _Manager:
         assert written == len(payload)
         return written
 
-    def read_initial_archive_marker(
-        self,
-        _spec: ChatSandboxSpec,
-        *,
-        expected_container_id: str,
-    ) -> bytes | None:
-        assert expected_container_id == self.current.container_id
-        return self.marker
-
-    def delete_initial_archive_marker(
-        self,
-        _spec: ChatSandboxSpec,
-        expected_payload: bytes,
-        *,
-        expected_container_id: str,
-    ) -> None:
-        assert expected_container_id == self.current.container_id
-        if self.marker != expected_payload:
-            raise SandboxError("marker changed before deletion")
-        self.marker = None
-
-    def write_initial_archive_marker(
-        self,
-        _spec: ChatSandboxSpec,
-        payload: bytes,
-        *,
-        expected_container_id: str,
-    ) -> None:
-        assert expected_container_id == self.current.container_id
-        self.marker_writes.append((payload, expected_container_id))
-        if self.marker is not None and self.marker != payload:
-            raise SandboxError("different marker")
-        self.marker = payload
-
 
 class _Uploader:
     def __init__(
@@ -201,7 +158,6 @@ class _Uploader:
         outcomes: list[BaseException | None] | None = None,
         entered: threading.Event | None = None,
         release: threading.Event | None = None,
-        exists_outcomes: list[BaseException | bool] | None = None,
     ) -> None:
         self.config = config
         self.outcomes = list(outcomes or [])
@@ -209,8 +165,6 @@ class _Uploader:
         self.release = release
         self.calls: list[dict[str, Any]] = []
         self.bodies: list[BinaryIO] = []
-        self.exists_outcomes = list(exists_outcomes or [])
-        self.exists_calls: list[dict[str, Any]] = []
         self.close_calls = 0
 
     def close(self) -> None:
@@ -264,13 +218,6 @@ class _Uploader:
 
     def upload_checkpoint(self, **kwargs: Any) -> SandboxArchiveReceipt:
         raise AssertionError("checkpoint capture is faked in these tests")
-
-    def initial_exists(self, **kwargs: Any) -> bool:
-        self.exists_calls.append(kwargs)
-        outcome = self.exists_outcomes.pop(0) if self.exists_outcomes else False
-        if isinstance(outcome, BaseException):
-            raise outcome
-        return outcome
 
 
 def _no_sleep(_delay: float) -> None:
@@ -333,83 +280,6 @@ def _read_bundle(payload: bytes) -> tuple[list[str], dict[str, Any], dict[str, b
             assert stream is not None
             contents[member.name] = stream.read()
     return names, json.loads(contents["manifest.json"]), contents
-
-
-def test_initial_capture_is_synchronous_workspace_only_and_returns_safe_receipt() -> None:
-    spec = _spec()
-    manager = _Manager(spec, running=True)
-    uploader = _Uploader(_config())
-    service = _service(manager, uploader)
-    service.start()
-    try:
-        receipt = service.capture_initial(
-            RetainedChatBackend(manager, spec),  # type: ignore[arg-type]
-            expected_container_id=_CONTAINER_ID,
-            preparation_id=_PREPARATION_ID,
-            base_sha=_BASE_SHA,
-            marker_payload=manager.marker,
-        )
-    finally:
-        service.close()
-
-    assert [call["path"] for call in manager.export_calls] == ["/workspace"]
-    assert all(call["expected_container_id"] == _CONTAINER_ID for call in manager.export_calls)
-    # The build has two thirds of the operation's time.
-    assert [call["deadline"] for call in manager.export_calls] == [8 * 60.0]
-    assert len(uploader.calls) == 1
-    upload = uploader.calls[0]
-    assert {
-        key: upload[key] for key in ("namespace", "sandbox_id", "generation", "phase", "position")
-    } == {
-        "namespace": _NAMESPACE,
-        "sandbox_id": spec.sandbox_id,
-        "generation": spec.generation,
-        "phase": "initial",
-        "position": 0,
-    }
-    assert upload["thread"] == threading.current_thread().name
-    assert upload["deadline"] == 12 * 60.0
-    assert upload["sha256"] == hashlib.sha256(upload["payload"]).hexdigest()
-
-    names, manifest, contents = _read_bundle(upload["payload"])
-    assert names == ["manifest.json", "paths/workspace.tar"]
-    assert contents["paths/workspace.tar"] == manager.payloads["/workspace"]
-    assert manifest["phase"] == "initial"
-    assert manifest["metadata"]["base_sha"] == _BASE_SHA
-    assert "members" not in manifest["metadata"]
-    assert manager.marker is not None
-    marker = json.loads(manager.marker)
-    assert marker == {
-        "base_sha": _BASE_SHA,
-        "bundle_sha256": upload["sha256"],
-        "bundle_size_bytes": upload["size"],
-        "container_id": _CONTAINER_ID,
-        "format_version": 2,
-        "generation": spec.generation,
-        "namespace_sha256": hashlib.sha256(_NAMESPACE.encode()).hexdigest(),
-        "policy": uploader.config.as_dict(),
-        "preparation_id": _PREPARATION_ID,
-        "sandbox_id": spec.sandbox_id,
-    }
-    assert manager.marker == (
-        json.dumps(marker, sort_keys=True, separators=(",", ":")) + "\n"
-    ).encode("ascii")
-
-    assert receipt == {
-        "enabled": True,
-        "stored": True,
-        "already_exists": False,
-        "bucket": "freeinference",
-        "key": "cloud-agent/sandbox/v1/opaque/initial.tar.gz",
-        "size_bytes": upload["size"],
-        "sha256": hashlib.sha256(upload["payload"]).hexdigest(),
-        "version_id": "version-1",
-    }
-    assert service.status()["phases"] == {
-        "initial": {"pending": 0, "uploaded": 1, "failed": 0},
-        "final": {"pending": 0, "uploaded": 0, "failed": 0},
-    }
-    assert uploader.bodies[0].closed
 
 
 class _GateHolder(threading.Thread):
@@ -590,374 +460,6 @@ def test_two_captures_spool_together_only_while_the_disk_has_room_for_both() -> 
     assert (gate.reserved_beside(beside), gate.reserved_beside(background)) == (5, 5)
 
 
-def test_a_first_prompt_does_not_wait_for_a_background_capture_that_leaves_room() -> None:
-    """The place beside the shared slot, with the bound the runtime gives every service."""
-    config = _config()
-    gate = CaptureGate(1, spool_budget_bytes=DEFAULT_ARCHIVE_SPOOL_BUDGET_BYTES)
-    # Four times the object limit for its uncompressed streams, and once for its bundle.
-    background = gate.acquire(timeout=0, spool_bytes=5 * config.max_archive_bytes)
-    assert background is not None, "a stopped chat's final archive is spooling"
-    spec = _spec()
-    manager = _Manager(spec, running=True)
-    uploader = _Uploader(config)
-    service = _service(manager, uploader, capture_slots=gate, operation_timeout_s=2)
-    service.start()
-    try:
-        service.capture_initial(
-            RetainedChatBackend(manager, spec),  # type: ignore[arg-type]
-            expected_container_id=_CONTAINER_ID,
-            preparation_id=_PREPARATION_ID,
-            base_sha=_BASE_SHA,
-            marker_payload=manager.marker,
-        )
-    finally:
-        service.close()
-        gate.release(background)
-
-    assert [call["phase"] for call in uploader.calls] == ["initial"]
-
-
-def test_initial_already_exists_is_a_successful_idempotent_result() -> None:
-    spec = _spec()
-    manager = _Manager(spec, running=True)
-    exists = SandboxArchiveAlreadyExists(
-        bucket="freeinference",
-        key="cloud-agent/sandbox/v1/opaque/initial.tar.gz",
-    )
-    uploader = _Uploader(_config(), outcomes=[exists])
-    service = _service(manager, uploader)
-    service.start()
-    try:
-        receipt = service.capture_initial(
-            RetainedChatBackend(manager, spec),  # type: ignore[arg-type]
-            expected_container_id=_CONTAINER_ID,
-            preparation_id=_PREPARATION_ID,
-            base_sha=_BASE_SHA,
-            marker_payload=manager.marker,
-        )
-    finally:
-        service.close()
-
-    assert receipt == {
-        "enabled": True,
-        "stored": True,
-        "already_exists": True,
-        "bucket": exists.bucket,
-        "key": exists.key,
-    }
-    assert len(uploader.calls) == 1
-    assert uploader.bodies[0].closed
-
-
-def test_initial_upload_failure_logs_safe_type_and_discards_the_spool(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    spec = _spec()
-    manager = _Manager(spec, running=True)
-    unsafe = "https://user:secret@example.com/private/object?X-Amz-Credential=leaked"
-    error = RuntimeError(unsafe)
-    uploader = _Uploader(_config(), outcomes=[error, error, error])
-    service = _service(manager, uploader)
-    service.start()
-    try:
-        with pytest.raises(SandboxError, match="could not be stored") as excinfo:
-            service.capture_initial(
-                RetainedChatBackend(manager, spec),  # type: ignore[arg-type]
-                expected_container_id=_CONTAINER_ID,
-                preparation_id=_PREPARATION_ID,
-                base_sha=_BASE_SHA,
-                marker_payload=manager.marker,
-            )
-        assert excinfo.value.__cause__ is error
-    finally:
-        service.close()
-
-    assert len(uploader.calls) == 3
-    assert {call["position"] for call in uploader.calls} == {0}
-    assert len({cast("bytes", call["payload"]) for call in uploader.calls}) == 1
-    assert uploader.bodies[0].closed
-    record = next(
-        record
-        for record in caplog.records
-        if getattr(record, "event", None) == "sandbox_initial_archive_upload_failed"
-    )
-    assert record.error_type == "RuntimeError"  # type: ignore[attr-defined]
-    assert record.exc_info is None
-    assert unsafe not in caplog.text
-
-
-def test_initial_conditional_conflict_has_exactly_three_total_put_attempts(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    unsafe = "conditional conflict for s3://private-bucket/secret-object"
-
-    class ConditionalConflict(RuntimeError):
-        def __init__(self) -> None:
-            self.response = {
-                "Error": {"Code": "ConditionalRequestConflict"},
-                "ResponseMetadata": {"HTTPStatusCode": 409},
-            }
-            super().__init__(unsafe)
-
-    class AlwaysConflictClient:
-        def __init__(self) -> None:
-            self.puts = 0
-
-        def put_object(self, **_kwargs: Any) -> dict[str, Any]:
-            self.puts += 1
-            raise ConditionalConflict()
-
-    spec = _spec()
-    manager = _Manager(spec, running=True)
-    client = AlwaysConflictClient()
-    config = _config()
-    uploader = SandboxArchiveS3Uploader(
-        config,
-        client=client,  # type: ignore[arg-type]
-        clock=_zero_clock,
-    )
-    service = SandboxArchiveService(
-        cast("ChatSandboxManager", manager),
-        namespace=_NAMESPACE,
-        uploader=uploader,
-        capture_slots=CaptureGate(1),
-        max_upload_attempts=5,
-        retry_delay_s=0,
-        sleep=_no_sleep,
-        clock=_zero_clock,
-    )
-    service.start()
-    try:
-        with pytest.raises(SandboxError, match="could not be stored"):
-            service.capture_initial(
-                RetainedChatBackend(manager, spec),  # type: ignore[arg-type]
-                expected_container_id=_CONTAINER_ID,
-                preparation_id=_PREPARATION_ID,
-                base_sha=_BASE_SHA,
-                marker_payload=manager.marker,
-            )
-    finally:
-        service.close()
-
-    assert client.puts == 3
-    assert service.status()["phases"] == {
-        "initial": {"pending": 0, "uploaded": 0, "failed": 1},
-        "final": {"pending": 0, "uploaded": 0, "failed": 0},
-    }
-    record = next(
-        record
-        for record in caplog.records
-        if getattr(record, "event", None) == "sandbox_initial_archive_upload_failed"
-    )
-    assert record.error_type == "ConditionalConflict"  # type: ignore[attr-defined]
-    assert record.exc_info is None
-    assert unsafe not in caplog.text
-
-
-def test_commit_response_loss_reuses_the_marker_without_rebuilding() -> None:
-    spec = _spec()
-    manager = _Manager(spec, running=True)
-    uploader = _Uploader(
-        _config(),
-        outcomes=[SystemExit("response lost after commit")],
-        exists_outcomes=[True],
-    )
-    service = _service(manager, uploader)
-    service.start()
-    try:
-        with pytest.raises(SystemExit, match="response lost"):
-            service.capture_initial(
-                RetainedChatBackend(manager, spec),  # type: ignore[arg-type]
-                expected_container_id=_CONTAINER_ID,
-                preparation_id=_PREPARATION_ID,
-                base_sha=_BASE_SHA,
-                marker_payload=manager.marker,
-            )
-        marker = manager.marker
-        assert marker is not None
-
-        status = service.probe_initial(
-            RetainedChatBackend(manager, spec),  # type: ignore[arg-type]
-            expected_container_id=_CONTAINER_ID,
-            preparation_id=_PREPARATION_ID,
-            marker_payload=manager.marker,
-        )
-    finally:
-        service.close()
-
-    assert status == {
-        "enabled": True,
-        "prepared": True,
-        "stored": True,
-        "base_sha": _BASE_SHA,
-        "size_bytes": uploader.calls[0]["size"],
-        "sha256": uploader.calls[0]["sha256"],
-    }
-    assert manager.marker == marker
-    assert [call["path"] for call in manager.export_calls] == ["/workspace"]
-    assert len(uploader.calls) == 1
-
-
-def test_initial_probe_is_pending_for_its_whole_head_operation_and_completes_neutrally() -> None:
-    spec = _spec()
-    manager = _Manager(spec, running=True)
-    uploader = _Uploader(_config())
-    service = _service(manager, uploader)
-    service.start()
-    service.capture_initial(
-        RetainedChatBackend(manager, spec),  # type: ignore[arg-type]
-        expected_container_id=_CONTAINER_ID,
-        preparation_id=_PREPARATION_ID,
-        base_sha=_BASE_SHA,
-        marker_payload=manager.marker,
-    )
-    entered = threading.Event()
-    release = threading.Event()
-    result: list[dict[str, object]] = []
-
-    def blocking_exists(**_kwargs: Any) -> bool:
-        entered.set()
-        assert release.wait(timeout=5)
-        return True
-
-    uploader.initial_exists = blocking_exists  # type: ignore[method-assign]
-
-    def probe() -> None:
-        result.append(
-            service.probe_initial(
-                RetainedChatBackend(manager, spec),  # type: ignore[arg-type]
-                expected_container_id=_CONTAINER_ID,
-                preparation_id=_PREPARATION_ID,
-                marker_payload=manager.marker,
-            )
-        )
-
-    worker = threading.Thread(target=probe)
-    worker.start()
-    try:
-        assert entered.wait(timeout=5)
-        status = service.status()
-        assert status["pending"] == 1
-        assert status["phases"] == {
-            "initial": {"pending": 1, "uploaded": 1, "failed": 0},
-            "final": {"pending": 0, "uploaded": 0, "failed": 0},
-        }
-    finally:
-        release.set()
-        worker.join(timeout=5)
-        service.close()
-
-    assert not worker.is_alive()
-    assert result[0]["stored"] is True
-    assert service.status()["phases"] == {
-        "initial": {"pending": 0, "uploaded": 1, "failed": 0},
-        "final": {"pending": 0, "uploaded": 0, "failed": 0},
-    }
-
-
-def test_authoritative_initial_404_reuploads_the_exact_marked_bundle(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    levels = _record_write_levels(monkeypatch)
-    spec = _spec()
-    manager = _Manager(spec, running=True)
-    uploader = _lost_upload()
-    service = _service(manager, uploader)
-    service.start()
-    try:
-        marker = _marked_without_upload(service, manager, spec)
-        status = service.probe_initial(
-            RetainedChatBackend(manager, spec),  # type: ignore[arg-type]
-            expected_container_id=_CONTAINER_ID,
-            preparation_id=_PREPARATION_ID,
-            marker_payload=manager.marker,
-        )
-    finally:
-        service.close()
-
-    assert {
-        key: status[key] for key in ("enabled", "prepared", "stored", "already_exists", "base_sha")
-    } == {
-        "enabled": True,
-        "prepared": True,
-        "stored": True,
-        "already_exists": False,
-        "base_sha": _BASE_SHA,
-    }
-    assert manager.marker == marker
-    assert [call["path"] for call in manager.export_calls] == ["/workspace", "/workspace"]
-    # The capture and then one rebuild, at the capture's level.
-    assert levels == [1, 1]
-    assert len(uploader.calls) == 2
-    assert uploader.calls[1]["payload"] == uploader.calls[0]["payload"]
-    assert uploader.calls[1]["size"] == uploader.calls[0]["size"]
-    assert uploader.calls[1]["sha256"] == uploader.calls[0]["sha256"]
-    assert service.status()["phases"] == {
-        "initial": {"pending": 0, "uploaded": 1, "failed": 1},
-        "final": {"pending": 0, "uploaded": 0, "failed": 0},
-    }
-
-
-def test_authoritative_initial_404_preserves_marker_and_fails_closed_on_drift(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    spec = _spec()
-    manager = _Manager(spec, running=True)
-    uploader = _lost_upload()
-    service = _service(manager, uploader)
-    service.start()
-    try:
-        marker = _marked_without_upload(service, manager, spec)
-        manager.payloads["/workspace"] = b"workspace changed after the marked capture"
-        levels = _record_write_levels(monkeypatch)
-        with pytest.raises(SandboxError, match="no longer matches"):
-            service.probe_initial(
-                RetainedChatBackend(manager, spec),  # type: ignore[arg-type]
-                expected_container_id=_CONTAINER_ID,
-                preparation_id=_PREPARATION_ID,
-                marker_payload=manager.marker,
-            )
-    finally:
-        service.close()
-
-    # Rebuilt once, at the level every initial bundle is written at.
-    assert levels == [1]
-    assert manager.marker == marker
-    assert [call["path"] for call in manager.export_calls] == ["/workspace", "/workspace"]
-    assert len(uploader.calls) == 1
-    assert service.status()["phases"] == {
-        "initial": {"pending": 0, "uploaded": 0, "failed": 2},
-        "final": {"pending": 0, "uploaded": 0, "failed": 0},
-    }
-
-
-def test_transient_initial_head_failure_preserves_marker_and_fails_closed() -> None:
-    spec = _spec()
-    manager = _Manager(spec, running=True)
-    denied = RuntimeError("HEAD denied")
-    uploader = _Uploader(
-        _config(),
-        outcomes=[SystemExit("upload process died")],
-        exists_outcomes=[denied],
-    )
-    service = _service(manager, uploader)
-    service.start()
-    try:
-        marker = _marked_without_upload(service, manager, spec)
-        with pytest.raises(SandboxError, match="could not be verified") as excinfo:
-            service.probe_initial(
-                RetainedChatBackend(manager, spec),  # type: ignore[arg-type]
-                expected_container_id=_CONTAINER_ID,
-                preparation_id=_PREPARATION_ID,
-                marker_payload=manager.marker,
-            )
-        assert excinfo.value.__cause__ is denied
-    finally:
-        service.close()
-
-    assert manager.marker == marker
-
-
 def _record_write_levels(monkeypatch: pytest.MonkeyPatch) -> list[int]:
     """Record the gzip level of every bundle the service writes from now on."""
     levels: list[int] = []
@@ -976,181 +478,6 @@ def _record_write_levels(monkeypatch: pytest.MonkeyPatch) -> list[int]:
 def _gzip_xfl(payload: bytes) -> int:
     """RFC 1952 XFL, byte 8: 2 for level 9, 4 for level 1, 0 for the levels between."""
     return payload[8]
-
-
-def _marked_without_upload(
-    service: SandboxArchiveService, manager: _Manager, spec: ChatSandboxSpec
-) -> bytes:
-    """Capture; the upload dies after the marker."""
-    with pytest.raises(SystemExit):
-        service.capture_initial(
-            RetainedChatBackend(manager, spec),  # type: ignore[arg-type]
-            expected_container_id=_CONTAINER_ID,
-            preparation_id=_PREPARATION_ID,
-            base_sha=_BASE_SHA,
-            marker_payload=manager.marker,
-        )
-    assert manager.marker is not None
-    return manager.marker
-
-
-def _lost_upload() -> _Uploader:
-    """An uploader whose first upload dies and whose later HEAD finds nothing."""
-    return _Uploader(
-        _config(),
-        outcomes=[SystemExit("upload process died")],
-        exists_outcomes=[False],
-    )
-
-
-def test_an_urgent_initial_and_a_background_final_are_both_written_at_gzip_level_1(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A first prompt's capture is urgent; a stopped chat's final archive is not."""
-    levels = _record_write_levels(monkeypatch)
-    spec = _spec()
-    manager = _Manager(spec, running=True)
-    uploader = _Uploader(_config())
-    slot = _ContendedSlot()
-    service = _service(manager, uploader, capture_slots=slot)
-    service.start()
-    try:
-        service.capture_initial(
-            RetainedChatBackend(manager, spec),  # type: ignore[arg-type]
-            expected_container_id=_CONTAINER_ID,
-            preparation_id=_PREPARATION_ID,
-            base_sha=_BASE_SHA,
-            marker_payload=manager.marker,
-        )
-        manager.current = _inspection(spec, running=False)
-        service.queue_final(spec, manager.current)
-    finally:
-        service.close()
-
-    assert slot.urgent == [True, False]
-    # A first prompt waits for the initial bundle, and a stop for the final
-    # one: an idle stop on the thread that guards the network. A final that
-    # fits at level 1 is not written at 6 too.
-    assert levels == [1, 1]
-    assert [(call["phase"], _gzip_xfl(call["payload"])) for call in uploader.calls] == [
-        ("initial", 4),
-        ("final", 4),
-    ]
-
-
-def test_a_rebuild_that_outgrows_the_ceiling_no_longer_matches(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The marked bundle fitted under the ceiling, so a rebuild over it is not that bundle."""
-    ceiling = 64 * 1024
-    config = archive_destination(
-        replace(_config(), max_archive_bytes=ceiling, multipart_threshold_bytes=ceiling)
-    )
-    spec = _spec()
-    manager = _Manager(spec, running=True)
-    uploader = _Uploader(
-        config,
-        outcomes=[SystemExit("upload process died")],
-        exists_outcomes=[False],
-    )
-    service = _service(manager, uploader)
-    service.start()
-    attempted: list[int] = []
-
-    def oversized(
-        self: SpooledSandboxArchive, out: BinaryIO, *, compression_level: int
-    ) -> dict[str, object]:
-        attempted.append(compression_level)
-        out.write(bytes(ceiling + 1))
-        raise AssertionError("the bounded writer accepted an oversized bundle")
-
-    try:
-        marker = _marked_without_upload(service, manager, spec)
-        monkeypatch.setattr(SpooledSandboxArchive, "write", oversized)
-        with pytest.raises(SandboxError, match="no longer matches"):
-            service.probe_initial(
-                RetainedChatBackend(manager, spec),  # type: ignore[arg-type]
-                expected_container_id=_CONTAINER_ID,
-                preparation_id=_PREPARATION_ID,
-                marker_payload=manager.marker,
-            )
-    finally:
-        service.close()
-
-    assert attempted == [1]
-    assert manager.marker == marker
-    assert len(uploader.calls) == 1
-
-
-def test_a_rebuild_failure_other_than_size_is_not_a_mismatch(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    spec = _spec()
-    manager = _Manager(spec, running=True)
-    uploader = _lost_upload()
-    service = _service(manager, uploader)
-    service.start()
-    attempted: list[int] = []
-
-    def timed_out(
-        self: SpooledSandboxArchive, out: BinaryIO, *, compression_level: int
-    ) -> dict[str, object]:
-        attempted.append(compression_level)
-        raise SandboxError("sandbox archive operation timed out")
-
-    try:
-        marker = _marked_without_upload(service, manager, spec)
-        monkeypatch.setattr(SpooledSandboxArchive, "write", timed_out)
-        with pytest.raises(SandboxError, match="timed out"):
-            service.probe_initial(
-                RetainedChatBackend(manager, spec),  # type: ignore[arg-type]
-                expected_container_id=_CONTAINER_ID,
-                preparation_id=_PREPARATION_ID,
-                marker_payload=manager.marker,
-            )
-    finally:
-        service.close()
-
-    assert attempted == [1]
-    assert manager.marker == marker
-    assert len(uploader.calls) == 1
-
-
-def test_a_capture_over_the_object_ceiling_is_too_large_and_marks_nothing(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The class tells the controller to go on without an archive rather than try again."""
-    ceiling = 64 * 1024
-    config = archive_destination(
-        replace(_config(), max_archive_bytes=ceiling, multipart_threshold_bytes=ceiling)
-    )
-    spec = _spec()
-    manager = _Manager(spec, running=True)
-    uploader = _Uploader(config)
-    service = _service(manager, uploader)
-    service.start()
-
-    def oversized(
-        self: SpooledSandboxArchive, out: BinaryIO, *, compression_level: int
-    ) -> dict[str, object]:
-        out.write(bytes(ceiling + 1))
-        raise AssertionError("the bounded writer accepted an oversized bundle")
-
-    monkeypatch.setattr(SpooledSandboxArchive, "write", oversized)
-    try:
-        with pytest.raises(ArchiveExportTooLarge, match=f"exceeds the {ceiling}-byte object limit"):
-            service.capture_initial(
-                RetainedChatBackend(manager, spec),  # type: ignore[arg-type]
-                expected_container_id=_CONTAINER_ID,
-                preparation_id=_PREPARATION_ID,
-                base_sha=_BASE_SHA,
-                marker_payload=manager.marker,
-            )
-    finally:
-        service.close()
-
-    assert manager.marker is None
-    assert uploader.calls == []
 
 
 def test_a_final_that_outgrows_the_ceiling_at_level_1_is_written_again_at_6(
@@ -1264,41 +591,6 @@ def test_a_final_failure_other_than_size_is_not_retried_at_level_6(
     assert uploader.calls == []
 
 
-@pytest.mark.parametrize(
-    ("change", "message"),
-    [
-        ({"format_version": 3}, "invalid values"),
-        ({"format_version": 3, "compression_level": 6}, "invalid schema"),
-    ],
-)
-def test_the_marker_format_is_unchanged_and_other_versions_are_refused(
-    change: dict[str, object], message: str
-) -> None:
-    """A marker recording its level would be a version this decoder refuses.
-
-    So would every host's before it, which is why the level is not recorded.
-    """
-    marker = SandboxInitialArchiveMarker(
-        namespace_sha256=hashlib.sha256(_NAMESPACE.encode()).hexdigest(),
-        sandbox_id="sandbox-123",
-        generation=7,
-        container_id=_CONTAINER_ID,
-        preparation_id=_PREPARATION_ID,
-        base_sha=_BASE_SHA,
-        policy=_config(),
-        bundle_size_bytes=123,
-        bundle_sha256="a" * 64,
-    )
-    payload = marker.encode()
-    value = json.loads(payload)
-    assert value["format_version"] == INITIAL_ARCHIVE_MARKER_FORMAT_VERSION == 2
-    assert SandboxInitialArchiveMarker.decode(payload) == marker
-
-    changed = json.dumps({**value, **change}, sort_keys=True, separators=(",", ":")) + "\n"
-    with pytest.raises(SandboxError, match=message):
-        SandboxInitialArchiveMarker.decode(changed.encode("ascii"))
-
-
 def test_final_capture_requires_the_exact_stopped_container() -> None:
     spec = _spec()
     manager = _Manager(spec, running=True)
@@ -1370,7 +662,6 @@ def test_final_spools_and_uploads_before_the_stop_hook_returns() -> None:
         "uploaded": 1,
         "failed": 0,
         "phases": {
-            "initial": {"pending": 0, "uploaded": 0, "failed": 0},
             "final": {"pending": 0, "uploaded": 1, "failed": 0},
         },
     }
@@ -1518,7 +809,6 @@ def test_close_is_bounded_and_prevents_a_waiter_from_starting_copy() -> None:
         "uploaded": 1,
         "failed": 1,
         "phases": {
-            "initial": {"pending": 0, "uploaded": 0, "failed": 0},
             "final": {"pending": 0, "uploaded": 1, "failed": 1},
         },
     }
@@ -1554,48 +844,16 @@ def test_the_uncompressed_streams_have_their_own_limit(
     assert {call["max_bytes"] for call in manager.export_calls} == {raw_limit_gib * gib}
 
 
-def test_a_build_beside_another_leaves_what_that_one_may_still_spool(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    gib = 1024**3
-    monkeypatch.setattr(
-        sandbox_archives.shutil, "disk_usage", lambda _path: SimpleNamespace(free=16 * gib)
-    )
-    gate = CaptureGate(1, spool_budget_bytes=100 * gib)
-    background = gate.acquire(timeout=0, spool_bytes=10 * gib)
-    assert background is not None
-    spec = _spec()
-    manager = _Manager(spec, running=True)
-    service = _service(manager, _Uploader(_config()), capture_slots=gate)
-    service.start()
-    try:
-        service.capture_initial(
-            RetainedChatBackend(manager, spec),  # type: ignore[arg-type]
-            expected_container_id=_CONTAINER_ID,
-            preparation_id=_PREPARATION_ID,
-            base_sha=_BASE_SHA,
-            marker_payload=manager.marker,
-        )
-    finally:
-        service.close()
-        gate.release(background)
-
-    # Of 16 GiB, 1 stays free, the other build may take 10, and the bundle 2.
-    assert [call["max_bytes"] for call in manager.export_calls] == [3 * gib]
-
-
 @pytest.mark.parametrize(
-    ("phase", "read_bytes", "slot_wait_s", "expected"),
+    ("read_bytes", "slot_wait_s", "expected"),
     [
-        pytest.param("final", 65, 0, ArchiveBuildTooSlow, id="large-with-its-whole-share"),
-        pytest.param("final", 64, 0, SandboxError, id="no-larger-than-the-object-limit"),
-        pytest.param("final", 65, 300, ArchiveBuildTooSlow, id="a-final-after-a-long-wait"),
-        pytest.param("initial", 65, 0, ArchiveBuildTooSlow, id="an-initial"),
-        pytest.param("initial", 65, 300, SandboxError, id="after-a-long-wait-for-the-slot"),
+        pytest.param(65, 0, ArchiveBuildTooSlow, id="large-with-its-whole-share"),
+        pytest.param(64, 0, SandboxError, id="no-larger-than-the-object-limit"),
+        pytest.param(65, 300, ArchiveBuildTooSlow, id="a-final-after-a-long-wait"),
     ],
 )
 def test_a_build_is_too_slow_only_for_a_large_workspace_that_had_its_whole_share_of_the_time(
-    phase: str, read_bytes: int, slot_wait_s: int, expected: type[SandboxError]
+    read_bytes: int, slot_wait_s: int, expected: type[SandboxError]
 ) -> None:
     """Docker or the disk may have stalled: time alone says nothing about the workspace."""
     now = 0.0
@@ -1623,22 +881,13 @@ def test_a_build_is_too_slow_only_for_a_large_workspace_that_had_its_whole_share
             raise SandboxError("chat sandbox archive export timed out")
 
     spec = _spec()
-    manager = SlowManager(spec, running=phase == "initial")
+    manager = SlowManager(spec, running=False)
     uploader = _Uploader(replace(_config(), max_archive_bytes=64, multipart_threshold_bytes=64))
     service = _service(manager, uploader, capture_slots=Gate(1), clock=lambda: now)
     service.start()
     try:
         with pytest.raises(SandboxError) as caught:
-            if phase == "final":
-                service.queue_final(spec, manager.current)
-            else:
-                service.capture_initial(
-                    RetainedChatBackend(manager, spec),  # type: ignore[arg-type]
-                    expected_container_id=_CONTAINER_ID,
-                    preparation_id=_PREPARATION_ID,
-                    base_sha=_BASE_SHA,
-                    marker_payload=manager.marker,
-                )
+            service.queue_final(spec, manager.current)
     finally:
         service.close()
 
@@ -1792,53 +1041,6 @@ def test_a_service_without_checkpoints_keeps_its_status_shape() -> None:
     service = _service(manager, _Uploader(_config()))
     service.start()
 
-    assert set(service.status()["phases"]) == {"initial", "final"}
+    assert set(service.status()["phases"]) == {"final"}
     with pytest.raises(SandboxError, match="not configured"):
         service.capture_checkpoint(spec, manager.current, _members())
-
-
-def test_a_restored_containers_inherited_baseline_is_not_its_own() -> None:
-    """A checkpoint carries the stopped generation's initial marker into its restore.
-
-    The restored container is a later generation with another id. Probing finds
-    no baseline of its own instead of refusing, and a capture writes its own.
-    """
-    spec = _spec()
-    manager = _Manager(spec, running=True)
-    uploader = _Uploader(_config())
-    service = _service(manager, uploader)
-    service.start()
-    service.capture_initial(
-        RetainedChatBackend(manager, spec),  # type: ignore[arg-type]
-        expected_container_id=_CONTAINER_ID,
-        preparation_id=_PREPARATION_ID,
-        base_sha=_BASE_SHA,
-        marker_payload=manager.marker,
-    )
-    inherited = manager.marker
-    assert inherited is not None
-    restored = replace(spec, generation=spec.generation + 1)
-    manager.current = replace(
-        _inspection(restored, running=True), container_id="container-restored"
-    )
-
-    probe = service.probe_initial(
-        RetainedChatBackend(manager, restored),  # type: ignore[arg-type]
-        expected_container_id="container-restored",
-        preparation_id=_PREPARATION_ID,
-        marker_payload=manager.marker,
-    )
-    assert probe == {"enabled": True, "prepared": False, "stored": False}
-
-    service.capture_initial(
-        RetainedChatBackend(manager, restored),  # type: ignore[arg-type]
-        expected_container_id="container-restored",
-        preparation_id=_PREPARATION_ID,
-        base_sha=_BASE_SHA,
-        marker_payload=manager.marker,
-    )
-    service.close()
-
-    assert manager.marker != inherited
-    marker = SandboxInitialArchiveMarker.decode(manager.marker)
-    assert (marker.generation, marker.container_id) == (8, "container-restored")

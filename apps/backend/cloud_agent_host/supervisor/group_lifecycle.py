@@ -17,7 +17,6 @@ from cloud_agent_host.session_lifecycle import SessionBusy, SessionInTransition
 
 if TYPE_CHECKING:
     from cloud_agent_host.container.sandbox import SandboxError
-    from cloud_agent_host.supervisor.group_lifecycle_state import Hold
     from cloud_agent_host.supervisor.shared_session_state import _Group
 
 
@@ -38,10 +37,6 @@ class Operation(Enum):
     START_WAIT = "start_wait"
     #: Why an activation still waits for a transition to finish.
     ACTIVATION_WAIT = "activation_wait"
-    #: Why the pre-prompt archive still waits before it raises its barrier.
-    INITIAL_ARCHIVE_WAIT = "initial_archive_wait"
-    #: Why the pre-prompt archive, its barrier raised, waits for requests admitted before it.
-    INITIAL_ARCHIVE_DRAIN = "initial_archive_drain"
     #: Run the group for a request, once nothing transitions it.
     RUN = "run"
     #: Count an admitted request in the run the group is in.
@@ -75,7 +70,6 @@ class Blocker(Enum):
     STARTING = "starting"
     STOPPING = "stopping"
     CONTAINER_LOST = "container_lost"
-    INITIAL_ARCHIVE_PRESERVATION = "initial_archive_preservation_pending"
     STOP_ARCHIVE_PENDING = "stop_archive_pending"
     STOP_ARCHIVE_BLOCKED = "stop_archive_blocked"
     ORPHAN_FINALIZATION = "orphan_finalization_pending"
@@ -152,7 +146,6 @@ _DELETION: Final = (
     _busy(
         Blocker.SNAPSHOTTING,
         Blocker.STARTING,
-        Blocker.INITIAL_ARCHIVE_PRESERVATION,
         Blocker.STOP_ARCHIVE_PENDING,
         Blocker.ORPHAN_FINALIZATION,
         Blocker.START_ARCHIVE_COMPLETION,
@@ -192,15 +185,6 @@ ADMISSION: Final[dict[Operation, tuple[Refusal, ...]]] = {
         _busy(Blocker.SNAPSHOTTING, message="shared workspace snapshot is in progress"),
         _busy(Blocker.STARTING, message=_START_IN_PROGRESS),
         _busy(Blocker.STOPPING, message=_STOP_IN_PROGRESS),
-    ),
-    Operation.INITIAL_ARCHIVE_WAIT: (
-        _busy(Blocker.STARTING, message=_START_IN_PROGRESS),
-        _busy(Blocker.LIFECYCLE_CHECK, message=_CHECK_IN_PROGRESS),
-    ),
-    Operation.INITIAL_ARCHIVE_DRAIN: (
-        _busy(Blocker.STARTING, message=_START_IN_PROGRESS),
-        _busy(Blocker.LIFECYCLE_CHECK, message=_CHECK_IN_PROGRESS),
-        _busy(Blocker.OPEN_MUTATIONS, message="shared workspace still has active mutations"),
     ),
     Operation.RUN: (
         _busy(Blocker.STOP_ARCHIVE_PENDING, message=_ARCHIVE_RETRY_PENDING),
@@ -254,7 +238,6 @@ _HOLDS: Final[dict[Blocker, _Holds]] = {
     Blocker.STARTING: lambda life, _: life.group.life.start is not None,
     Blocker.STOPPING: lambda life, _: life.group.life.stop is not None,
     Blocker.CONTAINER_LOST: lambda life, _: life.group.life.container_lost,
-    Blocker.INITIAL_ARCHIVE_PRESERVATION: lambda life, _: life.group.life.initial_preservation,
     Blocker.STOP_ARCHIVE_PENDING: lambda life, _: life.group.life.final_archive_pending,
     Blocker.STOP_ARCHIVE_BLOCKED: lambda life, _: life.group.life.final_archive_blocked,
     Blocker.ORPHAN_FINALIZATION: lambda life, _: life.group.life.orphan is not None,
@@ -334,13 +317,3 @@ class GroupLifecycle:
         refused = self.refusal(operation, allow_lifecycle_check=allow_lifecycle_check)
         if refused is not None:
             raise refused
-
-    def admit_as(self, hold: Hold, operation: Operation) -> None:
-        """As :meth:`admit`, for the caller holding the exclusive workspace as ``hold``.
-
-        That hold does not count as :attr:`Blocker.SNAPSHOTTING`.
-        """
-        self.group.life.expect_exclusive_locked(hold)
-        refusal = self._refusing(operation, False, ignored=Blocker.SNAPSHOTTING)
-        if refusal is not None:
-            raise refusal.error(refusal.message)

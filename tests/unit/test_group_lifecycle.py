@@ -126,26 +126,11 @@ _CASES: list[tuple[Operation, dict[str, Any], bool, type[Exception] | None, str 
     ),
     (Operation.MUTATION, {"container_lost": True}, False, None, None),
     (Operation.MUTATION, {"start_failed": True}, False, None, None),
-    (
-        Operation.MUTATION,
-        {"initial_archive_preservation_pending": True, "snapshotting": False},
-        False,
-        None,
-        None,
-    ),
     (Operation.MUTATION, {"operation_tokens": {"fork:op": "athr_source"}}, False, None, None),
     # DELETION: a lost container first, then any lifecycle archive fence.
     (Operation.DELETION, {"container_lost": True, "starting": True}, False, RetainedChatLost, LOST),
     (Operation.DELETION, {"snapshotting": True}, False, SessionBusy, BEFORE_DELETION),
     (Operation.DELETION, {"starting": True}, False, SessionBusy, BEFORE_DELETION),
-    (
-        # Without the snapshot barrier I5 gives it, so this row alone refuses.
-        Operation.DELETION,
-        {"initial_archive_preservation_pending": True, "snapshotting": False},
-        False,
-        SessionBusy,
-        BEFORE_DELETION,
-    ),
     (Operation.DELETION, {"stop_archive_pending": True}, False, SessionBusy, BEFORE_DELETION),
     (Operation.DELETION, {"stop_archive_blocked": True}, False, SessionBusy, BEFORE_DELETION),
     (
@@ -245,42 +230,6 @@ _CASES: list[tuple[Operation, dict[str, Any], bool, type[Exception] | None, str 
     ),
     (Operation.ACTIVATION_WAIT, {"stopping": True}, False, SessionInTransition, STOP),
     (Operation.ACTIVATION_WAIT, {"stop_archive_pending": True}, False, None, None),
-    (
-        Operation.INITIAL_ARCHIVE_WAIT,
-        {"starting": True, "lifecycle_check": HELD_CHECK},
-        False,
-        SessionInTransition,
-        START,
-    ),
-    (
-        Operation.INITIAL_ARCHIVE_WAIT,
-        {"lifecycle_check": HELD_CHECK},
-        False,
-        SessionInTransition,
-        CHECK,
-    ),
-    (
-        Operation.INITIAL_ARCHIVE_WAIT,
-        {"operation_tokens": {"t": "athr_source"}, "snapshotting": True},
-        False,
-        None,
-        None,
-    ),
-    (
-        Operation.INITIAL_ARCHIVE_DRAIN,
-        {"lifecycle_check": HELD_CHECK, "terminal_tokens": {"t": "athr_source"}},
-        False,
-        SessionInTransition,
-        CHECK,
-    ),
-    (
-        Operation.INITIAL_ARCHIVE_DRAIN,
-        {"operation_tokens": {"t": "athr_source"}},
-        False,
-        SessionBusy,
-        "shared workspace still has active mutations",
-    ),
-    (Operation.INITIAL_ARCHIVE_DRAIN, {"members": _leased(), "stopping": True}, False, None, None),
     # RUN and JOIN_RUN.
     (
         Operation.RUN,
@@ -505,7 +454,7 @@ def test_a_combination_lists_what_holds_in_a_fixed_order() -> None:
     )
     assert group.life.combination() == (
         "stop:shutdown",
-        "exclusive:initial_archive",
+        "exclusive:environment",
         "check",
         "start_failed",
         "final_archive",

@@ -126,8 +126,8 @@ class GroupArchivePolicy(Protocol):
         """Whether this container's final archive waits until the disk has room."""
         ...
 
-    def forget(self, sandbox_id: str, *, before: int | None = None) -> None:
-        """Drop what is kept for a sandbox whose container, older than ``before``, is gone."""
+    def forget(self, sandbox_id: str) -> None:
+        """Drop what is kept for a sandbox whose container is gone."""
         ...
 
 
@@ -233,6 +233,6 @@ class ControllerArchivePolicy:
         """Read it from the finals the controller found no room for."""
         return self.controller.final_waits_for_space(container_id)
 
-    def forget(self, sandbox_id: str, *, before: int | None = None) -> None:
-        """Drop the controller's owed checkpoint and waiting initial archives."""
-        self.controller.forget_sandbox(sandbox_id, before=before)
+    def forget(self, sandbox_id: str) -> None:
+        """Drop the controller's owed checkpoint."""
+        self.controller.forget_sandbox(sandbox_id)

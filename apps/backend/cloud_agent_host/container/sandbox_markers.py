@@ -31,14 +31,14 @@ if TYPE_CHECKING:
 #: The Sandbox Manager's private directory (0700) of markers (0600), outside every agent-writable
 #: or archived root. Retained containers, checkpoints and installation snapshots carry their markers
 #: at this path, the only one the manager reads.
-INITIAL_ARCHIVE_MARKER_ROOT = "/var/lib/freeinference-broker"
-#: Receipt of the immutable pre-prompt archive.
+MARKER_ROOT = "/var/lib/freeinference-broker"
+#: Receipt of the archive that earlier releases took before a new chat's first prompt.
 INITIAL_ARCHIVE_MARKER_NAME = "initial-archive-v1.json"
 INITIAL_ARCHIVE_MARKER_MAX_BYTES = 4096
 #: Policy fence written before a final Docker stop. A newer running lifecycle replaces it: the
 #: retained bridge, not the marker's presence, tells pending from completed final archival.
 FINAL_ARCHIVE_MARKER_NAME = "final-archive-v1.json"
-FINAL_ARCHIVE_MARKER_PATH = f"{INITIAL_ARCHIVE_MARKER_ROOT}/{FINAL_ARCHIVE_MARKER_NAME}"
+FINAL_ARCHIVE_MARKER_PATH = f"{MARKER_ROOT}/{FINAL_ARCHIVE_MARKER_NAME}"
 # The uploaded receipt can exceed 4 KiB at the policy's and S3 VersionId's field bounds.
 FINAL_ARCHIVE_MARKER_MAX_BYTES = 8192
 #: Which installation the container's layer holds.
@@ -339,7 +339,7 @@ class SandboxMarkers:
                 "-I",
                 "-c",
                 program,
-                INITIAL_ARCHIVE_MARKER_ROOT,
+                MARKER_ROOT,
                 marker.name,
                 str(marker.max_bytes),
                 "0",
@@ -416,27 +416,12 @@ class SandboxMarkers:
                 f"{marker.what} could not be removed safely: " + _stderr_tail(result)
             )
 
+    # COMPAT(remove-after=2027-01-31): goes with ``prepared_workspace._take_archived_baseline``.
     def read_initial_archive_marker(
         self, spec: ChatSandboxSpec, *, expected_container_id: str
     ) -> bytes | None:
-        """Read the initial archive's receipt."""
+        """Read the receipt an earlier release left with a new chat's initial archive."""
         return self._read_marker(spec, _INITIAL, expected_container_id)
-
-    def write_initial_archive_marker(
-        self, spec: ChatSandboxSpec, payload: bytes, *, expected_container_id: str
-    ) -> None:
-        """Publish the initial archive's receipt, never over a different one.
-
-        That one may describe an object whose commit response was lost: it is the only safe retry
-        proof.
-        """
-        self._write_marker(spec, _INITIAL, payload, expected_container_id, replace_existing=False)
-
-    def delete_initial_archive_marker(
-        self, spec: ChatSandboxSpec, expected_payload: bytes, *, expected_container_id: str
-    ) -> None:
-        """Remove the initial archive's receipt, only if it is still the one read."""
-        self._delete_marker(spec, _INITIAL, expected_payload, expected_container_id)
 
     def read_environment_setup_marker(
         self, spec: ChatSandboxSpec, *, expected_container_id: str
@@ -598,7 +583,7 @@ class SandboxMarkers:
         self, spec: ChatSandboxSpec, payload: bytes, expected_container_id: str, *, running: bool
     ) -> None:
         current = self._require_marker_container(spec, expected_container_id, running=running)
-        parent, _, directory_name = INITIAL_ARCHIVE_MARKER_ROOT.rpartition("/")
+        parent, _, directory_name = MARKER_ROOT.rpartition("/")
         with tempfile.TemporaryFile(prefix="cloud-agent-final-archive-marker-write-") as archive:
             with tarfile.open(fileobj=archive, mode="w") as payload_archive:
                 # TarInfo's defaults are uid, gid and mtime 0.

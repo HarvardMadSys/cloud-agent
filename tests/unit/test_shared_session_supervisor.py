@@ -41,7 +41,7 @@ from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.container.sandbox_files import SandboxFiles
 from cloud_agent_host.container.sandbox_markers import (
     FINAL_ARCHIVE_MARKER_NAME,
-    INITIAL_ARCHIVE_MARKER_ROOT,
+    MARKER_ROOT,
     SandboxMarkers,
 )
 from cloud_agent_host.drivers import DriverError, InputOutcome
@@ -1249,7 +1249,7 @@ def _in_thread(call):
     return thread, outcome
 
 
-@pytest.mark.parametrize("call", ["status", "list_for_thread", "initial_archive"])
+@pytest.mark.parametrize("call", ["status", "list_for_thread"])
 def test_a_member_inspection_does_not_block_another_groups_status(monkeypatch, call):
     """Docker inspect runs outside the supervisor-wide lock."""
     manager = _Manager()
@@ -1257,16 +1257,6 @@ def test_a_member_inspection_does_not_block_another_groups_status(monkeypatch, c
     supervisor.register_manifest(_spec(), _members())
     other = replace(_spec(), thread_id="athr_other", sandbox_id="asbx_other")
     supervisor.register_manifest(other, [replace(_members()[0], thread_id=other.thread_id)])
-    lease = None
-    if call == "initial_archive":
-        lease = supervisor.acquire(
-            _spec(),
-            thread_id="athr_source",
-            owner="attempt:1",
-            activation_generation=1,
-            has_settled_context=False,
-            manifest=_members(),
-        )
     entered, release = _gated_inspect(manager, monkeypatch, _spec().container_name)
 
     def blocked():
@@ -1274,11 +1264,6 @@ def test_a_member_inspection_does_not_block_another_groups_status(monkeypatch, c
             return supervisor.status("athr_source")
         if call == "list_for_thread":
             return supervisor.list_for_thread("athr_source")
-        if call == "initial_archive":
-            assert lease is not None
-            return supervisor.capture_initial_archive(
-                "athr_source", lease.token, capture=lambda *_args: {}
-            )
         return supervisor.acquire(
             _spec(),
             thread_id="athr_source",
@@ -1392,27 +1377,6 @@ def test_a_retiring_cli_that_fails_to_close_still_settles_its_member():
         "athr_source", lease.token, job_id="ajob_next", context_status="live"
     )
     assert replayed == settled
-
-
-def test_a_capture_that_finds_its_container_missing_lifts_its_barrier():
-    manager = _Manager()
-    supervisor = hooked_supervisor(manager)
-    lease = supervisor.acquire(
-        _spec(),
-        thread_id="athr_source",
-        owner="attempt:1",
-        activation_generation=1,
-        has_settled_context=False,
-        manifest=_members(),
-    )
-    group = supervisor.state.members["athr_source"]
-    del manager.items[_spec().container_name]
-
-    with pytest.raises(RetainedChatLost, match="missing"):
-        supervisor.capture_initial_archive("athr_source", lease.token, capture=lambda *_args: {})
-
-    assert group.life.exclusive is None
-    assert manager.events == []
 
 
 def test_status_keeps_a_concurrent_starts_newer_observation(monkeypatch):
@@ -2895,37 +2859,6 @@ def test_opening_a_reference_keeps_the_group_awake_under_its_own_token(terminal)
     assert token not in others
 
 
-def test_the_initial_archive_waits_out_a_lifecycle_check_begun_under_its_barrier(monkeypatch):
-    manager = _Manager()
-    supervisor = hooked_supervisor(manager, transport_factory=_TransportFactory())
-    lease = supervisor.acquire(
-        _spec(),
-        thread_id="athr_source",
-        owner="attempt:1",
-        activation_generation=1,
-        has_settled_context=False,
-        manifest=_members(),
-    )
-    group = supervisor.state.groups[_spec().sandbox_id]
-    admit = supervisor._initial_archive._require_initial_archive_admission
-
-    def admit_then_begin_a_check(*args, **kwargs):
-        admit(*args, **kwargs)
-        group.life.check = object()
-
-    monkeypatch.setattr(
-        supervisor._initial_archive, "_require_initial_archive_admission", admit_then_begin_a_check
-    )
-    supervisor._initial_archive.initial_archive_wait_s = 2.0
-    waits = _waits_without_sleeping(monkeypatch, supervisor)
-
-    with pytest.raises(SessionBusy, match=r"^shared sandbox lifecycle check is in progress$"):
-        supervisor.capture_initial_archive("athr_source", lease.token, capture=lambda *_args: {})
-
-    assert waits == [0.5] * 4
-    assert group.life.exclusive is None
-
-
 @pytest.mark.parametrize(("reserved_child", "with_plugins"), [(False, False), (True, True)])
 def test_native_fork_tracks_activity_but_does_not_lock_a_sibling_operation(
     reserved_child, with_plugins
@@ -3998,7 +3931,7 @@ def test_cold_acquire_accepts_an_absent_final_marker_and_completes_the_start_fen
             current = self.require(spec)
             assert current.container_id == kwargs["expected_container_id"]
             assert current.running is False
-            assert path == f"{INITIAL_ARCHIVE_MARKER_ROOT}/{FINAL_ARCHIVE_MARKER_NAME}"
+            assert path == f"{MARKER_ROOT}/{FINAL_ARCHIVE_MARKER_NAME}"
             if self.marker is None:
                 self.missing_exports += 1
                 # What the real Docker copy raises for this source, before it writes any bytes.
@@ -4148,54 +4081,3 @@ class _BlockingStartManager(_Manager):
             self.start_entered.set()
             assert self.start_release.wait(timeout=60)
         return super().start(spec, **kwargs)
-
-
-def test_initial_archive_waits_out_a_concurrent_start_and_workspace_request() -> None:
-    """The chat page reads the workspace while a new chat prepares (staging 409)."""
-    manager = _BlockingStartManager()
-    supervisor = hooked_supervisor(manager)
-    lease = supervisor.acquire(
-        _spec(),
-        thread_id="athr_source",
-        owner="attempt:1",
-        activation_generation=1,
-        has_settled_context=True,
-        manifest=_members(),
-    )
-    manager.stop(_spec(), release_networks=False)
-    manager.block_start = True
-    opened: list[tuple[str, SharedSessionDescriptor]] = []
-    opening = threading.Thread(
-        target=lambda: opened.append(supervisor.operation_opened("athr_peer"))
-    )
-    opening.start()
-    assert manager.start_entered.wait(timeout=30)
-    captured = threading.Event()
-
-    def capture(*_args):
-        captured.set()
-        return {"enabled": True, "stored": True}
-
-    capturing, outcome = _in_thread(
-        lambda: supervisor.capture_initial_archive("athr_source", lease.token, capture=capture)
-    )
-    try:
-        # Neither the start nor the workspace request it admits fails the archive.
-        capturing.join(timeout=0.1)
-        assert capturing.is_alive()
-        manager.start_release.set()
-        opening.join(timeout=30)
-        assert not opening.is_alive() and opened
-        capturing.join(timeout=0.1)
-        assert capturing.is_alive(), "the archive captured while a request was still running"
-        assert not captured.is_set()
-        token, _ = opened[0]
-        supervisor.operation_closed("athr_peer", token)
-        capturing.join(timeout=30)
-    finally:
-        manager.start_release.set()
-
-    assert not capturing.is_alive()
-    assert "error" not in outcome
-    assert captured.is_set()
-    assert supervisor.state.members["athr_source"].life.exclusive is None

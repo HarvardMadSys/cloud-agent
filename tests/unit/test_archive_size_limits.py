@@ -13,12 +13,6 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, cast
 
 import pytest
-from tests.unit.test_sandbox_archives import (
-    _CONTAINER_ID,
-    _Manager,
-    _spec as _baseline_spec,
-    _Uploader,
-)
 from tests.unit.test_shared_session_supervisor import _members
 from tests.unit.test_superseded_archive_lifecycle import (
     _BRIDGE,
@@ -37,8 +31,6 @@ from cloud_agent_host.archive.sandbox_archives import (
     SandboxArchiveService,
 )
 from cloud_agent_host.archive.sandbox_capture_gate import CaptureGate
-from cloud_agent_host.container.chat_sandbox_models import ArchiveExportTooLarge
-from cloud_agent_host.container.retained_backend import RetainedChatBackend
 from cloud_agent_host.sandbox_incidents import SandboxIncidents
 from cloud_agent_host.session_lifecycle import SessionBusy, conflict_refusal
 from cloud_agent_host.supervisor.group_archive_policy import ControllerArchivePolicy
@@ -46,8 +38,6 @@ from cloud_agent_host.supervisor.shared_session_supervisor import SharedChatSess
 from cloud_agent_shared.errors import SandboxError
 from cloud_agent_shared.sandbox_archive_settings import SandboxArchivePolicy
 from cloud_agent_shared.sandbox_incidents import (
-    KINDS_SHOWN_IN_NEXT_TURN,
-    KINDS_SHOWN_TO_USER,
     SandboxIncident,
 )
 
@@ -447,32 +437,6 @@ def test_a_refused_start_says_that_the_disk_is_full(
     _start_again(supervisor)
 
 
-@pytest.mark.parametrize("prepared", [False, True])
-def test_a_first_prompt_the_disk_has_no_room_for_fails_and_is_reported(
-    monkeypatch: pytest.MonkeyPatch, prepared: bool
-) -> None:
-    checkout, incidents = _Checkout(b"workspace"), _incidents()
-    controller = _controller(
-        checkout,
-        lambda config: _Uploader(config, outcomes=[RuntimeError("lost")] * 3),
-        incidents=incidents,
-    )
-    controller.apply(_policy())
-    if prepared:
-        # An earlier try marked its archive and could not store it, so this one builds it again.
-        with pytest.raises(SandboxError, match="could not be stored"):
-            checkout.capture(controller)
-        assert checkout.marker is not None
-    monkeypatch.setattr(
-        sandbox_archives.shutil, "disk_usage", lambda _path: SimpleNamespace(free=0)
-    )
-
-    with pytest.raises(SandboxError, match="too little free space"):
-        checkout.capture(controller)
-
-    assert _reported(incidents, _baseline_spec().sandbox_id) == [("archive_no_space", {"limit": 0})]
-
-
 class _SlowDocker(_Docker):
     """Docker whose first ``slow`` exports of a workspace use up all the time they may take."""
 
@@ -527,85 +491,6 @@ def test_a_final_that_runs_out_of_time_is_skipped_only_if_large_and_after_three_
 
     assert _stop_slowly(docker, bucket) == states
     assert len(bucket.keys("final")) == states.count("uploaded") // 2
-
-
-def test_a_first_prompt_does_not_wait_for_a_large_workspace_to_be_built_again() -> None:
-    now = 0.0
-
-    class Slow(_Checkout):
-        def export_archive(self, *args: Any, deadline: float | None = None, **kwargs: Any) -> int:
-            nonlocal now
-            written = super().export_archive(*args, deadline=deadline, **kwargs)
-            assert deadline is not None
-            now = deadline
-            return written
-
-    checkout = Slow(_COMPRESSIBLE)
-    controller = _controller(checkout, _Uploader, clock=lambda: now)
-    controller.apply(_policy())
-
-    assert checkout.capture(controller) == {"enabled": True, "stored": False, "upload": "skipped"}
-
-
-class _Checkout(_Manager):
-    """A prepared new chat whose workspace tar is ``workspace``."""
-
-    def __init__(self, workspace: bytes) -> None:
-        super().__init__(_baseline_spec(), running=True)
-        self.payloads["/workspace"] = workspace
-
-    def capture(self, controller: SandboxArchiveController) -> dict[str, object]:
-        return controller.capture_initial(
-            RetainedChatBackend(cast("ChatSandboxManager", self), _baseline_spec()),
-            expected_container_id=_CONTAINER_ID,
-            preparation_id="ajob_initial",
-            base_sha="b" * 40,
-            marker_payload=self.marker,
-        )
-
-
-@pytest.mark.parametrize("size", _TOO_LARGE)
-def test_a_new_chat_too_large_to_archive_takes_its_first_prompt_without_one(
-    size: str, caplog: pytest.LogCaptureFixture
-) -> None:
-    checkout, uploaders, incidents = _Checkout(_TOO_LARGE[size]), [], _incidents()
-
-    def uploader(config: SandboxArchivePolicy) -> _Uploader:
-        uploaders.append(_Uploader(config))
-        return uploaders[-1]
-
-    controller = _controller(checkout, uploader, incidents=incidents)
-    controller.apply(_policy())
-
-    assert checkout.capture(controller) == {"enabled": True, "stored": False, "upload": "skipped"}
-
-    assert checkout.marker is None
-    assert [each.calls for each in uploaders] == [[]]
-    [skipped] = [
-        record.__dict__
-        for record in caplog.records
-        if record.__dict__.get("event") == "sandbox_initial_archive_skipped"
-    ]
-    assert (skipped["reason"], skipped["max_archive_bytes"]) == ("too_large", _LIMIT)
-    # Its sandbox goes on running, so its owner is told of no loss.
-    _assert_reported(incidents, _baseline_spec().sandbox_id, "initial_archive_too_large")
-    assert "initial_archive_too_large" not in KINDS_SHOWN_IN_NEXT_TURN | KINDS_SHOWN_TO_USER
-
-
-def test_a_marked_workspace_that_outgrew_the_limit_is_not_taken_for_a_skipped_one() -> None:
-    """Its marker says an archive was prepared, so only that archive's bytes may answer."""
-    checkout = _Checkout(_COMPRESSIBLE)
-    controller = _controller(
-        checkout, lambda config: _Uploader(config, outcomes=[RuntimeError("lost")] * 3)
-    )
-    controller.apply(_policy())
-    with pytest.raises(Exception, match="could not be stored"):
-        checkout.capture(controller)
-    assert checkout.marker is not None
-
-    checkout.payloads["/workspace"] = _TOO_LARGE["uncompressed"]
-    with pytest.raises(ArchiveExportTooLarge):
-        checkout.capture(controller)
 
 
 def test_the_sandbox_manager_reports_what_its_archives_skip(

@@ -24,9 +24,8 @@ if TYPE_CHECKING:
 
 logger = get_logger("cloud_agent_host.archive_failure_diagnostics")
 
-_ARCHIVE_FAILURE_DIAGNOSTICS_ATTR = "_cloud_agent_archive_failure_diagnostics"
 _ARCHIVE_ERROR_TOKEN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}")
-_ArchiveFailurePhase = Literal["initial", "fail_stop_final"]
+_ArchiveFailurePhase = Literal["fail_stop_final"]
 _ID = re.compile(r"[A-Za-z0-9_.-]{1,128}")
 _HEX = re.compile(r"[0-9a-f]{12,128}")
 
@@ -120,25 +119,6 @@ def _safe_error_type(error: BaseException) -> str:
     """Return only a bounded Python type name, never an exception message."""
     name = type(error).__name__
     return name if _ARCHIVE_ERROR_TOKEN.fullmatch(name) else "Error"
-
-
-def _record_archive_failure_diagnostics(
-    error: BaseException,
-    *,
-    initial: BaseException,
-    fail_stop_final: BaseException | None = None,
-) -> None:
-    """Attach only safe fields before ``raise ... from`` replaces a cause chain."""
-    diagnostics = [_archive_failure_diagnostic("initial", initial)]
-    if fail_stop_final is not None:
-        diagnostics.append(_archive_failure_diagnostic("fail_stop_final", fail_stop_final))
-    setattr(error, _ARCHIVE_FAILURE_DIAGNOSTICS_ATTR, tuple(diagnostics))
-
-
-def archive_failure_http_detail(error: BaseException) -> str | None:
-    """Return a bounded broker response for a recorded initial archive failure."""
-    diagnostics = getattr(error, _ARCHIVE_FAILURE_DIAGNOSTICS_ATTR, ())
-    return "; ".join(item.render() for item in diagnostics) or None
 
 
 #: How the exact network release says it failed, by the start of its message, and which step that

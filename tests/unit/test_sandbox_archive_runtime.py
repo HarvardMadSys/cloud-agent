@@ -7,14 +7,13 @@ import json
 import subprocess
 import threading
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
 from cloud_agent_host.archive import sandbox_archive_runtime as archive_runtime
 from cloud_agent_host.archive.sandbox_archive_runtime import SandboxArchiveController
 from cloud_agent_host.archive.sandbox_archive_s3 import SandboxArchiveReceipt
-from cloud_agent_host.archive.sandbox_archives import SandboxInitialArchiveMarker
 from cloud_agent_host.archive.sandbox_checkpoints import (
     SandboxCheckpointCapture,
     SandboxCheckpointStore,
@@ -27,6 +26,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from cloud_agent_host.archive.sandbox_capture_gate import CaptureGate
+    from cloud_agent_shared.sandbox_restore import CheckpointRestore
 
 _ACCOUNT = "123456789012"
 _REGION = "us-east-1"
@@ -59,15 +59,11 @@ class _Service:
         self.started = False
         self.closed = False
         self.close_calls = 0
-        self.probe_entered = threading.Event()
-        self.probe_release = threading.Event()
-        self.block_probe = False
+        self.restore_entered = threading.Event()
+        self.restore_release = threading.Event()
         self.fail_final = False
         self.fail_close = False
         self.final_calls = 0
-        self.initial_probe_calls = 0
-        self.initial_probe_preparation_ids: list[str] = []
-        self.initial_capture_calls = 0
 
     def start(self) -> None:
         self.started = True
@@ -81,17 +77,10 @@ class _Service:
     def status(self) -> dict[str, object]:
         return {"enabled": True, "running": self.started, "pending": 0}
 
-    def probe_initial(self, _backend, **_kwargs: Any) -> dict[str, object]:
-        self.initial_probe_calls += 1
-        self.initial_probe_preparation_ids.append(_kwargs["preparation_id"])
-        self.probe_entered.set()
-        if self.block_probe:
-            assert self.probe_release.wait(timeout=60)
-        return {"enabled": True, "prepared": True, "stored": True}
-
-    def capture_initial(self, _backend, **_kwargs: Any) -> dict[str, object]:
-        self.initial_capture_calls += 1
-        return {"enabled": True, "stored": True}
+    def restore_checkpoint(self, _sandbox_id: str, _restore: object) -> str:
+        self.restore_entered.set()
+        assert self.restore_release.wait(timeout=60)
+        return "checkpoint-image"
 
     def queue_final(self, spec, _inspection) -> SandboxArchiveReceipt:
         self.final_calls += 1
@@ -115,7 +104,6 @@ class _MarkerManager:
     def __init__(self) -> None:
         self.markers = self
         self.marker: bytes | None = None
-        self.initial_marker: bytes | None = None
         self.writes: list[bytes] = []
         self.clears = 0
         self.lose_uploaded_marker_response_once = False
@@ -146,9 +134,6 @@ class _MarkerManager:
         self.marker = None
         self.clears += 1
 
-    def read_initial_archive_marker(self, _spec, **_kwargs: Any) -> bytes | None:
-        return self.initial_marker
-
 
 def _controller(
     manager: _MarkerManager | None = None,
@@ -168,26 +153,6 @@ def _controller(
         ),
         services,
     )
-
-
-def _initial_backend() -> SimpleNamespace:
-    return SimpleNamespace(
-        spec=SimpleNamespace(sandbox_id="asbx", generation=1),
-    )
-
-
-def _initial_marker(policy: dict[str, Any], *, preparation_id: str = "ajob") -> bytes:
-    return SandboxInitialArchiveMarker(
-        namespace_sha256=hashlib.sha256(b"pool-east").hexdigest(),
-        sandbox_id="asbx",
-        generation=1,
-        container_id="container",
-        preparation_id=preparation_id,
-        base_sha="b" * 40,
-        policy=SandboxArchivePolicy.from_mapping(policy),
-        bundle_size_bytes=123,
-        bundle_sha256="a" * 64,
-    ).encode()
 
 
 def test_maximum_valid_uploaded_final_marker_fits_durable_bound() -> None:
@@ -328,29 +293,23 @@ def test_in_flight_call_keeps_its_service_until_the_revision_swaps() -> None:
     controller.start()
     controller.apply(_policy(1))
     first = services[0]
-    first.block_probe = True
-    result: list[dict[str, object]] = []
+    result: list[str] = []
     call = threading.Thread(
         target=lambda: result.append(
-            controller.probe_initial(
-                _initial_backend(),
-                expected_container_id="container",
-                preparation_id="ajob",
-                marker_payload=None,
-            )
+            controller.restore_checkpoint("asbx", cast("CheckpointRestore", object()))
         )
     )
     call.start()
-    assert first.probe_entered.wait(timeout=30)
+    assert first.restore_entered.wait(timeout=30)
 
     controller.apply(_policy(2))
 
     assert first.closed is False
     assert services[1].started is True
-    first.probe_release.set()
+    first.restore_release.set()
     call.join(timeout=30)
     assert not call.is_alive()
-    assert result == [{"enabled": True, "prepared": True, "stored": True}]
+    assert result == ["checkpoint-image"]
     assert first.closed is True
     assert first.close_calls == 1
     controller.close()
@@ -717,92 +676,6 @@ def test_final_marker_response_loss_reuses_the_known_receipt_without_reupload() 
 
 
 @pytest.mark.parametrize(
-    "current_policy",
-    [
-        pytest.param(
-            _policy(2, kms_key=_KMS_KEY_2, max_archive_bytes=1024 * 1024 * 1024),
-            id="kms-and-size-rotated",
-        ),
-    ],
-)
-def test_initial_recovery_uses_marker_policy_before_current_policy(current_policy) -> None:
-    manager = _MarkerManager()
-    manager.initial_marker = _initial_marker(_policy(1), preparation_id="ajob_abandoned")
-    controller, services = _controller(manager)
-    controller.start()
-    controller.apply(current_policy)
-
-    # A new first turn recovers the abandoned job's prepared marker.
-    status = controller.probe_initial(
-        _initial_backend(),
-        expected_container_id="container",
-        preparation_id="ajob_replacement",
-        marker_payload=manager.initial_marker,
-    )
-
-    recovered = next(service for service in services if service.initial_probe_calls)
-    assert status["stored"] is True
-    assert recovered.config.revision == 1
-    assert recovered.config.kms_key_arn == _KMS_KEY
-    assert recovered.config.max_archive_bytes == 2 * 1024 * 1024 * 1024
-    assert recovered.initial_probe_preparation_ids == ["ajob_abandoned"]
-    controller.close()
-
-
-def test_capture_with_a_prepared_initial_marker_reconciles_instead_of_replacing_it() -> None:
-    manager = _MarkerManager()
-    manager.initial_marker = _initial_marker(_policy(1))
-    controller, services = _controller(manager)
-    controller.start()
-    controller.apply(_policy(2, kms_key=_KMS_KEY_2))
-
-    status = controller.capture_initial(
-        _initial_backend(),
-        expected_container_id="container",
-        preparation_id="ajob",
-        base_sha="b" * 40,
-        marker_payload=manager.initial_marker,
-    )
-
-    recovered = next(service for service in services if service.initial_probe_calls)
-    assert status["stored"] is True
-    assert recovered.initial_probe_calls == 1
-    assert all(service.initial_capture_calls == 0 for service in services)
-    assert manager.initial_marker == _initial_marker(_policy(1))
-    controller.close()
-
-
-@pytest.mark.parametrize("kind", ["format-v1", "credential-bearing", "identity-mismatch"])
-def test_untrusted_initial_marker_fails_closed_before_current_policy(kind: str) -> None:
-    manager = _MarkerManager()
-    marker = json.loads(_initial_marker(_policy(1)))
-    if kind == "format-v1":
-        marker["format_version"] = 1
-        marker.pop("policy")
-    elif kind == "credential-bearing":
-        marker["policy"]["aws_access_key_id"] = "forbidden"
-    else:
-        marker["container_id"] = "other-container"
-    manager.initial_marker = (
-        json.dumps(marker, sort_keys=True, separators=(",", ":")) + "\n"
-    ).encode("ascii")
-    controller, services = _controller(manager)
-    controller.start()
-    controller.apply(_policy(2, enabled=False))
-
-    with pytest.raises(SandboxError):
-        controller.probe_initial(
-            _initial_backend(),
-            expected_container_id="container",
-            preparation_id="ajob",
-            marker_payload=manager.initial_marker,
-        )
-
-    assert all(service.initial_probe_calls == 0 for service in services)
-    controller.close()
-
-
-@pytest.mark.parametrize(
     ("field", "value"),
     [
         ("object_key", "cloud-agent/sandbox/not-the-final-key"),
@@ -1018,30 +891,4 @@ def test_only_an_earlier_generation_of_the_same_group_is_read_as_restored(
 
     with pytest.raises(SandboxError, match="does not match the sandbox"):
         controller.prepare_start(spec, SimpleNamespace(container_id=container_id))
-    controller.close()
-
-
-def test_a_restored_container_probes_its_baseline_under_the_current_policy() -> None:
-    """The initial marker restored with the checkpoint is generation 1's baseline.
-
-    It neither refuses the restored container nor chooses the policy its probe
-    runs under, as a marker this container prepared would.
-    """
-    manager = _MarkerManager()
-    manager.initial_marker = _initial_marker(_policy(1))
-    controller, services = _controller(manager)
-    controller.start()
-    controller.apply(_policy(2))
-    restored = SimpleNamespace(spec=SimpleNamespace(sandbox_id="asbx", generation=2))
-
-    controller.probe_initial(
-        restored,
-        expected_container_id="container-b",
-        preparation_id="ajob",
-        marker_payload=manager.initial_marker,
-    )
-
-    assert [(service.config.revision, service.initial_probe_calls) for service in services] == [
-        (2, 1)
-    ]
     controller.close()

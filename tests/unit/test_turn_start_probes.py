@@ -174,7 +174,9 @@ def _run_turn(
         shared_live_attempt, "RetainedChatBackend", lambda *_args, **_kwargs: retained
     )
     monkeypatch.setattr(shared_live_attempt, "_resident_base_ready", lambda *_args: True)
-    prepared = SimpleNamespace(import_into=lambda *_args, **_kwargs: "b" * 40, discard=lambda: None)
+    prepared = SimpleNamespace(
+        import_into=lambda *_args, **_kwargs: _JOB.base_sha, discard=lambda: None
+    )
     monkeypatch.setattr(
         shared_live_attempt, "GitSourcePrefetch", lambda *_args, **_kwargs: prepared
     )
@@ -197,12 +199,6 @@ def _run_turn(
         "context_status": "new",
         "resident_state": resident_state,
     }
-    supervisor.initial_archive_status.return_value = {
-        "enabled": False,
-        "prepared": False,
-        "stored": False,
-    }
-    supervisor.capture_initial_archive.return_value = {"enabled": False, "stored": False}
     supervisor.ensure_shared_resident.return_value = {
         "context_status": "new",
         "process_generation": 1,
@@ -257,7 +253,7 @@ def test_a_vendor_release_is_on_no_path_until_its_member_copies_it_in(monkeypatc
 
 
 def test_the_binary_is_looked_for_while_the_workspace_is_opened_to_the_group(monkeypatch):
-    """Neither exec can see the other; both end before the workspace is archived."""
+    """Neither exec can see the other; both end before the workspace is put on record."""
     together = threading.Barrier(2, timeout=30)
     done: list[str] = []
 
@@ -272,24 +268,19 @@ def test_the_binary_is_looked_for_while_the_workspace_is_opened_to_the_group(mon
 
     manager = Mock()
     manager.files.prepare_shared_workspace.side_effect = open_to_group
-
-    def archive_last(supervisor: Mock) -> None:
-        def capture(*_args: Any, **_kwargs: Any) -> dict[str, Any]:
-            done.append("archive")
-            return {"enabled": False, "stored": False}
-
-        supervisor.capture_initial_archive.side_effect = capture
+    manager.markers.write_prepared_workspace_marker.side_effect = lambda *_args, **_kwargs: (
+        done.append("marker")
+    )
 
     retained, finish = _run_turn(
         monkeypatch,
         resident_state="stopped",
         has_binary=look,
         manager=manager,
-        configure=archive_last,
     )
 
     assert sorted(done[:2]) == ["binary", "permissions"]
-    assert done[2:] == ["archive"]
+    assert done[2:] == ["marker"]
     retained.has_binary.assert_called_once()
     assert not any("is not installed" in str(call) for call in finish.call_args_list)
 
@@ -300,15 +291,11 @@ def test_a_workspace_that_cannot_be_opened_to_the_group_still_fails_the_turn(mon
         "permission preparation failed"
     )
 
-    def no_archive(supervisor: Mock) -> None:
-        supervisor.capture_initial_archive.side_effect = AssertionError("must not be archived")
-
     _retained, finish = _run_turn(
         monkeypatch,
         resident_state="stopped",
         has_binary=True,
         manager=manager,
-        configure=no_archive,
     )
 
     assert finish.call_args.args[0] == "failed"
