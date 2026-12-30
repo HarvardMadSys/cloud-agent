@@ -103,6 +103,30 @@ describe('a managed server', () => {
     expect(dialog.getByText('Cloud Agent stops using it.', { exact: false })).toBeInTheDocument();
   });
 
+  it('says why a creation stopped that no list of operations has, and gives no other advice', async () => {
+    answerPool(pool([]), [
+      managed({
+        name: 'Stopped server',
+        state: 'unknown',
+        external_id: null,
+        nodes: [],
+        management_mode: 'observe',
+        creation: {
+          id: 'op-0',
+          kind: 'acquire',
+          state: 'failed',
+          message: 'The provider has no free machine of this kind.',
+          can_retry: true,
+        },
+      }),
+    ]);
+    openServer('resource-a');
+    await serverShown('Stopped server');
+    const setup = screen.getByRole('region', { name: 'Setup needs attention' });
+    expect(setup).toHaveTextContent('no free machine of this kind. Retry the setup, or remove');
+    expect(screen.queryByText(/Agent not installed/)).toBeNull();
+  });
+
   it('confirms permanent cleanup of a pending server, then leaves for the list', async () => {
     answerPool(pool([]), [
       managed({

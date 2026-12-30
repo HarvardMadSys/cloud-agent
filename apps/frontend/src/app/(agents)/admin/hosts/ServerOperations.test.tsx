@@ -60,6 +60,7 @@ function renderNotice(operations: ComputeOperation[], allocation: ComputeAllocat
   const element = (shown: ComputeAllocation, current: ComputeOperation[]) => (
     <SetupNeedsAttention
       allocation={shown}
+      hosts={[]}
       operations={current}
       onOperation={onOperation}
       onShowOperation={onShowOperation}
@@ -215,6 +216,42 @@ describe('SetupNeedsAttention', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
+  const creation = { id: 'setup-0', kind: 'acquire', state: 'failed', can_retry: true } as const;
+  const REASON = 'The provider has no free machine of this kind';
+
+  it('tells of a setup that the list of operations has no more, and retries it', async () => {
+    const retried = setup({ id: 'setup-0', state: 'pending', allowed_actions: [] });
+    vi.mocked(api.actOnComputeOperation).mockResolvedValue({ operation: retried });
+    const { onOperation } = renderNotice([], {
+      ...server,
+      creation: { ...creation, message: REASON },
+    });
+    expect(notice()).toHaveTextContent(`${REASON}. Retry the setup, or remove the server.`);
+    expect(screen.queryByRole('button', { name: 'Show the operation' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry setup' }));
+    await waitFor(() => expect(onOperation).toHaveBeenCalledWith(retried));
+    expect(api.actOnComputeOperation).toHaveBeenCalledWith('setup-0', 'retry');
+  });
+
+  it('says that a setup is unconfirmed, with nothing to retry, and how to see it', () => {
+    const { onShowOperation } = renderNotice([setup({ id: 'setup-0', state: 'unknown' })], {
+      ...server,
+      creation: { ...creation, state: 'unknown', can_retry: false, message: 'No answer came.' },
+    });
+    expect(notice()).toHaveTextContent('No answer came. Remove the server.');
+    expect(screen.queryByRole('button', { name: 'Retry setup' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Show the operation' }));
+    expect(onShowOperation).toHaveBeenCalledWith('setup-0');
+  });
+
+  it('is quiet once a retry goes on, while the servers are still from before', () => {
+    renderNotice([setup({ id: 'setup-0', state: 'pending', allowed_actions: [] })], {
+      ...server,
+      creation: { ...creation, message: REASON },
+    });
+    expect(notice()).toBeNull();
+  });
+
   it('opens the operation for its details', () => {
     const { onShowOperation } = renderNotice([setup()]);
     fireEvent.click(screen.getByRole('button', { name: 'Show the operation' }));
@@ -226,6 +263,8 @@ describe('SetupNeedsAttention', () => {
       setup({ state: 'failed', blocked_reasons: [], message: 'Server setup failed.' }),
     ]);
     expect(notice()).toHaveTextContent('Server setup failed.');
+    // There may be no server to fix.
+    expect(notice()).toHaveTextContent('Retry the setup, or remove the server.');
   });
 });
 

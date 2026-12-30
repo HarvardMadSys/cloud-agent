@@ -53,16 +53,21 @@ const STOPPED_CREATION: Partial<Record<ComputeOperation['state'], string>> = {
   unknown: 'unconfirmed',
 };
 
+/** Whether an operation goes on no more without an administrator. */
+export const hasStopped = ({ state }: Pick<ComputeOperation, 'state'>) =>
+  STOPPED_CREATION[state] !== undefined;
+
 /** The creation of a server with no host, once it goes on no more without an administrator. */
 export function stoppedCreation(
   { creation }: ComputeAllocation,
   hosts: InventoryHost[],
 ): ComputeAllocation['creation'] {
-  return creation && hosts.length === 0 && STOPPED_CREATION[creation.state] ? creation : null;
+  return creation && hosts.length === 0 && hasStopped(creation) ? creation : null;
 }
 
 /** What it did, of which its status, what is wrong with it and what can be done speak. */
-const creating = ({ kind }: { kind: string }) => (kind === 'import' ? 'Import' : 'Setup');
+export const creationName = ({ kind }: { kind: string }) =>
+  kind === 'import' ? 'Import' : 'Setup';
 
 /** Still being created: the provider has not reported it ready yet. */
 export function isBeingCreated(allocation: ComputeAllocation, hosts: InventoryHost[]): boolean {
@@ -80,7 +85,7 @@ export function serverWarning(
   if (!creation) return allocation.blocked_reasons[0]?.message;
   const why = creation.message.trim().replace(/([^.!?])$/, '$1.');
   const next = creation.can_retry
-    ? `Retry the ${creating(creation).toLowerCase()}, or remove the server.`
+    ? `Retry the ${creationName(creation).toLowerCase()}, or remove the server.`
     : 'Remove the server.';
   return `${why} ${next}`.trim();
 }
@@ -96,7 +101,7 @@ export function serverStatus(allocation: ComputeAllocation, hosts: InventoryHost
     return neverCreated(allocation) ? 'Not created' : 'Disconnected';
   if (allocation.state === 'terminated') return 'Released';
   const stopped = stoppedCreation(allocation, hosts);
-  if (stopped) return `${creating(stopped)} ${STOPPED_CREATION[stopped.state]}`;
+  if (stopped) return `${creationName(stopped)} ${STOPPED_CREATION[stopped.state]}`;
   if (isBeingCreated(allocation, hosts))
     return allocation.created_at
       ? `Creating · started ${elapsedSince(allocation.created_at)} ago`

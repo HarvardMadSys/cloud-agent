@@ -1,7 +1,8 @@
 'use client';
 
-import { StatusText } from '@/components/ui/StatusText';
+import type { ReactNode } from 'react';
 
+import { StatusText } from '@/components/ui/StatusText';
 import {
   actOnComputeOperation,
   type ComputeAllocation,
@@ -17,6 +18,13 @@ import { buttonClass, operationTone, WARNING_TEXT } from './compute-ui';
 import { OperationTime } from './OperationBody';
 import { operationState, operationTitle } from './operationWords';
 import { ServerFixes } from './ServerCheckNotice';
+import {
+  creationName,
+  hasStopped,
+  serverWarning,
+  stoppedCreation,
+  type InventoryHost,
+} from './serverStatus';
 import type { ServerInventory } from './useServerInventory';
 
 // The server's newest setup, when it stopped on reasons a retry can get past.
@@ -33,39 +41,42 @@ function stoppedSetup(
 
 interface SetupProps {
   allocation: ComputeAllocation;
+  /** The hosts that run it. */
+  hosts: InventoryHost[];
+  operations: ComputeOperation[];
   onOperation: (operation: ComputeOperation) => void;
   onShowOperation: (id: string) => void;
 }
 
 // A server whose setup stopped says why, with the retry, on its Overview: that
 // is where an administrator looks when a new server does not come up. The
-// operation's own dialog, under History, keeps the same retry.
+// operation's own dialog, under History, keeps the same retry. A setup that is
+// too old for the list of operations is told of by the server itself.
 export function SetupNeedsAttention({
-  operations,
-  ...props
-}: SetupProps & { operations: ComputeOperation[] }) {
-  const setup = stoppedSetup(props.allocation.id, operations);
-  // Keyed by the operation, so a retry still running or refused for one
-  // server never shows on the next server opened.
-  return setup ? <StoppedSetup key={setup.id} setup={setup} {...props} /> : null;
-}
-
-function StoppedSetup({
-  setup,
   allocation,
+  hosts,
+  operations,
   onOperation,
   onShowOperation,
-}: SetupProps & { setup: ComputeOperation }) {
-  const { busy, error, run } = useAction();
-  const { id } = setup;
-  const retry = async () => onOperation((await actOnComputeOperation(id, 'retry')).operation);
-
-  return (
-    <Section title="Setup" label="Setup needs attention">
-      <div className="space-y-3 pt-2 text-sm leading-6 text-foreground">
-        <p className={`${WARNING_TEXT} font-medium`}>
-          Setup stopped. Fix the server, then retry setup.
-        </p>
+}: SetupProps) {
+  const setup = stoppedSetup(allocation.id, operations);
+  // Keyed by the operation, so a retry still running or refused for one
+  // server never shows on the next server opened.
+  if (setup)
+    return (
+      <Stopped
+        key={setup.id}
+        id={setup.id}
+        what="Setup"
+        warning={
+          setup.blocked_reasons.length
+            ? 'Setup stopped. Fix the server, then retry setup.'
+            : 'Setup stopped. Retry the setup, or remove the server.'
+        }
+        retry
+        onOperation={onOperation}
+        onShow={onShowOperation}
+      >
         {setup.blocked_reasons.length ? (
           <ServerFixes
             reasons={setup.blocked_reasons}
@@ -76,23 +87,75 @@ function StoppedSetup({
         ) : (
           <p>{setup.message}</p>
         )}
-        <div className="flex flex-wrap items-center gap-3">
-          <button
-            type="button"
-            className={`${buttonClass} ui-button-held`}
-            aria-disabled={busy}
-            onClick={() => void run(retry)}
-          >
-            {busy ? 'Retrying setup…' : 'Retry setup'}
-          </button>
-          <button
-            type="button"
-            className="ui-focus-ring rounded underline underline-offset-2"
-            onClick={() => onShowOperation(id)}
-          >
-            Show the operation
-          </button>
-        </div>
+      </Stopped>
+    );
+  const creation = stoppedCreation(allocation, hosts);
+  const listed = operations.find(({ id }) => id === creation?.id);
+  // After a retry the operation is known to go on before the servers are read again.
+  if (!creation || (listed && !hasStopped(listed))) return null;
+  return (
+    <Stopped
+      key={creation.id}
+      id={creation.id}
+      what={creationName(creation)}
+      warning={serverWarning(allocation, hosts)}
+      retry={creation.can_retry}
+      onOperation={onOperation}
+      onShow={listed && onShowOperation}
+    />
+  );
+}
+
+/** Why the creation of a server stopped, and what can be done about it. */
+function Stopped({
+  id,
+  what,
+  warning,
+  retry,
+  onOperation,
+  onShow,
+  children,
+}: Pick<SetupProps, 'onOperation'> & {
+  id: string;
+  what: string;
+  warning: ReactNode;
+  retry: boolean;
+  /** Opens the operation; none for one that the page has not read. */
+  onShow?: (id: string) => void;
+  children?: ReactNode;
+}) {
+  const { busy, error, run } = useAction();
+  const again = async () => onOperation((await actOnComputeOperation(id, 'retry')).operation);
+  const verb = busy ? 'Retrying' : 'Retry';
+
+  return (
+    <Section title={what} label={`${what} needs attention`}>
+      <div className="space-y-3 pt-2 text-sm leading-6 text-foreground">
+        <p className={`${WARNING_TEXT} font-medium`}>{warning}</p>
+        {children}
+        {(retry || onShow) && (
+          <div className="flex flex-wrap items-center gap-3">
+            {retry && (
+              <button
+                type="button"
+                className={`${buttonClass} ui-button-held`}
+                aria-disabled={busy}
+                onClick={() => void run(again)}
+              >
+                {`${verb} ${what.toLowerCase()}${busy ? '…' : ''}`}
+              </button>
+            )}
+            {onShow && (
+              <button
+                type="button"
+                className="ui-focus-ring rounded underline underline-offset-2"
+                onClick={() => onShow(id)}
+              >
+                Show the operation
+              </button>
+            )}
+          </div>
+        )}
         <Notice error className="my-3">
           {error}
         </Notice>

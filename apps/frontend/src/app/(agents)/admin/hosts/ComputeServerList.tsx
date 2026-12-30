@@ -261,10 +261,13 @@ function ServerListOutline({ asTable }: { asTable: boolean }) {
   );
 }
 
+/** Room for a name with its source, and for both counts of sandboxes, on one line. */
+const TABLE_WIDTH = 'min-w-[960px]';
+
 function ServerTableOutline() {
   return (
     <TableOutline
-      className="min-w-[880px]"
+      className={TABLE_WIDTH}
       rows={3}
       // As high as the button of a server's menu, which is larger under a finger.
       row="h-[41px] last:h-10 [@media(pointer:coarse)]:h-[45px] [@media(pointer:coarse)]:last:h-11"
@@ -274,7 +277,7 @@ function ServerTableOutline() {
         { label: 'Turns', bone: 'w-8', end: true },
         { label: 'CPU', bone: 'w-20' },
         { label: 'Memory', bone: 'w-20' },
-        { label: 'Sandboxes', bone: 'w-6', end: true },
+        { label: 'Sandboxes', bone: 'w-32', end: true },
         { label: 'Lease', bone: 'w-16', end: true },
         { bone: 'w-4', end: true },
       ]}
@@ -484,7 +487,7 @@ export default function ComputeServerList({
           </EmptyState>
         ) : asTable ? (
           <TableScroll label="Servers table">
-            <table aria-label="Server inventory" className={`${DATA_TABLE} min-w-[880px]`}>
+            <table aria-label="Server inventory" className={`${DATA_TABLE} ${TABLE_WIDTH}`}>
               <ServerTableHead menus={menuOf !== undefined} />
               <tbody>
                 {shown.map((server) => (

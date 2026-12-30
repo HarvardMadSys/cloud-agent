@@ -18,7 +18,7 @@ import {
 import { reasonLabel } from '../../hosts/sandboxCapacity';
 import { Sandboxes } from '../../hosts/serverCells';
 import { SetupNeedsAttention } from '../../hosts/ServerOperations';
-import { sandboxesOn, type InventoryHost } from '../../hosts/serverStatus';
+import { allocationHosts, sandboxesOn, type InventoryHost } from '../../hosts/serverStatus';
 import { useCapacityHistory } from '../../hosts/useCapacityHistory';
 import type { RunnerPool } from '../../hosts/useRunnerPool';
 import type { ServerInventory } from '../../hosts/useServerInventory';
@@ -51,6 +51,7 @@ export function OverviewTab({
       {allocation && (
         <SetupNeedsAttention
           allocation={allocation}
+          hosts={allocationHosts(allocation, inventory.inventory)}
           operations={inventory.operations}
           onOperation={onOperation}
           onShowOperation={onShowOperation}
