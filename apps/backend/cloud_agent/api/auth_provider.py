@@ -41,8 +41,8 @@ from cloud_agent.api.deps import (
     require_store,
 )
 from cloud_agent.api.errors import typed_error
-from cloud_agent.application import account_security, sign_in_provider as provider_flow
-from cloud_agent.application.model_account_link import (
+from cloud_agent.application.accounts import account_security, sign_in_provider as provider_flow
+from cloud_agent.application.accounts.model_account_link import (
     KEY_SCOPE,
     models_of,
     open_account,
@@ -60,8 +60,8 @@ from cloud_agent.schemas.accounts import (
 from cloud_agent.schemas.session import ProviderFinishResponse
 
 if TYPE_CHECKING:
-    from cloud_agent.application.accounts import LocalAccountFlows, SignedIn
-    from cloud_agent.application.model_account_link import Models
+    from cloud_agent.application.accounts.accounts import LocalAccountFlows, SignedIn
+    from cloud_agent.application.accounts.model_account_link import Models
     from cloud_agent.domain.account_records import SessionOwner
     from cloud_agent.domain.accounts import AccountRecord
     from cloud_agent.domain.sign_in_provider import IdentityProvider

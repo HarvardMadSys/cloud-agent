@@ -41,8 +41,8 @@ from cloud_agent.application.goals.report import parse_goal_report, unavailable
 from cloud_agent.application.integrations.ssh_servers import push_ssh_access
 from cloud_agent.application.models.model_connections import residency_credential
 from cloud_agent.application.residency import close_due_residencies, residency_ttl_s
-from cloud_agent.application.turn_claim import hand_over_claim
 from cloud_agent.application.turns.advance import advance
+from cloud_agent.application.turns.turn_claim import hand_over_claim
 from cloud_agent.application.workspace.chat_workspace import WorkspaceNotReady, chat_workspace_id
 from cloud_agent.application.workspace.file_restores import record_ended_restore
 from cloud_agent.domain.errors import Refused, Unavailable
@@ -957,6 +957,7 @@ async def worker_forget_unused_sandbox(
     return WorkerSandboxForgetResponse(forgotten=forgotten)
 
 
+# COMPAT(remove-after=2027-01-31): no host runs a release that tells of its turns in events.
 @router.post("/worker/jobs/{job_id}/resources", response_model=WorkerAckResponse)
 async def worker_report_resources(
     job_id: str,
@@ -976,6 +977,7 @@ async def worker_report_resources(
     return WorkerAckResponse(ok=True)
 
 
+# COMPAT(remove-after=2027-01-31): no host runs a release that tells of its turns in events.
 @router.post("/worker/jobs/{job_id}/turn-resources", response_model=WorkerAckResponse)
 async def worker_report_turn_resources(
     job_id: str,

@@ -82,9 +82,6 @@ def host_item(row: dict[str, Any], *, now: datetime | None = None) -> AgentRunne
         settings_revision=row["settings_revision"],
         settings_applied=reported_values(row.get("settings_applied")),
         settings_local=reported_values(row.get("settings_local")),
-        sandbox_archive_settings_applied_revision=row.get(
-            "sandbox_archive_settings_applied_revision"
-        ),
         untrusted_without_disk_quota=untrusted_without_disk_quota(row),
     )
 

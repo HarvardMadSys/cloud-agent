@@ -20,6 +20,7 @@ const RUN_MARKS: Record<RunState, StatusMark> = {
   starting: 'running',
   awaitingFirst: 'running',
   thinking: 'running',
+  retrying: 'running',
   runningTool: 'running',
   answerWait: 'needsYou',
   finishing: 'running',

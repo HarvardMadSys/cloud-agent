@@ -316,7 +316,7 @@ function Announcement({ id }: { id: string }) {
   const { busy, error: refusal, clear, cancel, confirmation } = useCancel(entry, again);
   if (denied) return <AdminRequired />;
   return (
-    <AdminPage section="users" translated>
+    <AdminPage section="users" page={t('adminAccounts.mail.one')} translated>
       <PageHeader
         back={
           <BackLink href="/admin/users/announcements">{t('adminAccounts.mail.title')}</BackLink>

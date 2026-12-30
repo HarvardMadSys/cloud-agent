@@ -771,7 +771,6 @@ repeating a password or token.
 | `GET /v1/admin/accounts/lookup` | Accounts without what the list adds (teams, last activity, counts): those behind up to 200 `id`s, in the order asked, or the newest `limit` (20 at most) that `q` finds in the list. Exactly one of `id` and `q`, else 422 `invalid_lookup` |
 | `PATCH /v1/admin/accounts/{id}` | `approve`, `reject`, `revoke`, `suspend`, `restore`, `grant_admin`, `revoke_admin`, `delete` (**Close account** in the console) or `resume` (**Reopen account**), at `expected_version`. Approval and rejection are mailed |
 | `PATCH /v1/admin/accounts/{id}/values` | What administrators set for one account, saved together or not at all at `expected_version`. `running_turns` is its own [limit on running turns](operations.md#running-turns-per-user): `{mode: "default"}` follows the setting, `{mode: "unlimited"}` sets no limit, and `{mode: "limited", limit}` sets a number. Each account read answers it with the setting as `default_limit` (`null` for no limit). `admin_note` is never shown to the account; `suspension_message` is shown at sign-in. A value left out stays as it is. `null` clears a value, and so does an empty text; without its own limit the account follows the setting. A value that is as it was is not recorded, and where nothing differs the version stays. An erased account takes none (409). `note`, of at most 300 characters, says why in the audit log |
-| `PATCH /v1/admin/accounts/{id}/running-turns`, `PATCH /{id}/notes` | The same for the limit alone (`{mode, limit?}`) and for the two texts, without `note` |
 | `GET /v1/admin/accounts/{id}/login-events`, `POST /{id}/erase`, `GET /{id}/teams`, `POST /{id}/teams/{team}/transfer` | Sign-in history, erasure, and the teams a closed account owns |
 | `GET /v1/admin/accounts/{id}/impact`, `GET /v1/admin/accounts/provider-links?issuer=`, `GET /v1/admin/accounts/github-tokens` | What withdrawing access, suspending, closing or erasing the account would reach, counted now ([below](#what-an-action-reaches)); the accounts linked at an issuer, which the review of an Issuer change counts; how many users have a GitHub token saved, which the review of a new GitHub API address counts. All only read |
 | `GET /v1/admin/accounts/{id}/credentials` | [What the account has connected](#what-an-account-has-connected), read-only and without any secret; 404 `not_found` for an id no account has |
@@ -1002,7 +1001,7 @@ transaction. From that commit, every new owner request, claim, goal round,
 waiting message, residency establishment and residency heartbeat is refused,
 so an attempt admitted earlier cannot start or extend a residency.
 
-`terminate_owner_access` (`application/owner_termination.py`) then stops the
+`terminate_owner_access` (`application/accounts/owner_termination.py`) then stops the
 running work through the paths that already end work safely. It cancels
 queued turns, asks running turns to stop, pauses waiting messages and active
 goals, cancels environment tests and prebuilds, stops environment actions,
@@ -1042,7 +1041,7 @@ Bring that server back, correct its address, or remove it.
 |---|---|
 | New requests, claims, goal rounds, waiting messages, residency establishment and heartbeats | Refused from the commit |
 | Open owner event, change and terminal streams | Re-checked every 30 s (`LOCAL_STREAM_RECHECK_S`), between frames |
-| A running turn | Asked to stop by the first pass; it stops at its host's next event upload (while the turn reports output) or heartbeat (every 30 s), or when its 120 s attempt lease lapses if the host is silent |
+| A running turn | Asked to stop by the first pass; it stops at its host's next upload of the turn's log (while the turn reports output) or heartbeat (every 30 s), or when its 120 s attempt lease lapses if the host is silent |
 | Resident member processes | Closed by a pass, or at the host's next residency heartbeat, which no longer extends them |
 | Group terminals and environment actions | Killed by a pass; retried at each check until the host acknowledges |
 
@@ -1051,7 +1050,7 @@ Bring that server back, correct its address, or remove it.
 An account's page lists every stored credential the account holds, so an
 administrator can see what a suspended or withdrawn account could still use if
 it got access back. `GET /v1/admin/accounts/{id}/credentials`
-([`application/account_credentials.py`](../../apps/backend/cloud_agent/application/account_credentials.py))
+([`application/accounts/account_credentials.py`](../../apps/backend/cloud_agent/application/accounts/account_credentials.py))
 answers administrators only, like the other account routes, and writes no
 audit row, as no other read of an account does. Its read selects no secret
 column, and nothing on the page uses, changes or revokes a credential.

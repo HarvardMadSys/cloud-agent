@@ -17,8 +17,8 @@ from collections import Counter, OrderedDict, deque
 from dataclasses import dataclass
 from typing import Any, Literal
 
-from cloud_agent_host.harness_event import HarnessEvent
-from cloud_agent_host.normalized_event import LIFECYCLE
+from cloud_agent_host.cli_events.harness_event import HarnessEvent
+from cloud_agent_host.cli_events.normalized_event import LIFECYCLE
 from cloud_agent_shared.model_request import MODEL_REQUEST, REQUEST_MARKER, read_model_request
 from cloud_agent_shared.request_prefix import MAX_RECORD_BYTES, RECORD_MARKER, read_record
 

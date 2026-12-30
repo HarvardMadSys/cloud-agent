@@ -331,6 +331,18 @@ def test_a_turn_that_lost_its_lease_leaves_no_tree(monkeypatch):
     assert not turn.manager.markers.write_prepared_workspace_marker.called
 
 
+@pytest.mark.parametrize(
+    ("container_action", "new"), [("create", True), ("start", False), ("reuse", False)]
+)
+def test_the_archive_step_is_told_whether_this_turn_created_the_container(
+    monkeypatch, container_action, new
+):
+    turn = _run_turn(monkeypatch, Source(), container_action=container_action, job_changes=_PINNED)
+
+    assert turn.result == 0
+    assert turn.supervisor.capture_initial_archive.call_args.kwargs["new_container"] is new
+
+
 def test_where_an_initial_archive_is_kept_no_marker_is_left(monkeypatch):
     """That archive recovers the tree, and a marker beside it would never be taken."""
     refuse = _refuse_resident(monkeypatch)

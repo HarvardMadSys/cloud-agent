@@ -1099,8 +1099,7 @@ async def test_a_heartbeat_delivers_archive_policy_and_tracks_exact_sandbox_mana
     key_fields = {"aws_access_key_id", "aws_secret_access_key", "aws_secret_access_key_configured"}
     # The flag is there only where a key is saved.
     assert not (key_fields | {"access_key_auth"}) & delivered.keys()
-    listed = (await async_client.get("/admin/agent/runner-hosts", headers=ADMIN)).json()
-    assert listed["hosts"][0]["sandbox_archive_settings_applied_revision"] == 4
+    assert store.rows["runner-a"]["sandbox_archive_settings_applied_revision"] == 4
 
 
 async def test_a_beat_without_an_archive_revision_clears_stale_state(client):
@@ -1287,7 +1286,7 @@ def test_a_claim_warns_about_a_new_untrusted_group_without_a_disk_quota(
     caplog, disk_limit_mib, profile, thread_sandbox, warned
 ):
     """A warning only: the claim itself is never changed by the quota."""
-    from cloud_agent.application.turn_claim import warn_on_unbounded_untrusted_group
+    from cloud_agent.application.turns.turn_claim import warn_on_unbounded_untrusted_group
     from cloud_agent.schemas.workers import WorkerClaimAttestation
 
     claim = {"id": "ajob_1", "execution_profile": profile, "thread_sandbox": thread_sandbox}

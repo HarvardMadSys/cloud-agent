@@ -23,7 +23,8 @@ from cloud_agent.api.deps import (
     get_storage,
 )
 from cloud_agent.api.errors import install_domain_errors
-from cloud_agent.application import conversation_access, turn_claim
+from cloud_agent.application import conversation_access
+from cloud_agent.application.turns import turn_claim
 from cloud_agent.domain.agent_access import AgentAccess
 from cloud_agent.domain.turn_endings import Tries, wait_before_retry
 

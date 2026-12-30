@@ -2,9 +2,9 @@
 
 The turn asks both the control plane and its host's sandbox manager to suspend and to resume them:
 
-- The control plane suspends them itself, through the sandbox manager. It also writes the events
-  ``workspace_preparing`` and ``workspace_ready``, by which it refuses an owner's writes meanwhile.
-  If a turn does not resume them, it marks the job as it ends and its replay resumes them later.
+- The control plane suspends them itself, through the sandbox manager. It also refuses an owner's
+  writes meanwhile, and notes the preparation in the turn's log. If a turn does not resume them, it
+  marks the job as it ends and its replay resumes them later.
 - The sandbox manager notes the turn that asked. It resumes the terminals when the turn asks for it,
   or when it settles or abandons its lease, also if the supervisor had already ended that lease. If
   a setup script or another step still holds the workspace then, it resumes them when the workspace

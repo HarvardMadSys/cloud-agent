@@ -1,9 +1,8 @@
 // Which turns the Usage page reads, and where its links lead. Not in `page.tsx`, because Next
 // type-checks a page's exports.
 
+import { utcClock, utcDayName } from '@/components/features/admin/dates';
 import type { AdminUsageFilters } from '@/lib/api/adminUsage';
-
-import { shortDay } from './dashboard';
 
 /** The longest identity an exact filter accepts; longer keys cannot be linked. */
 export const MAX_FILTER_LENGTH = 256;
@@ -57,7 +56,7 @@ export function daysProblem(first: string, last: string, now: Date = new Date())
   const today = utcDay(now.getTime());
   if (!isDay(first) || !isDay(last)) return 'Type both days in full.';
   if (first > last) return 'From is after To.';
-  if (last > today) return `To is after today, ${shortDay(today)} UTC.`;
+  if (last > today) return `To is after today, ${utcDayName(today)} UTC.`;
   if ((Date.parse(last) - Date.parse(first)) / DAY_MS >= MAX_DAYS)
     return `Choose at most ${MAX_DAYS} days.`;
   return null;
@@ -81,8 +80,7 @@ export function openDays(filters: AdminUsageFilters): string | null {
 /** `09:30 to 14:00 UTC`, for a window that starts or ends within a day. */
 export function windowTimes({ since, until }: AdminUsageFilters): string | null {
   if (startsDay(since) && startsDay(until)) return null;
-  const [start, end] = [since, until].map((value) => new Date(value ?? '').toISOString());
-  return `${start.slice(11, 16)} to ${end.slice(11, 16)} UTC`;
+  return `${utcClock(since ?? '')} to ${utcClock(until ?? '')} UTC`;
 }
 
 interface QuerySelection {

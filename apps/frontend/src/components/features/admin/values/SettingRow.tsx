@@ -1,9 +1,10 @@
 'use client';
 
 import Link from 'next/link';
-import { memo, type KeyboardEvent, type ReactNode } from 'react';
+import { memo, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 
 import { ErrorText } from '@/components/ui/ErrorText';
+import { ShowMore } from '@/components/ui/ShowMore';
 import { isComposingText } from '@/lib/keyboardShortcuts';
 
 import { NeededSettings } from './NeededSettings';
@@ -25,16 +26,22 @@ import {
   valueWithout,
 } from './words';
 
-/** Switches and amounts take only their own width, so they stand beside the name on a phone too. */
+/**
+ * Switches and amounts take only their own width, so they stand beside the name on a phone too. A
+ * refusal must not take the name's: it wraps to the width of an amount with its unit, or to that of
+ * the fields of other rows where there is room.
+ */
 const BESIDE = {
   row: 'grid-cols-[minmax(0,1fr)_auto] max-[899px]:gap-x-3',
   control: 'items-end max-[899px]:max-w-[212px]',
   controls: 'justify-end',
+  refusal: 'max-w-[220px] max-[899px]:max-w-[196px] xl:max-w-[320px]',
 };
 const UNDER = {
   row: SETTING_FIELD_ROW,
   control: 'items-end max-[899px]:items-start',
   controls: 'justify-end max-[899px]:justify-start',
+  refusal: 'max-w-full',
 };
 
 /** The word that does something in the line under a name. A finger gets 44px over it. */
@@ -257,7 +264,10 @@ function useRow(row: SettingRowProps) {
   };
 }
 
-/** A value without a control. It can be reached by the address of its setting. */
+/**
+ * A value without a control, the first lines of it where it is long. It can be reached by the
+ * address of its setting.
+ */
 function FixedValue({
   id,
   children,
@@ -267,17 +277,39 @@ function FixedValue({
   'aria-describedby'?: string;
   children: string;
 }) {
+  const { showAll, showLess } = useValueWords();
+  const box = useRef<HTMLSpanElement>(null);
+  const [open, setOpen] = useState(false);
+  const [cut, setCut] = useState(false);
+  useLayoutEffect(() => {
+    const text = box.current;
+    if (!text || open) return undefined;
+    const measure = () => setCut(text.scrollHeight > text.clientHeight + 1);
+    measure();
+    if (typeof ResizeObserver === 'undefined') return undefined;
+    const observer = new ResizeObserver(measure);
+    observer.observe(text);
+    return () => observer.disconnect();
+  }, [open, children]);
   return (
-    <span
-      {...said}
-      id={id}
-      role="group"
-      aria-labelledby={`${id}-name`}
-      tabIndex={-1}
-      className="ui-focus-ring min-w-0 whitespace-pre-wrap rounded text-right [overflow-wrap:anywhere] max-[899px]:text-left"
-    >
-      {children}
-    </span>
+    <div className="flex min-w-0 flex-col items-end gap-1 max-[899px]:items-start">
+      <span
+        {...said}
+        ref={box}
+        id={id}
+        role="group"
+        aria-labelledby={`${id}-name`}
+        tabIndex={-1}
+        className={`ui-focus-ring min-w-0 whitespace-pre-wrap rounded [overflow-wrap:anywhere] max-[899px]:text-left ${cut ? '' : 'text-right'} ${open ? '' : 'line-clamp-3'}`}
+      >
+        {children}
+      </span>
+      {cut ? (
+        <ShowMore open={open} controls={id} onClick={() => setOpen(!open)}>
+          {open ? showLess : showAll}
+        </ShowMore>
+      ) : null}
+    </div>
   );
 }
 
@@ -311,12 +343,12 @@ function RowPlace({ id, row }: { id: string; row: SettingRowProps }) {
 }
 
 /** What is wrong with the value, under its control. One line of it takes the row's own padding. */
-function Refusal({ id, children }: { id: string; children: string }) {
+function Refusal({ id, className, children }: { id: string; className: string; children: string }) {
   return (
     <ErrorText
       id={id}
       role="alert"
-      className="-mb-1 max-w-full break-words text-right text-xs leading-4 max-[899px]:mb-0"
+      className={`-mb-1 break-words text-right text-xs leading-4 max-[899px]:mb-0 ${className}`}
     >
       {children}
     </ErrorText>
@@ -330,6 +362,7 @@ function RowName({
   onReset,
   onKeep,
   row,
+  refused,
   saved,
   over,
 }: {
@@ -338,15 +371,17 @@ function RowName({
   onReset: () => void;
   onKeep?: () => void;
   row: SettingRowProps;
+  /** A refusal stands under the control, beside the name. */
+  refused: boolean;
   saved: Saved;
   /** On a phone the name stands over the field, and the line beside it: it adds no height. */
   over: boolean;
 }) {
-  const { field, link, refusal, onHistory, lastChange } = row;
+  const { field, link, onHistory, lastChange } = row;
   let place = '';
   if (field.kind === 'longText') place = 'self-start pt-1.5';
   // Where it stood before the refusal, however long that is.
-  else if (refusal) place = `self-start max-[899px]:pt-0 ${line ? 'pt-0.5' : 'pt-2.5'}`;
+  else if (refused) place = `self-start max-[899px]:pt-0 ${line ? 'pt-0.5' : 'pt-2.5'}`;
   return (
     <div
       className={`min-w-0 ${place} ${over ? 'max-[899px]:flex max-[899px]:flex-wrap max-[899px]:items-baseline max-[899px]:gap-x-3' : ''}`}
@@ -405,6 +440,58 @@ const describedBy = (id: string, parts: Record<string, unknown>) =>
     .filter((part) => parts[part])
     .map((part) => `${id}-${part}`)
     .join(' ') || undefined;
+
+/** What there is to say of the value over the whole width of the row. */
+function UnderRow({
+  id,
+  refusal,
+  needs,
+  quiet,
+  onShow,
+  warning,
+  note,
+}: Pick<SettingRowProps, 'id' | 'refusal' | 'needs' | 'onShow'> & {
+  /** What a switch needs that nobody has tried to turn on yet. */
+  quiet: boolean;
+  warning: string | null;
+  note?: string | null;
+}) {
+  return (
+    <>
+      {refusal ? (
+        <Refusal id={`${id}-error`} className="col-span-full max-[899px]:text-left">
+          {refusal}
+        </Refusal>
+      ) : null}
+      {needs ? (
+        <NeededSettings
+          id={`${id}-needs`}
+          needs={needs}
+          quiet={quiet}
+          onGo={onShow}
+          className="col-span-full mt-1.5 space-y-0.5 justify-self-end text-left text-xs leading-4 max-[899px]:justify-self-start"
+        />
+      ) : null}
+      {warning ? (
+        <p
+          id={`${id}-warning`}
+          className="col-span-full mt-1 break-words text-right text-xs leading-4 text-status-warning max-[899px]:mt-0 max-[899px]:text-left"
+        >
+          {warning}
+        </p>
+      ) : null}
+      {note ? (
+        <p
+          id={`${id}-note`}
+          className="col-span-full mt-1 break-words text-right text-xs leading-4 text-muted max-[899px]:mt-0 max-[899px]:text-left"
+        >
+          {note}
+        </p>
+      ) : null}
+    </>
+  );
+}
+
 /** At an address that a saved secret goes to: the secret has to be entered again, further away. */
 function SecretAgain({ id, secret, onShow }: Pick<SettingRowProps, 'id' | 'secret' | 'onShow'>) {
   const { settings } = useValueWords();
@@ -436,6 +523,8 @@ function Row(props: SettingRowProps) {
   const note = field.note?.(shown);
   const layout = field.kind === 'boolean' || field.kind === 'number' ? BESIDE : UNDER;
   const over = layout === UNDER;
+  // A switch is too narrow for one under it.
+  const refused = refusal !== undefined && refusal !== '' && field.kind !== 'boolean';
   const line = lineUnder({
     words,
     field,
@@ -467,11 +556,12 @@ function Row(props: SettingRowProps) {
         onReset={reset}
         onKeep={keep}
         row={props}
+        refused={refused}
         saved={saved}
         over={over}
       />
       <div
-        className={`flex min-w-0 flex-col ${refusal ? '-mt-1 max-[899px]:mt-0' : ''} ${layout.control}`}
+        className={`flex min-w-0 flex-col ${refused ? '-mt-1 max-[899px]:mt-0' : ''} ${layout.control}`}
       >
         <div
           onKeyDown={escape}
@@ -495,33 +585,21 @@ function Row(props: SettingRowProps) {
             </FixedValue>
           )}
         </div>
-        {refusal ? <Refusal id={`${id}-error`}>{refusal}</Refusal> : null}
+        {refused ? (
+          <Refusal id={`${id}-error`} className={layout.refusal}>
+            {refusal}
+          </Refusal>
+        ) : null}
       </div>
-      {needs ? (
-        <NeededSettings
-          id={`${id}-needs`}
-          needs={needs}
-          quiet={!props.needs}
-          onGo={onShow}
-          className="col-span-full mt-1.5 space-y-0.5 justify-self-end text-left text-xs leading-4 max-[899px]:justify-self-start"
-        />
-      ) : null}
-      {warning ? (
-        <p
-          id={`${id}-warning`}
-          className="col-span-full mt-1 break-words text-right text-xs leading-4 text-status-warning max-[899px]:mt-0 max-[899px]:text-left"
-        >
-          {warning}
-        </p>
-      ) : null}
-      {note ? (
-        <p
-          id={`${id}-note`}
-          className="col-span-full mt-1 break-words text-right text-xs leading-4 text-muted max-[899px]:mt-0 max-[899px]:text-left"
-        >
-          {note}
-        </p>
-      ) : null}
+      <UnderRow
+        id={id}
+        refusal={refused ? undefined : refusal}
+        needs={needs}
+        quiet={!props.needs}
+        onShow={onShow}
+        warning={warning}
+        note={note}
+      />
       <SecretAgain id={id} secret={secret} onShow={onShow} />
     </div>
   );

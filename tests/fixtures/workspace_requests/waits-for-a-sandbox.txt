@@ -18,6 +18,7 @@ github owner/api: open
 github owner/web: open
 store sandbox.terminal_control_route
 answer 200 {"available":false,"revision":null,"branch":"","changes":[],"change_count":0,"changes_omitted":false,"too_large":false}
+  with {"cache-control": "no-store"}
 
 == show the changes
 store conversation_queries.get_job
@@ -25,6 +26,7 @@ github owner/api: open
 github owner/web: open
 store sandbox.terminal_control_route
 answer 200 {"available":false,"revision":null,"branch":"","changes":[],"change_count":0,"patch":"","left_out":[],"commits":[]}
+  with {"cache-control": "no-store"}
 
 == restore the files
 store conversation_queries.get_job
@@ -125,3 +127,4 @@ store pending_messages.settle_queue
 store sandbox.mark_terminal_resume_complete
 store conversation_queries.get_job
 answer 200 {"id":"{job}","state":"cancelled","cancel_requested":true}
+  with {"cache-control": "no-store"}

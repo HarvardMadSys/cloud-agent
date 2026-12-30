@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Path, Query
 
 from cloud_agent.api._job_views import _iso
 from cloud_agent.api._owner_auth import require_agent_owner
+from cloud_agent.api._sensitive_routes import never_cached
 from cloud_agent.api._thread_history import message_response, thread_response
 from cloud_agent.api.deps import get_storage, require_store
 from cloud_agent.api.errors import no_such_thread_error, typed_error
@@ -25,7 +26,7 @@ if TYPE_CHECKING:
     from cloud_agent.storage.assembly import Storage
 
 
-router = APIRouter(prefix="/v1/agent")
+router = APIRouter(prefix="/v1/agent", dependencies=[Depends(never_cached)])
 
 
 @router.get("/jobs/{job_id}/thread", response_model=AgentThreadResponse)

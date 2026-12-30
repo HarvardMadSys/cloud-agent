@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 
+import { timeTitle } from '@/components/features/admin/dates';
 import { Bone } from '@/components/ui/Bone';
 import { Section } from '@/components/ui/Section';
 import { StatusText, type StatusTone } from '@/components/ui/StatusText';
@@ -10,7 +11,6 @@ import type { AdminSecurityChecks, SecurityCheckStatus } from '@/lib/api/adminOv
 import { DETAIL_LINK, LINK_REACH } from '../console';
 import { CHECK_TITLES, checkRow, type CheckFix, type CheckRow } from '../overview/security';
 import { ReadNotice } from '../ReadNotice';
-import { dateTime } from '../shared';
 
 const STATUS: Record<SecurityCheckStatus, { label: string; tone: StatusTone }> = {
   failed: { label: 'Failed', tone: 'error' },
@@ -115,7 +115,7 @@ export function Checks({
       actions={
         checks && (
           <span
-            title={`Checked ${dateTime(checks.generated_at)}`}
+            title={`Checked ${timeTitle(checks.generated_at)}`}
             className="text-xs tabular-nums text-secondary"
           >
             {passed(checks)}

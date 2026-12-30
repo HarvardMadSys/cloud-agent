@@ -5,9 +5,8 @@ from __future__ import annotations
 import time
 from typing import TYPE_CHECKING, Any
 
-from cloud_agent_host.drivers import JsonResidentTurn
-from cloud_agent_host.harness_event import HarnessEvent
-from cloud_agent_host.normalized_event import (
+from cloud_agent_host.cli_events.harness_event import HarnessEvent
+from cloud_agent_host.cli_events.normalized_event import (
     ERROR,
     LIFECYCLE,
     RAW,
@@ -15,8 +14,9 @@ from cloud_agent_host.normalized_event import (
     one_of,
     raw_payload,
 )
+from cloud_agent_host.cli_events.unreadable_fields import OPTIONAL_FLAG, OPTIONAL_TEXT, require
+from cloud_agent_host.drivers import JsonResidentTurn
 from cloud_agent_host.runtimes import PiRuntime
-from cloud_agent_host.unreadable_fields import OPTIONAL_FLAG, OPTIONAL_TEXT, require
 
 if TYPE_CHECKING:
     from cloud_agent_host.container.sandbox import SandboxProcess

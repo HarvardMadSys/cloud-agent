@@ -297,19 +297,43 @@ def running_deadline(
     return "recover", None
 
 
-#: Gives group ``$1`` one window of its idle timeout, from now.
-_ARM_IDLE_DEADLINE_SQL = """
+#: How long a group recorded as running, whose container is reported stopped, must
+#: have gone unchanged to be recorded stopped. Every request that may start the
+#: container changes the row first, so a report received this long after the last
+#: change was not sampled before a start. Between one beat and two: it is the third
+#: report in a row that stops the group, whatever the beats' jitter.
+STOPPED_REPORTS_SETTLE_S = 1.5 * HEARTBEAT_INTERVAL_S
+
+#: Marks the first stopped report of group ``$1`` with its change time, and gives a
+#: group without an idle deadline one window of its idle timeout, from now.
+_NOTE_STOPPED_REPORT_SQL = """
 UPDATE agent_sandboxes
-SET idle_deadline = clock_timestamp() + make_interval(secs => idle_timeout_seconds),
+SET idle_deadline = COALESCE(
+        idle_deadline, clock_timestamp() + make_interval(secs => idle_timeout_seconds)),
     updated_at = NOW()
 WHERE id = $1
 """
 
+#: What only a running container's beat leaves on its group; a stopped one's clears it.
+_MEASURED_COLUMNS = (
+    "terminal_count",
+    "terminal_count_observed_at",
+    "resource_snapshot",
+    "resource_sampled_at",
+    "resource_received_at",
+)
+
 
 async def record_stopped_container(
-    conn: Any, group: Mapping[str, Any], *, checkpoint_start_seq: int | None = None
+    conn: Any,
+    group: Mapping[str, Any],
+    *,
+    checkpoint_start_seq: int | None = None,
+    host_active: bool = False,
 ) -> str | None:
     """Record that the group's container stopped, and every member with it.
+
+    ``group`` is its row from before this observation wrote anything.
 
     ``checkpoint_start_seq`` is the start fence of the run that the checkpoint
     the host reports for this container ended. While it is still the group's
@@ -322,11 +346,16 @@ async def record_stopped_container(
     ``None``.
 
     One observation does not stop a group recorded as running, since the host
-    may have sampled it just before a start: it stops once its deadline has
-    passed. Activity takes the deadline off, and a sandbox manager that stops
-    the container under it, as its restart does, leaves none to pass. The group
-    then gets one, unless an operation is open; the caller has seen that no
-    member turn runs.
+    may have sampled it just before a start. It stops once its deadline has
+    passed, or once an earlier one reported its container stopped and it has not
+    changed for :data:`STOPPED_REPORTS_SETTLE_S`. The first report after a running
+    one counts as a change, and so does each that comes with activity on the
+    host (``host_active``), as one taken during a start does. An open operation
+    keeps the group running, and the caller has seen that no member turn runs.
+
+    Activity takes the deadline off, and a sandbox manager that stops the
+    container under it, as its restart does, leaves none to pass. The first
+    report then gives the group one.
     """
     if (
         group["state"] == "stopped"
@@ -335,6 +364,11 @@ async def record_stopped_container(
     ):
         await conn.execute(MEMBERS_STOPPED_SQL, group["id"])
         return None
+    first_report = (
+        host_active
+        or group["idle_deadline"] is None
+        or any(group[column] is not None for column in _MEASURED_COLUMNS)
+    )
     row = await conn.fetchrow(
         f"""
         UPDATE agent_sandboxes
@@ -348,19 +382,20 @@ async def record_stopped_container(
                 AND idle_deadline <= clock_timestamp())
             OR (state = {GroupState.RUNNING.sql} AND start_seq = $2::bigint
                 AND active_operation_count = 0)
+            OR (state = {GroupState.RUNNING.sql} AND NOT $3::boolean
+                AND active_operation_count = 0
+                AND updated_at <= clock_timestamp()
+                    - make_interval(secs => {STOPPED_REPORTS_SETTLE_S}))
         )
         RETURNING state
         """,
         group["id"],
         checkpoint_start_seq,
+        first_report,
     )
     if row is None:
-        if (
-            group["state"] == "running"
-            and group["idle_deadline"] is None
-            and not group["active_operation_count"]
-        ):
-            await conn.execute(_ARM_IDLE_DEADLINE_SQL, group["id"])
+        if first_report and group["state"] == "running" and not group["active_operation_count"]:
+            await conn.execute(_NOTE_STOPPED_REPORT_SQL, group["id"])
         return None
     await conn.execute(MEMBERS_STOPPED_SQL, group["id"])
     return None if group["state"] == "stopped" else str(row["state"])

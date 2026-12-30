@@ -13,6 +13,7 @@ export type RunState =
   | 'starting'
   | 'awaitingFirst'
   | 'thinking'
+  | 'retrying'
   | 'runningTool'
   | 'answerWait'
   | 'finishing'
@@ -51,6 +52,7 @@ function runningState({ liveNote, liveStage }: RunStateJob, asking: boolean): Ru
   if (liveNote === 'Starting agent') return 'starting';
   if (liveNote === 'Waiting for first response') return 'awaitingFirst';
   if (liveNote === 'Running tool call') return 'runningTool';
+  if (liveNote === 'Retrying the request') return 'retrying';
   if (liveNote !== undefined || liveStage === 'agent') return 'thinking';
   return 'settingUp';
 }
@@ -90,6 +92,7 @@ export const RUN_STATE_LABELS: Record<RunState, TranslationKey> = {
   starting: 'runState.starting',
   awaitingFirst: 'runState.awaitingFirst',
   thinking: 'runState.thinking',
+  retrying: 'runState.retrying',
   runningTool: 'runState.runningTool',
   answerWait: 'sidebar.needsReview',
   finishing: 'runState.finishing',
