@@ -575,6 +575,51 @@ msgid "Goal scheduling or progress policy changes"
 msgstr "目标的调度或进度策略要变"
 
 #: ../developer/code-structure.md
+msgid "`application/models/`"
+msgstr ""
+
+#: ../developer/code-structure.md
+msgid ""
+"Connecting models: checking, saving and ending a connection, signing in "
+"at a provider, and kept vendor sign-ins"
+msgstr "接入模型：检查、保存和终止连接，在提供方登录，以及保存的厂商登录"
+
+#: ../developer/code-structure.md
+msgid "What a model connection or a sign-in for models does changes"
+msgstr "模型连接或模型登录的行为发生变化"
+
+#: ../developer/code-structure.md
+msgid "`application/integrations/`"
+msgstr ""
+
+#: ../developer/code-structure.md
+msgid ""
+"Connecting MCP servers and SSH servers, and creating the deployment's "
+"GitHub App"
+msgstr "接入 MCP 服务器和 SSH 服务器，以及创建本部署的 GitHub App"
+
+#: ../developer/code-structure.md
+msgid "What may be connected, or how a connection is checked, changes"
+msgstr "允许接入的内容或检查连接的方式发生变化"
+
+#: ../developer/code-structure.md
+msgid "`application/workspace/`"
+msgstr ""
+
+#: ../developer/code-structure.md
+msgid ""
+"Opening a chat's files and terminals for one request of its owner, which "
+"repositories the owner may still see, and the incidents of a chat's "
+"sandbox"
+msgstr "为所有者的一次请求打开对话的文件和终端，所有者还能看到哪些仓库，以及对话沙箱的事件"
+
+#: ../developer/code-structure.md
+msgid ""
+"Who may open a workspace or a terminal, or what a chat is told about its "
+"sandbox, changes"
+msgstr "谁可以打开工作区或终端，或对话会得知哪些沙箱事件发生变化"
+
+#: ../developer/code-structure.md
 msgid "`providers/`"
 msgstr ""
 
@@ -889,17 +934,17 @@ msgstr ""
 
 #: ../developer/code-structure.md
 msgid ""
-"`application/chat_workspace.py` opens a chat's workspace for one request "
+"`application/workspace/chat_workspace.py` opens a chat's workspace for one request "
 "of its owner. `ChatWorkspace.open` checks the owner's access to the "
 "repositories, finds the host, registers the chat's group there and hands "
 "out a client that takes the start fence as it sends the first request "
 "that may start the container. The routes for files, Git, downloads and "
-"restores use it; `application/chat_terminals.py` adds what a terminal "
+"restores use it; `application/workspace/chat_terminals.py` adds what a terminal "
 "needs. A new route about a chat's workspace starts from one of the two."
 msgstr ""
-"`application/chat_workspace.py` 为所有者的一次请求打开对话的工作区。`ChatWorkspace.open` "
+"`application/workspace/chat_workspace.py` 为所有者的一次请求打开对话的工作区。`ChatWorkspace.open` "
 "检查所有者对各代码仓库的访问权限，找到主机，在那里注册对话的沙箱组，并交出一个客户端；这个客户端在发出第一个可能启动容器的请求时，才推进启动栅栏（start "
-"fence）。文件、Git、下载和恢复的路由都使用它；`application/chat_terminals.py` "
+"fence）。文件、Git、下载和恢复的路由都使用它；`application/workspace/chat_terminals.py` "
 "补上终端所需的部分。新增关于对话工作区的路由时，从这两个模块之一开始。"
 
 #: ../developer/code-structure.md

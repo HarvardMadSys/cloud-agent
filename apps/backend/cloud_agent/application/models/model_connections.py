@@ -12,7 +12,7 @@ A connection the deployment provides (an ``oconn_`` id) is every admitted owner'
 and its key never leaves the control plane: the access is *relayed*, and the
 residency gets a placeholder only the model relay accepts. An owner's connection to
 the sign-in provider is relayed too while the deployment holds a secret that provider
-must be sent (``application.model_sign_in_secret``).
+must be sent (``application.models.model_sign_in_secret``).
 
 See "Owner model connections" in ``docs/developer/operations.md``.
 """
@@ -23,9 +23,9 @@ import contextlib
 import secrets
 from typing import TYPE_CHECKING, Any
 
-from cloud_agent.application.model_sign_in_secret import keeps_key_from_sandbox
+from cloud_agent.application.models.model_sign_in_secret import keeps_key_from_sandbox
+from cloud_agent.application.models.subscriptions import require_subscription, subscription_access
 from cloud_agent.application.residency import end_stale_residencies
-from cloud_agent.application.subscriptions import require_subscription, subscription_access
 from cloud_agent.crypto.credential_cipher import (
     USER_CREDENTIAL_ENCRYPTION_KEY,
     CredentialCipher,
@@ -59,7 +59,7 @@ if TYPE_CHECKING:
 
     from cloud_agent.storage.assembly import Storage
 
-logger = get_logger(__name__)
+logger = get_logger("cloud_agent.application.model_connections")
 
 MODEL_CONNECTION_KEY_DOMAIN = b"hybridinference/model-connection-key/v1"
 #: Prefix of a translated member's loopback token's MAC input. The MAC key is the

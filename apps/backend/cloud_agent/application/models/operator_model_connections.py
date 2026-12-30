@@ -13,12 +13,12 @@ import asyncio
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from cloud_agent.application.model_connection_check import (
+from cloud_agent.application.models.model_connection_check import (
     CHECK_MESSAGES,
     CheckStop,
     discover_listing,
 )
-from cloud_agent.application.model_connection_save import (
+from cloud_agent.application.models.model_connection_save import (
     VerificationRefused,
     VerificationTimedOut,
     plan_edit,
@@ -26,16 +26,16 @@ from cloud_agent.application.model_connection_save import (
     unfinished_models,
     verify_endpoint,
 )
-from cloud_agent.application.model_connection_service import (
+from cloud_agent.application.models.model_connection_service import (
     ModelConnections,
     RefusalWords,
     Words,
     verification_refused,
     verification_timed_out,
 )
-from cloud_agent.application.model_connection_status import verification_status
-from cloud_agent.application.model_connections import operator_connection_cipher
-from cloud_agent.application.operator_models import (
+from cloud_agent.application.models.model_connection_status import verification_status
+from cloud_agent.application.models.model_connections import operator_connection_cipher
+from cloud_agent.application.models.operator_models import (
     invalidate_operator_connection,
     new_operator_connection_id,
 )
@@ -46,9 +46,9 @@ from cloud_agent_shared.model_connections import MAX_MODELS, is_operator_connect
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-    from cloud_agent.application.model_connection_check import ListedModel
-    from cloud_agent.application.model_connection_save import EditPlan
-    from cloud_agent.application.model_connection_service import Checks, Row
+    from cloud_agent.application.models.model_connection_check import ListedModel
+    from cloud_agent.application.models.model_connection_save import EditPlan
+    from cloud_agent.application.models.model_connection_service import Checks, Row
     from cloud_agent.crypto.credential_cipher import CredentialCipher
     from cloud_agent.storage.assembly import Storage
 

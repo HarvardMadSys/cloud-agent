@@ -16,7 +16,7 @@ from tests.support.jobs import (  # noqa: F401 - shared pytest fixtures
 )
 from tests.support.sandbox_manager_stand_ins import SharedSupervisor, manager_app
 
-from cloud_agent.application import chat_workspace
+from cloud_agent.application.workspace import chat_workspace
 from cloud_agent.sandbox_manager import sandbox_manager_routing
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerClient
 

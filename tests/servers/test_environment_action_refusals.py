@@ -14,8 +14,8 @@ from tests.support.host_calls import UNREADABLE, HostOf, terminal
 from tests.support.owners import account_record
 
 from cloud_agent.api import _owner_auth, environments
-from cloud_agent.application.chat_workspace import ChatWorkspace
-from cloud_agent.application.workspace_repositories import every_repository
+from cloud_agent.application.workspace.chat_workspace import ChatWorkspace
+from cloud_agent.application.workspace.workspace_repositories import every_repository
 from cloud_agent.domain.errors import Refused, Unavailable
 from cloud_agent.environments.environments import EnvironmentAccessRevoked
 from cloud_agent.sandbox_manager.sandbox_manager_client import (

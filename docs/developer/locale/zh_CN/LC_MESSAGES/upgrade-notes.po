@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: HybridInference Cloud Agent \n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-30 13:16+0000\n"
+"POT-Creation-Date: 2026-12-30 13:39+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: The HybridInference contributors\n"
 "Language: zh_CN\n"
@@ -3131,31 +3131,70 @@ msgstr ""
 "会被拒绝。如果服务器退回上一个版本后又再次升级，那么期间在上一个版本上运行过的、带插件的 pi 对话，其 Fork 可能停在错误的轮次。"
 
 #: ../developer/upgrade-notes.md:1578
+msgid "The last two unused MCP columns are dropped"
+msgstr "最后两个未使用的 MCP 列被删除"
+
+#: ../developer/upgrade-notes.md:1580
+msgid ""
+"`0215_drop_unused_mcp_columns` drops `request_timeout_s` of "
+"`agent_mcp_connections` and `support` of `agent_mcp_capabilities`, which "
+"nothing reads or writes. Their values are deleted for good. Every "
+"connection already uses the setting **MCP request timeout (seconds)**. "
+"The downgrade puts the columns back, without the values."
+msgstr ""
+"`0215_drop_unused_mcp_columns` 删除 `agent_mcp_connections` 的 "
+"`request_timeout_s` 和 `agent_mcp_capabilities` 的 "
+"`support`，这两列已没有代码读写，其中的值会永久删除。每个连接早已改用设置 **MCP request timeout "
+"(seconds)**。降级会加回这两列，但不恢复其中的值。"
+
+#: ../developer/upgrade-notes.md:1586
+msgid ""
+"A control plane built before commit `4c7e60ea9` still uses them, so it "
+"cannot serve on this revision. When replacing one, stop its writers "
+"before applying the revision, as [applying migrations that are not "
+"backwards-compatible](operations.md#applying-migrations-that-are-not-"
+"backwards-compatible) describes. A later one serves on it until its "
+"replacement does."
+msgstr ""
+"早于提交 `4c7e60ea9` "
+"构建的控制平面仍会使用这两列，因此不能在这个修订版上服务。替换这样的控制平面时，请按[应用不向后兼容的迁移](operations.md"
+"#applying-migrations-that-are-not-backwards-"
+"compatible)中的说明，先停止它的写入进程，再应用这个修订版。更新的控制平面在被替换之前可以照常服务。"
+
+#: ../developer/upgrade-notes.md:1592
+msgid ""
+"The revision changes only the catalog, locks one table at a time and "
+"waits at most five seconds for each lock. When it cannot get one it "
+"fails, and the running control plane serves in that state too. Apply it "
+"again to drop the rest."
+msgstr "这个修订版只改动系统目录，一次锁一张表，每把锁最多等待五秒。拿不到锁时它会失败，正在运行的控制平面在这种状态下也能照常服务。再次应用即可删除剩下的列。"
+
+#: ../developer/upgrade-notes.md:1596
 msgid "When a change needs a note here"
 msgstr "哪些改动要在这里说明"
 
-#: ../developer/upgrade-notes.md:1580
+#: ../developer/upgrade-notes.md:1598
 msgid "Describe it here in the same pull request:"
 msgstr "在同一个拉取请求中把它写在这里："
 
-#: ../developer/upgrade-notes.md:1582
+#: ../developer/upgrade-notes.md:1600
 msgid ""
 "a migration: which existing rows it changes, how long it can lock, "
 "whether the control plane being replaced can serve on it until its "
 "replacement, and whether its downgrade refuses;"
 msgstr "迁移：它改动哪些现有行、可能锁多久、即将被替换的控制平面在被替换之前能否在它上面继续服务，以及降级是否会拒绝；"
 
-#: ../developer/upgrade-notes.md:1585
+#: ../developer/upgrade-notes.md:1603
 msgid "a `.env` line an upgraded deployment can then delete;"
 msgstr "升级后的部署随之可以删除的 `.env` 行；"
 
-#: ../developer/upgrade-notes.md:1586
+#: ../developer/upgrade-notes.md:1604
 msgid ""
 "a new pinned Postgres or nginx image, which the next deploy restarts that"
 " service on."
 msgstr "新固定的 Postgres 或 nginx 镜像：下一次部署会重启对应的服务。"
 
-#: ../developer/upgrade-notes.md:1589
+#: ../developer/upgrade-notes.md:1607
 msgid "A note stays until every deployment has upgraded past it."
 msgstr "一条说明会一直保留，直到每个部署都升级到了它之后的版本。"
 

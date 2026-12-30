@@ -25,7 +25,7 @@ from tests.unit.test_protocol_translator import (
     upstream,  # noqa: F401
 )
 
-from cloud_agent.application.model_connection_check import check_connection
+from cloud_agent.application.models.model_connection_check import check_connection
 from cloud_agent_shared.protocol_compat import kept_answers, refusals
 
 _DEEPSEEK = "The `reasoning_content` in the thinking mode must be passed back to the API."

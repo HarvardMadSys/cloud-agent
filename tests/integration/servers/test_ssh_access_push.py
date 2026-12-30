@@ -26,7 +26,7 @@ from tests.integration.servers.test_pending_message_queue import (
 from tests.support.ssh_keys import host_key, private_key
 
 from cloud_agent.api import ssh_servers
-from cloud_agent.application.ssh_servers import ssh_key_cipher
+from cloud_agent.application.integrations.ssh_servers import ssh_key_cipher
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerClient
 from cloud_agent_shared.contract.call import Unread
 from cloud_agent_shared.contract.manager_environment import (
