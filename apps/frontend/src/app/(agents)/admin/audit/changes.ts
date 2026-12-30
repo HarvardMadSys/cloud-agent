@@ -2,6 +2,7 @@
 // `to`; and `old_<name>` beside `new_<name>`, each a single value or a whole snapshot. Earlier rows
 // stay in the log, with `changes` beside `old_values` and a secret as `[redacted]`.
 
+import { inSentence } from '@/components/features/admin/values/inSentence';
 import { amountInWords } from '@/lib/amounts';
 import { isRecord } from '@/lib/record';
 
@@ -12,8 +13,9 @@ type Details = Record<string, unknown>;
 /** What the audit log says about a setting. The definitions that the server publishes have it. */
 export interface NamedSetting {
   document?: string;
-  /** The key of the page of Settings that has it. */
+  /** The key of the page of Settings that has it, and the title of its group there. */
   page?: string;
+  group?: string;
   key: string;
   label: string;
   unit?: string | null;
@@ -22,6 +24,10 @@ export interface NamedSetting {
   choices?: { value: string; label: string }[] | null;
   /** What a text is the ID of. Without one it is any of them. */
   refers_to?: string | null;
+  /** A list that is stored as one text. */
+  comma_separated?: boolean;
+  /** The document that its default is a value of. */
+  default_from?: string | null;
   /** What it is where nobody saved another value. An empty one is none. */
   default?: unknown;
   /** What it is while it has no value, in words. */
@@ -134,14 +140,34 @@ export function auditChanges(details: Details | null): AuditChange[] {
   );
 }
 
-/** The name the setting has now, with its key where another setting has the same name. */
+/** Whose setting it is, by a part of its key, where others have one of the same name. */
+const WHOSE: [part: string, name: string][] = [
+  ['cloudlab', 'CloudLab'],
+  ['chameleon', 'Chameleon'],
+  ['server_setup.control', 'Control plane server'],
+  ['smtp', 'SMTP'],
+  ['tencent_ses', 'Tencent SES'],
+  ['tencent_sms', 'Tencent SMS'],
+  ['github', 'GitHub'],
+  ['gitlab', 'GitLab'],
+];
+const whoseIs = (key: string) => WHOSE.find(([part]) => key.includes(part))?.[1];
+
+/**
+ * The name the setting has now. Where others have the same, `CloudLab lease length` says whose it
+ * is, or `Request timeout, MCP connections` where it stands.
+ */
 export function changeField(field: string, definitions: NamedSetting[]): string {
-  const label = definitions.find((item) => item.key === field)?.label;
-  if (!label && holdsConnection(field))
+  const setting = definitions.find((item) => item.key === field);
+  if (!setting && holdsConnection(field))
     return field === 'connection_id' ? 'Cloud account' : 'SSH key';
-  if (!label) return field;
-  const shared = definitions.some((item) => item.label === label && item.key !== field);
-  return shared ? `${label} (${field})` : label;
+  if (!setting) return field;
+  const { label, group } = setting;
+  const others = definitions.filter((item) => item.label === label && item.key !== field);
+  if (!others.length) return label;
+  const whose = whoseIs(field);
+  if (whose) return `${whose} ${inSentence(label)}`;
+  return group && others.some(({ key }) => !whoseIs(key)) ? `${label}, ${group}` : label;
 }
 
 /** What a value of a setting is called on its page, where that is not the value itself. */
@@ -150,6 +176,13 @@ function settingValue(value: unknown, setting: NamedSetting): string | undefined
   if (typeof value === 'number') return amountInWords(value, setting.unit ?? undefined);
   if (value === '' && setting.refers_to === 'server') return 'Any server';
   return setting.choices?.find((choice) => choice.value === String(value))?.label;
+}
+
+/** The entries of a list, whether it was recorded as one or as the text it is stored as. */
+function entriesIn(value: unknown, setting: NamedSetting | undefined): unknown[] | undefined {
+  if (Array.isArray(value)) return value;
+  if (typeof value !== 'string' || !setting?.comma_separated) return undefined;
+  return value.split(',').flatMap((entry) => entry.trim() || []);
 }
 
 export function changeValue(
@@ -162,6 +195,19 @@ export function changeValue(
   const definition = definitions.find((item) => item.key === field);
   if (value === null)
     return definition?.unset ?? ((definition?.default ?? '') === '' ? 'Not set' : 'Default');
+  const entries = entriesIn(value, definition);
+  if (entries && !entries.length) return definition?.unset ?? 'Not set';
+  if (entries) return entries.map((entry) => oneValue(entry, field, definition, names)).join(', ');
+  return oneValue(value, field, definition, names);
+}
+
+/** A value that is there, or one entry of a list. */
+function oneValue(
+  value: unknown,
+  field: string,
+  definition: NamedSetting | undefined,
+  names?: Pick<RecordNames, 'known' | 'gone'>,
+): string {
   const said = definition && settingValue(value, definition);
   if (said !== undefined) return said;
   if (typeof value === 'string') return value === '' ? 'Not set' : textValue(value, field, names);

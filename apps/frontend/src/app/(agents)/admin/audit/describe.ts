@@ -60,7 +60,7 @@ const FIXED: Record<string, string> = {
   'agent.source_control.github_app_created': 'Created the GitHub App',
   'agent.compute.profile.create': 'Added a server setup',
   'agent.compute.profile.remove': 'Removed a server setup',
-  'agent.compute.cloudlab_autoscaling.set': 'Changed autoscaling',
+  'agent.compute.cloudlab_autoscaling.set': 'Changed auto-scaling',
   'agent.compute.server.remove': 'Removed a server from the inventory',
   'agent.compute.server.force_remove':
     'Forced a server’s removal without the provider’s confirmation that its machine is gone',
@@ -406,8 +406,8 @@ const SENTENCES: Record<string, Sentence> = {
     const next = count(change ? change.after : details.new_slots);
     const previous = count(change ? change.before : details.old_slots);
     return next === null
-      ? `Put ${host} back on its own number of turns at once`
-      : `Set ${host} to ${countOf(next, 'turn', 'turns')} at once (was ${previous ?? 'its own'})`;
+      ? `Put ${host} back on the number of turns at once from its installation`
+      : `Set ${host} to ${countOf(next, 'turn', 'turns')} at once (was ${previous ?? 'the number from its installation'})`;
   },
   'agent.runner_host.drain': ({ host }) => `Paused new work on ${host}`,
   'agent.runner_host.undrain': ({ host }) => `Resumed new work on ${host}`,

@@ -9,19 +9,25 @@ import type { ServerName } from '@/lib/api/serverNames';
 import { serverNames } from '@/lib/api/serverNames';
 
 import { useAdminSettings } from '../adminReads';
-import { computeConnections, computeServers } from '../reads/servers';
+import { useAdminView } from '../adminKept';
+import { computeConnections, computeServers, computeSetups } from '../reads/servers';
 import { configuration, settingsOfOneServer } from '../reads/settings';
+import { usePartRead } from '../useAdminRead';
 import type { NamedSetting } from './changes';
-import { connectionsOf, unnamedIn } from './entryNames';
-import { recordNames, type RecordNames } from './recordNames';
+import { connectionsOf, listsSetups, unnamedIn } from './entryNames';
+import { recordNames, withSetups, type RecordNames } from './recordNames';
 import { useNamesFor } from './useNamesFor';
 
 const NO_DEFINITIONS: NamedSetting[] = [];
+/** The page's own reads say so. */
+const ignoreDenied = () => {};
 
 function definitionsIn(answer: Configuration | null): NamedSetting[] {
   if (!answer) return NO_DEFINITIONS;
   const published = answer.pages.flatMap(({ key: page, groups }) =>
-    groups.flatMap(({ settings }) => settings.map((setting) => ({ ...setting, page }))),
+    groups.flatMap(({ title: group, settings }) =>
+      settings.map((setting) => ({ ...setting, page, group })),
+    ),
   );
   return [...published, ...settingsOfOneServer(answer)];
 }
@@ -36,12 +42,25 @@ export function useRecordNames(
   const settings = useAdminSettings();
   const readingSettings = settings.loading && settings.data === null;
   const ids = useMemo(() => entries.flatMap(connectionsOf), [entries]);
+  const { names, ...named } = useNamesFor(servers.names, ids, {
+    refreshKey,
+    readingServers: servers.reading,
+    readingSettings,
+  });
+  // Where they cannot be read, the entry has their IDs.
+  const setups = usePartRead(
+    useAdminView(computeSetups),
+    refreshKey,
+    ignoreDenied,
+    useMemo(() => entries.some(listsSetups), [entries]),
+  );
+  const readingSetups = setups.loading && setups.data === null;
   return {
-    ...useNamesFor(servers.names, ids, {
-      refreshKey,
-      readingServers: servers.reading,
-      readingSettings,
-    }),
+    ...named,
+    names: useMemo(
+      () => withSetups(names, setups.data, readingSetups),
+      [names, setups.data, readingSetups],
+    ),
     /** Of every setting. Without them a change still reads, by the key of what it changed. */
     definitions: useMemo(() => definitionsIn(settings.data), [settings.data]),
   };
@@ -58,14 +77,15 @@ export async function readRecordNames(
 ): Promise<{ names: RecordNames; definitions: NamedSetting[] }> {
   const soon = <T>(read: Promise<T>) =>
     Promise.race([read.catch(() => null), pause(NAMES_WAIT_MS, signal).then(() => null)]);
-  const [servers, connections, settings] = await Promise.all([
+  const [servers, connections, settings, setups] = await Promise.all([
     soon(computeServers.retry(account)),
     soon(computeConnections.retry(account)),
     configuration.last(account) ?? soon(configuration.read(account)),
+    entries.some(listsSetups) ? soon(computeSetups.read(account)) : null,
   ]);
-  const names = recordNames(
-    servers ? serverNames(servers) : new Map(),
-    connections?.connections ?? [],
+  const names = withSetups(
+    recordNames(servers ? serverNames(servers) : new Map(), connections?.connections ?? []),
+    setups,
   );
   return {
     names: connections ? { ...names, gone: new Set(unnamedIn(entries, names)) } : names,

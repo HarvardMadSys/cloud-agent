@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 
+import { inSentence } from './inSentence';
 import { countOf, useGivenReviewWords } from './valueWords';
 import { agoInWords } from './words';
 
@@ -62,10 +63,6 @@ export interface ReviewWords {
 }
 
 const firstName = (name: string) => name.trim().split(/\s+/)[0];
-
-/** `SMTP password` and `secret access key`, inside a sentence. */
-const inSentence = (label: string) =>
-  /^[A-Z][a-z]+\b/.test(label) ? label.charAt(0).toLowerCase() + label.slice(1) : label;
 
 /** `is now on`, or `went from 16 hours to 2 days` where what it was is told. */
 function becameInWords(became: Became): string {

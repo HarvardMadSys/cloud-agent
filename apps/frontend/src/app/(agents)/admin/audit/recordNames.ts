@@ -1,12 +1,15 @@
-import type { ComputeConnection } from '@/lib/api/compute';
+import type { ComputeConnection, ComputeSetup } from '@/lib/api/compute';
 import type { ServerName } from '@/lib/api/serverNames';
 
 interface RecordName {
   name: string;
-  kind: 'server' | 'account' | 'key';
+  kind: 'server' | 'account' | 'key' | 'setup';
 }
 
-/** What the console calls the servers, cloud accounts and SSH keys that a record has the ID of. */
+/**
+ * What the console calls the servers, cloud accounts, SSH keys and server setups that a record has
+ * the ID of.
+ */
 export interface RecordNames {
   /** By ID. */
   known: ReadonlyMap<string, RecordName>;
@@ -18,9 +21,13 @@ export interface RecordNames {
   readingServers: boolean;
   /** Whether what the settings are called is. */
   readingSettings: boolean;
+  /** Whether those of the server setups are, which only the list of auto-scaling has. */
+  readingSetups?: boolean;
 }
 
 const NONE: ReadonlySet<string> = new Set();
+/** The setting that has the IDs of server setups. */
+export const SETUPS = 'deployment_profiles';
 
 export function recordNames(
   servers: ReadonlyMap<string, Pick<ServerName, 'name'>>,
@@ -39,6 +46,18 @@ export function recordNames(
   return { known, gone, reading, readingServers, readingSettings };
 }
 
+/** `names` with those of the server setups, once they are read. */
+export function withSetups(
+  names: RecordNames,
+  setups: readonly Pick<ComputeSetup, 'id' | 'label'>[] | null,
+  readingSetups = false,
+): RecordNames {
+  if (!setups?.length) return readingSetups ? { ...names, readingSetups } : names;
+  const known = new Map(names.known);
+  for (const { id, label } of setups) known.set(id, { name: label, kind: 'setup' });
+  return { ...names, known };
+}
+
 /** Those of `ids` that have no name here, and are not known to be gone. */
 export const unnamed = (
   ids: string[],
@@ -54,7 +73,7 @@ export function textValue(
   field: string,
   names?: Pick<RecordNames, 'known' | 'gone'>,
 ): string {
-  const name = names?.known.get(value)?.name;
-  if (name !== undefined) return name;
+  const found = names?.known.get(value);
+  if (found && (found.kind !== 'setup' || field === SETUPS)) return found.name;
   return holdsConnection(field) && names?.gone.has(value) ? `${value} (removed)` : value;
 }

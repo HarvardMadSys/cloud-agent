@@ -206,7 +206,7 @@ describe('describeAuditEntry', () => {
     );
     expect(
       said('agent.runner_host.set_slots', { host: 'gpu-2', old_slots: null, new_slots: 6 }),
-    ).toBe('Set gpu-2 to 6 turns at once (was its own)');
+    ).toBe('Set gpu-2 to 6 turns at once (was the number from its installation)');
     expect(said('agent.runner_host.set_slots', { host: 'gpu-2', old_slots: 6, new_slots: 1 })).toBe(
       'Set gpu-2 to 1 turn at once (was 6)',
     );
@@ -223,7 +223,7 @@ describe('describeAuditEntry', () => {
         host: 'gpu-2',
         changes: { slots: { previous: 6, value: null } },
       }),
-    ).toBe('Put gpu-2 back on its own number of turns at once');
+    ).toBe('Put gpu-2 back on the number of turns at once from its installation');
     expect(said('agent.compute.server_setup.set')).toBe('Changed the Server setup values');
     expect(said('agent.runner_host.set_active', { old_host: null, new_host: 'gpu-2' })).toBe(
       'Sent new sandboxes to gpu-2',

@@ -81,6 +81,21 @@ describe('what the fields of an entry are called', () => {
     ).toEqual(['The number from its installation', '8']);
   });
 
+  it('has words for what is no longer a setting', () => {
+    const changes = {
+      'cloudlab.host_key_source': { previous: 'known_hosts', value: 'registration' },
+    };
+    expect(changed({ target_type: 'setting', target_id: 'compute', details: { changes } })).toEqual(
+      [
+        [
+          'CloudLab SSH host-key checking',
+          'Verified keys saved on the SSH key',
+          'Registered by the node at first boot',
+        ],
+      ],
+    );
+  });
+
   it('has the units and choices of a lease', () => {
     const changes = {
       management_mode: { previous: 'observe', value: 'manage' },

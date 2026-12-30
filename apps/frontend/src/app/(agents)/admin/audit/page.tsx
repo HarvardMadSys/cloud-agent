@@ -31,7 +31,7 @@ import {
   useLinkedObject,
   withCategory,
 } from './auditListFilters';
-import type { NamedSetting } from './changes';
+import { changeField, type NamedSetting } from './changes';
 import {
   auditFiltersFromQuery,
   auditQuery,
@@ -71,9 +71,11 @@ function settingName(
     definitions.find((one) => one.document === where && one.key === key);
   // One server's own value may be of a setting that every server has.
   const named = among(document) ?? (document === 'server' ? among('servers') : undefined);
+  const alike = definitions.filter((one) => one.document === named?.document);
+  const whose = named?.default_from ? ' of auto-scaling' : '';
   const ofLease = [...servers.values()].find((one) => one.allocationId === allocation);
   const server = (host ? servers.get(host) : ofLease)?.name ?? host ?? allocation;
-  return `${named?.label ?? key}${server ? ` on ${server}` : ''}`;
+  return `${changeField(key, alike)}${whose}${server ? ` on ${server}` : ''}`;
 }
 
 const openEntry = ({ entry }: AuditFilters) => (entry === null ? null : String(entry));
