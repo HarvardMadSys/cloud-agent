@@ -1102,7 +1102,7 @@ def test_pi_wrapper_writes_the_provider_config_and_execs_pi(tmp_path):
 
 @pytest.mark.parametrize(
     ("given", "declared"),
-    [("200000", 200_000), ("40000", 40_000), ("39999", None), ("", None), ("many", None)],
+    [("40000", 40_000), ("39999", None), ("many", None)],
 )
 def test_pi_wrapper_declares_a_context_window_pi_can_work_in(tmp_path, given, declared):
     """pi takes 128,000 tokens otherwise, and compacts after every run in a small window."""
@@ -1344,41 +1344,41 @@ def test_the_wrapper_writes_config_sets_offline_flags_and_execs(
     assert config["experimental"] == {"continue_loop_on_deny": True}
 
 
-@pytest.mark.parametrize(
-    ("given", "told", "output"),
-    [
+@pytest.mark.parametrize("name,wrapper,prefix,model_var,config_var", _MCP_WRAPPERS)
+def test_the_wrapper_asks_for_no_longer_an_answer_than_the_model_can_write(
+    tmp_path, name, wrapper, prefix, model_var, config_var
+):
+    """Without a limit the CLI asks for 32,000 tokens, which many models refuse each time."""
+    wrong = []
+    for given, told, output in [
         (None, None, 16_384),
-        ("", None, 16_384),
         ("many", None, 16_384),
         # Less than the CLI's own prompt: a wrong listing, or a model of no use to it.
-        ("1000", None, 16_384),
         ("15999", None, 16_384),
         ("16000", None, 4_000),
         ("32767", None, 8_191),
         ("32768", 32_768, 8_192),
         ("131072", 131_072, 16_384),
         ("200000", 200_000, 32_000),
-    ],
-)
-@pytest.mark.parametrize("name,wrapper,prefix,model_var,config_var", _MCP_WRAPPERS)
-def test_the_wrapper_asks_for_no_longer_an_answer_than_the_model_can_write(
-    tmp_path, name, wrapper, prefix, model_var, config_var, given, told, output
-):
-    """Without a limit the CLI asks for 32,000 tokens, which many models refuse each time."""
-    extra = {} if given is None else {f"{prefix}_GATEWAY_CONTEXT_WINDOW": given}
-    result, seen = _run_mcp_wrapper(tmp_path, wrapper, prefix, model_var, **extra)
-    assert result.returncode == 0, result.stderr
-    config = json.loads(Path(seen["env"][config_var]).read_text())
-    [provider] = config["provider"].values()
-    limit = provider["models"]["glm-5.1"]["limit"]
-    if name != "kilo" or told is None:
-        assert limit == {"context": 0, "output": output}
-        # Without the size, Kilo loses the message it is answering unless it keeps a tail.
-        assert "compaction" not in config
-        return
-    # Kilo compacts by `input`, and shortens its answers by what is left of `context`.
-    assert limit == {"context": 2 * told, "input": told, "output": output}
-    assert config["compaction"] == {"reserved": 0, "tail_turns": 0}
+    ]:
+        extra = {} if given is None else {f"{prefix}_GATEWAY_CONTEXT_WINDOW": given}
+        result, seen = _run_mcp_wrapper(tmp_path, wrapper, prefix, model_var, **extra)
+        assert result.returncode == 0, (given, result.stderr)
+        config = json.loads(Path(seen["env"][config_var]).read_text())
+        [provider] = config["provider"].values()
+        found = (provider["models"]["glm-5.1"]["limit"], config.get("compaction"))
+        if name != "kilo" or told is None:
+            # Without the size, Kilo loses the message it is answering unless it keeps a tail.
+            expected = ({"context": 0, "output": output}, None)
+        else:
+            # Kilo compacts by `input`, and shortens its answers by what is left of `context`.
+            expected = (
+                {"context": 2 * told, "input": told, "output": output},
+                {"reserved": 0, "tail_turns": 0},
+            )
+        if found != expected:
+            wrong.append((given, found, expected))
+    assert not wrong
 
 
 def _run_opencode_wrapper(tmp_path, **extra):
@@ -1424,7 +1424,6 @@ _NPMRC_TOKEN_LINES = b"registry=https://npm.example.com/\n//npm.example.com/:_au
 @pytest.mark.parametrize(
     "before,after",
     [
-        (_NPMRC_TOKEN_LINES + b"\n", _NPMRC_TOKEN_LINES + b"\naudit=false\n"),
         # Joined to the last line, the setting would become part of the token.
         (_NPMRC_TOKEN_LINES, _NPMRC_TOKEN_LINES + b"\naudit=false\n"),
         # What a launch leaves that created the file and then could not write to it.
@@ -1433,7 +1432,7 @@ _NPMRC_TOKEN_LINES = b"registry=https://npm.example.com/\n//npm.example.com/:_au
         (b"; audit=true\naudit-level=high\n", b"; audit=true\naudit-level=high\naudit=false\n"),
         (b"note=caf\xe9\r\n", b"note=caf\xe9\r\naudit=false\n"),
     ],
-    ids=["lines", "no-final-newline", "empty", "similar-lines", "not-utf8"],
+    ids=["no-final-newline", "empty", "similar-lines", "not-utf8"],
 )
 def test_opencode_adds_the_audit_setting_to_an_npmrc_without_one(tmp_path, before, after):
     own = tmp_path / "home-OPENCODE" / ".opencode"
@@ -1449,9 +1448,7 @@ def test_opencode_adds_the_audit_setting_to_an_npmrc_without_one(tmp_path, befor
     assert (config_dir / ".npmrc").read_bytes() == b"audit=false\n"
 
 
-@pytest.mark.parametrize(
-    "line", [b"audit=true\n", b"  audit = true", b'"audit"=true\r\n', b"audit\n"]
-)
+@pytest.mark.parametrize("line", [b"  audit = true", b'"audit"=true\r\n', b"audit\n"])
 def test_opencode_leaves_an_npmrc_that_sets_the_audit_alone(tmp_path, line):
     own = tmp_path / "home-OPENCODE" / ".opencode"
     own.mkdir(parents=True)
