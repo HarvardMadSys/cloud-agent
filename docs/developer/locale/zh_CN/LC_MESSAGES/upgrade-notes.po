@@ -2713,11 +2713,14 @@ msgstr ""
 
 #: ../developer/upgrade-notes.md:1418
 msgid ""
-"**`GET /admin/agent/sandbox-archive-settings`:** `GET`, where the values "
-"are under `documents`, `sandbox-archive`."
+"**`GET /admin/agent/sandbox-archive-settings`:** `GET`, where a value is "
+"at `documents[\"sandbox-archive\"].settings.<key>.value`. `s3_uri` is "
+"`bucket` now, the secret shows only `configured`, and there is no "
+"`updated_at`."
 msgstr ""
-"**`GET /admin/agent/sandbox-archive-settings`**：改为 `GET`，这些值在 `documents`"
-" 的 `sandbox-archive` 下。"
+"**`GET /admin/agent/sandbox-archive-settings`**：改为 `GET`，每个值在 `documents"
+"[\"sandbox-archive\"].settings.<key>.value`。`s3_uri` 现在是 `bucket`，密钥只显示 "
+"`configured`，并且不再有 `updated_at`。"
 
 #: ../developer/upgrade-notes.md:1418
 msgid ""
@@ -2730,6 +2733,27 @@ msgstr ""
 "**`PUT /admin/agent/sandbox-archive-settings`**：改为 `PUT`，文档为 `sandbox-"
 "archive`。它只更改请求中写明的设置，而旧路由会替换全部设置。`bucket` 填写存储桶的名称，代替 `s3_uri` "
 "中的地址。无法更换的存储桶现在以 422 拒绝，不再是 409。"
+
+#: ../developer/upgrade-notes.md:1418
+msgid ""
+"**The revision:** both saves need the revision that you read, as "
+"`reviewed_revision`. The archive's was `revision`."
+msgstr "**修订版**：两种保存都需要在 `reviewed_revision` 中写明你读取到的修订版。归档设置以前用的是 `revision`。"
+
+#: ../developer/upgrade-notes.md:1418
+msgid ""
+"**The secret access key:** leave `aws_secret_access_key` out to keep the "
+"stored one. An empty one beside the same key ID kept it before. Now it "
+"means no secret and is refused with 422."
+msgstr ""
+"**Secret access key**：不写 `aws_secret_access_key` 即可保留已存储的密钥。以前，与相同的 key "
+"ID 一起发送空值会保留它；现在空值表示没有密钥，会以 422 拒绝。"
+
+#: ../developer/upgrade-notes.md:1418
+msgid ""
+"An admin page that was loaded before the Settings pages were replaced "
+"cannot save these settings any more. Reload it."
+msgstr "在 Settings 页面被替换之前加载的管理页面不能再保存这些设置。请重新加载该页面。"
 
 #: ../developer/upgrade-notes.md:1418
 #, python-brace-format
