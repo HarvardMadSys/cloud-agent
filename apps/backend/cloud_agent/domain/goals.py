@@ -48,6 +48,12 @@ GoalPauseReason = Literal[
     "archived",
 ]
 
+#: The detail of a wakeup that was put back because of a waiting message. What ends that wait looks
+#: for these words, and makes the wakeup due.
+WAITS_FOR_MESSAGE = "a waiting message could not be checked yet; retrying"
+#: The detail of a wakeup that is parked behind a turn.
+WAITS_FOR_TURN = "waiting for the turn already in this conversation"
+
 GoalReportOutcome = Literal["complete", "needs_input"]
 #: ``absent`` and ``valid`` are the two answers the platform acts on directly.
 #: ``invalid`` and ``unavailable`` pause: a report that could not be read is not

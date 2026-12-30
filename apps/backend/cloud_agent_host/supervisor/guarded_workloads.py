@@ -13,7 +13,8 @@ from cloud_agent_host.container.chat_sandbox_models import (
     ChatSandboxInspection,
     ChatSandboxSpec,
 )
-from cloud_agent_host.network.idle_host_rules import running_deployment_container_ids
+from cloud_agent_host.container.exact_container import exact_stop_unidentified
+from cloud_agent_host.supervisor.idle_host_rules import running_deployment_container_ids
 from cloud_agent_shared.errors import SandboxError
 
 if TYPE_CHECKING:
@@ -22,37 +23,6 @@ if TYPE_CHECKING:
     from cloud_agent_host.container.chat_sandbox import ChatSandboxManager
 
 logger = logging.getLogger("cloud_agent_host.shared_session_supervisor")
-
-_MALFORMED_STOP_TIMEOUT_S = 10
-
-
-def exact_stop_unidentified(manager: ChatSandboxManager, container_id: str) -> bool:
-    """Stop an owned running ID whose full inspection cannot be trusted."""
-    try:
-        result = manager.exact.run(
-            [
-                manager.backend.docker_binary,
-                "stop",
-                "--time",
-                str(_MALFORMED_STOP_TIMEOUT_S),
-                container_id,
-            ],
-            timeout=_MALFORMED_STOP_TIMEOUT_S + 30,
-        )
-        if result.returncode != 0:
-            raise SandboxError(
-                "owned container could not be fail-stopped: " + result.stderr.strip()[:300]
-            )
-    except Exception:
-        logger.exception(
-            "unidentified unguarded sandbox could not be exact-stopped",
-            extra={
-                "event": "sandbox_network_unidentified_stop_failed",
-                "container_id": container_id[:12],
-            },
-        )
-        return False
-    return True
 
 
 @dataclass(frozen=True)
@@ -113,7 +83,7 @@ def running_guarded_workloads(
                 continue
             spec = sandbox_spec_from_inspection(inspection)
         except Exception:
-            if not exact_stop_unidentified(manager, container_id):
+            if not exact_stop_unidentified(manager.exact, container_id):
                 unresolved.append(container_id)
             continue
         workloads.append(
@@ -187,7 +157,7 @@ def host_rule_failure(
 def retry_unresolved_stops(manager: ChatSandboxManager, inventory: GuardedInventory) -> None:
     """Retry every unidentified ID after the host boundary cannot be proven."""
     for container_id in inventory.unresolved_container_ids:
-        exact_stop_unidentified(manager, container_id)
+        exact_stop_unidentified(manager.exact, container_id)
 
 
 def exact_stop_unguarded(
@@ -214,5 +184,5 @@ def exact_stop_unguarded(
                 "environment_run": workload.environment_run,
             },
         )
-        return exact_stop_unidentified(manager, workload.inspection.container_id)
+        return exact_stop_unidentified(manager.exact, workload.inspection.container_id)
     return True

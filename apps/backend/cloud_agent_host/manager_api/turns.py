@@ -32,7 +32,7 @@ if TYPE_CHECKING:
     from cloud_agent_host.drivers import HarnessTurn
     from cloud_agent_host.harness_event import HarnessEvent
     from cloud_agent_host.manager_api.context import ManagerContext
-    from cloud_agent_host.supervisor.member_sessions import SharedTurnTelemetry
+    from cloud_agent_host.observe.turn_recorder import SharedTurnTelemetry
     from cloud_agent_host.supervisor.shared_session_supervisor import SharedChatSessionSupervisor
 
 

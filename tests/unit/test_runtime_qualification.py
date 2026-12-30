@@ -12,9 +12,10 @@ from types import SimpleNamespace
 import pytest
 from tests.support.process_backend import ProcessBackend
 
-from cloud_agent_host import runtime_qualification as qualification
+from cloud_agent_host.container import runtime_epoch, sandbox
 from cloud_agent_host.container.sandbox import KATA_RUNTIME, ContainerBackend, SandboxError
 from cloud_agent_host.network.network_guard import GUARD_RENEW_S, VERIFICATION_KEY
+from cloud_agent_host.service import runtime_qualification as qualification
 
 
 def _write_epoch(path, *, state="ready"):
@@ -26,9 +27,9 @@ def _write_epoch(path, *, state="ready"):
 def lab(tmp_path, monkeypatch):
     # A macOS checkout is user-owned. Keep all file-type/mode/symlink checks;
     # exercise the production root-ownership check separately below.
-    safe_mode = qualification._require_safe_mode
+    safe_mode = runtime_epoch._require_safe_mode
     monkeypatch.setattr(
-        qualification,
+        runtime_epoch,
         "_require_safe_mode",
         lambda observed, *, directory, root: safe_mode(observed, directory=directory, root=False),
     )
@@ -216,7 +217,7 @@ def test_a_runtime_update_stops_claims_turns_and_full_probes(lab, monkeypatch):
     with pytest.raises(SandboxError, match="being updated"):
         _child(lab, verdict)
     monkeypatch.setattr(
-        qualification,
+        sandbox,
         "check_runtime_state",
         lambda: (_ for _ in ()).throw(SandboxError("being updated")),
     )
@@ -235,7 +236,7 @@ def test_a_runtime_update_stops_claims_turns_and_full_probes(lab, monkeypatch):
 )
 def test_a_child_probes_for_itself_rather_than_trust_an_unusable_verdict(lab, verdict):
     if isinstance(verdict, dict) and "epoch" not in verdict:
-        verdict = {**verdict, "epoch": qualification.check_runtime_state(str(lab.epoch))}
+        verdict = {**verdict, "epoch": runtime_epoch.check_runtime_state(str(lab.epoch))}
     adopted, child = _child(lab, verdict)
     assert not adopted
     assert child._kernel_probe["guest_kernel"] is None
@@ -279,13 +280,13 @@ def test_runtime_marker_must_be_safe(lab, kind):
     else:
         lab.epoch.write_text("{}")
     with pytest.raises(SandboxError):
-        qualification.check_runtime_state(str(lab.epoch))
+        runtime_epoch.check_runtime_state(str(lab.epoch))
 
 
 def test_runtime_marker_must_be_root_owned():
     observed = SimpleNamespace(st_mode=stat.S_IFREG | 0o644, st_uid=1234)
     with pytest.raises(SandboxError, match="ownership"):
-        qualification._require_safe_mode(observed, directory=False, root=True)
+        runtime_epoch._require_safe_mode(observed, directory=False, root=True)
 
 
 class _Stop:

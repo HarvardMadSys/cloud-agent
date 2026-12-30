@@ -21,17 +21,17 @@ from cloud_agent.api._project_filter import (
 )
 from cloud_agent.api.deps import (
     get_agent_app_credentials,
+    get_github_app,
     get_owner_directory,
-    get_source_control,
     get_storage,
     require_store,
 )
 from cloud_agent.application.chat_workspace import chat_workspace_id, registered_host
-from cloud_agent.application.goals.controller import start_goal
+from cloud_agent.application.goals.start import start_goal
 from cloud_agent.application.job_admission import create_job_as
-from cloud_agent.application.pending_messages import settle_queue_when_possible
 from cloud_agent.application.terminal_coordination import resume_settled_terminal
 from cloud_agent.application.turn_stop import interrupt_stopped_turn
+from cloud_agent.application.turns.advance import advance
 from cloud_agent.domain.execution import RUNNING, TERMINAL_STATES
 from cloud_agent.domain.goals import GOAL_REPORT_RUNTIMES, GOAL_UNSUPPORTED, GoalConflict
 from cloud_agent.domain.source_control import REPO_PATTERN
@@ -55,13 +55,12 @@ from cloud_agent.schemas.jobs import (
     AgentJobResponse,
 )
 from cloud_agent.source_control.source_control_runtime import (
-    SourceControlRuntime,  # noqa: TC001 — FastAPI resolves it.
+    GitHubAppSource,  # noqa: TC001 — FastAPI resolves it.
 )
 from cloud_agent_shared import log_context
 
 if TYPE_CHECKING:
     from cloud_agent.domain.execution import JobRow
-    from cloud_agent.source_control.source_control_runtime import GitHubAppSource
     from cloud_agent.storage.assembly import Storage
 
 
@@ -146,7 +145,7 @@ async def cancel_agent_job(
     job_id: str,
     user: dict[str, Any] = Depends(require_agent_owner),
     store: Storage | None = Depends(get_storage),
-    source_control: SourceControlRuntime | None = Depends(get_source_control),
+    github_app: GitHubAppSource | None = Depends(get_github_app),
     owners: Any = Depends(get_owner_directory),
 ) -> AgentJobCancelResponse:
     """Request cancellation of one of the caller's agent jobs.
@@ -162,12 +161,13 @@ async def cancel_agent_job(
         stopping = await job_store.conversation_queries.get_job(job_id)
         if stopping is not None:
             await interrupt_stopped_turn(job_store.host_pool, stopping)
-    await _settle_after_cancel(
-        job_store,
-        owned,
-        owners=owners,
-        github_app=None if source_control is None else source_control.github,
-    )
+    if owned.get("thread_id") is not None:
+        await advance(
+            job_store,
+            thread_id=str(owned["thread_id"]),
+            owners=owners,
+            github_app=github_app,
+        )
     if state in TERMINAL_STATES:
         await _resume_terminals_after_cancel(job_store, owned)
     job = await job_store.conversation_queries.get_job(job_id)
@@ -176,36 +176,6 @@ async def cancel_agent_job(
         state=state or ("unknown" if job is None else job.get("state", "unknown")),
         cancel_requested=job is not None and bool(job.get("cancel_requested")),
     )
-
-
-async def _settle_after_cancel(
-    job_store: Storage,
-    job: JobRow,
-    *,
-    owners: Any,
-    github_app: GitHubAppSource | None,
-) -> None:
-    """Act on a cancel that may already have ended a turn; the sweep repeats a failure."""
-    thread_id = job.get("thread_id")
-    if thread_id is None:
-        return
-    try:
-        await settle_queue_when_possible(
-            job_store,
-            thread_id=str(thread_id),
-            owners=owners,
-            github_app=github_app,
-        )
-    except Exception:
-        logger.warning(
-            "agent_pending_queue_settle_failed",
-            extra={
-                "event": "agent_pending_queue_settle_failed",
-                "job_id": job.get("id"),
-                "thread_id": thread_id,
-            },
-            exc_info=True,
-        )
 
 
 async def _resume_terminals_after_cancel(job_store: Storage, job: JobRow) -> None:
@@ -384,14 +354,14 @@ async def _started_goal(
     thread_id: str,
     goal: dict[str, Any],
     owners: Any,
-    source_control: SourceControlRuntime | None,
+    github_app: GitHubAppSource | None,
 ) -> dict[str, Any]:
     """Queue the first round of ``goal``, just written, and return the goal as that left it."""
     await start_goal(
-        store=store,
+        store,
         thread_id=thread_id,
-        github_app=None if source_control is None else source_control.github,
         owners=owners,
+        github_app=github_app,
     )
     try:
         # A cleared goal is another request's doing, and this one wrote what it was asked to.
@@ -412,7 +382,7 @@ async def set_agent_goal(
     user: dict[str, Any] = Depends(require_agent_owner),
     store: Storage | None = Depends(get_storage),
     owners: Any = Depends(get_owner_directory),
-    source_control: SourceControlRuntime | None = Depends(get_source_control),
+    github_app: GitHubAppSource | None = Depends(get_github_app),
 ) -> GoalResponse:
     """Create, replace or edit the conversation's completion condition.
 
@@ -444,7 +414,7 @@ async def set_agent_goal(
         },
     )
     if goal["state"] == "active":
-        goal = await _started_goal(job_store, thread_id, goal, owners, source_control)
+        goal = await _started_goal(job_store, thread_id, goal, owners, github_app)
     return _goal_response(thread_id, goal)
 
 
@@ -479,7 +449,7 @@ async def resume_agent_goal(
     user: dict[str, Any] = Depends(require_agent_owner),
     store: Storage | None = Depends(get_storage),
     owners: Any = Depends(get_owner_directory),
-    source_control: SourceControlRuntime | None = Depends(get_source_control),
+    github_app: GitHubAppSource | None = Depends(get_github_app),
 ) -> GoalResponse:
     """Start a paused goal moving again, and record the obligation to schedule.
 
@@ -502,7 +472,7 @@ async def resume_agent_goal(
         "agent_goal_resumed",
         extra={"event": "agent_goal_resumed", "thread_id": thread_id},
     )
-    started = await _started_goal(job_store, thread_id, resumed, owners, source_control)
+    started = await _started_goal(job_store, thread_id, resumed, owners, github_app)
     return _goal_response(thread_id, started)
 
 

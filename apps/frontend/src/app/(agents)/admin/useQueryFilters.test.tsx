@@ -51,6 +51,22 @@ it('reads the address, and writes what is chosen back to it in place', () => {
   expect(window.history.length).toBe(entries);
 });
 
+it('forgets the row to return to at the choice of other filters, before they are drawn', () => {
+  goTo('q=one');
+  const onEntry = () => window.history.state?.openedRow ?? null;
+  const drawn: [string, unknown][] = [];
+  window.history.replaceState({ openedRow: { key: 'a' } }, '');
+  const page = renderHook(() => {
+    const [filters, choose] = useQueryFilters(read, write);
+    drawn.push([filters.q, onEntry()]);
+    return choose;
+  });
+  expect(drawn).toEqual([['one', { key: 'a' }]]);
+  act(() => page.result.current({ q: 'two', error: null }));
+  expect(drawn.at(-1)).toEqual(['two', null]);
+  expect(drawn).not.toContainEqual(['two', { key: 'a' }]);
+});
+
 it('starts a change from the filters now, not from those on screen', () => {
   const { filters, page } = open('q=a');
   act(() => {

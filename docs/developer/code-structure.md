@@ -82,13 +82,13 @@ HOST  cloud_agent_host/
   programs      archive_relay  candidate_check  claimed_job  control_plane_answers
                 control_plane_client  environment_tests  ephemeral_sign_in  event_sender
                 manager_api  question_change_signals  runner  runtime_downloads  runtime_probe
-                runtime_probe_model  runtime_qualification  sandbox_incident_routes
-                sandbox_manager  sandbox_manager_client  sandbox_manager_profiling_policy
-                service  terminal_session  turn
+                runtime_probe_model  sandbox_incident_routes  sandbox_manager
+                sandbox_manager_client  sandbox_manager_profiling_policy  service
+                terminal_session  turn
   supervisor    archive  member_manifest  supervisor
   sessions      cli_connection  drivers  environment_preparation  environment_process
-                kept_logins  launch  launch_record  member_setup  model_passthrough
-                model_request_log  native_memories  native_process_input
+                kept_logins  launch  launch_record  loopback_service  member_setup
+                model_passthrough  model_request_log  native_memories  native_process_input
                 platform_instructions  protocol_translator  resident_launch_config
                 resident_probe  resident_transport  retained_workspace  runtimes
                 sandbox_browser  sandbox_incidents  sandbox_mcp  setup  ssh_access
@@ -98,15 +98,15 @@ HOST  cloud_agent_host/
                 container.chat_sandbox_exec  container.chat_sandbox_listing
                 container.chat_sandbox_members  container.chat_sandbox_observation
                 container.chat_sandbox_writers  container.github_relay_trust
-                container.install_locks  container.member_preparation
-                container.retained_backend  container.sandbox_commands
-                container.sandbox_files  container.sandbox_markers
+                container.guest_observer_warmup  container.install_locks
+                container.member_preparation  container.retained_backend
+                container.sandbox_commands  container.sandbox_files  container.sandbox_markers
                 container.sandbox_terminals
   guard         network  observe
-  engine        action_receipts  container  host_capacity  memory_room  runtime_images
-                storage_admission  storage_attestation
+  engine        action_receipts  container  host_capacity  memory_room  network.network_guard
+                network.network_guard_helper  storage_admission  storage_attestation
   foundation    atomic_file  bounded_output  driver_errors  error_pages  github_relay_env
-                guest_json  harness_event  line_guard  logging_utils  loops
+                guest_json  harness_event  host_credential  line_guard  logging_utils  loops
                 measurement_delivery  operation_call  project_repositories  refused_call
                 reply_preview  request_meter  session_lifecycle  shared_client
                 shortened_record  stream_deltas  stream_redaction  unreadable_fields
@@ -127,8 +127,8 @@ HOST  cloud_agent_host/
 | Host | `supervisor` | The life of a sandbox group, with its archives and checkpoints |
 | Host | `sessions` | Live CLI sessions, the adapter of each CLI, and what a member gets before and beside its CLI |
 | Host | `sandbox` | The container of one group: its members, files, terminals and markers |
-| Host | `guard` | The network guard, and the observers of a sandbox |
-| Host | `engine` | Docker and Kata, and facts about the host |
+| Host | `guard` | The network of a group, and the observers of a sandbox |
+| Host | `engine` | Docker and Kata, the host's network rules, and facts about the host |
 | Host | `foundation` | Helpers that need nothing else of the host |
 
 <!-- layers:end -->
@@ -315,11 +315,11 @@ The host package groups its modules by concern. Paths below are relative to
 
 | Package | Owns |
 |---|---|
-| `service/` | The long-lived host service: enrollment, heartbeats, the claim loop, draining, what the host advertises, and starting each turn's child |
+| `service/` | The long-lived host service: enrollment, heartbeats, the claim loop, draining, what the host advertises, the proof of its Kata runtime, and starting each turn's child |
 | `turn/` | One claimed turn in its child process: reservation, source preparation, the attempt's stages, and the stream it relays |
-| `container/` | The Docker/Kata boundary: retained chat containers, their models and markers, the commands run in them, and the exact-container identity gate |
-| `network/` | The sandbox network: this deployment's host rules, per-group bridges, and the workloads that depend on them |
-| `supervisor/` | The shared-session supervisor: one group's lifecycle, registration and reconciliation, its members and their native sessions, and the verified deletion of a stopped sandbox |
+| `container/` | The Docker/Kata boundary: retained chat containers, their models and markers, the commands run in them, the images of downloaded CLI versions, and the exact-container identity gate |
+| `network/` | The sandbox network: this deployment's host rules, and per-group bridges |
+| `supervisor/` | The shared-session supervisor: one group's lifecycle, registration and reconciliation, its members and their native sessions, the check of every container behind the host rules, and the verified deletion of a stopped sandbox |
 | `archive/` | Sandbox archives, restorable checkpoints, the upload a deletion makes, and the S3 client whose requests the control plane signs |
 | `observe/` | The guest observer, member execution windows, tool windows, and Docker resource samples |
 | `member_setup/` | What the trusted host installs into a member before its CLI starts: plugins, MCP helpers, runtimes, trusted files |
@@ -339,13 +339,14 @@ a runner) and the modules several packages share, such as `claimed_job.py`,
 | `member_manifest` | What the supervisor and the archives keep of one member |
 | `claimed_job`, `control_plane_client`, `event_sender`, `question_change_signals` | A turn's claim, its worker HTTP calls and its event uploads |
 | `sandbox_manager_client`, `refused_call`, `sandbox_manager_profiling_policy`, `operation_call`, `measurement_delivery` | The runner's client for the Sandbox Manager, the manager's answer when it declines a call, its copy of the profiling policy, and call measurements and their delivery |
-| `runtime_downloads`, `runtime_images`, `runtime_probe`, `runtime_probe_model`, `runtime_qualification` | Agent CLI versions downloaded on demand and their checks, and the Kata proof |
-| `model_passthrough`, `protocol_translator`, `model_request_log`, `request_meter` | The loopback services beside a member's CLI: the request meter and the protocol translator |
+| `runtime_downloads`, `runtime_probe`, `runtime_probe_model` | Agent CLI versions downloaded on demand and their checks |
+| `model_passthrough`, `protocol_translator`, `loopback_service`, `model_request_log`, `request_meter` | The loopback services beside a member's CLI: the request meter, the protocol translator and what they share |
 | `subscription_sign_in`, `kept_logins`, `github_relay_env`, `ssh_access` | A member's vendor sign-in, its way to the GitHub relay, and its SSH servers |
 | `environment_preparation`, `environment_process`, `environment_tests`, `setup`, `action_receipts` | Repository environments: preparation, script processes, tests, the setup script and manual commands |
 | `retained_workspace`, `workspace_git`, `workspace_download`, `upload_import`, `terminal_session` | Workspace files, Git views, downloads, attachments and terminals |
 | `sandbox_browser`, `sandbox_mcp`, `native_memories`, `platform_instructions` | The sandbox's browser and MCP servers, the notes a CLI keeps, and what the platform tells an agent |
 | `sandbox_incidents`, `sandbox_incident_routes`, `storage_admission` | Sandbox incidents, and refusing new sandboxes when storage is short |
+| `host_credential` | Where a host keeps the credential it enrolled with |
 | `loops` | When each background loop of the Sandbox Manager last succeeded, and what is logged while one fails |
 | `stream_deltas`, `stream_redaction`, `bounded_output`, `shortened_record`, `error_pages`, `guest_json`, `atomic_file`, `logging_utils` | Merging and masking streamed text, bounded reads of what a sandbox writes, durable files and logging |
 
@@ -442,7 +443,7 @@ stored in neither.
   stay with the manager. The in-guest network check is
   `network/guest_network_check.py`.
 - `container/sandbox.py` owns the container and process boundary.
-  `observe/sandbox_inventory.py` is the retained-container inventory the
+  `container/sandbox_inventory.py` is the retained-container inventory the
   capacity report reads.
 
 Stop, orphan recovery and archive deletion reserve the group's lifecycle

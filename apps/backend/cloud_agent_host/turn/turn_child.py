@@ -19,7 +19,6 @@ from cloud_agent_host.container.sandbox import (
 from cloud_agent_host.control_plane_client import ControlPlane, _log_control_failure
 from cloud_agent_host.logging_utils import get_logger
 from cloud_agent_host.measurement_delivery import DELIVERY_DRAIN_S
-from cloud_agent_host.runtime_qualification import VERDICT_KEY, adopt_verdict
 from cloud_agent_host.runtimes import get_runtime
 from cloud_agent_host.sandbox_manager_client import sandbox_manager_from_env
 from cloud_agent_host.service.attempt_lease import (
@@ -36,6 +35,7 @@ from cloud_agent_host.service.host_runtime import (
 from cloud_agent_host.service.local_settings import _new_sandbox_storage_error, host_setting
 from cloud_agent_host.service.measurement_sender import enqueue_delivery
 from cloud_agent_host.service.runner_stop import drain_on_sigterm as _drain_on_sigterm
+from cloud_agent_host.service.runtime_qualification import VERDICT_KEY, adopt_verdict
 from cloud_agent_host.service.turn_launch import CLAIM_KEY, handed_worker_id, read_turn_input
 from cloud_agent_host.turn.shared_live_attempt import _run_shared_live_attempt
 from cloud_agent_host.turn.startup_requests import ask_next_try, release_to_queue, unserved

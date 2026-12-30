@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 
 from cloud_agent_host.container.chat_sandbox_models import CHECKPOINT_IMAGE_REPOSITORY
-from cloud_agent_host.runtime_images import repository
+from cloud_agent_host.container.runtime_images import repository
 from cloud_agent_shared.environment_snapshots import SNAPSHOT_IMAGE_REPOSITORY
 
 _ROOT = Path(__file__).resolve().parents[2]

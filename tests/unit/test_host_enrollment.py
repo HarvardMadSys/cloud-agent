@@ -13,6 +13,7 @@ import pytest
 
 from cloud_agent.domain import host_pool
 from cloud_agent.schemas.hosts import HostHeartbeatRequest
+from cloud_agent_host import host_credential
 from cloud_agent_host.service import enrollment
 from cloud_agent_shared.shared_protocol import HOST_LAUNCH_ERROR_MAX_CHARS
 
@@ -41,7 +42,7 @@ class _Response:
 @pytest.fixture()
 def credential_file(tmp_path, monkeypatch):
     path = tmp_path / "credential"
-    monkeypatch.setenv(enrollment.ENV_CREDENTIAL_FILE, str(path))
+    monkeypatch.setenv(host_credential.ENV_CREDENTIAL_FILE, str(path))
     monkeypatch.delenv(enrollment.ENV_HOST_CREDENTIAL, raising=False)
     monkeypatch.delenv(enrollment.ENV_ENROLL_TOKEN, raising=False)
     return path
@@ -122,7 +123,7 @@ def test_storing_leaves_no_temporary_file_and_a_new_directory_private(
     tmp_path, monkeypatch
 ) -> None:
     path = tmp_path / "state" / "credential"
-    monkeypatch.setenv(enrollment.ENV_CREDENTIAL_FILE, str(path))
+    monkeypatch.setenv(host_credential.ENV_CREDENTIAL_FILE, str(path))
 
     enrollment.store_credential("hc_first")
     enrollment.store_credential("hc_second")
