@@ -16,6 +16,7 @@ from typing import Final
 import httpx
 
 from cloud_agent.outbound.clients import AddressPolicy, outbound_client
+from cloud_agent.outbound.tls import shared_tls_context
 from cloud_agent.providers.compute.sandbox_provenance import ProvenanceRefused, SandboxProvenance
 from cloud_agent_shared.sandbox_restore import pullable_image
 
@@ -87,7 +88,7 @@ async def _registry_digest(
     url = f"https://{registry}/v2/{name}/manifests/{tag}"
     try:
         async with outbound_client(
-            AddressPolicy.CODE_NAMED, timeout=10.0, transport=transport
+            AddressPolicy.CODE_NAMED, timeout=10.0, transport=transport, verify=shared_tls_context()
         ) as client:
             response = await client.head(url, headers={"Accept": _ACCEPT})
             challenge = response.headers.get("www-authenticate", "")
