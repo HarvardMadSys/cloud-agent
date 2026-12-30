@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from cloud_agent.application.compute_clock import moment, now as _now
-from cloud_agent.application.compute_creation_progress import (
+from cloud_agent.application.compute.compute_clock import moment, now as _now
+from cloud_agent.application.compute.compute_creation_progress import (
     HOST_NOT_ANSWERING,
     host_look,
     host_overdue,
@@ -19,7 +19,7 @@ from cloud_agent.ports.external.compute_provider import ProviderError
 from cloud_agent.schemas.capacity_protocol import FRESH_AFTER_SECONDS
 
 if TYPE_CHECKING:
-    from cloud_agent.application.compute_reconcile import ComputeReconciler
+    from cloud_agent.application.compute.compute_reconcile import ComputeReconciler
     from cloud_agent.ports.external.compute_provider import NodeObservation
     from cloud_agent.ports.external.host_bootstrap import (
         BootstrapIntent,

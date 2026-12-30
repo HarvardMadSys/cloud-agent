@@ -16,9 +16,9 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
-from cloud_agent.application.compute_clock import now as _now
-from cloud_agent.application.compute_creation_progress import provider_name
-from cloud_agent.application.compute_steps import server_name
+from cloud_agent.application.compute.compute_clock import now as _now
+from cloud_agent.application.compute.compute_creation_progress import provider_name
+from cloud_agent.application.compute.compute_steps import server_name
 from cloud_agent.domain.compute import prefers_node_types
 from cloud_agent.ports.external.compute_provider import (
     ProviderError,
@@ -28,7 +28,7 @@ from cloud_agent.ports.external.compute_provider import (
 from cloud_agent.providers.compute.compute_secrets import ComputeSecretError
 
 if TYPE_CHECKING:
-    from cloud_agent.application.compute_reconcile import ComputeReconciler
+    from cloud_agent.application.compute.compute_reconcile import ComputeReconciler
     from cloud_agent.domain.compute_scheduling import ComputeSchedulingSnapshot
     from cloud_agent.ports.external.compute_provider import ComputeProvider
 

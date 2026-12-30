@@ -9,8 +9,8 @@ import pytest
 from tests.integration.storage.test_compute_rotation_cancel import SILENT, move as move
 from tests.support.compute_rotation import rotation_of
 
-from cloud_agent.application import compute_rotation, compute_steps
-from cloud_agent.application.compute_clock import now
+from cloud_agent.application.compute import compute_rotation, compute_steps
+from cloud_agent.application.compute.compute_clock import now
 from cloud_agent.ports.errors import ConflictCode
 from cloud_agent.ports.external.compute_provider import ProviderError
 

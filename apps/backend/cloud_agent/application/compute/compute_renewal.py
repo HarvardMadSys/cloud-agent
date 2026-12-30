@@ -13,8 +13,8 @@ from __future__ import annotations
 from datetime import UTC, timedelta
 from typing import TYPE_CHECKING, Any
 
-from cloud_agent.application.compute_clock import moment
-from cloud_agent.application.compute_steps import server_name
+from cloud_agent.application.compute.compute_clock import moment
+from cloud_agent.application.compute.compute_steps import server_name
 from cloud_agent.domain.compute import (
     CONNECTION_NEEDS_TOKEN,
     CONNECTION_REJECTED,
@@ -31,11 +31,11 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
     from datetime import datetime
 
-    from cloud_agent.application.compute_resources import ComputeCommands
-    from cloud_agent.application.compute_steps import OperationSteps
+    from cloud_agent.application.compute.compute_resources import ComputeCommands
+    from cloud_agent.application.compute.compute_steps import OperationSteps
     from cloud_agent.ports.external.compute_provider import ResourceObservation
 
-logger = get_logger(__name__)
+logger = get_logger("cloud_agent.application.compute_renewal")
 
 _ACTOR = "compute-renewal"
 _ASK_AGAIN = timedelta(minutes=5)

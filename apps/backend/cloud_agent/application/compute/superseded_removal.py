@@ -19,7 +19,7 @@ if TYPE_CHECKING:
         SandboxManagerError,
     )
 
-logger = get_logger(__name__)
+logger = get_logger("cloud_agent.application.superseded_removal")
 
 # Only these exact messages may leave the manager: its text can hold anything.
 _SAFE_REASONS = frozenset(

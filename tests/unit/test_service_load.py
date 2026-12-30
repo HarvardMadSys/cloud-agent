@@ -10,8 +10,8 @@ from unittest.mock import AsyncMock
 import pytest
 from tests.support.storage import partial_storage
 
-from cloud_agent.application import service_load
-from cloud_agent.application.service_load import (
+from cloud_agent.application.compute import service_load
+from cloud_agent.application.compute.service_load import (
     BUSY_FROM_SHARE,
     NORMAL_UNDER_SHARE,
     ServiceLoadReader,

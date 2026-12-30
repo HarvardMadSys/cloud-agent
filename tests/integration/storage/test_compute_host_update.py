@@ -8,7 +8,7 @@ from datetime import timedelta
 import pytest
 from tests.support.compute_rotation import ready_slot, rig
 
-from cloud_agent.application import compute_reconcile, compute_steps
+from cloud_agent.application.compute import compute_reconcile, compute_steps
 from cloud_agent.domain.host_pool import hash_secret
 from cloud_agent.ports.external.host_bootstrap import BootstrapResult
 from cloud_agent_shared.shared_protocol import shared_deployment_capability

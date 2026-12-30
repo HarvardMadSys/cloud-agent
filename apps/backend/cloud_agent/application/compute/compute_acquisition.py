@@ -13,8 +13,8 @@ from typing import TYPE_CHECKING, Any, Final, cast
 
 from pydantic import SecretStr
 
-from cloud_agent.application.compute_clock import moment as _moment, now as _now
-from cloud_agent.application.compute_creation_progress import (
+from cloud_agent.application.compute.compute_clock import moment as _moment, now as _now
+from cloud_agent.application.compute.compute_creation_progress import (
     BOOT_TIMEOUT,
     HOST_NOT_ANSWERING,
     UNLISTED_SINCE,
@@ -27,19 +27,19 @@ from cloud_agent.application.compute_creation_progress import (
     host_overdue,
     provider_name,
 )
-from cloud_agent.application.compute_diagnostic_values import (
+from cloud_agent.application.compute.compute_diagnostic_values import (
     provider_diagnostic_result,
     provider_receipt_diagnostic_result,
 )
-from cloud_agent.application.compute_gone import (
+from cloud_agent.application.compute.compute_gone import (
     NOT_SHOWN,
     SHOWN_TO,
     gone_observation,
     shown_to,
 )
-from cloud_agent.application.compute_release import acknowledged_release
-from cloud_agent.application.compute_steps import name_at_provider, server_name
-from cloud_agent.application.host_commands import HostCommands
+from cloud_agent.application.compute.compute_release import acknowledged_release
+from cloud_agent.application.compute.compute_steps import name_at_provider, server_name
+from cloud_agent.application.compute.host_commands import HostCommands
 from cloud_agent.domain.compute import (
     OBSERVATION_FRESH_SECONDS,
     chosen_node_type,
@@ -61,7 +61,7 @@ from cloud_agent.providers.compute import compute_config
 from cloud_agent.providers.compute.compute_secrets import ComputeSecretError
 
 if TYPE_CHECKING:
-    from cloud_agent.application.compute_reconcile import ComputeReconciler
+    from cloud_agent.application.compute.compute_reconcile import ComputeReconciler
     from cloud_agent.ports.external.compute_provider import ComputeProvider, DiagnosticReason
     from cloud_agent.ports.external.host_bootstrap import BootstrapIntent
 

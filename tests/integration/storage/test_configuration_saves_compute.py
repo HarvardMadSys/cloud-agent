@@ -13,7 +13,7 @@ from tests.support.audit import BY_ADMIN
 from tests.support.db import wait_for_lock_wait
 from tests.support.storage import partial_storage
 
-from cloud_agent.application.compute_setup import AutomaticComputeSetup
+from cloud_agent.application.compute.compute_setup import AutomaticComputeSetup
 from cloud_agent.application.configuration import checked_edits
 from cloud_agent.application.configuration_view import setting_history, value_now
 from cloud_agent.domain.configuration import ConfigurationChanged, Edit, SettingsRefused

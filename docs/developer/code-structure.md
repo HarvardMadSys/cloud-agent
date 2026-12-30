@@ -178,6 +178,7 @@ a field of their listener's class in `workers/process_services.py`,
 | `bootstrap/` | Resources and lifecycle | A component must be constructed, started, or closed |
 | `metrics/` | The private Prometheus listener and what it measures | An operator needs another metric |
 | `mcp/` | MCP hosting, transport, policy, and process-local runtime | Protocol or upstream session behavior changes |
+| `application/compute/` | A server's setup, lease, move and release, the pool's scaling, and the administrators' commands over hosts | A step in a server's life changes |
 | `application/goals/` | Goal orchestration and retry policy | Goal scheduling or progress policy changes |
 | `providers/` | External provider implementations, compute adapters in `compute/` | A provider's integration behavior changes |
 

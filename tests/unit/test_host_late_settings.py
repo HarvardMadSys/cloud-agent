@@ -13,7 +13,7 @@ from tests.unit.test_agent_runner import (
 from tests.unit.test_runner_host_service import service as service
 
 from cloud_agent import settings
-from cloud_agent.application import runtime_upgrades
+from cloud_agent.application.compute import runtime_upgrades
 from cloud_agent.schemas.hosts import HostHeartbeatRequest
 from cloud_agent_host import local_settings
 from cloud_agent_host.cli_versions.runtime_downloads import RuntimeDownloads

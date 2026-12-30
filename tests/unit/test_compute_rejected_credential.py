@@ -12,8 +12,8 @@ from tests.support.storage import partial_storage
 from tests.unit.test_compute_providers import CONFIG, EXPERIMENT, TOKEN, provider
 from tests.unit.test_compute_reconcile import NOW, harness
 
-from cloud_agent.application.compute_diagnostic_values import provider_diagnostic_result
-from cloud_agent.application.server_queries import ServerQueries
+from cloud_agent.application.compute.compute_diagnostic_values import provider_diagnostic_result
+from cloud_agent.application.compute.server_queries import ServerQueries
 from cloud_agent.domain.compute import public_connection, rejected_recheck_seconds
 from cloud_agent.domain.compute_values import RenewalPolicy
 from cloud_agent.ports.external.compute_provider import (

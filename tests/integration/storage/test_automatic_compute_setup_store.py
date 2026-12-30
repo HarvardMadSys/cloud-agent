@@ -10,7 +10,7 @@ import pytest
 from tests.support.audit import BY_ADMIN
 from tests.support.storage import partial_storage
 
-from cloud_agent.application.compute_setup import AutomaticComputeSetup
+from cloud_agent.application.compute.compute_setup import AutomaticComputeSetup
 from cloud_agent.providers.compute.compute_secrets import ComputeSecretStore
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
