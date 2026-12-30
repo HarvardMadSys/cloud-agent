@@ -183,6 +183,14 @@ def test_a_key_left_out_of_a_header_is_asked_for(name: str, value: Any, scheme: 
     assert draft.warnings == ()
 
 
+@pytest.mark.parametrize("name", ["KEYCLOAK_URL", "KEYBOARD_LAYOUT", "MONKEY", "MAX_TOKENS"])
+@pytest.mark.parametrize("value", ["", None])
+def test_a_setting_that_only_sounds_like_a_key_may_be_left_empty(name: str, value: Any) -> None:
+    assert [
+        secret.value for secret in _draft(**{name: value}).secrets if secret.value is None
+    ] == []
+
+
 def test_a_header_from_no_variable_is_asked_for() -> None:
     entry = {"url": "https://a.example/mcp", "env_http_headers": {"X-Api-Key": None}}
     (draft,) = parse_import(json.dumps({"mcp_servers": {"docs": entry}})).drafts
