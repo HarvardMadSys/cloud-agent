@@ -194,7 +194,7 @@
             "label": "Approval",
             "former_label": "Agent approval",
             "search_words": "AGENT_LOCAL_SIGNUP_APPROVAL",
-            "description": "manual: an administrator approves each account. domains: verified accounts on the signup domain list are approved at once.",
+            "description": "manual: an administrator approves each account. domains: verified accounts at a listed domain are approved at once.",
             "guide": "local-accounts.md#identity-and-admission",
             "kind": "string",
             "default": "manual",
@@ -212,7 +212,39 @@
               "text": "People at the listed domains get access at once.",
               "to": "domains"
             }
-          },
+          }
+        ]
+      },
+      {
+        "title": "Sign-up",
+        "advanced": false,
+        "when": [{ "accounts.approval_policy": "domains" }],
+        "settings": [
+          {
+            "document": "application",
+            "key": "accounts.signup_domains",
+            "label": "Domains that need no approval",
+            "former_label": "Signup domain allowlist",
+            "description": "An address at one of these domains needs no approval once the link sent to it is followed. *.example.edu lists only the subdomains.",
+            "guide": "local-accounts.md#identity-and-admission",
+            "kind": "string",
+            "default": "",
+            "maximum_length": 50000,
+            "comma_separated": true,
+            "ordered": false,
+            "entries": "domain",
+            "when_empty": "The list is empty, so everyone who signs up gets access at once.",
+            "multiline": false,
+            "secret": false,
+            "applies_to": "New sign-ups"
+          }
+        ]
+      },
+      {
+        "title": "Sign-up",
+        "advanced": false,
+        "when": [],
+        "settings": [
           {
             "document": "application",
             "key": "accounts.require_email_verification",

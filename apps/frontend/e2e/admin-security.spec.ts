@@ -75,13 +75,9 @@ test('the old address leads to the sign-in records, which go by the day the ques
 }) => {
   await page.setViewportSize({ width: 1440, height: 420 });
   const reads = await heldAdministrator(page, 'many');
-  await page.route('**/api/v1/admin/accounts/signup-domains', (route) =>
-    route.fulfill({ json: { domains: [], approval_policy: 'manual' } }),
-  );
   const asked = await signInRecords(page);
   for (const read of ['queue', 'configuration'] as Read[]) await reads.answer(read);
   await page.goto('/admin/users/policy#signin-records');
-  await page.getByRole('link', { name: 'Delete old sign-in records on the Security page' }).click();
   await expect(page).toHaveURL(/\/admin\/security#sign-in-records$/);
   const section = page.locator('#sign-in-records');
   for (const read of ['security', 'administrators', 'listed', 'grants', 'tokens'] as Read[])

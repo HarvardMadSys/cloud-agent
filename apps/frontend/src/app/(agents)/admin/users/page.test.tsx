@@ -273,7 +273,7 @@ describe('the list', () => {
     render(<PeoplePage />);
     expect(await screen.findByRole('link', { name: 'Sign-up rules' })).toHaveAttribute(
       'href',
-      '/admin/users/policy',
+      '/admin/settings/sign-in',
     );
     const tabs = screen.getByRole('navigation', { name: 'Users views' });
     expect(within(tabs).getByRole('link', { name: 'People' })).toHaveAttribute(

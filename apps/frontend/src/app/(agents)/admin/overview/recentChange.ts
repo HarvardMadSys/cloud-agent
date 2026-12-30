@@ -34,8 +34,8 @@ function valueOf(value: unknown, field: string, names: ChangeNames): string {
 
 /** `Off → On`, or `Enabled: Off → On and 2 more` where the field is not named yet. */
 function valuesOf(changes: AuditChange[], named: boolean, names: ChangeNames): string {
-  const [{ field, before, after }] = changes;
-  const values = `${valueOf(before, field, names)} → ${valueOf(after, field, names)}`;
+  const [{ field, before, after, moved }] = changes;
+  const values = moved ?? `${valueOf(before, field, names)} → ${valueOf(after, field, names)}`;
   const first = named ? values : `${fieldName(field, names)}: ${values}`;
   return changes.length > 1 ? `${first} and ${changes.length - 1} more` : first;
 }

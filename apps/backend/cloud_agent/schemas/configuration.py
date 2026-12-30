@@ -110,6 +110,13 @@ class SettingDefinition(BaseModel):
     )
     comma_separated: bool = Field(False, description="A text of entries separated by commas.")
     ordered: bool = Field(False, description="Of such a text: the first entry is tried first.")
+    entries: Literal["domain"] | None = Field(
+        None,
+        description="What each of the entries is; `*.` before a domain means its subdomains.",
+    )
+    when_empty: str | None = Field(
+        None, description="What an empty text means, where that needs a warning."
+    )
     multiline: bool = Field(False, description="A text of several lines.")
     secret: bool = Field(False, description="Write-only: its value is never read back.")
     sent_to: list[str] | None = Field(
@@ -313,6 +320,11 @@ class SettingChange(DocumentPlace, RecordedSetting):
         "changes were recorded, or came from the environment. unrecorded is in use although the "
         "last record says another value: its record was lost, or it came with an update or from "
         "the site files.",
+    )
+    elsewhere: str | None = Field(
+        None,
+        description="Of a value without a record: where changes of this setting are recorded that "
+        "its history does not have.",
     )
     in_use: bool | None = Field(
         None,
@@ -575,6 +587,8 @@ def _application_rules(setting: Setting) -> dict[str, Any]:
         "refers_to": setting.refers_to,
         "comma_separated": setting.comma_separated,
         "ordered": setting.ordered,
+        "entries": setting.entries,
+        "when_empty": setting.when_empty or None,
         "multiline": setting.multiline,
         "secret": setting.secret,
         "costs": setting.costs or None,

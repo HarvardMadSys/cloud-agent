@@ -246,7 +246,6 @@ const ANSWERS: Record<string, unknown> = {
   '/admin/agent/operator-model-connections/oconn_0/usage': answerTo('modelUsage', 'few'),
   '/v1/admin/accounts': answerTo('accounts', 'many'),
   '/v1/admin/accounts/listed-administrators': answerTo('listed', 'many'),
-  '/v1/admin/accounts/signup-domains': { domains: [], approval_policy: 'manual' },
   '/v1/admin/account-mail': { broadcasts: [], total: 0 },
   [`/v1/admin/accounts/${account(0).id}`]: account(0),
   [`/v1/admin/accounts/${account(0).id}/credentials`]: { credentials: [] },

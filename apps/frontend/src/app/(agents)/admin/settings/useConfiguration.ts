@@ -28,6 +28,7 @@ import {
   type Subject,
 } from './catalogue';
 import type { ConfigurationStore } from './configurationSave';
+import { domainsRefused } from './domainEntries';
 import { accountWith, keepsDefaults, poolField, unfitPool } from './poolRules';
 import { setupConfiguration } from './setupReads';
 
@@ -229,6 +230,7 @@ export function useConfiguration({
     along: (field, to) => accountWith(catalogue, (one) => savedOf(one).value, field, to),
     governor: (field, valueOf) => governorOf(catalogue, field, valueOf),
     check: (changes: Change[], valueOf) => ({
+      ...domainsRefused(changes, catalogue),
       ...(configuration &&
         secretsToEnterAgain(new Set(changes.map(idOf)), configuration, catalogue)),
       ...unfitPool(changes, valueOf),

@@ -224,6 +224,10 @@ def test_the_words_of_a_setting_fit_its_kind() -> None:
             assert setting.kind == "string" and not setting.choices and not setting.secret
         if isinstance(setting, Setting) and setting.ordered:
             assert setting.comma_separated, setting.key
+        if isinstance(setting, Setting) and setting.entries:
+            assert setting.comma_separated, setting.key
+        if isinstance(setting, Setting) and setting.when_empty:
+            assert setting.default == "" and not setting.secret, setting.key
 
 
 def test_an_address_that_saved_credentials_go_to_says_how_many() -> None:
@@ -310,7 +314,9 @@ def test_a_text_takes_anything_only_after_a_review() -> None:
         setting.key
         for setting in settings.SETTINGS
         if setting.kind == "string"
-        and not (setting.choices or setting.url or setting.check or setting.secret)
+        and not (
+            setting.choices or setting.url or setting.check or setting.saved_as or setting.secret
+        )
     }
     assert free == FREE_TEXTS
 

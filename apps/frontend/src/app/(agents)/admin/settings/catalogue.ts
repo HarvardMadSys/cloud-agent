@@ -84,8 +84,15 @@ function kindOf(definition: SettingDefinition): SettingField['kind'] {
   return definition.multiline ? 'longText' : 'text';
 }
 
-function warningOf({ key, refers_to }: SettingDefinition, { available }: ServerChoices) {
+const isEmpty = (value: SettingValue | undefined) =>
+  Array.isArray(value) ? value.length === 0 : value === '';
+
+function warningOf(
+  { key, refers_to, when_empty }: SettingDefinition,
+  { available }: ServerChoices,
+) {
   if (key === WEB_APP_URL) return webAppUrlWarning;
+  if (when_empty) return (value: SettingValue) => (isEmpty(value) ? when_empty : null);
   if (refers_to !== 'server' || !available) return undefined;
   return (value: SettingValue) =>
     value && !available.includes(String(value))
@@ -181,7 +188,24 @@ export function catalogueOf(configuration: Configuration, servers: ServerChoices
   const ofOneServer = settingsOfOneServer(configuration).map((definition) =>
     toField(definition, definition.document === 'lease' ? ['Lease'] : []),
   );
-  return { subjects, fields, ofOneServer, definitions, when, defaultsIn };
+  const catalogue = { subjects, fields, ofOneServer, definitions, when, defaultsIn };
+  warnOfEmpty(catalogue);
+  return catalogue;
+}
+
+/**
+ * That a setting is empty may follow from its own change or from one that makes it apply. The
+ * review says what it means at either.
+ */
+function warnOfEmpty(catalogue: Catalogue) {
+  for (const field of catalogue.fields) {
+    const told = catalogue.definitions.get(idOf(field))?.when_empty;
+    if (!told) continue;
+    const warn = (valueOf: ValueReader) =>
+      isEmpty(valueOf(field)) && appliesIn(catalogue, field, valueOf) ? told : null;
+    const decides = new Set(governorsOf(catalogue, field).flat().map(idOf)).add(idOf(field));
+    for (const one of catalogue.fields) if (decides.has(idOf(one))) one.warnInReview = warn;
+  }
 }
 
 /** The address of a setting. */

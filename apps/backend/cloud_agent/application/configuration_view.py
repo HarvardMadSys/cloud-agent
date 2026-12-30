@@ -184,6 +184,7 @@ def setting_history(
             document=place[0],
             **names(*place),
             origin=origin,
+            elsewhere=setting.recorded_elsewhere or None if isinstance(setting, Setting) else None,
             in_use=False,
             **_told(place[0], change),
         )

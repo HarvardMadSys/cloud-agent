@@ -14,11 +14,16 @@ shares. No statement here derives it again from one identity kind.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
+from cloud_agent.accounts.policy import signup_policy
 from cloud_agent.domain.accounts import AccountNotFound, AccountRecord
 from cloud_agent.settings import text_setting
 from cloud_agent.storage._sql.admin_audit import insert_audit_row
+from cloud_agent.storage._sql.documents import saved_settings
+
+if TYPE_CHECKING:
+    from cloud_agent.domain.signup_domains import SignupPolicy
 
 ACCOUNT_COLUMNS = """
     a.id, e.value AS email, (e.verified_at IS NOT NULL) AS email_verified,
@@ -216,6 +221,11 @@ async def delete_login_events(conn: Any, account_id: str) -> int:
         text_setting("accounts.sms_default_country_code").strip(),
     )
     return int(status.split()[-1])
+
+
+async def saved_signup_policy(conn: Any) -> SignupPolicy:
+    """Whom the settings approve without an administrator, as they are saved now."""
+    return signup_policy(await saved_settings(conn))
 
 
 async def write_audit(

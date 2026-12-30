@@ -14,10 +14,10 @@ from tests.support.local_accounts import (
     finish_termination,
     make_account,
 )
+from tests.support.saved_settings import save_settings
 
 from cloud_agent.accounts import config, tokens
 from cloud_agent.accounts.passwords import hash_password
-from cloud_agent.accounts.policy import POLICY_ACTOR
 from cloud_agent.application.accounts import InvalidToken, LocalAccountFlows
 from cloud_agent.domain.accounts import AccountTransitionRefused, permissions_for
 
@@ -112,10 +112,14 @@ async def test_with_verification_off_a_listed_address_waits_for_proof_of_its_mai
 async def test_with_verification_off_a_listed_domain_waits_for_proof_of_its_mailbox(
     storage, monkeypatch
 ):
-    monkeypatch.setenv("AGENT_LOCAL_SIGNUP_REQUIRE_EMAIL_VERIFICATION", "false")
-    monkeypatch.setenv("AGENT_LOCAL_SIGNUP_APPROVAL", "domains")
-    await storage.local_accounts.add_signup_domain(
-        domain="lab.edu", is_wildcard=False, actor_id="admin-token", admin_ip="t"
+    await save_settings(
+        storage,
+        monkeypatch,
+        {
+            "accounts.require_email_verification": False,
+            "accounts.approval_policy": "domains",
+            "accounts.signup_domains": "lab.edu",
+        },
     )
     recorder = _Flows(storage)
     outcome = await recorder.flows.sign_up("anyone@lab.edu", PASSWORD, use_case="research")
@@ -137,7 +141,7 @@ async def test_with_verification_off_a_listed_domain_waits_for_proof_of_its_mail
     ids=["rejected", "withdrawn", "suspended", "closed"],
 )
 async def test_the_policy_leaves_a_renewed_application_to_an_administrator(
-    storage, admission, decided
+    storage, monkeypatch, admission, decided
 ):
     accounts = storage.local_accounts
     account_id = await make_account(storage, "member@lab.edu", admission=admission)
@@ -145,9 +149,49 @@ async def test_the_policy_leaves_a_renewed_application_to_an_administrator(
         await act(storage, account_id, action)
         await finish_termination(storage, account_id)
     await accounts.submit_application(account_id=account_id, purpose="again")
-    assert await accounts.approve_by_policy(account_id=account_id, actor_id=POLICY_ACTOR) is None
+    # With an empty list the policy approves every account that proves its address.
+    await save_settings(storage, monkeypatch, {"accounts.approval_policy": "domains"})
+    await _reset(storage, _Flows(storage).flows, account_id, "Another1Horse")
+    renewed = await accounts.get_account(account_id)
+    assert renewed is not None and renewed.admission_status == "pending"
     approved = await act(storage, account_id, "approve")
     assert approved.account.admission_status == "approved"
+
+
+@pytest.mark.parametrize("purpose", ["verify_email", "bind_email", "reset_password"])
+async def test_no_link_is_used_up_while_the_policy_cannot_be_read(storage, pool, purpose):
+    """Whatever the link does is undone with it, so that it does all of it the next time."""
+    accounts = storage.local_accounts
+    account_id = await make_account(storage, "ada@lab.edu", verified=False)
+    token = tokens.new_email_token()
+    await accounts.issue_email_token(
+        account_id=account_id,
+        purpose=purpose,
+        token_hash=tokens.email_token_hash(token),
+        ttl_s=3600,
+        pending_email="new@lab.edu" if purpose == "bind_email" else None,
+        pending_email_normalized="new@lab.edu" if purpose == "bind_email" else None,
+    )
+    flows = _Flows(storage).flows
+
+    async def follow() -> None:
+        if purpose == "reset_password":
+            await flows.reset_password(token, "Another1Horse")
+        else:
+            await flows.redeem_email_link(token)
+
+    before = await accounts.get_account(account_id)
+    await pool.execute("ALTER TABLE agent_settings RENAME TO agent_settings_away")
+    try:
+        with pytest.raises(asyncpg.UndefinedTableError):
+            await follow()
+    finally:
+        await pool.execute("ALTER TABLE agent_settings_away RENAME TO agent_settings")
+    assert await accounts.get_account(account_id) == before
+    await follow()
+    after = await accounts.get_account(account_id)
+    assert after is not None and after.email_proven
+    assert after.email == ("new@lab.edu" if purpose == "bind_email" else "ada@lab.edu")
 
 
 async def test_every_identity_records_what_verified_it(storage, pool):

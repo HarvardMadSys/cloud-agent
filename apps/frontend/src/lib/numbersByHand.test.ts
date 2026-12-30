@@ -81,6 +81,8 @@ describe('numbers written for a reader', () => {
       // Takes away what a link opened, so that a reload does not open it again.
       'app/(agents)/admin/settings/servers/cloud-accounts/page.tsx',
       'app/(agents)/admin/useQueryFilters.ts',
+      // The old address of the sign-up domains, which only leads to Settings.
+      'app/(agents)/admin/users/policy/page.tsx',
       // The row to return to, in the state of the entry. The address stays as it is.
       'components/features/admin/list/openedRow.ts',
     ]);
