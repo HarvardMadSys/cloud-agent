@@ -113,7 +113,7 @@ async function administrators(page: Page, session: Session) {
 
 async function openSetup(page: Page) {
   await page.goto('/admin/settings/servers/setup');
-  await page.getByRole('button', { name: /^(Prepare|Try again)$/ }).click();
+  await page.getByRole('button', { name: 'Prepare', exact: true }).click();
 }
 
 async function signOut(page: Page) {
