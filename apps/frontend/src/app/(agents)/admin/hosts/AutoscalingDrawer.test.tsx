@@ -41,6 +41,8 @@ function open(data: CloudLabAutoscalingSnapshot | null, error: string | null = n
   return onClose;
 }
 
+/** Gives the drawer what another read answers. */
+let replaceRead: (pool: PoolAnswer) => void;
 /** Reads the pool again: what it takes is given the newer answer. */
 const reread = vi.fn<(replace: (pool: PoolAnswer) => void) => void>();
 function Opened({
@@ -53,6 +55,7 @@ function Opened({
   onClose: () => void;
 }) {
   const [data, replace] = useState(() => first && answeredNow(first));
+  replaceRead = replace;
   const [closed, setClosed] = useState(false);
   if (closed) return null;
   const read = { data, error, replace, retry: () => reread(replace) };
@@ -284,6 +287,46 @@ describe('the drawer of auto-scaling', () => {
       // The state has the focus of the button that is gone.
       expect(document.activeElement).toHaveTextContent(/^On$/);
       expect(reread).toHaveBeenCalledTimes(1);
+    });
+
+    it('ends the same way if a read finds the pool running while the request is out', async () => {
+      const said = vi.spyOn(toast, 'error');
+      let refuse = (_: Error) => {};
+      vi.mocked(retryAutoscaling).mockReturnValue(new Promise((_, reject) => (refuse = reject)));
+      open(autoscalingPool({}, { ...stopped, ...failed(3) }));
+      act(() => button()!.focus());
+      fireEvent.click(button()!);
+      act(() => replaceRead(answeredNow(autoscalingPool({}, failed(0)))));
+      expect(button()).toBeNull();
+      expect(document.activeElement).toHaveTextContent(/^On$/);
+      // Somebody else was first, so there is nothing left to say.
+      await act(async () =>
+        refuse(new APIError('autoscaling_nothing_to_retry', 'There is nothing to try again.', 409)),
+      );
+      expect(screen.queryByRole('alert')).toBeNull();
+      expect(said).not.toHaveBeenCalled();
+    });
+
+    it('takes no second press of a double click where the button was', async () => {
+      vi.mocked(retryAutoscaling).mockResolvedValue(autoscalingPool({}, failed(0)));
+      open(autoscalingPool({}, { ...stopped, ...failed(3) }));
+      act(() => button()!.focus());
+      const place = vi.spyOn(button()!.parentElement!, 'getBoundingClientRect');
+      place.mockReturnValue(new DOMRect(0, 100, 300, 150));
+      fireEvent.click(button()!, { detail: 1 });
+      await act(async () => {});
+      const pressed = vi.fn();
+      const now = document.activeElement!;
+      now.addEventListener('click', pressed);
+      for (const press of [fireEvent.pointerDown, fireEvent.mouseDown, fireEvent.click])
+        expect(press(now, { clientX: 20, clientY: 220, detail: 2 })).toBe(false);
+      expect(pressed).not.toHaveBeenCalled();
+      // A key, a press elsewhere and a later one do what they do.
+      fireEvent.click(now, { clientX: 20, clientY: 220, detail: 0 });
+      fireEvent.click(now, { clientX: 20, clientY: 260, detail: 1 });
+      act(() => void vi.advanceTimersByTime(500));
+      fireEvent.click(now, { clientX: 20, clientY: 220, detail: 1 });
+      expect(pressed).toHaveBeenCalledTimes(3);
     });
 
     it('is as old as its answer where nothing newer is read', async () => {

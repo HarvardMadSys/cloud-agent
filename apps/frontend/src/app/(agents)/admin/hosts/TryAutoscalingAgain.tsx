@@ -6,7 +6,6 @@ import toast from 'react-hot-toast';
 import { Button } from '@/components/ui/Button';
 import { retryAutoscaling, type CloudLabAutoscalingSnapshot } from '@/lib/api/compute';
 import { useAction } from '@/lib/useAction';
-import { useMountedRef } from '@/lib/useMountedRef';
 import { getErrorMessage } from '@/lib/utils/errors';
 
 import { Notice } from '../console';
@@ -14,6 +13,8 @@ import { answeredNow, type PoolAnswer } from '../reads/servers';
 import { stoppedByFailures } from './autoscalingWords';
 
 interface Answers {
+  /** Whether the place it is in is still there, which may stop to show the button before. */
+  open: Readonly<RefObject<boolean>>;
   onPool: (pool: PoolAnswer) => void;
   /** Read the pool again: a read from before may still answer, and a refusal says it changed. */
   onAnswered: () => void;
@@ -24,14 +25,13 @@ export function TryAutoscalingAgain({
   pool,
   ...answers
 }: Answers & { pool: CloudLabAutoscalingSnapshot }) {
-  const open = useMountedRef();
   // Why it could not is about this stop, and goes with it.
-  return stoppedByFailures(pool) ? <TryAgain {...answers} open={open} /> : null;
+  return stoppedByFailures(pool) ? <TryAgain {...answers} /> : null;
 }
 
 const refusal = (cause: unknown) => `Could not start auto-scaling again. ${getErrorMessage(cause)}`;
 
-function TryAgain({ onPool, onAnswered, open }: Answers & { open: Readonly<RefObject<boolean>> }) {
+function TryAgain({ onPool, onAnswered, open }: Answers) {
   const { busy, error, run } = useAction(refusal);
   const start = () =>
     run(async () => {

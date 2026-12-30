@@ -10,12 +10,12 @@ import { LIST_LINK } from '../../console';
 import type { PoolRead } from '../../hosts/AutoscalingDrawer';
 import { poolSays, poolState, poolTokenAt } from '../../hosts/autoscalingWords';
 import { TryAutoscalingAgain } from '../../hosts/TryAutoscalingAgain';
-import { useAfterTryAgain } from '../../hosts/useAfterTryAgain';
+import { useAfterStop } from '../../hosts/useAfterStop';
 import { ReadNotice } from '../../ReadNotice';
 
 /**
- * Why auto-scaling has stopped, while it has, or why nobody can tell. The rest of what it does is
- * on Servers.
+ * Why auto-scaling has stopped, while it has, or why nobody can tell. Once it goes on, that stands
+ * here for as long as the page is open. The rest of what it does is on Servers.
  */
 export function PoolStopped({
   read: { data: pool, error, replace, retry },
@@ -34,7 +34,7 @@ export function PoolStopped({
   const { tone, state } = pool ? poolState(pool) : { tone: 'neutral' as const, state: '' };
   const stopped = state === 'Stopped' || state === 'Not working';
   const account = pool && poolTokenAt(pool);
-  const { box, said, room, onPool } = useAfterTryAgain(pool, replace);
+  const { box, said, open, hadStopped, change } = useAfterStop(pool);
   const words = pool && (
     <>
       <p ref={said} tabIndex={-1} className="ui-focus-ring w-fit rounded-sm font-medium leading-6">
@@ -55,8 +55,8 @@ export function PoolStopped({
         onRetry={retry}
         className="py-3"
       />
-      {pool && (stopped || room !== undefined) ? (
-        <div ref={box} style={{ minHeight: room }} className="my-3 grid text-sm">
+      {pool && (stopped || (hadStopped && pool.policy.enabled)) ? (
+        <div ref={box} className="my-3 text-sm">
           {stopped ? (
             <Callout role="status" tone={tone === 'error' ? 'error' : 'warning'}>
               {words}
@@ -67,15 +67,14 @@ export function PoolStopped({
                   </Link>
                 </p>
               )}
-              <TryAutoscalingAgain pool={pool} onPool={onPool} onAnswered={retry} />
+              <TryAutoscalingAgain pool={pool} open={open} onPool={replace} onAnswered={retry} />
             </Callout>
           ) : (
-            <div role="status" className="rounded-lg border border-border px-3 py-2">
-              {words}
-            </div>
+            <div role="status">{words}</div>
           )}
         </div>
       ) : null}
+      {change}
     </>
   );
 }
