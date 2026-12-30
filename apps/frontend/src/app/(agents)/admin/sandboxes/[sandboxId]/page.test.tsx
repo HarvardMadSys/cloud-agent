@@ -534,8 +534,8 @@ describe('its history', () => {
     const drawer = await screen.findByRole('dialog', { name: 'Sandbox created' });
     expect(window.location.search).toBe('?event=1');
     for (const [label, value] of [
-      ['When', '10 Oct 2026, 05:00'],
-      ['When', '10 Oct 2026, 09:00 UTC'],
+      ['When', '10 Oct 2026, 05:00:00'],
+      ['When', '10 Oct 2026, 09:00:00 UTC'],
       ['State', 'provisioning'],
       ['Source', 'admin'],
       ['Actor', 'admin:owner-two'],

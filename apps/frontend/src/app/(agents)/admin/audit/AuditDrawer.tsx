@@ -283,7 +283,7 @@ function Details({
           </span>
         </Fact>
         <Fact label="When">
-          <TimeWithUtc value={entry.created_at} />
+          <TimeWithUtc value={entry.created_at} seconds />
         </Fact>
         <Fact label="Entry">#{entry.id}</Fact>
       </Facts>

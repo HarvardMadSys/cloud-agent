@@ -505,9 +505,9 @@ describe('admin Audit log', () => {
       fireEvent.click(row);
 
       const when = within(fact('When'));
-      expect(when.getByText('7 Oct 2025, 09:00')).toHaveAttribute('title', hover);
-      // UTC is text too, for those who cannot hover.
-      expect(when.getByText('7 Oct 2025, 13:00 UTC')).not.toHaveAttribute('title');
+      expect(when.getByText('7 Oct 2025, 09:00:00')).toHaveAttribute('title', hover);
+      // UTC and the seconds are text too, for those who cannot hover.
+      expect(when.getByText('7 Oct 2025, 13:00:00 UTC')).not.toHaveAttribute('title');
     });
   });
 

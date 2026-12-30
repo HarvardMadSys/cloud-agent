@@ -109,7 +109,7 @@ function EventFacts({ event, deleted }: Shown) {
   const change = changeOf(event, deleted);
   const details = Object.entries(event.details ?? {});
   const facts: [string, ReactNode][] = [
-    ['When', <TimeWithUtc key="when" value={event.created_at} />],
+    ['When', <TimeWithUtc key="when" value={event.created_at} seconds />],
     ...(change ? ([['State', change]] as [string, ReactNode][]) : []),
     ['By', <By key="by" event={event} />],
     ['Source', event.source],
