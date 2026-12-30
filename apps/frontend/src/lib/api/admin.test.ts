@@ -7,8 +7,6 @@ import {
   listAdminAuditLog,
   removeAgentRunnerHost,
   setActiveAgentRunnerHost,
-  setAgentRunnerHostSettings,
-  setAgentRunnerHostSlots,
   setAgentRuntimeVersion,
   undrainAgentRunnerHost,
 } from './admin';
@@ -37,9 +35,6 @@ describe('admin runner host API client', () => {
     await setAgentRuntimeVersion('claude-code', null);
     await forgetAgentRunnerHost('host/a');
     await undrainAgentRunnerHost('host/a');
-    await setAgentRunnerHostSlots('host/a', 8);
-    await setAgentRunnerHostSlots('host/a', null);
-    await setAgentRunnerHostSettings('host/a', { idle_timeout_seconds: null });
     await removeAgentRunnerHost('host/a');
     await removeAgentRunnerHost('host/a', 'gone', true);
     await listAdminAuditLog();
@@ -88,10 +83,9 @@ describe('admin runner host API client', () => {
   });
 
   it('sends null to return a setting to the default rather than leaving it out', async () => {
-    await setAgentRunnerHostSlots('host-a', null);
-    expect(lastCall()).toMatchObject({ init: { method: 'PUT' }, body: { slots: null } });
     await setAgentRuntimeVersion('codex', null);
     expect(lastCall()).toMatchObject({
+      init: { method: 'PUT' },
       path: '/admin/agent/runtime-versions',
       body: { runtime: 'codex', version: null },
     });
@@ -99,11 +93,6 @@ describe('admin runner host API client', () => {
     expect(lastCall()).toMatchObject({
       path: '/admin/agent/runner-hosts/active',
       body: { host: null },
-    });
-    await setAgentRunnerHostSettings('host/a', { idle_timeout_seconds: null });
-    expect(lastCall()).toMatchObject({
-      path: '/admin/agent/runner-hosts/host%2Fa/settings',
-      body: { settings: { idle_timeout_seconds: null } },
     });
   });
 

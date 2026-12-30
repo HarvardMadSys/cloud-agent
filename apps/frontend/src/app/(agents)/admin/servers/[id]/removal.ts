@@ -1,33 +1,31 @@
 // What Remove does to a server or one of its nodes, and how each refusal leads on.
 
-import type { AgentRunnerHost } from '@/lib/api/admin';
 import type { ComputeAllocation, ComputeOperation } from '@/lib/api/compute';
 import { APIError, getErrorMessage } from '@/lib/utils/errors';
 
+import { SILENT_AFTER_MS, type KnownHost } from '../../hosts/hostState';
 import { isTerminalAllocation } from '../../hosts/serverStatus';
 
 /** The silence after which the control plane believes that a machine is gone. */
 const QUIET_SECONDS = 600;
-/** Three missed reports: a host that takes no turns keeps its status when it goes silent. */
-const MISSED_SECONDS = 90;
 
 /**
  * Whether nothing was heard of the host for so long that its machine may be gone. One that
  * registered again was heard of then, before its first report.
  */
-function quiet(host: AgentRunnerHost): boolean {
+function quiet(host: KnownHost): boolean {
   if (host.status === 'online') return false;
   const neverCame = !host.enrolled && host.last_heartbeat_at === null;
-  return neverCame || host.seconds_since_seen > QUIET_SECONDS;
+  return neverCame || host.heardSecondsAgo > QUIET_SECONDS;
 }
 
 /** A host that has missed reports, and may be back in a moment. */
-export function missed(host: AgentRunnerHost): boolean {
-  return !quiet(host) && host.seconds_since_seen > MISSED_SECONDS;
+export function missed(host: KnownHost): boolean {
+  return !quiet(host) && host.heardSecondsAgo * 1000 > SILENT_AFTER_MS;
 }
 
 /** Whether a removal under way still waits for something that removing now cuts short. */
-function removalWaits(host: AgentRunnerHost): boolean {
+function removalWaits(host: KnownHost): boolean {
   return Boolean(host.removal_pending) && (host.slots_used > 0 || (host.sandboxes_left ?? 0) > 0);
 }
 
@@ -38,7 +36,7 @@ export interface Stop {
   quiet: boolean;
 }
 
-function stopOf(host: AgentRunnerHost): Stop {
+function stopOf(host: KnownHost): Stop {
   const silent = quiet(host);
   let how: Stop['how'] = 'wait';
   // One that does not answer finishes nothing. A deployment that holds it is asked about first.
@@ -59,7 +57,7 @@ export interface Plan {
 export const NOTHING_LEFT: Plan = { stops: [], gone: false, release: false };
 
 export function planOf(
-  hosts: AgentRunnerHost[],
+  hosts: KnownHost[],
   allocation: ComputeAllocation | null,
   operations: ComputeOperation[],
   { done, records }: { done: Stop[]; records: boolean },

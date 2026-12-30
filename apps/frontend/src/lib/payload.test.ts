@@ -1,0 +1,74 @@
+import { describe, expect, it } from 'vitest';
+import { asParsedRecord, asText, firstText, parseJsonText } from './payload';
+
+describe('asText', () => {
+  it('returns a string as it is', () => {
+    expect(asText('Bash')).toBe('Bash');
+    expect(asText('')).toBe('');
+    expect(asText('  spaced  ')).toBe('  spaced  ');
+  });
+
+  it('spells out numbers and booleans', () => {
+    expect(asText(0)).toBe('0');
+    expect(asText(42.5)).toBe('42.5');
+    expect(asText(Number.NaN)).toBe('NaN');
+    expect(asText(true)).toBe('true');
+    expect(asText(false)).toBe('false');
+  });
+
+  it('reads null and undefined as empty', () => {
+    expect(asText(null)).toBe('');
+    expect(asText(undefined)).toBe('');
+  });
+
+  it('writes objects and arrays as compact JSON', () => {
+    expect(asText({ command: 'ls', args: ['-l'] })).toBe('{"command":"ls","args":["-l"]}');
+    expect(asText([1, 'two'])).toBe('[1,"two"]');
+    expect(asText({})).toBe('{}');
+  });
+
+  it('reads a value JSON cannot write as empty', () => {
+    const cycle: Record<string, unknown> = { name: 'loop' };
+    cycle.self = cycle;
+    expect(asText(cycle)).toBe('');
+    expect(asText({ size: BigInt(1) })).toBe('');
+  });
+});
+
+describe('parseJsonText', () => {
+  it('parses a JSON string and passes any other value through', () => {
+    expect(parseJsonText('{"path":"a.ts"}')).toEqual({ path: 'a.ts' });
+    expect(parseJsonText('[1,2]')).toEqual([1, 2]);
+    const value = { path: 'a.ts' };
+    expect(parseJsonText(value)).toBe(value);
+    expect(parseJsonText(3)).toBe(3);
+  });
+
+  it('reads a string that is not JSON as undefined', () => {
+    expect(parseJsonText('not json')).toBeUndefined();
+    expect(parseJsonText('')).toBeUndefined();
+  });
+});
+
+describe('asParsedRecord', () => {
+  it('reads a record, or a JSON string holding one', () => {
+    expect(asParsedRecord({ command: 'ls' })).toEqual({ command: 'ls' });
+    expect(asParsedRecord('{"command":"ls"}')).toEqual({ command: 'ls' });
+  });
+
+  it('reads anything else as an empty record', () => {
+    for (const value of ['[1]', 'not json', '"text"', 'null', null, undefined, [], 7]) {
+      expect(asParsedRecord(value)).toEqual({});
+    }
+  });
+});
+
+describe('firstText', () => {
+  it('answers the first string with visible text', () => {
+    expect(firstText(undefined, '', '  ', 'title', 'later')).toBe('title');
+  });
+
+  it('answers undefined when no value is such a string', () => {
+    expect(firstText(undefined, 3, '  ', {})).toBeUndefined();
+  });
+});

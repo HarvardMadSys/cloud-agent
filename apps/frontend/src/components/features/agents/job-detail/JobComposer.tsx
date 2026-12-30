@@ -35,7 +35,7 @@ import { modelOverride, type ModelChoice } from '../composer/modelSource';
 import { TaskModelConnectionNotice } from '../composer/TaskModelConnectionNotice';
 import { GoalBar } from '../goal/GoalBar';
 import { takesGoals } from '../goal/takesGoals';
-import { hasLiveWork } from '../goal/liveWork';
+import { hasLiveWork } from '@/components/features/agents/liveWork';
 import { useOpenThreadContext } from '../context/threadContextData';
 import {
   useGoalCommand,
@@ -64,7 +64,7 @@ import { useCommandReason, useModelCommand } from './useJobCommandActions';
 import { effortOverride } from '@/components/features/agents/models/effort';
 import { Button } from '@/components/ui/Button';
 import { sameSkills } from '../composer/messageChoices';
-import type { WaitingSend } from '../composer/useMessageSend';
+import { focusAfterSend, type WaitingSend } from '../composer/useMessageSend';
 import { WaitingInBox } from '../composer/WaitingToSend';
 import { DeferredPromptRewrite } from '../composer/DeferredPromptRewrite';
 import { MessageEnd, MessageStart } from './MessageControls';
@@ -263,6 +263,10 @@ export function JobComposer({
   const box = composerBox(rest.resting);
   const noteId = useId();
   const queued = queue.canSendNow ? ownRun : '';
+  const steer = () => {
+    focusAfterSend(followUpBox.current);
+    void steerNow(goalCommand.submit);
+  };
   return (
     <>
       {/* The transcript scrolls under these sticky controls, so they occlude it with the page's
@@ -353,8 +357,7 @@ export function JobComposer({
               <form
                 className="ui-message-form"
                 onSubmit={(event) => {
-                  // A phone's keyboard goes, and leaves its room to what the agent does.
-                  if (phone && touch) followUpBox.current?.blur();
+                  focusAfterSend(followUpBox.current);
                   submitFollowUp(event, goalCommand.submit);
                 }}
                 {...drop.handlers}
@@ -487,11 +490,7 @@ export function JobComposer({
                     settings={settings}
                     modelRef={modelCommand.triggerRef}
                     stop={{ live: isLiveRunState(run), ...runActions }}
-                    onSteer={
-                      canSteer && attachments.entries.length === 0
-                        ? () => void steerNow(goalCommand.submit)
-                        : undefined
-                    }
+                    onSteer={canSteer && attachments.entries.length === 0 ? steer : undefined}
                   />
                 </div>
                 <p

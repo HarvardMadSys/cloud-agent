@@ -18,6 +18,7 @@ const byHand = (line: string) =>
 
 const ALLOWED: Record<string, string> = {
   'app/(agents)/OpeningShell.tsx': 'the outline of the page',
+  'app/(agents)/admin/users/announcements/MailFrame.tsx': 'a box inside a page, of one height',
   'app/(agents)/layout.tsx': 'the page, with nothing behind it to scroll',
   'components/ui/ScrollArea.tsx': 'the part',
   'components/ui/CodeBox.tsx': 'a box inside a page, whose height is one of its two sizes',

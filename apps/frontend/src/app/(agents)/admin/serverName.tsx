@@ -3,21 +3,22 @@ import Link from 'next/link';
 export const SERVERS_HREF = '/admin/servers';
 export const ADD_SERVER_HREF = `${SERVERS_HREF}/add`;
 const OPERATIONS = 'operations';
+const AUTO_SCALING = 'auto-scaling';
 /** The list of servers with Operations open over it. */
 export const OPERATIONS_HREF = `${SERVERS_HREF}?${OPERATIONS}`;
+/** The list of servers with what auto-scaling does open over it. */
+export const AUTO_SCALING_HREF = `${SERVERS_HREF}?${AUTO_SCALING}`;
+type Query = { has: (name: string) => boolean } | null;
 /** Whether an address asks for {@link OPERATIONS_HREF}. */
-export const asksForOperations = (query: { has: (name: string) => boolean } | null) =>
-  query?.has(OPERATIONS) ?? false;
-
-const AUTOSCALING = 'auto-scaling';
-/** The list of servers with what auto-scaling does now open over it. */
-export const AUTOSCALING_HREF = `${SERVERS_HREF}?${AUTOSCALING}`;
-/** Whether an address asks for {@link AUTOSCALING_HREF}. */
-export const asksForAutoscaling = (query: { has: (name: string) => boolean } | null) =>
-  query?.has(AUTOSCALING) ?? false;
+export const asksForOperations = (query: Query) => query?.has(OPERATIONS) ?? false;
+/** Whether an address asks for {@link AUTO_SCALING_HREF}. */
+export const asksForAutoScaling = (query: Query) => query?.has(AUTO_SCALING) ?? false;
 
 /** The tabs of a server's page, by the last part of its address; the first has none. */
 export type ServerTab = 'overview' | 'settings' | 'lease' | 'history';
+export const SERVER_TABS: readonly ServerTab[] = ['overview', 'settings', 'lease', 'history'];
+/** Whether a tab has settings to change. */
+export const hasSettings = (tab: ServerTab) => tab === 'settings' || tab === 'lease';
 
 /**
  * One server's page. `id` is what the control plane knows the server by, or any of its hosts, which

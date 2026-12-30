@@ -67,6 +67,11 @@ from cloud_agent_shared.contract.call import (
     NoFields,
     Refusal,
 )
+from cloud_agent_shared.contract.manager_environment import (
+    APPLY_SSH_ACCESS,
+    CANCEL_PREPARATION,
+    PREPARE_ENVIRONMENT,
+)
 from cloud_agent_shared.contract.manager_files import (
     DOWNLOAD_WORKSPACE,
     OPEN_PATH,
@@ -126,6 +131,7 @@ from cloud_agent_shared.contract.manager_start import (
 )
 from cloud_agent_shared.sandbox_archive_settings import SandboxArchivePolicy
 from cloud_agent_shared.sandbox_manager_wire import MEMBER_FIELDS, SharedMember
+from cloud_agent_shared.ssh_access import SshAccess
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -212,10 +218,11 @@ SENT: dict[Call[Any, Any], Callable[[SandboxManagerClient], Any]] = {
         "athr_source", token="lease", launch=LAUNCH
     ),
     RUN_TURN: _run_turn,
+    APPLY_SSH_ACCESS: lambda client: client.sync_ssh_access("athr_source", SshAccess(revision=3)),
 }
 
 #: A value for each name that a path of the contract has.
-PATH_VALUES = {"thread_id": "athr_source"}
+PATH_VALUES = {"thread_id": "athr_source", "workspace_id": "athr_source"}
 
 #: What the runner sends again today when an answer did not come, or each time it looks.
 REPEATED = {
@@ -242,11 +249,20 @@ every_call_of_a_runner = pytest.mark.parametrize(
 
 
 class _EndedTurns(TurnSupervisor):
-    """A supervisor whose turn has nothing more to say, so that its stream ends by itself."""
+    """A supervisor whose turn has nothing more to say, so that its stream ends by itself.
+
+    The chat's sandbox does not run.
+    """
 
     def __init__(self, **stand_ins: Any) -> None:
         super().__init__(**stand_ins)
         self.turn.end()
+
+    def owns(self, thread_id: str) -> bool:
+        return thread_id == "athr_source"
+
+    def backend(self, _thread_id: str) -> Any:
+        return Mock(manager=Mock(inspect=Mock(return_value=None)))
 
 
 def _objects(call: Call[Any, Any], answer: bytes) -> list[bytes]:
@@ -278,8 +294,12 @@ def test_no_two_calls_share_an_address():
 
 
 def test_every_call_has_a_sender():
-    assert {*SENT, *SENT_BY_THE_CONTROL_PLANE} == set(CALLS.values())
-    assert SENT.keys().isdisjoint(SENT_BY_THE_CONTROL_PLANE)
+    # What the runner sends to prepare an environment, and to cancel that from another thread, is
+    # tested in ``tests/unit/test_manager_preparation_wire.py``.
+    of_the_runner = {*SENT, PREPARE_ENVIRONMENT, CANCEL_PREPARATION}
+    assert of_the_runner | SENT_BY_THE_CONTROL_PLANE.keys() == set(CALLS.values())
+    sent_by_both = {PREPARE_ENVIRONMENT, APPLY_SSH_ACCESS, READ_INVENTORY, RESIDENCY_LOST}
+    assert of_the_runner & SENT_BY_THE_CONTROL_PLANE.keys() == sent_by_both
 
 
 def test_only_what_the_runner_repeats_is_declared_repeatable():

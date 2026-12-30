@@ -680,5 +680,5 @@ def already_linked(provider: IdentityProvider) -> Refused:
     return Refused(
         "conflict",
         "provider_already_linked",
-        f"This account is already linked to a {provider.name} account. Unlink it first.",
+        f"This account is already linked to an account at {provider.name}. Unlink it first.",
     )

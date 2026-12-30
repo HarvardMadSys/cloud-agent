@@ -8,31 +8,37 @@
 // for.
 
 import type { AgentRunnerHost } from '@/lib/api/admin';
-import type { ComputeServerSnapshot } from '@/lib/api/compute';
+import type { ComputeAllocation, ComputeServerSnapshot } from '@/lib/api/compute';
 
 import { serverName } from '../serverName';
+import { shortAge } from '../shared';
+import type { HostState } from './hostState';
+
+type StatedHost = Pick<HostState, 'status'> & Partial<HostState>;
+
+/** What holds a host from new turns; null for one that nothing holds. */
+function heldBy(host: StatedHost): 'removing' | 'updating' | 'paused' | null {
+  if (host.status !== 'draining') return null;
+  if (host.removal_pending) return 'removing';
+  return host.drain_fence_active ? 'updating' : 'paused';
+}
 
 /**
  * A host's status as an operator reads it.
  *
  * `draining` is also the step a removal or a deployment takes while running
  * turns finish. Those are named by what they are on the way to, and only a
- * drain that is neither reads as paused.
+ * drain that is neither reads as paused. The control plane never calls a held
+ * host offline, so the label says itself that one does not answer.
  */
-export function hostStatusLabel(host: {
-  status: string;
-  drain_fence_active?: boolean;
-  removal_pending?: boolean;
-}): string {
-  if (host.status !== 'draining') return host.status;
-  if (host.removal_pending) return 'removing';
-  if (host.drain_fence_active) return 'updating';
-  return 'paused';
+export function hostStatusLabel(host: StatedHost): string {
+  const held = heldBy(host);
+  if (held === null) return host.status;
+  return host.silentMs ? `${held} · silent ${shortAge(host.silentMs / 1000)}` : held;
 }
 
 /** Whether an administrator holds the host from new turns, and nothing else does. */
-export const isPaused = (host: Parameters<typeof hostStatusLabel>[0]) =>
-  hostStatusLabel(host) === 'paused';
+export const isPaused = (host: StatedHost) => heldBy(host) === 'paused';
 
 /** A repeating interval in the largest whole unit: "every 2 minutes", "every hour". */
 export function everyInterval(seconds: number): string {
@@ -68,8 +74,8 @@ export function runtimeMenu(hosts: AgentRunnerHost[]): [string, string[]][] {
 }
 
 /** Physical inventory only. Deployment IDs remain the targets for every action. */
-function groupHosts(hosts: AgentRunnerHost[]): [string, AgentRunnerHost[]][] {
-  const groups = new Map<string, AgentRunnerHost[]>();
+function groupHosts<Host extends AgentRunnerHost>(hosts: Host[]): [string, Host[]][] {
+  const groups = new Map<string, Host[]>();
   for (const host of hosts) {
     const server = serverName(host.host, host.labels?.physical_host);
     const deployments = groups.get(server) ?? [];
@@ -80,7 +86,7 @@ function groupHosts(hosts: AgentRunnerHost[]): [string, AgentRunnerHost[]][] {
 }
 
 /** A server exposes one executor for new chats; its other enrollments stay in the API. */
-export function serverInventory(hosts: AgentRunnerHost[], profile: string) {
+export function serverInventory<Host extends AgentRunnerHost>(hosts: Host[], profile: string) {
   return groupHosts(hosts).map(([name, members]) => {
     const compatible = members.filter(
       (host) => profile === 'trusted-v1' || host.sandbox_runtime === 'io.containerd.kata.v2',
@@ -92,6 +98,7 @@ export function serverInventory(hosts: AgentRunnerHost[], profile: string) {
       (a, b) =>
         Number(b.status === 'online') - Number(a.status === 'online') ||
         Number(isPaused(b)) - Number(isPaused(a)) ||
+        Number(isReporting(b)) - Number(isReporting(a)) ||
         Number(b.active) - Number(a.active) ||
         a.host.localeCompare(b.host),
     );
@@ -117,10 +124,10 @@ const REPORTING_STATUSES = new Set(['online', 'draining']);
  *
  * The one definition of it on this page. `draining` counts: it is an operator's
  * instruction to stop taking work, not silence — the machine is still there and
- * still sending its load.
+ * still sending its load. One that went silent keeps that status, and does not.
  */
-export function isReporting(host: AgentRunnerHost): boolean {
-  return REPORTING_STATUSES.has(host.status);
+export function isReporting(host: StatedHost): boolean {
+  return REPORTING_STATUSES.has(host.status) && !host.silentMs;
 }
 
 /**
@@ -194,6 +201,16 @@ export const UNAVAILABLE_PLACEMENT = {
   label: 'Selected server unavailable',
   disabled: true,
 };
+
+/** Where SSH reaches a machine, and as whom. Null while its provider has not said. */
+export function addressOf({
+  username,
+  address,
+  port,
+}: ComputeAllocation['nodes'][number]): string | null {
+  if (!address) return null;
+  return `${username ? `${username}@` : ''}${address}${port && port !== 22 ? `:${port}` : ''}`;
+}
 
 /**
  * A placement target by its allocation or server name, with the enrollment

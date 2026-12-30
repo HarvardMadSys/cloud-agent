@@ -9,22 +9,18 @@ const accountPath = (accountId: string, suffix = '') =>
 
 export const getAccount = (accountId: string, signal?: AbortSignal) =>
   getJson<AccountEntry>(accountPath(accountId), signal);
-export const saveAccountNotes = (
-  account: AccountEntry,
-  notes: { admin_note?: string; suspension_message?: string },
-) =>
-  requestJson<AccountEntry>(
-    accountPath(account.id, '/notes'),
-    jsonRequest('PATCH', { ...notes, expected_version: account.waitlist.version }),
-  );
+/** What administrators set for one account. One left out stays, and null clears it. */
+export type AccountValues = Omit<ApiSchemas['AccountValuesRequest'], 'expected_version' | 'note'>;
 
-export const saveRunningTurns = (
-  account: AccountEntry,
-  cap: { mode: 'default' | 'unlimited' } | { mode: 'limited'; limit: number },
+/** `note` says why, for the audit log. */
+export const saveAccountValues = (
+  accountId: string,
+  values: ApiSchemas['AccountValuesRequest'],
+  signal?: AbortSignal,
 ) =>
   requestJson<AccountEntry>(
-    accountPath(account.id, '/running-turns'),
-    jsonRequest('PATCH', { ...cap, expected_version: account.waitlist.version }),
+    accountPath(accountId, '/values'),
+    jsonRequest('PATCH', values, signal),
   );
 
 export type LoginEvent = ApiSchemas['LoginEventEntry'];

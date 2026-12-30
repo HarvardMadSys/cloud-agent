@@ -9,7 +9,7 @@ import {
 } from '@/lib/api/accountAdmin';
 import { listAccounts, type AccountEntry } from '@/lib/api/accounts';
 
-import { rememberAccounts } from '../accountNames';
+import { namesRead, rememberAccounts } from '../accountNames';
 import { adminKept } from '../adminKept';
 import { filtersFromQuery } from '../users/filters';
 import { orNone } from './orNone';
@@ -54,8 +54,11 @@ export const mailPeople = adminKept('account-mail-audience', () => mailAudience(
 /** One message and a page of its people. Null inside where there is no such message. */
 export const mailMessage = adminKept(
   'account-mail-message',
-  async (signal, id: string, offset: number) => ({
-    detail: await orNone(mailDetail(id, offset, signal), null),
-    read_at: Date.now(),
-  }),
+  async (signal, id: string, offset: number) => {
+    const detail = await orNone(mailDetail(id, offset, signal), null);
+    const read_at = Date.now();
+    const by = detail?.broadcast.created_by;
+    await namesRead([by?.startsWith('admin:') ? by : null]);
+    return { detail, read_at };
+  },
 );

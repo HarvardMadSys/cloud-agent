@@ -1,6 +1,6 @@
 import { recordedTasks, type ActivityTask, type ToolActivity } from './toolActivity';
 import type { ToolUseEvent } from '../types';
-import { parseJsonText as parsed } from '../trajectory/payload';
+import { parseJsonText as parsed } from '@/lib/payload';
 import { isRecord } from '@/lib/record';
 
 type TaskActivity = Extract<ToolActivity, { kind: 'tasks' }>;
@@ -8,8 +8,6 @@ type TaskActivity = Extract<ToolActivity, { kind: 'tasks' }>;
 /** The result is left out while the call waits for it and when it was not recorded. */
 export interface RecordedCall {
   event: ToolUseEvent;
-  /** The call's position in the turn's events, which keys its rows when it has no recorded ID. */
-  index: number;
   key: string;
   output: string | undefined;
   structuredOutput: unknown;
@@ -142,20 +140,16 @@ function taskPatches(
   rows: Record<string, unknown>[],
   call: RecordedCall,
 ): Map<string, Record<string, unknown>> {
-  const { event, index, key } = call;
+  const { event, key } = call;
   // Acknowledgements often repeat only the ID. Merge one call's patches before applying, so an
   // omitted result status cannot undo a deletion.
   const patches = new Map<string, Record<string, unknown>>();
   for (const [rowIndex, raw] of rows.entries()) {
     const task = recordedTasks({ tasks: [raw] })[0];
     if (key !== 'taskcreate' && !task.id) continue;
-    const callKey = JSON.stringify([
-      event.attemptNo ?? null,
-      'call',
-      event.sourceEventId ?? index,
-      rowIndex,
-    ]);
-    const id = task.id ? taskKey(task, event, rowIndex) : callKey;
+    const id = task.id
+      ? taskKey(task, event, rowIndex)
+      : JSON.stringify([event.spanId ?? null, rowIndex]);
     patches.set(id, { ...patches.get(id), ...raw });
   }
   return patches;

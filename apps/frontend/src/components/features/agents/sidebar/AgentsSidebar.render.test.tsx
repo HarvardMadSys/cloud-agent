@@ -43,7 +43,6 @@ vi.mock('@/lib/api/agents', () => ({
   listAgentConversations: mocks.listAgentConversations,
   listAgentProjects: mocks.listAgentProjects,
   pinAgentJob: mocks.pinAgentJob,
-  streamAgentJob: vi.fn(),
   unpinAgentJob: mocks.unpinAgentJob,
 }));
 
@@ -201,7 +200,7 @@ describe('AgentsSidebar layout', () => {
   it('labels its sections in sentence case and puts the view menu beside the search field', async () => {
     const view = render(<AgentsSidebar />);
     const label = screen.getByText('Projects');
-    expect(label).toHaveClass('text-[12px]', 'font-medium', 'text-muted');
+    expect(label).toHaveClass('text-[12px]', 'font-medium', 'text-accent');
     expect(label).not.toHaveClass('uppercase');
 
     const header = label.parentElement!;

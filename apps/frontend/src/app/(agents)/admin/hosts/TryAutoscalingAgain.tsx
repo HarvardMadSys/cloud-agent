@@ -10,10 +10,11 @@ import { useMountedRef } from '@/lib/useMountedRef';
 import { getErrorMessage } from '@/lib/utils/errors';
 
 import { Notice } from '../console';
+import { answeredNow, type PoolAnswer } from '../reads/servers';
 import { stoppedByFailures } from './autoscalingWords';
 
 interface Answers {
-  onPool: (pool: CloudLabAutoscalingSnapshot) => void;
+  onPool: (pool: PoolAnswer) => void;
   /** Read the pool again: a read from before may still answer, and a refusal says it changed. */
   onAnswered: () => void;
 }
@@ -35,7 +36,7 @@ function TryAgain({ onPool, onAnswered, open }: Answers & { open: Readonly<RefOb
   const start = () =>
     run(async () => {
       try {
-        onPool(await retryAutoscaling());
+        onPool(answeredNow(await retryAutoscaling()));
         toast.success('Auto-scaling can add servers again');
       } catch (cause) {
         if (!open.current) toast.error(refusal(cause));

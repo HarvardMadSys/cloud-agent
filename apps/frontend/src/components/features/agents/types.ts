@@ -6,7 +6,6 @@ import type {
   NativeForkBlockerApi,
 } from '@/lib/api/agents';
 import type { Message } from '@/lib/i18n/translate';
-import type { LiveNote, LiveStage, LiveTool } from './trajectory/agentLiveStatus';
 
 export type AgentJobState = 'queued' | 'running' | 'needs_review' | 'done' | 'failed' | 'cancelled';
 export type ConversationState = 'queued' | 'running' | 'idle' | 'failed';
@@ -19,134 +18,112 @@ export interface AgentAttempt {
   note?: string;
 }
 
-export type ToolUseEvent = Extract<AgentEvent, { kind: 'tool_use' }>;
+/** How a call came out, as its span says. */
+export type CallResult =
+  | 'received'
+  | 'failed'
+  /** The runtime had nothing to do, such as an edit that would change nothing. */
+  | 'skipped'
+  | 'waiting'
+  | 'not_recorded'
+  | 'cancelled';
 
-/**
- * One rendered row of the run's activity. `sourceEventId`, the stored event's global id, stays
- * stable when rows fold, because the reading anchor is restored by row.
- */
-export type AgentEvent =
-  | {
-      kind: 'lifecycle';
-      text: string;
-      /** The same text as a translated string, which Chat shows instead. */
-      message?: Message;
-      at?: string | null;
-      /** Runtime or platform bookkeeping, which Chat leaves to the Trajectory. */
-      diagnostic?: boolean;
-      attemptNo?: number;
-      sourceEventId?: number;
-    }
-  /**
-   * The model provider refused a request and the CLI is trying again. Back-to-back notices of one
-   * attempt fold into one row (`TranscriptFold`) with the first notice's id and the latest one's
-   * numbers.
-   */
-  | {
-      kind: 'model_retry';
-      /** The retry this notice announces, from 1. */
-      attempt?: number;
-      maxRetries?: number;
-      delayMs?: number;
-      /** The provider answered 503: unavailable rather than busy. */
-      unavailable?: boolean;
-      /** Why the request failed, in the provider's or the CLI's words. */
-      message?: string;
-      /** How many notices the row stands for. */
-      notices?: number;
-      /** Event time of the latest notice: the countdown runs from it. */
-      at?: string | null;
-      attemptNo?: number;
-      sourceEventId?: number;
-    }
-  | {
-      kind: 'thinking';
-      text: string;
-      reasoningBlocks?: { text: string; channel?: string }[];
-      attemptNo?: number;
-      sourceEventId?: number;
-    }
-  | {
-      kind: 'message';
-      text: string;
-      attemptNo?: number;
-      sourceEventId?: number;
-      /** The answer this text completes or previews, when the host previewed it. */
-      previewId?: string;
-      /**
-       * The answer's pieces so far; the complete message with the same `previewId` replaces the
-       * row in place.
-       */
-      streaming?: boolean;
-      /** Its run was told to end with a goal report (`startedUnderGoal`). */
-      underGoal?: boolean;
-      /** What the text ended with, in an owner's turn (`goalRows`). */
-      report?: GoalReport;
-    }
-  | {
-      kind: 'tool_use';
-      tool: string;
-      /** The MCP server a Codex call went to; Claude names it in `tool` instead. */
-      mcpServer?: string;
-      detail: string;
-      input?: unknown;
-      id?: string;
-      /** Explicit delegation owner; never inferred from event order. */
-      parentToolUseId?: string;
-      /** Keeps anchors stable when an earlier start backfills. */
-      activityKey?: string;
-      /**
-       * `skipped` is a call whose runtime had nothing to do, such as an edit that would change
-       * nothing.
-       */
-      resultState?:
-        | 'received'
-        | 'failed'
-        | 'skipped'
-        | 'waiting'
-        | 'not_recorded'
-        | 'cancelled'
-        | 'unknown';
-      /** The owner's Stop ended the attempt while this call had no result. */
-      stoppedByOwner?: boolean;
-      at?: string | null;
-      durationMs?: number;
-      /** Collapsed output preview. */
-      output?: string[];
-      structuredOutput?: unknown;
-      exitCode?: number;
-      /** The kind an ACP agent records beside a call it names by a title, such as `execute`. */
-      nativeKind?: string;
-      /**
-       * How the background task this call started ended. Absent while no end is recorded, which
-       * does not mean it still runs.
-       */
-      backgroundEnd?: string;
-      /** From this call to that task's end; `durationMs` is only what starting it took. */
-      backgroundMs?: number;
-      outputIsError?: boolean;
-      outputTruncated?: boolean;
-      attemptNo?: number;
-      sourceEventId?: number;
-    }
-  | {
-      kind: 'tool_result';
-      text: string;
-      structuredOutput?: unknown;
-      exitCode?: number;
-      toolUseId?: string;
-      parentToolUseId?: string;
-      cancelled?: boolean;
-      /** The host recorded the result as skipped: an error on the wire, but `isError` is false. */
-      skipped?: boolean;
-      isError: boolean;
-      truncated?: boolean;
-      at?: string | null;
-      attemptNo?: number;
-      sourceEventId?: number;
-    }
-  /** A message the owner sent into the running turn, where it arrived. */
-  | { kind: 'user_message'; text: string; attemptNo?: number; sourceEventId?: number };
+interface RowPlace {
+  attemptNo?: number;
+  /** The attempt's id and the span's number in it: the row's identity, whatever is said later. */
+  spanId?: string;
+}
+
+/** One rendered row of the run's activity: what a span of the turn's trajectory is in Chat. */
+export type AgentEvent = RowPlace &
+  (
+    | {
+        kind: 'lifecycle';
+        text: string;
+        /** The same text as a translated string, which Chat shows instead. */
+        message?: Message;
+        at?: string | null;
+        /** When what `text` names was over. Absent where it goes on, or took no time. */
+        endedAt?: string | null;
+        /** When a host claimed the attempt, which is where its sandbox's setup begins. */
+        claimedAt?: string | null;
+      }
+    /**
+     * The model provider refused a request and the CLI is trying again. Back-to-back notices of one
+     * attempt are one row (`turnRows`) with the first notice's id and the latest one's numbers.
+     */
+    | {
+        kind: 'model_retry';
+        /** The retry this notice announces, from 1. */
+        attempt?: number;
+        maxRetries?: number;
+        delayMs?: number;
+        /** The provider answered 503: unavailable rather than busy. */
+        unavailable?: boolean;
+        /** Why the request failed, in the provider's or the CLI's words. */
+        message?: string;
+        /** How many notices the row stands for. */
+        notices?: number;
+        /** When the latest notice came: the countdown runs from it. */
+        at?: string | null;
+      }
+    | {
+        kind: 'thinking';
+        text: string;
+        /** Whether it is the model's summary of its reasoning, if the runtime tells them apart. */
+        summary?: boolean;
+      }
+    | {
+        kind: 'message';
+        text: string;
+        /** The model is still writing it. */
+        streaming?: boolean;
+        /** Its run was told to end with a goal report (`runsUnderGoal`). */
+        underGoal?: boolean;
+        /** What the text ended with, in an owner's turn (`goalRows`). */
+        report?: GoalReport;
+      }
+    | {
+        kind: 'tool_use';
+        tool: string;
+        /** The MCP server a Codex call went to; Claude names it in `tool` instead. */
+        mcpServer?: string;
+        detail: string;
+        input?: unknown;
+        /** The `spanId` of the call that started the subagent which made this one. */
+        starter?: string;
+        /** The Codex thread of that subagent: `starter` can be a record that has no row. */
+        thread?: string;
+        resultState: CallResult;
+        /** The owner's Stop ended the attempt while this call had no result. */
+        stoppedByOwner?: boolean;
+        at?: string | null;
+        durationMs?: number;
+        /** What the call returned, by line. Absent where it returned no words. */
+        output?: string[];
+        structuredOutput?: unknown;
+        exitCode?: number;
+        /** The kind an ACP agent records beside a call it names by a title, such as `execute`. */
+        nativeKind?: string;
+        /** The runtime's id of the command or subagent that the call left in the background. */
+        taskId?: string;
+        /**
+         * How that ended. Absent while no end is recorded, which
+         * does not mean it still runs.
+         */
+        backgroundEnd?: string;
+        /** From this call to that task's end; `durationMs` is only what starting it took. */
+        backgroundMs?: number;
+        outputIsError?: boolean;
+        outputTruncated?: boolean;
+      }
+    /** A result of a call that nothing else tells of. */
+    | { kind: 'tool_result'; text: string; resultState: CallResult }
+    /** A message the owner sent into the running turn, where it arrived. */
+    | { kind: 'user_message'; text: string }
+  );
+
+export type ToolUseEvent = Extract<AgentEvent, { kind: 'tool_use' }>;
 
 export interface AgentThreadMessage {
   id: number;
@@ -270,6 +247,33 @@ export interface AgentWorkspacePullRequest {
   baseRef?: string | null;
   draft: boolean;
 }
+
+/** What a running turn's agent does now; `LiveAgentStatus` says each in the reader's language. */
+export type LiveNote =
+  | 'Starting agent'
+  | 'Waiting for first response'
+  | 'Running tool call'
+  | 'Waiting for LLM response'
+  | 'Receiving LLM response'
+  | 'Summarizing the conversation';
+
+export interface LiveTool {
+  /** The call's row; `at` is when it started. */
+  call: ToolUseEvent;
+  /**
+   * The end of what the call has printed so far, from a runtime that reports a command's output
+   * while it runs (`REPORTS_OUTPUT` in `LiveAgentStatus.tsx`).
+   */
+  output?: string;
+  /** The command has printed more than its records hold, so the newest output is not known. */
+  outputCut?: boolean;
+}
+
+/**
+ * `settled`: the agent's turn is over (`SETTLING` in `liveStatus.ts`) while the platform has yet to
+ * end the attempt.
+ */
+export type LiveStage = 'setup' | 'agent' | 'settled';
 
 export interface AgentJob {
   skills?: SelectedSkillApi[];

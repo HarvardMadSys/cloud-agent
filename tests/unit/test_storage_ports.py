@@ -47,17 +47,8 @@ PORTS_DIR = PRODUCTION / "ports"
 #: table of docs/developer/code-structure.md. ``teams`` was the first.
 PORTS_TO_FOLD = {
     "attempt_commands",
-    "attempt_summaries",
-    "command_executions",
     "compute_resources",
-    "context_queries",
-    "conversation_queries",
-    "execution_queries",
-    "file_activity_queries",
-    "goal_wakeups",
     "local_accounts",
-    "metrics",
-    "pending_messages",
     "subscription_logins",
 }
 
@@ -65,10 +56,6 @@ PORTS_TO_FOLD = {
 #: other ``ChangeWakes`` is ``workers/change_wakes.py``. The adapters in
 #: ``ports/external/`` implement no storage and are not read here.
 SEVERAL_IMPLEMENTATIONS = {"ChangeWakes"}
-
-#: Packages above storage that the imports do not show to be: ``metrics`` does not
-#: import it yet.
-ALSO_ABOVE_STORAGE = {"metrics"}
 
 #: Shared vocabulary beside the ports, with no Protocol of its own.
 NOT_PORTS = {"__init__.py", "errors.py"}
@@ -225,7 +212,7 @@ def _stand_ins(source: str, folded: dict[str, type]) -> set[str]:
 def test_callers_above_storage_take_the_assembly() -> None:
     """No route or flow declares a Protocol of a repository whose port is gone."""
     folded = {name: repository_class(name) for name, (_, port) in ASSEMBLED.items() if port is None}
-    above = _above_storage() | ALSO_ABOVE_STORAGE
+    above = _above_storage()
     declared = {
         (path.relative_to(PRODUCTION).as_posix(), name)
         for path in PRODUCTION.rglob("*.py")
@@ -241,10 +228,7 @@ def test_callers_above_storage_take_the_assembly() -> None:
 def test_the_packages_above_storage_are_found() -> None:
     """The ones that build it, serve requests from it, and run flows and loops over it."""
     above = _above_storage()
-    for package in sorted(ALSO_ABOVE_STORAGE):
-        assert (PRODUCTION / package).is_dir(), f"{package} is gone: remove it from the list"
-        assert package not in above, f"the imports show {package} now: remove it from the list"
-    assert {"api", "application", "bootstrap", "deployment", "workers"} <= above
+    assert {"api", "application", "bootstrap", "deployment", "metrics", "workers"} <= above
     assert not above & {"accounts", "mcp", "skills", "storage"}
 
 

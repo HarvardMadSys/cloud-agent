@@ -12,6 +12,7 @@ import { useLiveClock } from '@/lib/liveClock';
 
 import { useAccountNames } from '../accountNames';
 import { countOf } from '../shared';
+import { TaskTitle } from '../taskTitle';
 import {
   ACTION_VERBS,
   DESTRUCTIVE,
@@ -40,11 +41,13 @@ export interface SandboxAsk {
   resume?: boolean;
 }
 
-/** A sandbox in the question or its results: its title, when it has one, and its ID. */
+/** A sandbox in the question or its results: its title and its ID. */
 function SandboxName({ title, id }: SandboxTarget) {
   return (
     <span className="[overflow-wrap:anywhere]">
-      {title ? <span className="font-medium text-foreground">{title}</span> : null}{' '}
+      <span className="font-medium text-foreground">
+        <TaskTitle title={title} />
+      </span>{' '}
       <code className="text-xs text-muted">{id}</code>
     </span>
   );

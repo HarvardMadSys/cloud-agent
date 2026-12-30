@@ -1,10 +1,14 @@
 // How the tests of a server's page open it, move between its tabs and choose what is in its menu.
 
 import { fireEvent, render, screen, within } from '@testing-library/react';
-import { vi } from 'vitest';
+import { beforeAll, vi } from 'vitest';
 
 import type { ServerTab } from '../../serverName';
+import { DeferredValueTabs } from './DeferredValueTabs';
 import ServerPage from './ServerPage';
+
+// Settings and Lease are there as soon as they are opened.
+beforeAll(() => DeferredValueTabs.load());
 
 /** Opens the page of the server on the host `id`, or of the managed server with that id. */
 export function openServer(id = 'runner-a', tab: ServerTab = 'overview') {

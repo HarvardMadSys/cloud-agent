@@ -87,17 +87,25 @@ describe('ReasoningLine', () => {
   });
 
   it('separates a recorded summary from detailed reasoning', () => {
-    const reasoningBlocks = [
-      { channel: 'summary', text: 'Inspect the parser.' },
-      { channel: 'reasoning', text: 'Compare the token boundaries.' },
+    const events = [
+      { kind: 'thinking' as const, text: 'Inspect the parser.', summary: true },
+      { kind: 'thinking' as const, text: 'Compare the token boundaries.' },
     ];
-    const thought = { kind: 'thinking' as const, text: 'Inspect the parser.', reasoningBlocks };
-    render(<ReasoningLine row={{ ...row(), events: [thought] }} />);
+    render(<ReasoningLine row={{ ...row(), events }} />);
     expect(summary()).toHaveTextContent('Inspect the parser.');
     fireEvent.click(summary());
     expect(screen.getByText('Summary')).toBeVisible();
     expect(screen.getByText('Detailed reasoning')).toBeVisible();
     expect(screen.getByText('Compare the token boundaries.')).toBeVisible();
+  });
+
+  it('names no block where there is one, or where the runtime does not tell them apart', () => {
+    const summed = { kind: 'thinking' as const, text: 'Inspect the parser.', summary: true };
+    const { rerender } = render(<ReasoningLine row={{ ...row(), events: [summed] }} />);
+    fireEvent.click(summary());
+    expect(screen.queryByText('Summary')).toBeNull();
+    rerender(<ReasoningLine row={row('Look first.', 'Then test.')} />);
+    expect(screen.queryByText('Detailed reasoning')).toBeNull();
   });
 
   it('holds the anchor of each of its events', () => {

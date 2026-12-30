@@ -429,7 +429,7 @@ describe('a delegated agent’s recorded reply', () => {
     }
   });
 
-  it('claims nothing for calls whose result is not an answer, or whose records disagree', () => {
+  it('claims nothing for calls whose result is not an answer', () => {
     expect(
       recordedDelegationReply({
         tool: 'spawn_agent',
@@ -437,9 +437,6 @@ describe('a delegated agent’s recorded reply', () => {
         resultState: 'received',
         output: '{}',
       }),
-    ).toBeUndefined();
-    expect(
-      recordedDelegationReply({ tool: 'Agent', input: {}, resultState: 'unknown', output: 'x' }),
     ).toBeUndefined();
   });
 });

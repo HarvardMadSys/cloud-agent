@@ -141,6 +141,9 @@ export function formatAge(seconds: number): string {
   return `${Math.floor(hours / 24)}d ago`;
 }
 
+/** `42m`, `3h`, `12d`: how long something has lasted, in one unit. */
+export const shortAge = (seconds: number) => formatAge(seconds).replace(' ago', '');
+
 /** When something happened: `just now`, its age, and after a week the local calendar day. */
 export function ago(value: string | null | undefined, now: number = Date.now()): string {
   const time = Date.parse(value ?? '');

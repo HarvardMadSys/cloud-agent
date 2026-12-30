@@ -1,7 +1,7 @@
 {
   "server": [
     {
-      "title": "Turns",
+      "title": "Capacity",
       "advanced": false,
       "when": [],
       "settings": [
@@ -88,6 +88,7 @@
           "document": "lease",
           "key": "renew_before_seconds",
           "label": "Ask before the end",
+          "description": "Longer than Refuse sandboxes before the end.",
           "kind": "integer",
           "default": 3600,
           "minimum": 60,
@@ -102,7 +103,7 @@
           "document": "lease",
           "key": "extend_to_horizon_seconds",
           "label": "Extend by",
-          "description": "Counted from the request, so the new end is this far ahead of it.",
+          "description": "Counted from the request, so the new end is this far ahead of it. Longer than Ask before the end.",
           "kind": "integer",
           "default": 14400,
           "minimum": 120,
@@ -117,6 +118,7 @@
           "document": "lease",
           "key": "stop_new_groups_before_seconds",
           "label": "Refuse sandboxes before the end",
+          "description": "Shorter than Ask before the end.",
           "kind": "integer",
           "default": 1800,
           "minimum": 0,
@@ -131,6 +133,7 @@
           "document": "lease",
           "key": "stop_claims_before_seconds",
           "label": "Refuse turns before the end",
+          "description": "Not longer than Refuse sandboxes before the end.",
           "kind": "integer",
           "default": 300,
           "minimum": 0,

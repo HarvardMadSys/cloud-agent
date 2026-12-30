@@ -93,7 +93,6 @@ describe('conversation work details', () => {
               kind: 'tool_use',
               tool: 'update_plan',
               detail: 'Review work',
-              sourceEventId: 1,
               input: { plan: [{ step: 'Review changes', status: 'pending' }] },
               resultState: 'received',
               output: ['Plan recorded.'],
@@ -102,7 +101,6 @@ describe('conversation work details', () => {
               kind: 'tool_use',
               tool: 'Read',
               detail: 'Read source',
-              sourceEventId: 2,
               input: { file_path: 'src/main.ts' },
               resultState: 'received',
               output: ['Source file contents'],
@@ -111,12 +109,11 @@ describe('conversation work details', () => {
               kind: 'tool_use',
               tool: 'Bash',
               detail: 'Run checks',
-              sourceEventId: 3,
               input: { command: 'npm test' },
               resultState: 'received',
               output: ['Checks passed'],
             },
-            { kind: 'message', text: 'The change is ready.', sourceEventId: 4 },
+            { kind: 'message', text: 'The change is ready.' },
           ],
         })}
       />,
@@ -364,6 +361,19 @@ describe('visible send modes', () => {
     );
     const waiting = screen.getByRole('region', { name: 'Queued messages' });
     expect(within(waiting).getByText('Run this after the turn')).toBeInTheDocument();
+  });
+
+  it('moves the focus from Steer now to the box while the message is on its way', async () => {
+    const answer = deferred<ThreadMessageResultApi>();
+    vi.mocked(submitThreadMessage).mockReturnValue(answer.promise);
+    render(<JobDetail job={job()} userId="alice" />);
+    const steer = await screen.findByRole('button', { name: 'Steer now' });
+    const box = screen.getByLabelText('Add a follow-up');
+    fireEvent.change(box, { target: { value: 'Change direction now' } });
+    steer.focus();
+    fireEvent.click(steer);
+    await waitFor(() => expect(submitThreadMessage).toHaveBeenCalledOnce());
+    expect(box).toHaveFocus();
   });
 
   it("says a refused Steer now in the page's language, not in the server's words", async () => {

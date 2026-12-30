@@ -7,8 +7,6 @@ import { showActionToast } from '@/components/ui/ActionToast';
 import {
   drainAgentRunnerHost,
   setActiveAgentRunnerHost,
-  setAgentRunnerHostSettings,
-  setAgentRunnerHostSlots,
   undrainAgentRunnerHost,
   type AgentRunnerHost,
   type AgentRunnerHostPool,
@@ -33,13 +31,13 @@ export function useHostActions({ pool, servers, run, load }: RunnerPool) {
     [],
   );
 
-  const pin = (host: string | null) =>
+  const pin = (host: string | null) => {
+    const chosen = servers.find(({ members }) => members.some((member) => member.host === host));
     run(
       () => setActiveAgentRunnerHost(host),
-      host
-        ? `New chats now go to ${servers.find((server) => server.host?.host === host)?.name ?? host}. Existing retained chats stay on their owning hosts.`
-        : 'New chats are assigned automatically. Existing retained chats stay on their owning hosts.',
+      `New sandboxes start on ${host ? (chosen?.name ?? host) : 'any server'}. Existing ones stay on their server.`,
     );
+  };
 
   /** The same from the server's own page, with the way back. */
   const startHere = (host: string, name: string) => {
@@ -87,10 +85,6 @@ export function useHostActions({ pool, servers, run, load }: RunnerPool) {
     pause: (hosts: AgentRunnerHost[]) => forEach(hosts, drainAgentRunnerHost),
     /** Also cancels a removal. */
     resume: (hosts: AgentRunnerHost[]) => forEach(hosts, undrainAgentRunnerHost),
-    setSlots: (host: string, slots: number) =>
-      run(() => setAgentRunnerHostSlots(host, slots), null),
-    setSetting: (host: string, key: string, value: number | null) =>
-      run(() => setAgentRunnerHostSettings(host, { [key]: value }), null),
   };
 }
 

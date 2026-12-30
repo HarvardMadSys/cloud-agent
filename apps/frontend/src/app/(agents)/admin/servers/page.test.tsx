@@ -158,7 +158,7 @@ describe('AdminServersPage', () => {
     expect(screen.queryByText(/free/)).not.toBeInTheDocument();
   });
 
-  it('shows several environments of one server as that server, without controls of its own', async () => {
+  it('shows several environments of one server as that server, with a menu for the server alone', async () => {
     answerPool(
       pool(
         [
@@ -192,10 +192,10 @@ describe('AdminServersPage', () => {
     expect(screen.queryByRole('button', { name: 'Any host' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Pin' })).not.toBeInTheDocument();
     expect(screen.getByLabelText('New sandbox location')).toBeInTheDocument();
-    expect(within(row).queryByRole('button')).not.toBeInTheDocument();
+    expect(within(row).getByRole('button')).toHaveAccessibleName('Actions for gpu-box');
   });
 
-  it('keeps the multi-server selector visible after choosing Automatic', async () => {
+  it('keeps the multi-server selector visible after choosing any server', async () => {
     const rows = [host({ active: true }), host({ host: 'runner-b' })];
     answerPool(pool(rows, 'runner-a'));
     mocked.pin.mockResolvedValue(pool([host(), host({ host: 'runner-b' })]));
@@ -205,7 +205,9 @@ describe('AdminServersPage', () => {
     chooseOption(select, 'Any server');
     await waitFor(() => expect(mocked.pin).toHaveBeenCalledWith(null));
     expect(screen.getByLabelText('New sandbox location')).toHaveTextContent('Any server');
-    expect(await screen.findByRole('status')).toHaveTextContent('assigned automatically');
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      'New sandboxes start on any server. Existing ones stay on their server.',
+    );
   });
 
   it('selects the exact Host when a physical server has multiple ready environments', async () => {
@@ -221,6 +223,9 @@ describe('AdminServersPage', () => {
     chooseOption(select, 'gpu-box / gpu-kata-b');
     await waitFor(() => expect(mocked.pin).toHaveBeenCalledWith('gpu-kata-b'));
     expect(select).toHaveTextContent('gpu-box / gpu-kata-b');
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      'New sandboxes start on gpu-box. Existing ones stay on their server.',
+    );
   });
 
   it('allows clearing a stale selection even with only one available server', async () => {

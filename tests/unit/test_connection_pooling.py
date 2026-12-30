@@ -24,7 +24,9 @@ import asyncpg
 import httpx
 import pytest
 from fastapi import FastAPI
+from tests.support.host_calls import terminal
 from tests.support.owners import use_session_secret
+from tests.support.session_requests import REGISTERED
 from tests.support.storage import partial_storage
 
 from cloud_agent.app import lifespan
@@ -32,7 +34,10 @@ from cloud_agent.application.chat_workspace import registered_host
 from cloud_agent.domain.sandbox_group import TerminalControlRoute
 from cloud_agent.sandbox_manager import sandbox_manager_routing
 from cloud_agent.source_control.github_app import AppConfig, GitHubAppCredentials
+from cloud_agent_shared.contract.call import NoFields
 from cloud_agent_shared.contract.manager_files import OPEN_PATH, WorkspacePathRequest
+from cloud_agent_shared.contract.manager_sessions import STOP_TURN, SharedStopTurnRequest
+from cloud_agent_shared.contract.manager_terminals import CLOSE_TERMINAL
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable
@@ -272,6 +277,12 @@ async def test_idle_sweep_expires_missed_removals_but_keeps_active_requests(
 
 
 _FOLDER = {"path": "", "kind": "directory", "entries": []}
+#: What the manager below answers to other requests than those for a folder.
+_SAID: dict[bytes, dict[str, Any]] = {
+    b"/terminals/": terminal(),
+    b"/register": REGISTERED,
+    b"/stop-turn": {"interrupted": True},
+}
 
 
 def _folder(client: SandboxManagerClient, chat: str) -> Awaitable[Any]:
@@ -299,7 +310,11 @@ class _SilentManager:
                     self.open += 1
                     await self.answer.wait()
                     self.open -= 1
-                body = json.dumps(_FOLDER).encode()
+                answer = next(
+                    (said for route, said in _SAID.items() if route in head.split(b"\r\n", 1)[0]),
+                    _FOLDER,
+                )
+                body = json.dumps(answer).encode()
                 writer.write(b"HTTP/1.1 200 OK\r\ncontent-length: %d\r\n\r\n" % len(body))
                 writer.write(body)
                 await writer.drain()
@@ -330,8 +345,11 @@ async def test_a_chats_waiting_reads_leave_connections_for_every_other_call(
         try:
             await manager.opened(8)
             await client.health()
-            await client.stop_shared_turn("athr_two", owner="attempt:2")
-            await client.delete_terminal("athr_one", "term_a")
+            stop = SharedStopTurnRequest(owner="attempt:2")
+            await client.send(STOP_TURN, stop, thread_id="athr_two")
+            await client.send(
+                CLOSE_TERMINAL, NoFields(), workspace_id="athr_one", terminal_id="term_a"
+            )
             reads.append(asyncio.create_task(_folder(client, "athr_two")))
             await manager.opened(9)
             assert manager.open == 9, "one chat took more connections than its places"
@@ -438,7 +456,8 @@ async def test_registrations_of_many_chats_leave_connections_for_every_other_cal
         try:
             await manager.opened(16)
             await client.health()
-            await client.stop_shared_turn("athr_0", owner="attempt:2")
+            stop = SharedStopTurnRequest(owner="attempt:2")
+            await client.send(STOP_TURN, stop, thread_id="athr_0")
             assert manager.open == 16, "one server's registrations took more than their places"
             # Another server has places of its own.
             elsewhere = _chat(26, _row("host-b", url))

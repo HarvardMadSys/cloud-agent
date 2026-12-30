@@ -35,6 +35,8 @@ interface ModalProps {
   initialFocus?: string;
   /** Where focus goes on close, when the dialog's opener is gone by then. */
   returnFocus?: RefObject<HTMLElement>;
+  /** Whether Back closes it on a wide screen too, as on a phone. */
+  backCloses?: boolean;
   /**
    * Whether a press outside closes the dialog. Left out, it does until something is typed in one of
    * its text fields. `true` is for a dialog whose `onClose` asks before it drops anything.
@@ -56,6 +58,7 @@ export function ModalLayer({
   busy = false,
   initialFocus,
   returnFocus,
+  backCloses,
   closeOnScrim,
   lang,
   standIn = false,
@@ -77,7 +80,7 @@ export function ModalLayer({
   const typed = useRef(false);
   /** The press under way closes a menu of the dialog, and so not the dialog. */
   const closesMenu = useRef(false);
-  useModalDialog(panel, { busy, onClose, initialFocus, returnFocus });
+  useModalDialog(panel, { busy, onClose, initialFocus, returnFocus, backCloses });
 
   if (typeof document === 'undefined') return null;
   return createPortal(

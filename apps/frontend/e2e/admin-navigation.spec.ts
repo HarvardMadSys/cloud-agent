@@ -160,7 +160,31 @@ test('the sections are in named groups, and Servers keeps what its old address s
   ).toHaveText(['Activity', 'Usage', 'Measurements']);
   await expect(
     sections(page).getByRole('group', { name: 'Administration' }).getByRole('link'),
-  ).toHaveText(['Security', 'Audit log', 'Database', 'Settings']);
+  ).toHaveText(['Security', 'Audit log', 'Database']);
+});
+
+// 632px is what a 1366 by 768 laptop leaves a page, about the lowest window in use.
+for (const height of [900, 780, 779, 720, 719, 632]) {
+  test(`every section is in sight without scrolling in a window ${height}px high`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1366, height });
+    await page.goto('/admin');
+    await expect(sections(page).getByRole('link')).toHaveCount(13);
+    await expect(sections(page).getByRole('link', { name: 'Database' })).toBeInViewport({
+      ratio: 1,
+    });
+    expect(await sections(page).evaluate((nav) => nav.scrollHeight - nav.clientHeight)).toBe(0);
+    await expect(page.locator('[data-more-below]')).toHaveCount(0);
+  });
+}
+
+test('a window too low for every section shows that there are more', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 480 });
+  await page.goto('/admin');
+  await expect(page.locator('[data-more-below]')).toBeVisible();
+  await sections(page).evaluate((nav) => nav.scrollTo(0, nav.scrollHeight));
+  await expect(page.locator('[data-more-below]')).toHaveCount(0);
 });
 
 test('an admin address that matches no page says so and keeps the sections', async ({ page }) => {
@@ -259,6 +283,7 @@ test.describe('at 1,440px', () => {
               allocation_id: null,
               retained_groups: 1,
               status: 'online',
+              last_heartbeat_at: iso(now),
             },
           ],
           active_host: null,
@@ -269,7 +294,7 @@ test.describe('at 1,440px', () => {
     await page.route('**/api/admin/agent/runner-hosts', (route) =>
       route.fulfill({
         json: {
-          hosts: [host({ host: 'lab-box' })],
+          hosts: [host({ host: 'lab-box', last_heartbeat_at: iso(now) })],
           active_host: null,
           execution_profile: 'untrusted-kata-v1',
           host_settings: {},

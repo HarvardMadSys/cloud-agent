@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from types import SimpleNamespace
 from typing import Any
@@ -10,6 +11,7 @@ from unittest.mock import AsyncMock
 import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
+from tests.support.db import wait_for_lock_wait
 from tests.support.host_pool import enrol
 from tests.support.services import use_services
 
@@ -17,10 +19,14 @@ from cloud_agent import settings
 from cloud_agent.api import admin_compute, admin_configuration
 from cloud_agent.api.deps import verify_admin_access
 from cloud_agent.api.errors import install_domain_errors
+from cloud_agent.application.autoscaling_save import with_prepared_pool
 from cloud_agent.application.compute_resources import ComputeCommands
+from cloud_agent.domain.configuration import Edit
 from cloud_agent.ports.external.host_bootstrap import DeploymentProfile
 from cloud_agent.providers.compute.compute_registry import build_registry
 from cloud_agent.providers.compute.compute_secrets import ComputeSecretStore
+from cloud_agent.storage._sql.autoscaling_document import AutoscalingDocument
+from cloud_agent.storage._sql.configuration import save_documents
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
@@ -125,9 +131,9 @@ async def _admin(host_pool_db, host_pool_store, hosts, monkeypatch):
         async def refused(**documents: tuple[int, dict[str, Any]]) -> dict[str, str]:
             answer = await save(**documents)
             assert answer.status_code == 422, answer.text
-            return {
-                one["key"]: one["message"] for one in answer.json()["detail"]["error"]["settings"]
-            }
+            told = answer.json()["detail"]["error"]["settings"]
+            assert len({(one["document"], one["key"]) for one in told}) == len(told), told
+            return {one["key"]: one["message"] for one in told}
 
         async def shown() -> dict[str, Any]:
             document = (await client.get(_URL)).json()["documents"]["autoscaling"]
@@ -222,8 +228,8 @@ async def test_what_does_not_fit_is_refused_at_its_setting(admin, changes, at):
     assert (await admin.shown())["revision"] == 0
 
 
-async def test_only_a_change_of_the_same_setting_is_a_conflict(admin):
-    await admin.save(autoscaling=(0, _POOL))
+async def test_only_a_change_of_the_same_setting_is_a_conflict_while_the_pool_is_off(admin):
+    await admin.save(autoscaling=(0, {**_POOL, "enabled": False}))
     form = (await admin.client.get(_FORM)).json()["policy"]
     revision = form.pop("revision")
     theirs = {**form, "cooldown_seconds": 900}
@@ -264,8 +270,15 @@ def _during_the_preparation(admin, act):
     return lambda: calls
 
 
-async def test_a_policy_saved_during_the_preparation_is_prepared_again(admin):
-    await admin.save(autoscaling=(0, _POOL))
+@pytest.mark.parametrize(
+    ("on", "mine"),
+    [
+        (False, {"cooldown_seconds": 60, "deployment_profiles": "route-b"}),
+        (True, {"cooldown_seconds": 60}),
+    ],
+)
+async def test_a_policy_saved_during_the_preparation_is_prepared_again(admin, on, mine):
+    await admin.save(autoscaling=(0, {**_POOL, "enabled": on}))
     policy = (await admin.client.get(_FORM)).json()["policy"]
     policy.pop("revision")
 
@@ -279,10 +292,14 @@ async def test_a_policy_saved_during_the_preparation_is_prepared_again(admin):
         )
 
     calls = _during_the_preparation(admin, somebody_saves)
-    answer = await admin.save(autoscaling=(1, {"cooldown_seconds": 60}))
-    assert answer.status_code == 200, answer.text
+    answer = await admin.save(autoscaling=(1, mine))
     shown = await admin.shown()
-    assert (calls(), shown["min_hosts"], shown["cooldown_seconds"]) == (2, 1, 60)
+    assert (calls(), shown["min_hosts"]) == (2, 1)
+    if on:
+        # It is compared with what was saved in between, too.
+        assert _besides(answer) == ("cooldown_seconds", [("min_hosts", 0, 1, "admin:ben")])
+    else:
+        assert (answer.status_code, shown["cooldown_seconds"]) == (200, 60), answer.text
 
 
 async def test_defaults_saved_during_the_preparation_are_compared_as_well(admin):
@@ -615,6 +632,28 @@ async def test_an_empty_default_is_not_stored(admin):
     assert not (await _configuration(admin)).get("node_types")
 
 
+async def test_an_empty_default_that_replaces_a_value_needs_the_revision(admin):
+    """Somebody emptied it since, and the pool would lose the value it has."""
+    await admin.save(compute=(0, {**_CLOUDLAB_DEFAULTS, "cloudlab.node_types": "c6525-25g"}))
+    await admin.save(autoscaling=(0, {**_FROM_THE_DEFAULTS, "cloudlab.node_types": "r650"}))
+    await admin.save(compute=(1, {"cloudlab.node_types": ""}))
+    body = {
+        "document": "autoscaling",
+        "reviewed_revision": 1,
+        "changes": {"cloudlab.node_types": None},
+    }
+    answer = await admin.client.put(_URL, json={"documents": [body]})
+    assert answer.status_code == 409, answer.text
+    [conflict] = answer.json()["detail"]["error"]["settings"]
+    assert (conflict["key"], conflict["defaults_revision"]) == ("cloudlab.node_types", 2)
+    assert (await _configuration(admin))["node_types"] == ["r650"]
+
+    # With the number it is what was reviewed.
+    answer = await admin.client.put(_URL, json={"documents": [{**body, "defaults_revision": 2}]})
+    assert answer.status_code == 200, answer.text
+    assert (await _configuration(admin))["node_types"] == []
+
+
 async def test_a_default_whose_record_is_missing_is_a_conflict(admin):
     """The save of the defaults stands when its record could not be written."""
     await admin.save(compute=(0, _CLOUDLAB_DEFAULTS))
@@ -687,16 +726,186 @@ async def test_turning_on_is_compared_with_every_setting_of_the_pool(admin):
         ("max_hosts", 2, "admin:ada"),
         ("deployment_profiles", "route-a, route-b", "admin:ada"),
     ]
-    # Reviewed with those, and the rest stays independent.
+    # Reviewed with those.
     body = {
         "document": "autoscaling",
         "reviewed_revision": 1,
-        "reviewed": {"enabled": 2},
+        "reviewed": {"enabled": 2, "cooldown_seconds": 2},
         "defaults_revision": 0,
     }
     changes = {"enabled": True, "cooldown_seconds": 60}
     answer = await admin.client.put(_URL, json={"documents": [{**body, "changes": changes}]})
     assert answer.status_code == 200, answer.text
+
+
+_MORE = {"max_hosts": 2, "deployment_profiles": "route-a, route-b"}
+
+
+def _besides(answer) -> tuple[str, list[tuple]]:
+    """The one setting of the save that asks, and what else it says was changed, from and to."""
+    assert answer.status_code == 409, answer.text
+    [conflict] = answer.json()["detail"]["error"]["settings"]
+    assert "by" not in conflict
+    besides = conflict["also_changed"]
+    assert {one["document"] for one in besides} == {"autoscaling"}
+    assert all(one["at"] for one in besides)
+    return conflict["key"], [
+        (one["key"], one["previous"], one["value"], one["by"]) for one in besides
+    ]
+
+
+async def test_a_change_of_a_pool_that_was_turned_on_meanwhile_is_a_conflict(admin):
+    """It would let a pool rent more that was off when the change was reviewed."""
+    await admin.save(autoscaling=(0, {**_POOL, "enabled": False}))
+    on = Edit("autoscaling", {"enabled": True}, reviewed_revision=1, defaults_revision=0)
+    [edit], _ = await with_prepared_pool([on], [], admin.commands)
+    async with admin.db.acquire() as saving, saving.transaction():
+        await save_documents(
+            saving, [AutoscalingDocument(edit)], actor_id="admin:ben", admin_ip="192.0.2.7"
+        )
+        mine = asyncio.create_task(admin.save(autoscaling=(1, _MORE)))
+        await wait_for_lock_wait(admin.db, "")
+        assert not mine.done()
+    answer = await asyncio.wait_for(mine, 10)
+    assert _besides(answer) == ("max_hosts", [("enabled", False, True, "admin:ben")])
+    assert (await admin.shown())["max_hosts"] == 1
+
+    # Every setting of the save was compared up to the revision of the answer.
+    [conflict] = answer.json()["detail"]["error"]["settings"]
+    answer = await admin.save(autoscaling=(conflict["revision"], _MORE))
+    assert answer.status_code == 200, answer.text
+
+
+async def test_defaults_that_were_changed_and_then_stored_meanwhile_are_told(admin):
+    """The review showed them as the defaults of then, and the pool has those of later."""
+    await admin.save(compute=(0, _CLOUDLAB_DEFAULTS))
+    await admin.save(autoscaling=(0, {**_FROM_THE_DEFAULTS, "enabled": False}))
+    await admin.save(compute=(1, {"cloudlab.duration": 24}))
+    await admin.save(autoscaling=(1, {"enabled": True}))
+    _, besides = _besides(await admin.save(autoscaling=(1, {"min_hosts": 1}), defaults=1))
+    assert besides[0] == ("enabled", False, True, "admin:ada")
+    assert ("cloudlab.duration", None, 24, "admin:ada") in besides
+    # Reviewed with the defaults that were stored, only the pool itself is news.
+    _, besides = _besides(await admin.save(autoscaling=(1, {"min_hosts": 1}), defaults=2))
+    assert besides == [("enabled", False, True, "admin:ada")]
+
+
+async def test_a_change_of_a_pool_that_is_on_is_compared_with_every_setting_of_it(admin):
+    await admin.save(autoscaling=(0, _POOL))
+    await admin.save(autoscaling=(1, {"cooldown_seconds": 900, "cloudlab.duration": 24}))
+    answer = await admin.save(autoscaling=(1, {"scale_down_idle_seconds": 7200}))
+    assert _besides(answer) == (
+        "scale_down_idle_seconds",
+        [
+            ("cooldown_seconds", 600, 900, "admin:ada"),
+            ("cloudlab.duration", 4, 24, "admin:ada"),
+        ],
+    )
+    # One that is again as it was is no news.
+    await admin.save(autoscaling=(2, {"cooldown_seconds": 600}))
+    answer = await admin.save(autoscaling=(1, {"scale_down_idle_seconds": 7200}))
+    assert [one[0] for one in _besides(answer)[1]] == ["cloudlab.duration"]
+    await admin.save(autoscaling=(3, {"cooldown_seconds": 900}))
+    # What the save sets itself has a question of its own, or none where it is the same.
+    answer = await admin.save(
+        autoscaling=(1, {"cloudlab.duration": 24, "cooldown_seconds": 60, "min_hosts": 1})
+    )
+    [conflict] = answer.json()["detail"]["error"]["settings"]
+    assert (conflict["key"], conflict["value"]) == ("cooldown_seconds", 900)
+    assert "also_changed" not in conflict
+
+
+async def _save_as_reviewed(admin, changes: dict[str, Any], reviewed: dict[str, int]):
+    """Save ``changes``, each entered at a revision of its own, as a page with drafts sends them."""
+    body = {"document": "autoscaling", "defaults_revision": 0, "changes": changes}
+    body |= {"reviewed_revision": min(reviewed.values()), "reviewed": reviewed}
+    return await admin.client.put(_URL, json={"documents": [body]})
+
+
+@pytest.mark.parametrize("last", ["cooldown_seconds", "max_hosts"])
+async def test_the_pool_is_compared_from_the_oldest_view_of_the_save(admin, last):
+    """One setting was entered before the pool was on, and the other when that was on the page."""
+    changes = {"max_hosts": 2, "cooldown_seconds": 60, "deployment_profiles": "route-a, route-b"}
+    changes[last] = changes.pop(last)
+    await admin.save(autoscaling=(0, {**_POOL, "enabled": False}))
+    await admin.save(autoscaling=(1, {"enabled": True}))
+    answer = await _save_as_reviewed(
+        admin, changes, {"max_hosts": 1, "cooldown_seconds": 2, "deployment_profiles": 2}
+    )
+    assert _besides(answer) == ("max_hosts", [("enabled", False, True, "admin:ada")])
+    assert (await admin.shown())["max_hosts"] == 1
+    answer = await _save_as_reviewed(admin, changes, dict.fromkeys(changes, 2))
+    assert answer.status_code == 200, answer.text
+
+
+async def test_each_view_of_the_save_is_as_old_as_its_revision(admin):
+    changes = {"min_hosts": 1, "scale_down_idle_seconds": 7200, "sandbox_storage_path": "/srv/a"}
+    await admin.save(autoscaling=(0, {**_POOL, "enabled": False}))
+    await admin.save(autoscaling=(1, {"cooldown_seconds": 900}))
+    await admin.save(autoscaling=(2, {"enabled": True}))
+    reviewed = {"min_hosts": 3, "scale_down_idle_seconds": 1, "sandbox_storage_path": 2}
+    on, waits = (
+        ("enabled", False, True, "admin:ada"),
+        ("cooldown_seconds", 600, 900, "admin:ada"),
+    )
+    # The oldest asks, about everything since then. Answered for it alone, the next one asks.
+    answer = await _save_as_reviewed(admin, changes, reviewed)
+    assert _besides(answer) == ("scale_down_idle_seconds", [on, waits])
+    reviewed["scale_down_idle_seconds"] = 3
+    answer = await _save_as_reviewed(admin, changes, reviewed)
+    assert _besides(answer) == ("sandbox_storage_path", [on])
+    reviewed["sandbox_storage_path"] = 3
+    answer = await _save_as_reviewed(admin, changes, reviewed)
+    assert answer.status_code == 200, answer.text
+
+
+async def test_the_pool_is_turned_off_whatever_was_saved_since(admin):
+    off = {"enabled": False}
+    await admin.save(autoscaling=(0, {**_POOL, **off}))
+    await admin.save(autoscaling=(1, {"enabled": True}))
+    # Reviewed while it was off, by a script that makes sure of it.
+    assert (await admin.save(autoscaling=(1, off))).status_code == 200
+    assert (await admin.shown())["enabled"] is False
+    # Reviewed while it was on, and turned off and on again since.
+    for revision, on in ((3, True), (4, False), (5, True)):
+        await admin.save(autoscaling=(revision, {"enabled": on}))
+    assert (await admin.save(autoscaling=(4, off))).status_code == 200
+    assert (await admin.shown())["enabled"] is False
+    # From a page that the database was put back behind.
+    await admin.save(autoscaling=(7, {"enabled": True}))
+    assert (await admin.save(autoscaling=(99, off))).status_code == 200
+
+    await admin.save(autoscaling=(9, {"enabled": True, "cooldown_seconds": 900}))
+    answer = await admin.save(autoscaling=(9, {**off, "cooldown_seconds": 60}))
+    [conflict] = answer.json()["detail"]["error"]["settings"]
+    assert (answer.status_code, conflict["key"]) == (409, "cooldown_seconds")
+
+
+async def test_only_the_parameters_ask_what_else_was_changed(admin):
+    """A secret, which is sent nowhere."""
+    await admin.save(autoscaling=(0, _POOL))
+    await admin.save(autoscaling=(1, {"cooldown_seconds": 900}))
+    answer = await admin.save(autoscaling=(1, {_PARAMETERS: '{"nodes": 2}'}))
+    assert _besides(answer)[0] == _PARAMETERS
+    assert "destinations" not in answer.json()["detail"]["error"]["settings"][0]
+
+
+async def test_turning_the_pool_off_asks_only_about_what_the_save_sets(admin):
+    await admin.save(autoscaling=(0, _POOL))
+    await admin.save(autoscaling=(1, {**_MORE, "cooldown_seconds": 900}))
+    answer = await admin.save(autoscaling=(1, {"enabled": False, "scale_down_idle_seconds": 7200}))
+    assert answer.status_code == 200, answer.text
+
+
+async def test_a_pool_that_is_off_and_stays_off_is_compared_setting_by_setting(admin):
+    await admin.save(autoscaling=(0, _POOL))
+    # Somebody else turned it off and changed another setting.
+    await admin.save(autoscaling=(1, {"enabled": False, "cooldown_seconds": 900}))
+    answer = await admin.save(autoscaling=(1, {"scale_down_idle_seconds": 7200}))
+    assert answer.status_code == 200, answer.text
+    answer = await admin.save(autoscaling=(1, {"cooldown_seconds": 60}))
+    [conflict] = answer.json()["detail"]["error"]["settings"]
+    assert (answer.status_code, conflict["key"]) == (409, "cooldown_seconds")
 
 
 async def test_turning_on_with_what_somebody_else_changed_is_about_that_setting(admin):
@@ -825,6 +1034,42 @@ async def test_all_that_is_missing_is_told_at_once_each_at_its_setting(admin):
     # A value that does not fit is told beside what is missing.
     refused = await admin.refused(autoscaling=(0, {"enabled": True, "cloudlab.duration": 999}))
     assert {"cloudlab.duration", "connection_id", "ssh_connection_id"} <= set(refused)
+
+
+@pytest.mark.parametrize(
+    ("changes", "at"),
+    [
+        ({"enabled": True, "max_hosts": 9, "deployment_profiles": "route-a"}, "max_hosts"),
+        ({"max_hosts": 9, "min_hosts": 2}, "max_hosts"),
+        ({"max_hosts": 9, "deployment_profiles": ""}, "max_hosts"),
+        ({"deployment_profiles": "Route A", "max_hosts": 2}, "deployment_profiles"),
+        ({"connection_id": "l" * 129}, "connection_id"),
+        ({"cloudlab.project": "p" * 129}, "cloudlab.project"),
+        ({"renewal_policy.reason": "r" * 2001}, "renewal_policy.reason"),
+        (
+            {
+                "renewal_policy.extend_to_horizon_seconds": 9_999_999,
+                "renewal_policy.renew_before_seconds": 20_000,
+            },
+            "renewal_policy.extend_to_horizon_seconds",
+        ),
+    ],
+)
+async def test_a_refused_value_is_refused_once_and_nothing_is_told_of_it(admin, changes, at):
+    """The checks of several values together do not know it, so they would be about another one."""
+    await admin.save(autoscaling=(0, _POOL))
+    alone = {key: value for key, value in _POOL.items() if key not in changes}
+    refused = await admin.refused(autoscaling=(1, {**alone, **changes}))
+    assert set(refused) == {at}
+
+
+async def test_an_account_that_is_refused_is_not_told_to_be_checked(admin):
+    await admin.save(autoscaling=(0, {**_POOL, "enabled": False}))
+    await admin.db.execute(
+        "UPDATE agent_compute_connections SET status='unverified' WHERE id='lab'"
+    )
+    refused = await admin.refused(autoscaling=(1, {"enabled": True, "connection_id": "l" * 129}))
+    assert refused.keys() == {"connection_id"} and "Check" not in refused["connection_id"]
 
 
 async def test_an_ssh_key_that_is_not_checked_is_told_at_the_key(admin):
@@ -975,6 +1220,24 @@ async def test_the_wait_after_a_failure_ends_too(admin):
     await admin.save(autoscaling=(0, _POOL))
     await _failed(admin, count=0, unplaced=4, failed_at="2026-12-29T10:00:00+00:00")
     assert (await admin.client.post(_RETRY)).status_code == 200
+
+
+async def test_a_retry_waits_for_the_save_that_turns_the_pool_off(admin):
+    """It would let a pool rent again that is off by the time it answers."""
+    await admin.save(autoscaling=(0, _POOL))
+    await _failed(admin)
+    off = Edit("autoscaling", {"enabled": False}, reviewed_revision=1)
+    [edit], _ = await with_prepared_pool([off], [], admin.commands)
+    async with admin.db.acquire() as saving, saving.transaction():
+        await save_documents(
+            saving, [AutoscalingDocument(edit)], actor_id="admin:ben", admin_ip="192.0.2.7"
+        )
+        retry = asyncio.create_task(admin.client.post(_RETRY))
+        # Whichever of the pool's two rows it waits for.
+        await wait_for_lock_wait(admin.db, "agent_cloudlab_autoscaling")
+        assert not retry.done()
+    answer = await asyncio.wait_for(retry, 10)
+    assert (answer.status_code, answer.json()["detail"]["code"]) == (409, "autoscaling_disabled")
 
 
 async def test_a_pool_that_is_off_tries_nothing_again(admin):

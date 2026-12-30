@@ -38,7 +38,6 @@ from tests.support.local_accounts import LOCAL_SECRET
 from tests.support.process_state import (
     forget_applied_profiling_policy,
     forget_measured_interactions,
-    forget_measurement_deliveries,
     forget_profiling,
 )
 
@@ -112,7 +111,7 @@ class _ControlChain:
 
 
 @pytest_asyncio.fixture
-async def control_chain(monkeypatch, tmp_path, db) -> AsyncIterator[_ControlChain]:
+async def control_chain(monkeypatch, db) -> AsyncIterator[_ControlChain]:
     """The whole control plane, in Admin control mode, over a real database."""
     monkeypatch.setenv("AGENT_DATABASE_URL", _dsn(db_config()))
     monkeypatch.setenv("AGENT_CONTROL_TOKEN_SECRET", "acceptance-control-secret-of-32-bytes")
@@ -123,7 +122,8 @@ async def control_chain(monkeypatch, tmp_path, db) -> AsyncIterator[_ControlChai
         "AGENT_SOURCE_CONTROL_ENCRYPTION_KEY", "acceptance-credential-key-of-32-bytes"
     )
     monkeypatch.setenv("AGENT_REPO_ALLOWLIST", REPO)
-    monkeypatch.setenv(ENV_PROFILING_SINK, str(tmp_path / "records.jsonl"))
+    # The table does not need the optional file of records.
+    monkeypatch.delenv(ENV_PROFILING_SINK, raising=False)
     # A stale descriptor outside environment mode must start no experiment.
     monkeypatch.delenv(operation_profiling.ENV_PROFILING_MODE, raising=False)
     monkeypatch.setenv(
@@ -143,7 +143,6 @@ async def control_chain(monkeypatch, tmp_path, db) -> AsyncIterator[_ControlChai
     from cloud_agent.sandbox_manager import sandbox_manager_routing
 
     forget_measured_interactions()
-    forget_measurement_deliveries()
 
     sandbox_manager = _SandboxManager()
     monkeypatch.setattr(sandbox_manager_routing, "_client_for", lambda _host: sandbox_manager)
@@ -152,7 +151,7 @@ async def control_chain(monkeypatch, tmp_path, db) -> AsyncIterator[_ControlChai
     server, task, base_url = await _serve(app)
     store = Storage(db)
     owner_cookie = await _signed_in_owner(store, base_url)
-    job, _claim, sandbox = await _arrange_chain(store)
+    job, sandbox = await _arrange_chain(store)
     # The runner's configuration exchange presents this credential.
     host_credential = mint_host_token(host=HOST)
     async with db.acquire() as conn:
@@ -306,7 +305,7 @@ async def test_start_collects_reads_a_real_sample_and_stop_ends_it(
             json={
                 "request_id": START_REQUEST_ID,
                 "expected_revision": 0,
-                "operations": ["files.list", "files.open", "attempt.startup"],
+                "operations": ["files.list", "files.open", "terminal.open"],
                 "target": {"host": HOST},
                 "duration_seconds": duration_seconds,
             },
@@ -327,7 +326,7 @@ async def test_start_collects_reads_a_real_sample_and_stop_ends_it(
             json={
                 "request_id": START_REQUEST_ID,
                 "expected_revision": 0,
-                "operations": ["files.list", "files.open", "attempt.startup"],
+                "operations": ["files.list", "files.open", "terminal.open"],
                 "target": {"host": HOST},
                 "duration_seconds": duration_seconds,
             },
@@ -477,6 +476,76 @@ async def test_start_collects_reads_a_real_sample_and_stop_ends_it(
         assert final["stored_samples"] == 0
 
 
+async def _started_by_the_release_before(chain: _ControlChain, *operations: str) -> str:
+    """A continuous run whose operations this release would refuse at its start."""
+    now = datetime.now(UTC)
+    run_id = "admin-before"
+    result = await chain.store.profiling_control.start_run(
+        deployment=chain.service.deployment,
+        request_id="acceptance-before",
+        fingerprint="before",
+        expected_revision=0,
+        run={
+            "run_id": run_id,
+            "operations": list(operations),
+            "target": {},
+            "expires_at": None,
+            "config_version": 1,
+            "max_operations": 0,
+            "continuous": True,
+            "admission_instances": [],
+        },
+        actor_id="admin",
+        now=now,
+    )
+    assert result.applied
+    return run_id
+
+
+async def _control(chain: _ControlChain) -> dict[str, Any]:
+    import httpx
+
+    async with httpx.AsyncClient(base_url=chain.base_url, headers=ADMIN) as admin:
+        response = await admin.get("/admin/agent/profiling-control")
+    assert response.status_code == 200, response.text
+    return described(views.ProfilingControlSnapshot, response.json())
+
+
+async def test_a_run_of_startups_alone_ends_at_the_upgrade(control_chain: _ControlChain) -> None:
+    run_id = await _started_by_the_release_before(control_chain, "attempt.startup")
+    deadline = time.monotonic() + 5
+    while (control := await _control(control_chain))["run"] is not None:
+        assert time.monotonic() < deadline, "nothing ended the run"
+        await asyncio.sleep(0.02)
+    assert control["status"] == "off"
+    assert control["last_stopped_run"]["run_id"] == run_id
+    assert control["last_stopped_run"]["stop_reason"] == "every turn records its own startup"
+
+
+async def test_a_run_that_also_names_the_startup_goes_on_after_the_upgrade(
+    control_chain: _ControlChain,
+) -> None:
+    import httpx
+    from tests.integration.servers.test_measurement_acceptance_db import _await_row
+
+    run_id = await _started_by_the_release_before(control_chain, "attempt.startup", "files.open")
+    await _await_policy(run_id=run_id)
+    async with httpx.AsyncClient(
+        base_url=control_chain.base_url, cookies=control_chain.owner_cookie
+    ) as owner:
+        read = await owner.get(
+            f"/v1/agent/jobs/{control_chain.job_id}/files", params={"path": "README.md"}
+        )
+    assert read.status_code == 200, read.text
+    assert read.json()["profiling"]["fragment_recorded"] is True
+
+    row = await _await_row(control_chain.pool, read.json()["profiling"]["measurement_id"])
+    assert (row["profiling_run_id"], row["operation"]) == (run_id, "files.open")
+    control = await _control(control_chain)
+    assert control["run_active"] is True
+    assert (control["run"]["run_id"], control["stored_samples"]) == (run_id, 1)
+
+
 @pytest.mark.parametrize("duration_seconds", [600])
 async def test_a_measurement_open_when_the_switch_flips_still_lands(
     control_chain: _ControlChain,
@@ -531,6 +600,7 @@ async def test_a_measurement_open_when_the_switch_flips_still_lands(
                     operation="files.open",
                     producer="control-plane",
                     host=HOST,
+                    coverage_scope=operation_profiling.COVERAGE_SERVER_REQUEST,
                 )
                 is None
             )

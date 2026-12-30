@@ -2,6 +2,7 @@ import { type Page } from '@playwright/test';
 import { configure, messageBox } from './fixture';
 import { settled } from './motion';
 import { expect, test } from './network-change';
+import { answer, attempt, call, text } from './turns';
 
 // The panes beside the conversation and the composer change the layout once and
 // slide to it from what was drawn (`PaneMotion`, `ComposerMorph`). Only a
@@ -128,23 +129,10 @@ async function open(page: Page) {
 }
 
 /** A run that started two subagents. */
-const SUBAGENT_CALLS = ['Review the backend changes', 'Check the documentation'].map(
-  (description, index) => ({
-    id: index + 1,
-    seq: index + 1,
-    attempt_id: 1,
-    job_id: 'source',
-    turn_no: 1,
-    created_at: '2026-10-17T00:00:05Z',
-    event_type: 'tool_use',
-    payload: {
-      id: `call_${index + 1}`,
-      name: 'Agent',
-      input: { description, prompt: `${description}.`, run_in_background: true },
-      output: 'ok',
-      native_tool_status: 'completed',
-    },
-  }),
+const SUBAGENTS = attempt(
+  ['Review the backend changes', 'Check the documentation'].map((description) =>
+    call('Agent', { description, prompt: `${description}.`, run_in_background: true }, 'ok'),
+  ),
 );
 
 test.beforeEach(async ({ request }) => {
@@ -203,20 +191,11 @@ test.describe('beside the conversation', () => {
     page,
     request,
   }) => {
-    const source = Array.from({ length: 200 }, (_, index) => ({
-      id: index + 1,
-      seq: index + 1,
-      attempt_id: 1,
-      job_id: 'source',
-      turn_no: 1,
-      created_at: '2026-10-17T00:00:05Z',
-      event_type: 'message',
-      payload: {
-        text: `Part ${index}. ${'A line of the reply. '.repeat(24)}`,
-        usage_id: `m${index}`,
-      },
-    }));
-    await configure(request, { threadEvents: { source } });
+    const parts = Array.from({ length: 200 }, (_, index) => [
+      answer(),
+      text(`Part ${index}. ${'A line of the reply. '.repeat(24)}`),
+    ]);
+    await configure(request, { attempts: [attempt(parts.flat())] });
     await page.addInitScript(() =>
       localStorage.setItem('agents.transcript.presentation.default:browser-owner', 'detailed'),
     );
@@ -412,27 +391,27 @@ test.describe('beside the conversation', () => {
     expect(await drawn(page)).toEqual(chat);
   });
 
-  for (const { name, id, show, hide, events } of [
+  for (const { name, id, show, hide, attempts } of [
     {
       name: 'activity',
       id: 'job-activity-window',
       show: 'button[data-activity-toggle="todos"]',
       hide: 'Close to-dos',
-      events: [],
+      attempts: [],
     },
     {
       name: 'subagents',
       id: 'job-subagent-pane',
       show: 'button[aria-controls="job-subagent-pane"]',
       hide: null,
-      events: SUBAGENT_CALLS,
+      attempts: [SUBAGENTS],
     },
   ]) {
     test(`the ${name} pane, which closing removes, leaves as it was and can come back midway`, async ({
       page,
       request,
     }) => {
-      await configure(request, { threadEvents: { source: events } });
+      await configure(request, { attempts });
       await open(page);
       const button = page.locator(show);
       const { pane, read } = sidePane(page, name);

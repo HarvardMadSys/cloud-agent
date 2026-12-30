@@ -1,14 +1,13 @@
 // A sandbox's setup as the Trajectory reads it: every stage the platform recorded, how far it got,
 // and how long it took.
 
-import type { AgentJobApi } from '@/lib/api/agents';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import { asRecord } from '@/lib/record';
+import type { ToldSpan } from '@/lib/api/agents/spans';
+import { endOf } from '@/lib/trajectory/spans';
 
-import { setupSpans, type SetupSpans } from '../conversation/transcriptStatus';
-import type { AgentJob } from '../types';
-import { asText } from './payload';
-import type { TrajectoryStep } from './trajectorySteps';
+import { AGENT_START, setupSpans, type SetupSpans } from '../conversation/transcriptStatus';
+import { asText } from '@/lib/payload';
 
 const STAGE_LABEL = {
   started: 'trajectory.setup.started',
@@ -36,8 +35,6 @@ export interface SetupScript {
 }
 
 export interface SetupStage {
-  /** The step that holds this stage's own record. */
-  key: string;
   phase: StagePhase;
   label: TranslationKey;
   at: string | null;
@@ -54,6 +51,8 @@ export type SetupState = 'running' | 'ready' | 'failed' | 'stopped' | 'unfinishe
 
 export interface SandboxSetup {
   stages: SetupStage[];
+  /** When a host claimed the turn for the attempt, where the time of its setup begins. */
+  claimedAt: string | null;
   state: SetupState;
   /** Why it failed, as the attempt's own error record says. No stage records its own failure. */
   reason?: string;
@@ -61,19 +60,19 @@ export interface SandboxSetup {
   leaseExpired?: boolean;
 }
 
-export function isStagePhase(phase: string | null): phase is StagePhase {
-  return phase !== null && Object.hasOwn(STAGE_LABEL, phase);
+export function isStagePhase(phase: string | null | undefined): phase is StagePhase {
+  return phase != null && Object.hasOwn(STAGE_LABEL, phase);
 }
 
-function stageLabel(phase: StagePhase, payload: Record<string, unknown>): TranslationKey {
+function stageLabel(phase: StagePhase, data: ToldSpan['data']): TranslationKey {
   if (phase !== 'checked_out') return STAGE_LABEL[phase];
-  if (payload.reused === true) return STAGE_LABEL.workspace_reused;
-  return payload.temporary === true ? STAGE_LABEL.workspace_created : STAGE_LABEL.checked_out;
+  if (data.reused === true) return STAGE_LABEL.workspace_reused;
+  return data.temporary === true ? STAGE_LABEL.workspace_created : STAGE_LABEL.checked_out;
 }
 
-function scriptsOf(payload: Record<string, unknown>): SetupScript[] {
-  if (!Array.isArray(payload.steps)) return [];
-  return payload.steps.map(asRecord).flatMap((script) => {
+function scriptsOf({ steps }: ToldSpan['data']): SetupScript[] {
+  if (!Array.isArray(steps)) return [];
+  return steps.map(asRecord).flatMap((script) => {
     const phase = asText(script.phase);
     if (!phase) return [];
     const seconds = script.duration_seconds;
@@ -89,16 +88,32 @@ function scriptsOf(payload: Record<string, unknown>): SetupScript[] {
   });
 }
 
-export function stageOf(step: TrajectoryStep, phase: StagePhase): SetupStage {
-  const payload = asRecord(step.sourceEvents[0]?.payload);
-  return {
-    key: step.key,
-    phase,
-    label: stageLabel(phase, payload),
-    at: step.at,
-    ...(typeof payload.ran === 'boolean' ? { ran: payload.ran } : {}),
-    scripts: scriptsOf(payload),
-  };
+function stageOf(span: ToldSpan): SetupStage[] {
+  const { name: phase, data, started_at: at } = span;
+  if (!isStagePhase(phase)) return [];
+  const ran = typeof data.ran === 'boolean' ? { ran: data.ran } : {};
+  return [{ phase, label: stageLabel(phase, data), at, ...ran, scripts: scriptsOf(data) }];
+}
+
+/**
+ * The stages that the spans of a setup tell of, in order. The end of the workspace's preparation is
+ * a stage of its own: it stands before those that are known to be later, and before the agent's
+ * start unless that is known to be earlier.
+ */
+export function stagesOf(spans: readonly ToldSpan[]): SetupStage[] {
+  const stages = spans.flatMap(stageOf);
+  for (const span of spans) {
+    if (span.name !== 'workspace_preparing' || span.state !== 'done') continue;
+    const at = endOf(span);
+    const next = stages.findIndex((stage) => {
+      const later = Date.parse(stage.at ?? '') - Date.parse(at ?? '');
+      return later > 0 || (AGENT_START.has(stage.phase) && !(later < 0));
+    });
+    const place = next < 0 ? stages.length : next;
+    const phase = 'workspace_ready';
+    stages.splice(place, 0, { phase, label: STAGE_LABEL[phase], at, scripts: [] });
+  }
+  return stages;
 }
 
 /** What a setup's line says before the last stage it recorded, unless it is ready. */
@@ -128,41 +143,30 @@ export function setupWords(t: Translator, { stages }: SandboxSetup): string {
 }
 
 /**
- * Each stage's time after the host claimed the run, or after the first stage while no claim is
+ * Each stage's time after the host claimed the run, or after the first stage where no claim is
  * known, and the time since the stage before it. Null where the records do not say.
  */
-export function stageTimes(
-  { stages }: SandboxSetup,
-  claimedAt: number | null | undefined,
-): { offsetMs: number | null; tookMs: number | null }[] {
+export function stageTimes({
+  stages,
+  claimedAt,
+}: SandboxSetup): { offsetMs: number | null; tookMs: number | null }[] {
   const since = (from: number, at: number) => (at >= from ? at - from : null);
   const recorded = stages.map((stage) => Date.parse(stage.at ?? ''));
-  const start = claimedAt ?? recorded[0];
+  const claimed = Date.parse(claimedAt ?? '');
+  const start = Number.isFinite(claimed) ? claimed : recorded[0];
   return recorded.map((at, index) => ({
     offsetMs: since(start, at),
-    tookMs: since(index === 0 ? (claimedAt ?? NaN) : recorded[index - 1], at),
+    tookMs: since(index === 0 ? claimed : recorded[index - 1], at),
   }));
 }
 
 /** How long the setup took, by the clock Chat's setup row uses. */
-export function stageSpans(
-  { stages }: SandboxSetup,
-  claimedAt: number | null | undefined,
-): SetupSpans {
+export function stageSpans({ stages, claimedAt }: SandboxSetup): SetupSpans {
   const phases = stages.map(({ phase, at }) => ({
     kind: 'lifecycle' as const,
     text: phase as string,
     ...(at ? { at } : {}),
   }));
-  return setupSpans(phases, claimedAt);
-}
-
-/** When the newest run of turn `jobId` started, as its row says. */
-export function runStart(
-  jobId: string,
-  jobs: readonly AgentJobApi[],
-  loaded: AgentJob | undefined,
-): string | null | undefined {
-  if (loaded?.id === jobId && loaded.startedAt) return loaded.startedAt;
-  return jobs.find((job) => job.id === jobId)?.started_at;
+  const claimed = Date.parse(claimedAt ?? '');
+  return setupSpans(phases, Number.isFinite(claimed) ? claimed : null);
 }

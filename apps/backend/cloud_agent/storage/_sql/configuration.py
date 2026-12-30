@@ -165,6 +165,15 @@ class Document:
         """What an administrator sees of a stored value, ``None`` where there is none."""
         return self.unset.get(key) if stored is None else stored
 
+    def asks(self, key: str) -> bool:
+        """Whether a change of ``key`` by somebody else keeps the save from setting it."""
+        del key
+        return True
+
+    def was(self, key: str, stored: Any) -> Any:
+        """What an administrator saw of a value that is stored no more, as far as that is known."""
+        return self.seen(key, stored)
+
     def goes_with(self, key: str) -> Collection[str]:
         """The settings that the new value of ``key`` was reviewed with: where a secret is sent."""
         return self.secrets.get(key, ()) if key in self.after else ()
@@ -308,7 +317,7 @@ async def save_documents(
     conflicts = [conflict for one in ordered for conflict in await _conflicts(conn, one)]
     if conflicts:
         raise ConfigurationChanged(conflicts)
-    refusals = [refusal for one in ordered for refusal in (*one.refused, *await one.refusals(conn))]
+    refusals = [refusal for one in ordered for refusal in await _refusals(conn, one)]
     if refusals:
         raise SettingsRefused(refusals)
     changed: dict[Document, list[RecordedChange]] = {}
@@ -405,6 +414,13 @@ class _Trail:
         return _Changed(previous, newest.by, newest.at)
 
 
+async def _refusals(conn: Any, document: Document) -> list[SettingRefusal]:
+    """What the caller refused, and what the document does of the other settings."""
+    alone = {refusal.key for refusal in document.refused}
+    found = [refusal for refusal in await document.refusals(conn) if refusal.key not in alone]
+    return [*document.refused, *found]
+
+
 async def _conflicts(conn: Any, document: Document) -> list[SettingConflict]:
     """The settings of the save that somebody else changed since they were reviewed.
 
@@ -416,12 +432,12 @@ async def _conflicts(conn: Any, document: Document) -> list[SettingConflict]:
     edit = document.edit
     if document.missing or edit.reviewed_revision is None:
         return []
-    reviewed = {key: edit.reviewed.get(key, edit.reviewed_revision) for key in edit.changes}
+    reviewed = {key: edit.reviewed_at(key) for key in edit.changes if document.asks(key)}
     # The database was put back to an earlier state: these are not the values that were reviewed.
     ahead = max(reviewed.values(), default=0) > document.revision
     changes = document.changes
     # Not what a preparation filled in: that was no setting of the pool before.
-    compared = [key for key in edit.changes if ahead or key in changes]
+    compared = [key for key in reviewed if ahead or key in changes]
     oldest = min((reviewed[key] for key in compared), default=document.revision)
     trail = await _Trail.read(conn, document, document.revision if ahead else oldest)
     found: dict[str, SettingConflict] = {}
@@ -447,7 +463,7 @@ def _conflict(
     change: _Changed | None = None,
     related: Sequence[RelatedChange] = (),
 ) -> SettingConflict:
-    edit, secret = document.edit, key in document.secrets
+    edit, sent_to = document.edit, document.secrets.get(key, ())
     return SettingConflict(
         edit.document,
         edit.target,
@@ -456,8 +472,8 @@ def _conflict(
         document.revision,
         None if change is None else change.by,
         None if change is None else change.at,
-        destinations=related if secret else (),
-        also_changed=() if secret else related,
+        destinations=[one for one in related if one.key in sent_to],
+        also_changed=[one for one in related if one.key not in sent_to],
     )
 
 
@@ -478,13 +494,17 @@ def _related(document: Document, key: str, trail: _Trail, after: int) -> list[Re
 def _changes_of(
     document: Document, keys: Collection[str], trail: _Trail, after: int
 ) -> list[RelatedChange]:
-    """What somebody changed of ``keys``, apart from what the save sets."""
-    found = []
+    """What somebody changed of ``keys``, apart from what the save sets and what is as it was."""
+    name, found = document.edit.document, []
     for key in keys:
         change = None if key in document.edit.changes else _changed(document, key, trail, after)
-        if change is not None:
-            name = document.edit.document
-            found.append(RelatedChange(name, key, document.now(key), change.by, change.at))
+        if change is None:
+            continue
+        secret = key in document.secrets
+        was = bool(change.previous) if secret else document.was(key, change.previous)
+        if secret or was != recorded_value(document.current(key)):
+            now = document.now(key)
+            found.append(RelatedChange(name, key, now, change.by, change.at, as_text(was)))
     return found
 
 
@@ -501,11 +521,14 @@ async def _changed_defaults(
     if defaults is None:
         return {}
     if after is None:
-        # An empty default is not stored. With a revision it is compared: it may have had a value.
+        # An empty default is stored only where it replaces a value. With a revision it is compared
+        # anyway: it may have had one.
         stored = {
             key: keys
             for key, keys in stored.items()
-            if any(defaults.now(one) not in (None, "") for one in keys)
+            if any(
+                {defaults.now(one), as_text(document.before.get(one))} - {None, ""} for one in keys
+            )
         }
     if not stored:
         return {}

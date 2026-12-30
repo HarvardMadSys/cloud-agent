@@ -26,7 +26,16 @@ from cloud_agent_host.session_lifecycle import (
 )
 from cloud_agent_host.shared_client import SharedClient
 from cloud_agent_shared import log_context
-from cloud_agent_shared.contract.call import REFUSAL_HEADER, Lines, NoFields
+from cloud_agent_shared.contract.call import REFUSAL_HEADER, Lines, NoFields, wrong_fields
+from cloud_agent_shared.contract.manager_environment import (
+    APPLY_SSH_ACCESS,
+    CANCEL_PREPARATION,
+    PREPARE_ENVIRONMENT,
+    EnvironmentCancelRequest,
+    EnvironmentPrepareRequest,
+    PreparedEnvironment,
+    SshAccessRequest,
+)
 from cloud_agent_shared.contract.manager_host import (
     APPLY_ARCHIVE_SETTINGS,
     APPLY_HOST_SETTINGS,
@@ -78,7 +87,6 @@ from cloud_agent_shared.contract.manager_start import (
     SharedSandboxAcquireRequest,
     SharedTurnRequest,
 )
-from cloud_agent_shared.environment import environment_payload
 from cloud_agent_shared.errors import SandboxError
 from cloud_agent_shared.host_loops import HostLoopReport, read_loop_report
 
@@ -250,6 +258,18 @@ def _error_of(
     )
 
 
+def _log_invalid_answer(call: Call[Any, Any], exc: ValidationError) -> None:
+    """Say which fields of an answer broke its type, and never what they held."""
+    logger.error(
+        "agent_sandbox_manager_answer_invalid",
+        extra={
+            "event": "agent_sandbox_manager_answer_invalid",
+            "call": f"{call.method} {call.path}",
+            "wrong": wrong_fields(exc),
+        },
+    )
+
+
 def _usable_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """The listed ``rows`` that a :class:`ListedSandbox` takes; the others are logged by field."""
     kept: list[dict[str, Any]] = []
@@ -258,13 +278,12 @@ def _usable_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
             kept.append(ListedSandbox.model_validate(row).model_dump(exclude_unset=True))
         except ValidationError as exc:
             # Never the value, which the error's own text quotes.
-            wrong = exc.errors(include_input=False, include_url=False, include_context=False)
             logger.warning(
                 "sandbox_inventory_row_dropped",
                 extra={
                     "event": "sandbox_inventory_row_dropped",
                     "sandbox_id": str(row.get("sandbox_id"))[:128],
-                    "wrong": [f"{'.'.join(map(str, e['loc']))}:{e['type']}" for e in wrong[:5]],
+                    "wrong": wrong_fields(exc),
                 },
             )
     return kept
@@ -352,20 +371,28 @@ class SandboxManagerClient:
         activation_owner: str | None = None,
         cancelled: Any = None,
     ) -> dict[str, Any]:
-        """Prepare the exact bound workspace once its sandbox manager answers."""
+        """Prepare the exact bound workspace once its sandbox manager answers.
+
+        An error of the connection is raised as it came: the turn reads which one it was.
+        """
         health = self._client.get(f"{self._base_url}/health")
         health.raise_for_status()
-        environment_url = f"{self._base_url}/workspaces/{quote(thread_id, safe='')}/environment"
+        request = EnvironmentPrepareRequest.model_construct(
+            environment=environment, activation_owner=activation_owner
+        )
         stop = threading.Event()
 
         def monitor() -> None:
             while not stop.wait(0.5):
                 if cancelled is not None and cancelled():
+                    named = EnvironmentCancelRequest.model_construct(
+                        activation_owner=activation_owner
+                    )
                     with contextlib.suppress(Exception):
                         self._client.post(
-                            f"{environment_url}/cancel",
-                            params={"activation_owner": activation_owner},
-                            timeout=10,
+                            self._base_url + CANCEL_PREPARATION.url_path(workspace_id=thread_id),
+                            params=CANCEL_PREPARATION.query(NoFields(), named),
+                            timeout=CANCEL_PREPARATION.timeout_s,
                         )
                     return
 
@@ -373,23 +400,22 @@ class SandboxManagerClient:
         watcher.start()
         try:
             response = self._client.post(
-                f"{environment_url}/prepare",
-                json={
-                    "environment": environment_payload(environment),
-                    "activation_owner": activation_owner,
-                },
-                timeout=1050,
+                self._base_url + PREPARE_ENVIRONMENT.url_path(workspace_id=thread_id),
+                json=PREPARE_ENVIRONMENT.body(request),
+                timeout=PREPARE_ENVIRONMENT.timeout_s,
             )
         finally:
             stop.set()
             watcher.join(timeout=11)
         if response.is_error:
-            raise SandboxManagerError(
-                response.status_code,
-                _error_detail(response, "Environment preparation failed"),
-                owner_readable=_owner_readable(response),
-            )
-        return response.json()
+            raise _error_of(response, "Environment preparation failed", PREPARE_ENVIRONMENT)
+        try:
+            prepared = PreparedEnvironment.model_validate_json(response.content)
+        except ValidationError as exc:
+            _log_invalid_answer(PREPARE_ENVIRONMENT, exc)
+            # Its text quotes the answer.
+            raise SandboxManagerError(502, "sandbox manager returned invalid data") from None
+        return prepared.model_dump(exclude_unset=True)
 
     def sync_ssh_access(
         self, thread_id: str, access: Any, *, starting: bool = False
@@ -398,13 +424,13 @@ class SandboxManagerClient:
 
         ``starting``: this member's turn starts with these keys, which its runner masks.
         """
-        return self._request_object(
-            "PUT",
-            f"/workspaces/{quote(thread_id, safe='')}/ssh-access",
-            payload={"access": access.model_dump(mode="json"), "starting": starting},
-            timeout=120,
+        applied = self._send(
+            APPLY_SSH_ACCESS,
+            SshAccessRequest.model_construct(access=access, starting=starting),
             refused="SSH access could not be applied",
+            workspace_id=thread_id,
         )
+        return applied.model_dump(exclude_unset=True)
 
     def close(self) -> None:
         """Close the reusable private HTTP connection pool."""
@@ -471,7 +497,8 @@ class SandboxManagerClient:
         )
         try:
             return call.answer.model_validate(body)
-        except ValidationError:
+        except ValidationError as exc:
+            _log_invalid_answer(call, exc)
             # Its text quotes the answer, which can hold a credential.
             raise SandboxManagerError(502, f"{service} returned invalid data") from None
 
@@ -650,7 +677,6 @@ class SandboxManagerClient:
         has_settled_context: bool,
         members: builtins.list[dict[str, Any]],
         expected_container_id: str | None = None,
-        profiling: dict[str, Any] | None = None,
         start_seq: int | None = None,
         restore: dict[str, Any] | None = None,
         environment_snapshot: dict[str, Any] | None = None,
@@ -672,7 +698,6 @@ class SandboxManagerClient:
                 owner=owner,
                 activation_generation=activation_generation,
                 has_settled_context=has_settled_context,
-                profiling=profiling,
                 start_seq=start_seq,
                 restore=restore,
                 environment_snapshot=environment_snapshot,
@@ -738,7 +763,6 @@ class SandboxManagerClient:
         *,
         token: str,
         launch: ResidentLaunch,
-        profiling: dict[str, Any] | None = None,
         borrow_only: bool = False,
     ) -> dict[str, Any]:
         """Open or reuse one member's supervisor-owned live process.
@@ -754,7 +778,6 @@ class SandboxManagerClient:
                 token=token,
                 borrow_only=borrow_only,
                 launch=SharedResidentLaunchConfig.model_construct(**config),
-                profiling=profiling,
             ),
             timeout=resident_start_timeout_s(plugins=bool(launch.plugins)),
         )

@@ -4,14 +4,14 @@ import {
   STANDARD_ACTIVITY,
   box,
   configure,
-  emitEvents,
-  event,
+  emitRecords,
   noUnknownCalls,
   outlineGone,
   view,
 } from './fixture';
 import { settled } from './motion';
 import { expect, test } from './network-change';
+import { at, attempt, call, ends, opens } from './turns';
 
 // One run of twelve calls, three of which start subagents. Standard draws a row for each of the
 // first five and a line that opens the rest, and Compact one line that opens to them all.
@@ -20,7 +20,6 @@ interface Call {
   input: Record<string, unknown>;
   /** What its row says it did. */
   title: string;
-  parent?: string;
 }
 
 const CALLS: Call[] = [
@@ -55,25 +54,7 @@ const CALLS: Call[] = [
   ].map((command) => ({ name: 'Bash', input: { command }, title: `Run ${command}` })),
 ];
 
-function storedEvents(jobId: string, calls: Call[] = CALLS) {
-  return calls.map(({ name, input, parent }, index) => ({
-    id: index + 1,
-    attempt_id: 1,
-    seq: index + 1,
-    event_type: 'tool_use',
-    payload: {
-      id: `call_${index + 1}`,
-      name,
-      input,
-      output: 'ok',
-      native_tool_status: 'completed',
-      ...(parent ? { parent_tool_use_id: parent } : {}),
-    },
-    created_at: '2026-10-17T00:00:00Z',
-    job_id: jobId,
-    turn_no: 1,
-  }));
-}
+const done = ({ name, input }: Call) => call(name, input, 'ok', { facts: { status: 'completed' } });
 
 async function openRun(page: Page, wide: boolean) {
   await page.goto('/source');
@@ -121,7 +102,7 @@ async function expectNoOverflow(page: Page) {
 
 /** Each call has one reading place, drawn or folded. */
 async function expectEveryAnchor(within: Locator, count: number) {
-  // A stored event's place is named by its number.
+  // A span's place is named by its attempt and its number.
   const places = within.locator('[data-block-key^="source:e"]');
   await expect(places).toHaveCount(count);
   const keys = await places.evaluateAll((all) =>
@@ -132,8 +113,7 @@ async function expectEveryAnchor(within: Locator, count: number) {
 
 test.beforeEach(async ({ request, page }) => {
   await page.addInitScript(([key, level]) => localStorage.setItem(key, level), STANDARD_ACTIVITY);
-  const config = { threadEvents: { source: storedEvents('source') } };
-  await configure(request, config);
+  await configure(request, { attempts: [attempt(CALLS.map(done))] });
 });
 test.afterEach(noUnknownCalls);
 
@@ -227,12 +207,9 @@ for (const { screen, wide, use } of SCREENS) {
       page,
       request,
     }) => {
-      const steps = [1, 2].flatMap((id) => [
-        event(id * 2, 'tool_use', { id: `c${id}`, name: 'Bash', input: { command: `make ${id}` } }),
-        event(id * 2 + 1, 'tool_result', { tool_use_id: `c${id}`, content: '' }),
-      ]);
+      const steps = [1, 2].map((id) => call('Bash', { command: `make ${id}` }, ''));
       const running = { state: 'running', conversation_state: 'running', current_attempt_id: 1 };
-      await configure(request, { jobs: { source: running }, threadEvents: { source: steps } });
+      await configure(request, { jobs: { source: running }, attempts: [attempt(steps)] });
       await page.goto('/source');
       const line = view(page).locator('[data-ground-end]');
       const group = view(page).locator('[data-step-group]');
@@ -258,10 +235,10 @@ test('on a phone a subagent’s calls sit under the call that started it', async
   page,
   request,
 }) => {
-  const own = CALLS.slice(3, 7).map((call) => ({ ...call, parent: 'call_1' }));
+  const own = CALLS.slice(3, 7);
   const calls = [CALLS[0], ...own];
-  const config = { threadEvents: { source: storedEvents('source', calls) } };
-  await configure(request, config);
+  const spans = [done(CALLS[0]), ...own.map((one) => ({ ...done(one), parent: 1, agent: 1 }))];
+  await configure(request, { attempts: [attempt(spans)] });
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/source');
   await expect(page.locator('#job-activity-window')).toHaveCount(0);
@@ -274,7 +251,7 @@ test('on a phone a subagent’s calls sit under the call that started it', async
 
   await stepRow(page, title).click();
   const run = subagent.getByRole('group', { name: 'Tool calls' });
-  for (const call of own) await expect(run).toContainText(call.title);
+  for (const one of own) await expect(run).toContainText(one.title);
   await expectEveryRowShown(page, calls);
   await expectEveryAnchor(subagent, calls.length);
   const group = await box(subagent);
@@ -315,18 +292,14 @@ test('while a long run goes on, its folded steps are counted and nothing above t
   page,
   request,
 }) => {
-  const run = (id: number, command: string, done: boolean) => [
-    event(id * 2, 'tool_use', { id: `c${id}`, name: 'Bash', input: { command } }, 90 - id),
-    ...(done
-      ? [event(id * 2 + 1, 'tool_result', { tool_use_id: `c${id}`, content: 'ok' }, 90 - id)]
-      : []),
-  ];
-  const done = Array.from({ length: 7 }, (_, index) => run(index + 1, `make ${index + 1}`, true));
+  const made = (id: number) => call('Bash', { command: `make ${id}` }, 'ok', at(90 - id, 0));
+  const running = (id: number) =>
+    call('Bash', { command: `make ${id}` }, null, { state: 'open', ...at(90 - id) });
   await configure(request, {
     jobs: {
       source: { state: 'running', conversation_state: 'running', current_attempt_id: 1 },
     },
-    threadEvents: { source: [...done.flat(), ...run(8, 'make 8', false)] },
+    attempts: [attempt([...[1, 2, 3, 4, 5, 6, 7].map(made), running(8)])],
   });
   await page.goto('/source');
   await expect(foldLine(page)).toHaveText('3 more steps');
@@ -337,10 +310,7 @@ test('while a long run goes on, its folded steps are counted and nothing above t
   await settled(page.locator('body'));
   const before = await box(foldLine(page));
 
-  await emitEvents(request, [
-    event(17, 'tool_result', { tool_use_id: 'c8', content: 'ok' }, 1),
-    ...run(9, 'make 9', false),
-  ]);
+  await emitRecords(request, [ends(8, { output: 'ok' }), opens(9, running(9))]);
   await expect(foldLine(page)).toHaveText('4 more steps');
   await expect(status).toHaveText('Running make 9');
   await settled(page.locator('body'));

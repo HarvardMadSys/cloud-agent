@@ -10,14 +10,12 @@ from datetime import (
     datetime,
     timedelta,
 )
-from types import SimpleNamespace
 from typing import (
     TYPE_CHECKING,
     Any,
 )
 from unittest.mock import (
     AsyncMock,
-    call,
 )
 
 # Imported pytest fixtures are intentionally named by test parameters.
@@ -32,6 +30,7 @@ from tests.support.fake_storage import (
     _OWNER,
     FakeStorage,
 )
+from tests.support.host_calls import Asked, HostOf, member_state
 from tests.support.jobs import (  # noqa: F401 - shared pytest fixtures
     _api_key_secret,
     _attach_shared_workspace,
@@ -59,6 +58,7 @@ from cloud_agent.domain.turn_endings import Tries
 from cloud_agent.memory import memory_tool
 from cloud_agent.sandbox_manager import sandbox_manager_routing
 from cloud_agent_host.observe.tool_windows import MAX_TOOL_CALLS
+from cloud_agent_shared.contract.manager_members import RESIDENCY_LOST
 
 if TYPE_CHECKING:
     from httpx import Response
@@ -447,14 +447,11 @@ async def test_job_timing_does_not_invent_a_missing_attempt_finish(
         created_at=started - timedelta(minutes=1),
         updated_at=started + timedelta(minutes=5),
     )
-    store.attempt_telemetry[job_id] = [
-        {
-            "attempt_id": 100,
-            "attempt_no": 1,
-            "started_at": started,
-            "finished_at": None,
-        }
-    ]
+    store.newest_attempts[job_id] = {
+        "attempt_id": 100,
+        "started_at": started,
+        "finished_at": None,
+    }
 
     response = await client.get(f"/v1/agent/jobs/{job_id}")
     assert response.status_code == 200
@@ -475,14 +472,11 @@ async def test_job_list_and_thread_do_not_substitute_job_dates_for_execution_tim
         created_at=started - timedelta(minutes=1),
         updated_at=started + timedelta(minutes=5),
     )
-    store.attempt_telemetry[job_id] = [
-        {
-            "attempt_id": 100,
-            "attempt_no": 1,
-            "started_at": started,
-            "finished_at": started + timedelta(seconds=9),
-        }
-    ]
+    store.newest_attempts[job_id] = {
+        "attempt_id": 100,
+        "started_at": started,
+        "finished_at": started + timedelta(seconds=9),
+    }
 
     for path in ("/v1/agent/jobs", f"/v1/agent/jobs/{job_id}/thread"):
         response = await client.get(path)
@@ -493,102 +487,29 @@ async def test_job_list_and_thread_do_not_substitute_job_dates_for_execution_tim
         assert job["duration_ms"] is None
 
 
-async def test_job_detail_keeps_each_retry_s_times_on_its_attempt(
+async def test_a_job_s_times_are_those_of_its_newest_attempt(
     client: AsyncClient, store: FakeStorage
 ):
-    """The turn's own times are those of its newest attempt."""
     job_id = await _create_job(client)
     started = datetime(2026, 9, 3, 10, 0, tzinfo=UTC)
-    newest_started = started + timedelta(seconds=5)
-    store.attempt_telemetry = {
-        job_id: [
-            {
-                "attempt_id": 100,
-                "attempt_no": 1,
-                "continuity_mode": None,
-                "context_status": "lost",
-                "started_at": started,
-                "finished_at": started + timedelta(seconds=3),
-            },
-            {
-                "attempt_id": 101,
-                "attempt_no": 2,
-                "continuity_mode": "warm_native",
-                "context_status": "restored",
-                "started_at": newest_started,
-                "finished_at": newest_started + timedelta(seconds=9),
-            },
-        ]
+    finished = started + timedelta(seconds=9)
+    store.newest_attempts[job_id] = {
+        "attempt_id": 101,
+        "continuity_mode": "warm_native",
+        "context_status": "restored",
+        "started_at": started,
+        "finished_at": finished,
     }
 
     job = (await client.get(f"/v1/agent/jobs/{job_id}")).json()
 
-    first, second = job["attempt_telemetry"]
-    assert (first["attempt_id"], first["attempt_no"]) == (100, 1)
-    assert first["duration_ms"] == 3_000
-    assert second["duration_ms"] == 9_000
-    assert first["started_at"] == started.isoformat()
-    assert second["started_at"] == newest_started.isoformat()
     assert job["telemetry_attempt_id"] == 101
-    assert job["started_at"] == newest_started.isoformat()
-    assert job["finished_at"] == (newest_started + timedelta(seconds=9)).isoformat()
+    assert (job["continuity_mode"], job["context_status"]) == ("warm_native", "restored")
+    assert (job["started_at"], job["finished_at"]) == (started.isoformat(), finished.isoformat())
     assert job["duration_ms"] == 9_000
 
 
-async def test_polling_a_turn_with_many_retries_reads_only_their_summaries(
-    client: AsyncClient, store: FakeStorage, monkeypatch
-):
-    """What an attempt did is read once the owner chooses it."""
-    job_id = await _create_job(client)
-    numbers = list(range(1, 13))
-    store.attempt_telemetry[job_id] = [{"attempt_id": no, "attempt_no": no} for no in numbers]
-    read_spans = AsyncMock()
-    monkeypatch.setattr(store, "attempt", read_spans)
-
-    response = await client.get(f"/v1/agent/jobs/{job_id}")
-
-    assert response.status_code == 200
-    assert [each["attempt_no"] for each in response.json()["attempt_telemetry"]] == numbers
-    assert len(response.content) < 5_000
-    read_spans.assert_not_awaited()
-
-
 # ── Reasoning effort ───────────────────────────────────────────────────
-
-
-async def test_a_thread_read_returns_what_earlier_turns_did(
-    client: AsyncClient, store: FakeStorage
-):
-    """A follow-up must not make the previous turn's tool activity unreachable."""
-    first_id = await _create_job(client)
-    claim = (await client.post("/v1/agent/worker/claim", json=_claim_body())).json()
-    auth = {"Authorization": f"Bearer {claim['worker_token']}"}
-    await client.post(
-        f"/v1/agent/worker/jobs/{first_id}/events:batch",
-        json={
-            "events": [
-                {"event_type": "tool_use", "payload": {"id": "t1", "name": "Bash"}, "event_seq": 1},
-                {"event_type": "message", "payload": {"text": "done"}, "event_seq": 2},
-            ]
-        },
-        headers=auth,
-    )
-    # With the worker's credential: the first turn has to have finished for
-    # the message below to become the next turn rather than wait for it.
-    finished = await client.post(
-        f"/v1/agent/worker/jobs/{first_id}/finish", json={"state": "succeeded"}, headers=auth
-    )
-    assert finished.status_code == 200
-    second = await _send(client, store, first_id, {"prompt": "and now the docs"})
-    second_id = second.json()["job"]["id"]
-
-    per_job = (await client.get(f"/v1/agent/jobs/{second_id}/events")).json()
-    assert per_job["events"] == []
-
-    thread = (await client.get(f"/v1/agent/jobs/{second_id}/thread/events")).json()
-    assert [event["event_type"] for event in thread["events"]] == ["tool_use", "message"]
-    assert {event["turn_no"] for event in thread["events"]} == {1}
-    assert thread["events"][0]["payload"]["name"] == "Bash"
 
 
 async def test_session_listing_exposes_stable_titles_facets_and_archive_state(
@@ -716,11 +637,11 @@ async def test_session_delete_closes_released_residencies(
     monkeypatch.setattr(
         store, "get_host", AsyncMock(return_value={"host": "runner-a"}), raising=False
     )
-    manager = SimpleNamespace(
-        shared_residency_lost=AsyncMock(
-            side_effect=RuntimeError("unreachable") if manager_fails else None
-        )
+    closed = AsyncMock(
+        return_value=member_state(),
+        side_effect=RuntimeError("unreachable") if manager_fails else None,
     )
+    manager = HostOf({RESIDENCY_LOST: closed})
     monkeypatch.setattr(sandbox_manager_routing, "sandbox_manager_for_host", lambda host: manager)
 
     app = _build_app(store)
@@ -734,10 +655,10 @@ async def test_session_delete_closes_released_residencies(
     assert response.status_code == 200
     assert response.json() == {"thread_ids": ["athr_1", "athr_2"]}
     # Rows are closed concurrently, so only the set of calls is fixed.
-    assert sorted(manager.shared_residency_lost.await_args_list, key=lambda made: made.args[0]) == [
-        call("athr_1", generation=4),
-        call("athr_2", generation=2),
-    ]
+    assert sorted(
+        (asked.path["thread_id"], asked.request.generation)
+        for (asked,), _ in closed.await_args_list
+    ) == [("athr_1", 4), ("athr_2", 2)]
 
 
 async def test_session_delete_does_not_wait_on_a_host_that_never_answers(
@@ -762,11 +683,12 @@ async def test_session_delete_does_not_wait_on_a_host_that_never_answers(
     )
     never = asyncio.Event()
 
-    async def silent(thread_id: str, *, generation: int) -> dict:
+    async def silent(_asked: Asked) -> dict[str, Any]:
         await never.wait()
-        return {}
+        return member_state()
 
-    manager = SimpleNamespace(shared_residency_lost=AsyncMock(side_effect=silent))
+    closed = AsyncMock(side_effect=silent)
+    manager = HostOf({RESIDENCY_LOST: closed})
     monkeypatch.setattr(sandbox_manager_routing, "sandbox_manager_for_host", lambda host: manager)
 
     app = _build_app(store)
@@ -783,9 +705,7 @@ async def test_session_delete_does_not_wait_on_a_host_that_never_answers(
     # One deadline for the whole batch, not one per silent host.
     assert loop.time() - started < 2
     # At most the bounded number of hosts was being waited on.
-    assert (
-        manager.shared_residency_lost.await_count == residency.RELEASED_RESIDENCY_CLOSE_CONCURRENCY
-    )
+    assert closed.await_count == residency.RELEASED_RESIDENCY_CLOSE_CONCURRENCY
 
 
 @pytest.mark.parametrize("thread_ids", [[], [""], ["a", "a"]])
@@ -989,9 +909,9 @@ async def test_deleted_history_cannot_be_read_resumed_forked_or_used_as_workspac
         "",
         "/thread",
         "/thread/stats",
-        "/thread/events",
-        "/events",
-        "/stream",
+        "/thread/trajectory",
+        "/trajectory/stream",
+        "/attempts/100/records",
         "/files",
         "/git",
     ):

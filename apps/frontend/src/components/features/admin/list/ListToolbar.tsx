@@ -11,6 +11,7 @@ import { SearchField } from '@/components/ui/SearchField';
 import { isComposingText } from '@/lib/keyboardShortcuts';
 import { useSearchText } from '@/lib/useSearchText';
 import { AppliedFilters, FilterButton } from './FilterPanel';
+import { useCountDigits } from './listCounts';
 import type { ListFilter } from './listFilters';
 import { FOLDS, type ListFold } from './listFolds';
 import { useSearchKey } from './listKeyboard';
@@ -37,6 +38,8 @@ export interface ListView<T extends string = string> {
 }
 
 export interface ListViews<T extends string = string> {
+  /** Names the list, where its views have counts. */
+  name?: string;
   items: readonly ListView<T>[];
   /** One that no view has presses none, as when a filter goes across them. */
   current: T | null;
@@ -92,13 +95,22 @@ function Search({ value, onChange, ...field }: ListSearch) {
   );
 }
 
-/**
- * How many rows a view has, as wide as the number. Until it is first read a bone of two digits is
- * in its place, so that the views after it move by a digit at most.
- */
-function Count({ count, attention }: Pick<ListView, 'count' | 'attention'>) {
+/** How many rows a view has, as wide as the number. Until it is first read it has a bone. */
+function Count({
+  count,
+  attention,
+  digits,
+}: Pick<ListView, 'count' | 'attention'> & {
+  /** How wide the bone is. */
+  digits: number;
+}) {
   if (count == null)
-    return <Bone className="inline-block h-2.5 w-[2ch] !bg-foreground/10 align-middle" />;
+    return (
+      <Bone
+        className="inline-block h-2.5 !bg-foreground/10 align-middle"
+        style={{ width: `${digits}ch` }}
+      />
+    );
   return (
     <span className={attention && count > 0 ? 'font-semibold text-status-info' : undefined}>
       {count}
@@ -106,8 +118,9 @@ function Count({ count, attention }: Pick<ListView, 'count' | 'attention'>) {
   );
 }
 
-function Views<T extends string>({ items, current, onChange }: ListViews<T>) {
+function Views<T extends string>({ name, items, current, onChange }: ListViews<T>) {
   const words = useListWords();
+  const digitsOf = useCountDigits(name, items);
   // Four views with a count, or seven without, do not fit beside the search of a narrow list.
   const wide = items.length > 6 || items.filter((view) => view.count !== undefined).length > 4;
   return (
@@ -125,7 +138,11 @@ function Views<T extends string>({ items, current, onChange }: ListViews<T>) {
           key={value}
           size="bar"
           pressed={value === current}
-          count={count === undefined ? undefined : <Count count={count} attention={attention} />}
+          count={
+            count === undefined ? undefined : (
+              <Count count={count} attention={attention} digits={digitsOf(value)} />
+            )
+          }
           onClick={() => onChange(value)}
           className="shrink-0"
         >

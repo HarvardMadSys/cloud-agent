@@ -37,7 +37,6 @@ vi.mock('@/lib/api/accountAdmin', () => ({
   getAccount: vi.fn(),
   listAccountCredentials: vi.fn(async () => ({ credentials: [] })),
   eraseAccount: vi.fn(),
-  saveAccountNotes: vi.fn(),
   listLoginEvents: vi.fn(),
   purgeLoginEvents: vi.fn(),
   listOwnedTeams: vi.fn(),
@@ -107,7 +106,7 @@ describe("erasing from the account's page", () => {
     render(<AccountPage />);
     await screen.findByRole('heading', { level: 1, name: 'Unnamed user' });
     expect(screen.getAllByText('gone@example.edu')).not.toHaveLength(0);
-    expect(screen.getByLabelText(/^Administrator note/)).toBeVisible();
+    expect(screen.getByRole('textbox', { name: 'Note for administrators' })).toBeVisible();
     ask('Erase permanently');
     fireEvent.change(screen.getByLabelText('Type the account id to confirm'), {
       target: { value: deleted.id },
@@ -122,7 +121,7 @@ describe("erasing from the account's page", () => {
     // Nothing more can be done to it, and the page says so.
     expect(await screen.findByText(/^This account was erased/)).toBeInTheDocument();
     // Nothing can be set for it any more.
-    expect(screen.queryByLabelText(/^Administrator note/)).toBeNull();
+    expect(screen.queryByRole('textbox', { name: 'Note for administrators' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Change access' })).toBeNull();
     expect(screen.getByRole('heading', { level: 1 })).toHaveFocus();
     expect(result).toHaveTextContent('1 sandbox archive remains');
@@ -164,7 +163,7 @@ describe("erasing from the account's page", () => {
     erase();
     const button = screen.getByRole('button', { name: 'Erase account' });
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      'The answer was lost. gone@example.edu is now: Closed and Withdrawn.',
+      'The answer was lost. gone@example.edu is now: Closed.',
     );
     await waitFor(() => expect(button).toBeEnabled());
     vi.mocked(admin.getAccount).mockResolvedValue({
@@ -229,7 +228,7 @@ describe("erasing from the account's page", () => {
     });
 
     it.each([
-      ['Closed and Withdrawn', deleted],
+      ['Closed', deleted],
       ['Erased', { ...deleted, erased_at: '2026-11-01T00:00:00Z' }],
     ])('with what the account is now where the answer was lost: %s', async (state, now) => {
       const said = await leaveAnd(() => {

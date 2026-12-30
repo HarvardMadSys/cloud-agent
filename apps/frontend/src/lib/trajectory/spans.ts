@@ -6,15 +6,32 @@ export function spansOfKind(spans: Span[], kind: Span['kind']): Span[] {
   return spans.filter((span) => span.kind === kind);
 }
 
+/** When a span ended, or null where that is not known. */
+export function endOf({ started_at: start, duration_ms: length }: Span): string | null {
+  if (start === null || length === null) return null;
+  return length === 0 ? start : new Date(Date.parse(start) + length).toISOString();
+}
+
+/** Whether a call started a command or a subagent that goes on after it returned. */
+export function startsWork({ facts }: Span): boolean {
+  return facts.task_id !== undefined;
+}
+
 /** How long a call took to return. A background command goes on after that. */
 export function callDuration(call: Span): number | null {
   return call.facts.returned_ms ?? call.duration_ms;
 }
 
-/** Whether the sandbox measured {@link callDuration}, and the host did not only read it. */
+/** The clock behind {@link callDuration}. */
+export function callClock({ clock, facts }: Span): Span['clock'] {
+  if (facts.returned_ms == null) return clock;
+  if (facts.returned_exact) return 'exact';
+  return clock === 'exact' ? 'read' : clock;
+}
+
+/** Whether the sandbox measured {@link callDuration}. */
 export function isMeasured(call: Span): boolean {
-  const { returned_ms: returned, returned_exact: exact } = call.facts;
-  return returned == null ? call.clock === 'exact' : exact === true;
+  return callClock(call) === 'exact';
 }
 
 /** Whether a process started while the call ran. It has a list of calls when there were several. */

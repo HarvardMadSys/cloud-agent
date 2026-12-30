@@ -11,6 +11,7 @@ import { pluginSelectionEn } from './pluginSelection';
 import { workspacePanesEn } from './workspacePanes';
 import { accountAdminEn } from './accountAdmin';
 import { accountImpactEn } from './accountImpact';
+import { accountValuesEn } from './accountValues';
 import { providedModelsEn } from './providedModels';
 import { providerSignInEn } from './providerSignIn';
 import { termsReaderEn } from './termsReader';
@@ -19,6 +20,7 @@ import { landingEn } from './landing';
 import { contextDashboardEn } from './contextDashboard';
 import { contextRequestEn } from './contextRequest';
 import { commandExecutionsEn } from './commandExecutions';
+import { companionsEn } from './companions';
 import { sandboxIncidentsEn } from './sandboxIncidents';
 import { filesEn } from './files';
 import { contextParityEn } from './contextParity';
@@ -80,6 +82,7 @@ export const en = {
   ...workspacePanesEn,
   ...accountAdminEn,
   ...accountImpactEn,
+  ...accountValuesEn,
   ...providedModelsEn,
   ...providerSignInEn,
   ...termsReaderEn,
@@ -88,6 +91,7 @@ export const en = {
   ...contextDashboardEn,
   ...contextRequestEn,
   ...commandExecutionsEn,
+  ...companionsEn,
   ...sandboxIncidentsEn,
   ...filesEn,
   ...contextParityEn,

@@ -63,12 +63,21 @@ export function capacity(over: Record<string, unknown> = {}) {
   };
 }
 
+/** When the control plane answered both reads. */
+export const OBSERVED_AT = '2026-09-11T12:34:31Z';
+
+/** So long before `OBSERVED_AT`. */
+export const before = (seconds: number) =>
+  new Date(Date.parse(OBSERVED_AT) - seconds * 1000).toISOString();
+
+/** A host that reported `seconds_since_seen` before it was read. */
 export function host(over: Partial<Record<string, unknown>> = {}) {
+  const heard = before(Number(over.seconds_since_seen ?? 12));
   return {
     host: 'runner-a',
     active: false,
     first_seen_at: '2026-08-01T00:00:00Z',
-    last_seen_at: '2026-08-05T00:00:00Z',
+    last_seen_at: heard,
     seconds_since_seen: 12,
     status: 'online',
     enrolled: true,
@@ -81,7 +90,7 @@ export function host(over: Partial<Record<string, unknown>> = {}) {
     launch_error: '',
     runner_version: '1.2.3',
     sandbox_manager_url: 'http://runner-a:8092',
-    last_heartbeat_at: '2026-08-05T00:00:00Z',
+    last_heartbeat_at: heard,
     sandbox_runtime: 'io.containerd.kata.v2',
     sandbox_image_digest: 'cloud-agent-job@sha256:abcdef0123456789',
     runtime_versions: { 'claude-code': '2.1.220' },
@@ -103,7 +112,7 @@ export function pool(
     active_host: active,
     runtime_versions: runtimeVersions,
     execution_profile: 'untrusted-kata-v1',
-    observed_at: '2026-09-11T12:34:31Z',
+    observed_at: OBSERVED_AT,
     host_settings: {},
     host_setting_definitions: [],
   };
@@ -159,7 +168,7 @@ export function snapshot(over: Partial<ComputeServerSnapshot> = {}): ComputeServ
     allocations: [],
     hosts: [],
     active_host: null,
-    observed_at: '2026-09-11T12:34:31Z',
+    observed_at: OBSERVED_AT,
     ...over,
   };
 }
@@ -200,11 +209,9 @@ export const mocked = {
   undrain: call(admin.undrainAgentRunnerHost),
   forget: call(admin.forgetAgentRunnerHost),
   remove: call(admin.removeAgentRunnerHost),
-  slots: call(admin.setAgentRunnerHostSlots),
-  serverSettings: call(admin.setAgentRunnerHostSettings),
 };
 
-/** Reads `answer` as the pool from now on, on the servers the inventory then lists. */
+/** Reads `answer` as the pool from now on, on the servers the inventory then lists the same of. */
 export function answerPool(
   answer: AgentRunnerHostPool,
   allocations: ComputeAllocation[] = [],
@@ -215,8 +222,14 @@ export function answerPool(
   vi.mocked(compute.getComputeServers).mockResolvedValue(
     snapshot({
       allocations,
-      hosts: answer.hosts.map(({ host: name, status }) =>
-        serverHost(name, status, { allocation_id: owner(name)?.id ?? null }),
+      hosts: answer.hosts.map(
+        ({ host: name, status, drain_fence_active, removal_pending, last_heartbeat_at }) =>
+          serverHost(name, status, {
+            allocation_id: owner(name)?.id ?? null,
+            drain_fence_active: Boolean(drain_fence_active),
+            removal_pending: Boolean(removal_pending),
+            last_heartbeat_at,
+          }),
       ),
     }),
   );

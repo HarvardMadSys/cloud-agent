@@ -1,12 +1,14 @@
 // The lines of "Needs attention" about servers: one that does not answer, a server operation that
 // stopped or stands still, and a lease that ends without being renewed. A server has one line for
-// each of these at most.
+// each of these at most. Auto-scaling has one while its controller does not look at the servers,
+// and one while it is stopped until an administrator acts.
 
-import type { ComputeOperation } from '@/lib/api/compute';
+import type { CloudLabAutoscalingSnapshot, ComputeOperation } from '@/lib/api/compute';
 
+import { failedServers, looks, waitsFor } from '../hosts/autoscalingWords';
 import { leaseNeedsAttention, leaseOutlook, type LeaseOutlook } from '../hosts/lease';
 import { hasStopped, isStuck } from '../hosts/operationWords';
-import { SERVERS_HREF, serverHref } from '../serverName';
+import { AUTO_SCALING_HREF, SERVERS_HREF, serverHref } from '../serverName';
 import { namesOf, oneOrAll, type AttentionItem } from './attentionItem';
 import { DAY_MS, spanOf, spanSince } from './present';
 import type { OverviewServer, OverviewServers } from './servers';
@@ -68,8 +70,76 @@ function operationItem(
   return { ...item, text: `${doing} has not moved for ${spanOf(still)}` };
 }
 
+/** The kinds of operations that stop the pool, by the first word of its blocker. */
+const STOPS_POOL: Record<string, string[]> = {
+  acquire: ['acquire'],
+  failed: ['acquire'],
+  retire: ['retire', 'discard'],
+};
+
+/** Whether the pool waits for an administrator because of this operation, and its line says so. */
+function stopsPool(pool: CloudLabAutoscalingSnapshot | null, operation: ComputeOperation): boolean {
+  const { allocation_id: id, kind, state } = operation;
+  if (!pool || waitsFor(pool) === null) return false;
+  if (!hasStopped(operation) && state !== 'unknown') return false;
+  const [stopped] = pool.runtime.blocker_code!.split('_');
+  return (
+    Boolean(STOPS_POOL[stopped]?.includes(kind)) &&
+    pool.members.some((member) => member.allocation_id === id)
+  );
+}
+
+/**
+ * What stopped the pool: "Adding maple stopped: Docker is missing." These servers have no other
+ * line, so it names the only one and counts several, which the drawer names.
+ */
+function poolStop(
+  pool: CloudLabAutoscalingSnapshot,
+  servers: OverviewServers | null,
+  { operations, now }: { operations: ComputeOperation[]; now: number },
+): string | undefined {
+  const stops = (servers?.list ?? []).flatMap((server) =>
+    standing(server, operations)
+      .filter((operation) => stopsPool(pool, operation))
+      .flatMap((operation) => operationItem(operation, server, now) ?? []),
+  );
+  const last = pool.runtime.blocker_code === 'failed_servers' ? failedServers(pool).reason : '';
+  const [only] = stops;
+  if (stops.length === 1) return [only.text, only.detail || last].filter(Boolean).join(': ');
+  if (last)
+    return stops.length ? `Adding ${stops.length} servers stopped. The last: ${last}` : last;
+  return namesOf(stops.map(({ text }) => text)) || undefined;
+}
+
+/** The lines of auto-scaling. A stop's is in place of those of the operations that caused it. */
+export function poolItems(
+  pool: CloudLabAutoscalingSnapshot,
+  servers: OverviewServers | null,
+  read: { operations: ComputeOperation[]; now: number },
+): AttentionItem[] {
+  const item = { action: 'Open' as const, href: AUTO_SCALING_HREF };
+  const items: AttentionItem[] = [];
+  if (pool.policy.enabled && !looks(pool)) {
+    const since = spanSince(pool.runtime.observed_at, Date.parse(pool.observed_at));
+    const last = since ? `last looked ${since} ago` : 'has not looked yet';
+    const text = `Auto-scaling is not working: ${last}`;
+    items.push({ ...item, key: 'auto-scaling:away', tone: 'error', text });
+  }
+  const why = waitsFor(pool);
+  if (why !== null) {
+    items.push({
+      ...item,
+      key: 'auto-scaling:stopped',
+      tone: 'warning',
+      text: `Auto-scaling is stopped: ${why.charAt(0).toLowerCase()}${why.slice(1)}`,
+      detail: poolStop(pool, servers, read),
+    });
+  }
+  return items;
+}
+
 /** Not a fault: an administrator asked for it, or it is on its way. */
-const EXPECTED = /^(online|paused|updating|removing|enrolling|creating\b.*)$/i;
+const EXPECTED = /^(online|paused|updating|removing|enrolling|creating)( · .*)?$/i;
 
 const STATE_WORDS: Record<string, { text: string; error?: boolean }> = {
   offline: { text: 'is offline', error: true },
@@ -164,15 +234,22 @@ function leaseItems(
 
 export function serverItems(
   { list, observedAt }: OverviewServers,
-  operations: ComputeOperation[],
-  now: number,
+  {
+    operations,
+    pool,
+    now,
+  }: {
+    operations: ComputeOperation[];
+    pool: CloudLabAutoscalingSnapshot | null;
+    now: number;
+  },
 ): AttentionItem[] {
   const explained = new Set<string>();
   const stopped = list.flatMap((server) =>
     standing(server, operations).flatMap((operation) => {
       const item = ownLine(operation, server) ? operationItem(operation, server, now) : null;
       if (item) explained.add(server.key);
-      return item ? [item] : [];
+      return item && !stopsPool(pool, operation) ? [item] : [];
     }),
   );
   // Why a server has not come up is said once, by the operation that stopped.

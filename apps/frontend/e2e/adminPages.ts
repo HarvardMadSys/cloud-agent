@@ -212,7 +212,7 @@ const week = (size: Size) => {
 
 const hostId = (index: number) => `compute-${pad(index)}`;
 
-const leasePolicy = {
+export const leasePolicy = {
   enabled: false,
   renew_before_seconds: 3600,
   extend_to_horizon_seconds: 14400,
@@ -225,6 +225,14 @@ const leasePolicy = {
   node_types: [],
   node_type_binding: 'phystype',
 };
+
+const isOffline = (index: number) => index % 4 === 3;
+
+/** The inventory and the pool tell the same of a host. */
+const hostState = (index: number) =>
+  isOffline(index)
+    ? { status: 'offline', last_heartbeat_at: iso(2) }
+    : { status: 'online', last_heartbeat_at: iso(0) };
 
 const servers = (size: Size) => ({
   allocations: rows(size, 1, 8, (index) => ({
@@ -243,6 +251,7 @@ const servers = (size: Size) => ({
     nodes: [{ id: `node-${index}`, name: `node-${index}`, hosts: [hostId(index)] }],
     management_mode: 'observe',
     policy: leasePolicy,
+    policy_revision: 1,
     rotation: { enabled: false, decide_at: null, replace_after: null, last: null },
   })),
   hosts: rows(size, 1, 8, (index) => ({
@@ -250,7 +259,7 @@ const servers = (size: Size) => ({
     compute_node_id: `node-${index}`,
     allocation_id: `alloc-${index}`,
     retained_groups: index,
-    status: index % 4 === 3 ? 'offline' : 'online',
+    ...hostState(index),
   })),
   active_host: null,
   observed_at: iso(0),
@@ -266,7 +275,10 @@ const AT_MAXIMUM = {
 
 /** Off without servers, on with a few, and at its maximum with many. */
 const autoScaling = (size: Size) => ({
-  ...autoscalingPool({ enabled: size !== 'none', max_hosts: 3 }, size === 'many' ? AT_MAXIMUM : {}),
+  ...autoscalingPool(
+    { enabled: size !== 'none', max_hosts: 3 },
+    { observed_at: iso(0), ...(size === 'many' ? AT_MAXIMUM : {}) },
+  ),
   members: rows(size, 1, 3, (index) => autoscalingMember(`alloc-${index}`)),
 });
 
@@ -277,6 +289,8 @@ const runnerHosts = (size: Size) => ({
   hosts: rows(size, 1, 8, (index) =>
     host({
       host: hostId(index),
+      ...hostState(index),
+      seconds_since_seen: isOffline(index) ? 7_200 : 0,
       runtime_versions: VERSIONS,
       runtime_versions_available: Object.fromEntries(
         Object.entries(VERSIONS).map(([runtime, version]) => [runtime, [version]]),
@@ -708,9 +722,12 @@ export const PAGES = {
     'servers',
     'hosts',
     'operations',
+    'connections',
+    'autoScaling',
     'audit',
     'sandboxes',
     'week',
+    'configuration',
   ],
   '/admin/users': ['accounts'],
   '/admin/servers': [
@@ -731,7 +748,7 @@ export const PAGES = {
     'hosts',
     'capacityHistory',
   ],
-  '/admin/sandboxes': ['sandboxes', 'servers'],
+  '/admin/sandboxes': ['overview', 'sandboxes', 'servers'],
   '/admin/agents': ['hosts', 'upgrades'],
   '/admin/models': ['modelConnections', 'modelUsage'],
   '/admin/security': ['security', 'administrators', 'listed', 'grants', 'tokens'],

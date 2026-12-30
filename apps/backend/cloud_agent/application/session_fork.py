@@ -25,17 +25,31 @@ from cloud_agent.environments.environments import (
     EnvironmentNotFound,
 )
 from cloud_agent.logging_utils import get_logger
+from cloud_agent.sandbox_manager.sandbox_commands import (
+    fork_session,
+    fork_timeout_s,
+    prepare_environment,
+    register_group,
+)
 from cloud_agent.sandbox_manager.sandbox_manager_client import (
-    ENVIRONMENT_PREPARATION_TIMEOUT_S,
-    SHARED_FORK_END_TIMEOUT_S,
-    SHARED_SANDBOX_TIMEOUT_S,
     SandboxManagerError,
     identity_from_row,
-    shared_fork_timeout_s,
 )
 from cloud_agent.sandbox_manager.sandbox_manager_routing import sandbox_manager_for_job
+from cloud_agent_shared.contract.call import Unread
+from cloud_agent_shared.contract.manager_environment import PREPARATION_S
+from cloud_agent_shared.contract.manager_sessions import (
+    END_FORK,
+    END_FORK_S,
+    REGISTRATION_S,
+    ForkOver,
+    SharedForkCopy,
+    SharedForkEndRequest,
+    SharedForkPrompt,
+    SharedForkRequest,
+)
 from cloud_agent_shared.environment import environment_payload
-from cloud_agent_shared.fork_prompt import ForkPrompt, fork_prompt
+from cloud_agent_shared.fork_prompt import fork_prompt
 from cloud_agent_shared.interrupted_runs import NumberedTurns
 from cloud_agent_shared.log_context import bind
 from cloud_agent_shared.runtime_catalog import runtime_forks, runtimes_with
@@ -89,16 +103,16 @@ def _recorded_group(operation: dict[str, Any]) -> dict[str, Any]:
     return {**operation, "generation": operation["sandbox_generation"]}
 
 
-def _copy_to(operation: dict[str, Any]) -> dict[str, Any] | None:
+def _copy_to(operation: dict[str, Any]) -> SharedForkCopy | None:
     """The sandbox the host makes for the child, unless it shares its source's."""
     if operation["own_sandbox_id"] is None:
         return None
-    return {
-        "sandbox_id": operation["own_sandbox_id"],
+    return SharedForkCopy.model_construct(
+        sandbox_id=operation["own_sandbox_id"],
         # The one start that preparation counted.
-        "start_seq": 1,
-        "point": operation["files_point"],
-    }
+        start_seq=1,
+        point=operation["files_point"],
+    )
 
 
 class ForkHostFailed(Exception):
@@ -229,11 +243,9 @@ async def _ready_host(
     restore point another host can take the chat from.
     """
     operation_id = str(operation["id"])
-    await _coordinate(
-        job_store, operation_id, coordinator_token, host_timeout_s=SHARED_SANDBOX_TIMEOUT_S
-    )
+    await _coordinate(job_store, operation_id, coordinator_token, host_timeout_s=REGISTRATION_S)
     try:
-        await sandbox_manager.register_shared_sandbox(_recorded_group(operation))
+        await register_group(sandbox_manager, _recorded_group(operation))
         start_seq = await _count_start(job_store, operation)
         if environment is not None:
             # Scripts can run for minutes. The operation is held meanwhile, so a repeated request
@@ -242,10 +254,13 @@ async def _ready_host(
                 job_store,
                 operation_id,
                 coordinator_token,
-                host_timeout_s=ENVIRONMENT_PREPARATION_TIMEOUT_S,
+                host_timeout_s=PREPARATION_S,
             )
-            await sandbox_manager.with_start_seq(start_seq).prepare_environment(
-                str(operation["source_thread_id"]), environment
+            await prepare_environment(
+                sandbox_manager.with_start_seq(start_seq),
+                str(operation["source_thread_id"]),
+                environment,
+                reading=Unread,
             )
     except (SandboxManagerError, Refused) as exc:
         await job_store.session_fork.release_session_fork_materialization(
@@ -280,15 +295,18 @@ async def _end_on_host(
     if not await job_store.session_fork.claim_session_fork_materialization(
         operation_id=operation_id,
         coordinator_token=coordinator_token,
-        lease_seconds=SHARED_FORK_END_TIMEOUT_S + _LEASE_MARGIN_S,
+        lease_seconds=END_FORK_S + _LEASE_MARGIN_S,
         ending=True,
     ):
         return
     try:
-        ended = await sandbox_manager.end_shared_fork(
-            str(operation["source_thread_id"]),
-            operation_id=operation_id,
-            target_thread_id=str(operation["target_thread_id"]),
+        fork = await sandbox_manager.send(
+            END_FORK,
+            SharedForkEndRequest.model_construct(
+                operation_id=operation_id, target_thread_id=str(operation["target_thread_id"])
+            ),
+            reading=ForkOver,
+            thread_id=str(operation["source_thread_id"]),
         )
     except SandboxManagerError as exc:
         if not exc.answered:
@@ -297,7 +315,7 @@ async def _end_on_host(
                 operation_id=operation_id, coordinator_token=coordinator_token, error=reason
             )
         return
-    if ended and await job_store.session_fork.fail_ended_session_fork(
+    if fork.ended is True and await job_store.session_fork.fail_ended_session_fork(
         operation_id=operation_id, coordinator_token=coordinator_token, error=reason
     ):
         raise _recorded_failure(reason) from failure
@@ -375,7 +393,7 @@ def _numbers_to_count(operation: dict[str, Any]) -> NumberedTurns | None:
     return None
 
 
-def _prompt_to_find(operation: dict[str, Any]) -> ForkPrompt | None:
+def _prompt_to_find(operation: dict[str, Any]) -> SharedForkPrompt | None:
     """The prompt that Claude's history is searched for; no other agent is asked to.
 
     Claude's can hold a message twice that was sent into a run, or have no user record of a slash
@@ -383,12 +401,39 @@ def _prompt_to_find(operation: dict[str, Any]) -> ForkPrompt | None:
     """
     if operation["runtime_id"] != "claude-code":
         return None
-    return fork_prompt(
+    prompt = fork_prompt(
         str(operation["source_job"]["task_prompt"]),
         int(operation["prompt_nth"]),
         int(operation["prompt_of"]),
         int(operation["prompt_interrupted_to"]),
         int(operation["prompt_interrupted_after"]),
+    )
+    return prompt and SharedForkPrompt.model_construct(**prompt._asdict())
+
+
+def _fork_request(
+    operation: dict[str, Any],
+    members: list[dict[str, Any]],
+    *,
+    source_launch: dict[str, Any],
+    target_launch: dict[str, Any],
+) -> SharedForkRequest:
+    """What the host is asked to fork: the operation, and each member's launch."""
+    numbered = _numbers_to_count(operation)
+    return SharedForkRequest.model_construct(
+        **identity_from_row(_recorded_group(operation), members=members),
+        operation_id=str(operation["id"]),
+        source_native_session_id=str(operation["source_native_session_id"]),
+        source_native_turn_no=int(operation["source_native_turn_no"]),
+        latest_native_turn_no=numbered and numbered.latest,
+        interrupted_to=numbered.interrupted_to if numbered else 0,
+        interrupted_after=numbered.interrupted_after if numbered else 0,
+        prompt=_prompt_to_find(operation),
+        target_thread_id=str(operation["target_thread_id"]),
+        target_slot_id=int(operation["target_resident_slot_id"]),
+        source_launch=source_launch,
+        target_launch=target_launch,
+        copy_to=_copy_to(operation),
     )
 
 
@@ -469,7 +514,7 @@ async def materialize_session_fork(
         job_store,
         operation_id,
         coordinator_token,
-        host_timeout_s=shared_fork_timeout_s(
+        host_timeout_s=fork_timeout_s(
             plugins=bool(source_job.get("plugins")),
             own_files=operation["own_sandbox_id"] is not None,
         ),
@@ -500,31 +545,28 @@ async def materialize_session_fork(
     source_member["residency_generation"] = int(residencies["source"]["generation"])
     source_member["resident_state"] = "restarting"
     try:
-        receipt = await sandbox_manager.fork_shared_session(
+        receipt = await fork_session(
+            sandbox_manager,
             source_thread_id,
-            identity=identity_from_row(_recorded_group(operation), members=members),
-            operation_id=operation_id,
-            source_native_session_id=str(operation["source_native_session_id"]),
-            source_native_turn_no=int(operation["source_native_turn_no"]),
-            numbered=_numbers_to_count(operation),
-            prompt=_prompt_to_find(operation),
-            target_thread_id=str(operation["target_thread_id"]),
-            target_slot_id=int(operation["target_resident_slot_id"]),
-            source_launch={
-                **launch_common,
-                "native_session_id": str(operation["source_native_session_id"]),
-                **source_fields,
-                "slot_id": int(operation["resident_slot_id"]),
-                "residency_generation": int(residencies["source"]["generation"]),
-            },
-            target_launch={
-                **launch_common,
-                "native_session_id": None,
-                **target_fields,
-                "slot_id": int(operation["target_resident_slot_id"]),
-                "residency_generation": int(residencies["target"]["generation"]),
-            },
-            copy_to=_copy_to(operation),
+            _fork_request(
+                operation,
+                members,
+                source_launch={
+                    **launch_common,
+                    "native_session_id": str(operation["source_native_session_id"]),
+                    **source_fields,
+                    "slot_id": int(operation["resident_slot_id"]),
+                    "residency_generation": int(residencies["source"]["generation"]),
+                },
+                target_launch={
+                    **launch_common,
+                    "native_session_id": None,
+                    **target_fields,
+                    "slot_id": int(operation["target_resident_slot_id"]),
+                    "residency_generation": int(residencies["target"]["generation"]),
+                },
+            ),
+            plugins=bool(launch_common["plugins"]),
         )
     except SandboxManagerError as exc:
         if not exc.answered:
@@ -538,7 +580,9 @@ async def materialize_session_fork(
         # PREPARING is kept: an earlier request may still fork, and a retry with the same key
         # finds the child it made.
         raise failure from exc
-    materialized = await job_store.session_fork.record_session_fork_materialized(
+    # The host may have made the child also without a readable receipt. A retry with the same key
+    # finds it.
+    materialized = receipt and await job_store.session_fork.record_session_fork_materialized(
         operation_id=operation_id,
         coordinator_token=coordinator_token,
         receipt=receipt,

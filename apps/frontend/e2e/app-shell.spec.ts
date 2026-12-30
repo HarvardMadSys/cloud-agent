@@ -206,13 +206,14 @@ test.describe('at a laptop width', () => {
 test.describe('at a phone width', () => {
   test.use({ viewport: { width: 404, height: 685 } });
 
-  test('every area keeps the toggle, the name and the account menu in one header row', async ({
+  test('Tasks and Admin keep the toggle, the name and the account menu in one header row', async ({
     page,
   }) => {
     await asAdministrator(page);
     const seen = [];
     const marked = [];
-    for (const [, route] of AREAS) {
+    // Settings have their page's name in the bar (`phone-settings.spec.ts`).
+    for (const [, route] of AREAS.slice(0, 2)) {
       await page.goto(route);
       seen.push(await shell(page));
       marked.push(await markedArea(page));
@@ -223,7 +224,7 @@ test.describe('at a phone width', () => {
     expect(tasks.brand.in).toBe('header');
     expect(tasks.account.in).toBe('header');
     for (const area of seen) expect(area).toEqual(tasks);
-    expect(marked).toEqual([[], ['Admin'], ['My settings']]);
+    expect(marked).toEqual([[], ['Admin']]);
 
     await page.goto('/');
     await toggle(page).click();
@@ -233,7 +234,7 @@ test.describe('at a phone width', () => {
     expect((await drawer.boundingBox())!.y).toBe(0);
     await expect(drawer.getByRole('heading', { name: 'Tasks' })).toBeInViewport();
     await expect(drawer.getByRole('button', { name: /^Account menu/ })).toBeInViewport();
-    await expect(drawer.getByRole('link').first()).toHaveAccessibleName('New task');
+    await expect(drawer.getByRole('link', { name: 'New task', exact: true })).toBeInViewport();
   });
 });
 
@@ -244,7 +245,7 @@ test.describe('at the narrowest width', () => {
     page,
   }) => {
     await asAdministrator(page);
-    await page.goto('/settings/keyboard-shortcuts');
+    await page.goto('/');
     const header = (await page.getByRole('banner').boundingBox())!;
     expect(header.width).toBe(320);
     for (const control of [toggle(page), account(page), page.locator('header a[href="/"]')]) {

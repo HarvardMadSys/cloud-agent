@@ -12,7 +12,7 @@ test('each figure leads to what it counts, and auto-scaling opens what it does',
   await page.goto('/admin/servers');
   await expect(strip(page).getByRole('link')).toHaveCount(2);
   await expect(strip(page)).toContainText('6 of 82 offline');
-  await expect(strip(page).getByRole('link', { name: 'Turns running 14 of 24' })).toHaveAttribute(
+  await expect(strip(page).getByRole('link', { name: 'Turns running 14 of 18' })).toHaveAttribute(
     'href',
     '/admin/activity?level=turns&days=90&state=running',
   );
@@ -84,6 +84,26 @@ test('a pool that failed servers have stopped is started again', async ({ page }
   await page.keyboard.press('Escape');
   await expect(drawer).toBeHidden();
   await expect(strip(page).getByRole('button', { name: 'Auto-scaling On' })).toBeFocused();
+});
+
+test('the Overview says that the pool is stopped, and leads to what starts it again', async ({
+  page,
+}) => {
+  await routeAdmin(page);
+  await routeStoppedPool(page);
+  await page.goto('/admin');
+  const line = 'Auto-scaling is stopped: 3 servers failed';
+  const waits = page.getByRole('region', { name: 'Needs attention' });
+  await expect(waits.getByRole('listitem').filter({ hasText: line })).toContainText(
+    'No SSH host keys.',
+  );
+  await waits.getByRole('link', { name: `Open: ${line}` }).click();
+  const drawer = page.getByRole('dialog', { name: 'Auto-scaling' });
+  await expect(drawer.getByRole('button', { name: 'Try again' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(drawer).toBeHidden();
+  await expect(page).toHaveURL(/\/admin\/servers$/);
+  await expect(strip(page).getByRole('button', { name: 'Auto-scaling Stopped' })).toBeFocused();
 });
 
 test.describe('on a phone', () => {

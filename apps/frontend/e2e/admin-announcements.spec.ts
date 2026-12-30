@@ -1,4 +1,5 @@
 import type { Page } from '@playwright/test';
+import { account } from './adminPages';
 import { routeAdmin } from './adminTabFixtures';
 import { expect, test } from './network-change';
 
@@ -175,6 +176,104 @@ for (const width of [1024, 1440])
     if (width < 1280) expect(mail.y + mail.height).toBeLessThan(button.y);
     else expect(mail.x).toBeGreaterThan(button.x + button.width);
   });
+
+for (const width of [390, 1440]) {
+  test(`at ${width} px none of the people moves as the names arrive`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await announcements(page);
+    const people = [0, 1, 2, 3].map((at) => ({ ...PEOPLE[0], account_id: account(at).id }));
+    await page.route(/\/account-mail\/mail-2/, (route) =>
+      route.fulfill({
+        json: { broadcast: LIST[1], recipients: people, total_recipients: 4, html: '', text: '' },
+      }),
+    );
+    let answer = () => {};
+    const asked = new Promise<void>((resolve) => (answer = resolve));
+    await page.route('**/api/v1/admin/accounts/lookup?*', async (route) => {
+      await asked;
+      await route.fallback();
+    });
+    await page.goto('/admin/users/announcements/mail-2');
+    const rows = page.getByRole('table', { name: 'People' }).getByRole('row');
+    await expect(rows).toHaveCount(5);
+    const places = () =>
+      rows.evaluateAll((all) =>
+        all.map((row) => {
+          const { y, height } = row.getBoundingClientRect();
+          return [Math.round(y), Math.round(height)];
+        }),
+      );
+    const before = await places();
+    answer();
+    await expect(rows.last().getByRole('link', { name: 'Researcher 3' })).toBeVisible();
+    expect(await places()).toEqual(before);
+  });
+
+  /** The mail of a new announcement before its first preview, and then with that answer. */
+  const previewed = async (page: Page, change: object) => {
+    await page.setViewportSize({ width, height: 900 });
+    await announcements(page);
+    let answer = () => {};
+    const asked = new Promise<void>((resolve) => (answer = resolve));
+    await page.route(/\/account-mail\/preview$/, async (route) => {
+      await asked;
+      await route.fulfill({
+        json: {
+          recipient_count: 121,
+          subject: 'Planned maintenance',
+          html: '<p>The service is down from … for ….</p>',
+          text: '',
+          delivery_problem: null,
+          sender: 'Example Lab <agent@example.test>',
+          takes_request_key: true,
+          ...change,
+        },
+      });
+    });
+    await page.goto('/admin/users/announcements/new');
+    const mail = page.getByRole('region', { name: 'Preview' }).locator('dl').locator('..');
+    await expect(mail).toBeVisible();
+    const top = async (label: string) =>
+      (await mail.getByText(label, { exact: true }).boundingBox())?.y;
+    const places = async () => [await mail.boundingBox(), await top('Subject'), await top('From')];
+    const before = await places();
+    answer();
+    await expect(mail.locator('iframe')).toBeVisible();
+    return { mail, places, before };
+  };
+
+  test(`at ${width} px the mail stays in its place where none can be sent`, async ({ page }) => {
+    const { mail, places, before } = await previewed(page, {
+      delivery_problem: 'Account mail is not configured, so this message cannot be sent.',
+      sender: null,
+    });
+    await expect(page.getByText(/^Account mail is not configured/)).toBeVisible();
+    expect(await places()).toEqual(before);
+    await expect(mail).toContainText('FromNot set up');
+  });
+
+  test(`at ${width} px a long sender does not move the mail`, async ({ page }) => {
+    const sender = 'The Example Laboratory Agent <announcements@agent.lab.example.test>';
+    const { mail, places, before } = await previewed(page, { sender });
+    await expect(mail.getByText(sender)).toBeVisible();
+    expect(await places()).toEqual(before);
+  });
+
+  test(`at ${width} px the longest subject leaves sender and text to read`, async ({ page }) => {
+    const { mail, before } = await previewed(page, { subject: '云'.repeat(300) });
+    expect(await mail.boundingBox()).toEqual(before[0]);
+    for (const part of [
+      mail.getByText('Example Lab <agent@example.test>'),
+      mail.locator('iframe'),
+    ]) {
+      await part.scrollIntoViewIfNeeded();
+      await expect(part).toBeInViewport({ ratio: 1 });
+    }
+    expect((await mail.locator('iframe').boundingBox())!.height).toBeGreaterThan(180);
+    const wider = await mail.evaluate((box) => box.scrollWidth - box.clientWidth);
+    expect(wider).toBe(0);
+  });
+}
 
 test.describe('on a phone', () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });

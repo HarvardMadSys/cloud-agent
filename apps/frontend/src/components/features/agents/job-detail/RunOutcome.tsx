@@ -1,9 +1,8 @@
 'use client';
 
-import { useMemo, type ComponentProps } from 'react';
+import { useMemo, useState, type ComponentProps } from 'react';
 import { isTemporaryWorkspace } from '@/lib/temporaryWorkspace';
 import { usePhone } from '@/lib/phoneScreen';
-import { changedFileCount, knownChangeCount } from '../workspace/workspaceGitMetadata';
 import { useT } from '@/components/providers';
 import { About } from '@/components/ui/About';
 import { Button, buttonClass } from '@/components/ui/Button';
@@ -20,9 +19,11 @@ import {
 } from '../conversation/TurnBackgroundCommands';
 import { TurnActionRow } from '../conversation/TurnActionRow';
 import {
+  changedFileCount,
   hasLostContext,
   isActiveJobState,
   isSuccessfulState,
+  knownChangeCount,
   lostContextCause,
   ownerRunNote,
   workspaceStarted,
@@ -445,10 +446,12 @@ function StoppedCard({
 function OutcomeNotice({
   signIn,
   firstRun,
+  watched,
   ...stopped
 }: ComponentProps<typeof StoppedCard> & {
   signIn?: OutcomeSignIn;
   firstRun: boolean;
+  watched: boolean;
 }) {
   const t = useT();
   const { job, laterTurn } = stopped;
@@ -469,6 +472,7 @@ function OutcomeNotice({
         pullRequest={Boolean(job.prUrl)}
         changes={offersChanges(job, laterTurn)}
         scratch={isTemporaryWorkspace(job.repo)}
+        watched={watched}
       />
     );
   }
@@ -513,6 +517,7 @@ export function OutcomeCard({
 }) {
   useLoadWhen(firstRun, FirstRunOutcome);
   const settled = !isActiveJobState(job.state);
+  const [watched] = useState(!settled);
   const actions = runActionsOf(job, laterTurn, signIn);
   // A turn that stopped or failed still links its pull request, with both offers disabled.
   const successful = isSuccessfulState(job.state);
@@ -526,6 +531,7 @@ export function OutcomeCard({
           job={job}
           signIn={signIn}
           firstRun={firstRun}
+          watched={watched}
           laterTurn={laterTurn}
           recovery={recovery}
           left={left}

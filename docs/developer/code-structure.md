@@ -102,15 +102,15 @@ HOST  cloud_agent_host/
                 container.install_locks  container.member_preparation
                 container.retained_backend  container.sandbox_commands
                 container.sandbox_files  container.sandbox_markers
-                container.sandbox_terminals
-  guard         network  observe
+                container.sandbox_preflight  container.sandbox_terminals
+  network       network  observe
   engine        action_receipts  container  host_capacity  local_settings  memory_room
                 network.network_guard  network.network_guard_helper  storage_admission
                 storage_attestation
   foundation    atomic_file  bounded_output  driver_errors  error_pages  github_relay_env
                 guest_json  harness_event  host_credential  line_guard  logging_utils  loops
-                measurement_delivery  normalized_event  operation_call  project_repositories
-                refused_call  reply_preview  request_meter  session_lifecycle  shared_client
+                normalized_event  operation_call  project_repositories  refused_call
+                reply_preview  request_meter  session_lifecycle  shared_client
                 shortened_record  stream_deltas  stream_redaction  unreadable_fields
                 upload_receipts
 ```
@@ -130,7 +130,7 @@ HOST  cloud_agent_host/
 | Host | `supervisor` | The life of a sandbox group, with its archives and checkpoints |
 | Host | `sessions` | Live CLI sessions, the adapter of each CLI, and what a member gets before and beside its CLI |
 | Host | `sandbox` | The container of one group: its members, files, terminals and markers |
-| Host | `guard` | The network of a group, and the observers of a sandbox |
+| Host | `network` | The network of a group, and the observers of a sandbox |
 | Host | `engine` | Docker and Kata, the host's network rules, and facts about the host |
 | Host | `foundation` | Helpers that need nothing else of the host |
 
@@ -194,7 +194,7 @@ call:
 |---|---|
 | `accounts/` | Sign-up, sign-in, sessions, the waiting list, admission and account mail |
 | `attachments/` | Which uploaded files a turn takes, and how its prompt names them |
-| `context/` | A conversation's context: its profile, timing, events, insights and views |
+| `context/` | A conversation's context: its requests, timing, events, insights and views |
 | `crypto/` | Domain-separated encryption for stored credentials |
 | `deployment/` | Deployment commands and setup: keys, readiness, the first administrator, imported accounts, the host drain fence, pgAdmin, alerts and site content |
 | `environments/` | Owner environments: their domain failures and repository facts |
@@ -251,9 +251,7 @@ a new one.
 |---|---|---|
 | `compute_resources`, `local_accounts` | The administrator settings move into one saved configuration | Every administrator setting is saved there |
 | `subscription_logins` | The remaining quota of a person's subscription is shown | The quota is shown |
-| `conversation_queries`, `goal_wakeups`, `pending_messages` | The rules for starting a chat's next turn move to one place | They are in one place |
-| `metrics` | Every background queue reports how it stands | The queue figures are reported |
-| `attempt_commands`, `attempt_summaries`, `command_executions`, `context_queries`, `execution_queries`, `file_activity_queries` | A run's events give way to its spans | Nothing writes or reads the events any more |
+| `attempt_commands` | A run's events give way to its spans | Nothing writes or reads the events any more |
 
 A test gives a route or a flow `partial_storage(teams=...)` from
 `tests/support/storage.py`, a `Storage` with only the capabilities it names.
@@ -339,7 +337,7 @@ a runner) and the modules several packages share, such as `claimed_job.py`,
 | `resident_transport`, `launch_record`, `resident_launch_config`, `resident_probe`, `session_lifecycle` | Live CLI processes in retained containers, and how each is launched and reused |
 | `member_manifest` | What the supervisor and the archives keep of one member |
 | `claimed_job`, `control_plane_client`, `event_sender`, `question_change_signals` | A turn's claim, its worker HTTP calls and its event uploads |
-| `sandbox_manager_client`, `refused_call`, `sandbox_manager_profiling_policy`, `operation_call`, `measurement_delivery` | The runner's client for the Sandbox Manager, the manager's answer when it declines a call, its copy of the profiling policy, and call measurements and their delivery |
+| `sandbox_manager_client`, `refused_call`, `sandbox_manager_profiling_policy`, `operation_call` | The runner's client for the Sandbox Manager, the manager's answer when it declines a call, its copy of the profiling policy, and what it measures of a call |
 | `runtime_downloads`, `runtime_probe`, `runtime_probe_model` | Agent CLI versions downloaded on demand and their checks |
 | `model_passthrough`, `protocol_translator`, `loopback_service`, `model_request_log`, `request_meter` | The loopback services beside a member's CLI: the request meter, the protocol translator and what they share |
 | `subscription_sign_in`, `kept_logins`, `github_relay_env`, `ssh_access` | A member's vendor sign-in, its way to the GitHub relay, and its SSH servers |
@@ -364,22 +362,20 @@ policy arrives and turns the failures its route names into HTTP answers.
 A route of the Sandbox Manager is declared once, as a `Call` in
 `cloud_agent_shared/contract/`: its method and path, its request and answer
 types, its refusals and what each tells the caller, how long the caller waits,
-whether the request may be sent again, whether it may start the container of
-the chat's sandbox, and which places it waits for. The route's handler names
-that `Call` with `serves`, and the client of the runner or of the control plane
-sends it, so the two sides cannot differ in any of them. A turn is answered
-with a stream: its `Call` answers with `Lines`, and its handler names it with
-`streams`. So does the download of a workspace, with `Bytes`. The runner's
-routes for installation snapshots, for a member's start, its steps and its
-turn, and for the host's settings, policies and inventory are declared this
-way, and the control plane's for files and Git. The others still name their
-path on each side, with `route`. The runner calls six of those: the initial
-archive and its status, the preparation of an environment and its cancellation,
-SSH access, and the health check. The routes about a chat's workspace already
-have their refusals there. The control plane asks an error which one it is with
-`refused_with`, which also knows what a host says that is not updated yet. It
-sends a chat's requests through `ChatWorkspace.ask`, which counts a start of
-the container for exactly the calls that may start it.
+whether the request may be sent again, whether it may start the container of the
+chat's sandbox, and which places it waits for. The route's handler names that
+`Call` with `serves`, and the client of the runner or of the control plane sends
+it, so the two sides cannot differ in any of them. A turn is answered with a
+stream: its `Call` answers with `Lines`, and its handler names it with
+`streams`. So do the download of a workspace and a terminal's output, with
+`Bytes`. Three routes still name their path on each side, with `route`: the
+initial archive, its status, and the health check. The control plane asks an
+error which refusal it is with `refused_with`, which also knows what a host says
+that is not updated yet. It sends a chat's requests about files and Git through
+`ChatWorkspace.ask`. What takes more than one request, such as the start of a
+terminal whose environment is prepared first, is in
+`sandbox_manager/sandbox_commands.py`. The client counts a start of the
+container for exactly the calls that may start it.
 
 The programs in a sandbox decide how long a call into it takes. An owner's file
 and terminal requests therefore go through `ManagerContext.owner_request`: they
@@ -446,7 +442,8 @@ stored in neither.
   `network/guest_network_check.py`.
 - `container/sandbox.py` owns the container and process boundary.
   `container/sandbox_inventory.py` is the retained-container inventory the
-  capacity report reads.
+  capacity report reads. `container/sandbox_preflight.py` checks, before a host
+  claims work, its backend, a real sandbox group under Kata and the network.
 
 Stop, orphan recovery and archive deletion reserve the group's lifecycle
 before any Docker or marker I/O, then check the group, member, container and
@@ -544,16 +541,21 @@ integrations, resource and usage reads, workspace files, terminals and event
 streams. Keep endpoint paths, retries, credentials, cursors and notifications
 with the operation that owns them.
 
+`lib/trajectory/` holds a conversation's spans, and applies each record of a
+stream to them by the rules of `cloud_agent_shared/trajectory/spans.py`. Both
+are tested on the cases in `tests/fixtures/trajectory/`.
+
 Inside `components/features/agents/`, each concern has its own folder:
 
 | Folder | Responsibility |
 |---|---|
-| `adapt/` | The Job and Thread API-shape adapters, and the event, diff, resource and job-state readers they share |
+| `adapt/` | The Job and Thread API-shape adapters, Chat's rows of a turn's spans, and the event, diff and job-state readers they share |
 | `conversation/` | Transcript, turns, tool activity, turn navigation and the side chat |
 | `composer/` | Message input, the new-task composer, model and repository pickers, queued messages |
+| `reading/` | The shown turn as the page reads it: its row and stream, the conversation's older turns, and the workspace's Git status |
 | `sidebar/` | Conversation list, folders, search, archive and getting started |
 | `workspace/` | Workspace files and tabs, terminals, recorded diffs, temporary workspaces |
-| `trajectory/` | Trajectory view, step inspector, and the protocol and step projections |
+| `trajectory/` | Trajectory view, step inspector, and the steps made of a turn's spans |
 
 Feature areas such as `context/`, `environment/`, `fork/`, `goal/`, `mcp/`,
 `models/` and `skills/` follow the same rule. The top level keeps what several

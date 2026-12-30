@@ -17,6 +17,8 @@ export interface ListFilter {
   label: string;
   /** What it holds the list to, in words. Null while it is at its default. */
   applied: ReactNode;
+  /** What to call it is still read, so `applied` is not shown yet. */
+  pending?: boolean;
   /** Puts it back at its default. */
   clear: () => void;
   /** Its field in the panel, with its label. One that only a link sets has none. */
@@ -150,12 +152,14 @@ export function linkFilter({
   key,
   label,
   applied,
+  pending,
   onRemove,
 }: {
   key: string;
   label: string;
   applied: ReactNode;
+  pending?: boolean;
   onRemove: () => void;
 }): ListFilter {
-  return { key, label, applied, clear: onRemove };
+  return { key, label, applied, pending, clear: onRemove };
 }

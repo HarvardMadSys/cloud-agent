@@ -88,7 +88,10 @@ def app(monkeypatch):
         user_id: account_record(user_id, email=f"{user_id}@example.com") for user_id in user_ids
     }
     application.dependency_overrides[get_owner_directory] = lambda: gateway
-    store = partial_storage(local_accounts=SESSIONS, teams=repository)
+    profiles = capability_mock("user_profile")
+    profiles.companions.return_value = {}
+    store = partial_storage(local_accounts=SESSIONS, teams=repository, user_profile=profiles)
+    application.state.profiles = profiles
     application.dependency_overrides[get_storage] = lambda: store
     application.state.repository = repository
     use_services(application, owners=gateway)
@@ -381,6 +384,12 @@ async def test_roster_shows_names_and_survives_an_account_that_cannot_be_read(ap
     )
     assert (bob["display_name"], bob["email"], bob["you"]) == ("", None, False)
     assert bob["avatar_data_url"] == generate_user_avatar("bob").data_url
+
+    app.state.profiles.companions.return_value = {"bob": "eevee"}
+    response = await call(app, "GET", "/v1/agent/teams/ateam_1/members")
+    again, chosen = response.json()["members"]
+    assert again["avatar_data_url"] == alice["avatar_data_url"]
+    assert chosen["avatar_data_url"] == generate_user_avatar("bob", companion="eevee").data_url
 
     accounts.get_accounts.side_effect = ConnectionError
     response = await call(app, "GET", "/v1/agent/teams/ateam_1/members")

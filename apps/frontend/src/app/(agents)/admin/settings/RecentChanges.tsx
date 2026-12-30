@@ -3,8 +3,7 @@
 import Link from 'next/link';
 import { useRef } from 'react';
 
-import type { SettingField, SettingValue } from '@/components/features/admin/values/types';
-import { agoInWords, idOf, valueInWords } from '@/components/features/admin/values/words';
+import { agoInWords } from '@/components/features/admin/values/words';
 import { Bone } from '@/components/ui/Bone';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Section } from '@/components/ui/Section';
@@ -15,49 +14,17 @@ import { describeActorByName } from '../audit/actors';
 import { HEAD_LINK } from '../console';
 import { Outlined } from '../outlines';
 import { ReadNotice } from '../ReadNotice';
-import { RECENT_SAVES, recentSaves } from '../reads/settings';
+import { RECENT_RECORDS, RECENT_SAVES, recentSaves } from '../reads/settings';
+import { serverHref } from '../serverName';
 import { Time } from '../shared';
 import { useAdminRead } from '../useAdminRead';
-import { hrefIn, valueFrom, type Catalogue, type ServerChoices } from './catalogue';
+import { hrefIn, listed, type Catalogue, type ServerChoices } from './catalogue';
+import { changeInWords, recordedField } from './recorded';
 
 const ROW =
   'grid min-h-[57px] grid-cols-[minmax(0,1fr)_auto] content-center gap-x-4 gap-y-0.5 border-b border-border/60 py-[9px] text-sm leading-5';
 /** The settings' own read says so. */
 const ignoreDenied = () => {};
-
-/** The setting a record is about. One server's own value is of a setting that every server has. */
-function fieldOf({ fields }: Catalogue, { document, key }: SettingChange) {
-  const place = document === 'server' ? 'servers' : document;
-  return fields.find((field) => field.document === place && field.key === key);
-}
-
-/** A recorded value in words. A record may hold what this release does not know. */
-function inWords(
-  catalogue: Catalogue,
-  field: SettingField | undefined,
-  value: SettingChange['value'],
-  isServer: boolean,
-): string {
-  if (value === null) {
-    if (isServer) return 'As every server';
-    return field ? valueInWords(field, field.default) : 'Not set';
-  }
-  const definition = field && catalogue.definitions.get(idOf(field));
-  if (!definition) return String(value);
-  const read: SettingValue = valueFrom(definition, value);
-  return valueInWords(field, read);
-}
-
-function wordsOf(catalogue: Catalogue, change: SettingChange): [string, string] {
-  const { previous, value, secret, final } = change;
-  if (secret)
-    return [previous ? 'Set' : 'Not set', value ? (previous ? 'Replaced' : 'Set') : 'Removed'];
-  const field = fieldOf(catalogue, change);
-  const isServer = change.document === 'server';
-  const before =
-    previous === null && final ? 'Not recorded' : inWords(catalogue, field, previous, isServer);
-  return [before, inWords(catalogue, field, value, isServer)];
-}
 
 /** Who saved it: a person by name, and access that belongs to nobody as what it is. */
 function Actor({ by }: { by: NonNullable<SettingChange['by']> }) {
@@ -65,30 +32,43 @@ function Actor({ by }: { by: NonNullable<SettingChange['by']> }) {
   return <span title={title}>{label}</span>;
 }
 
-function Change({
+/** What a server is found by. The record of a lease has no host while its server had none. */
+const serverOf = ({ host, allocation_id }: SettingChange) => host ?? allocation_id;
+
+/** One save: the setting that it changed, or how many. */
+function Save({
   catalogue,
   servers,
-  change,
+  changes,
 }: {
   catalogue: Catalogue;
   servers: ServerChoices;
-  change: SettingChange;
+  /** With one that comes first. */
+  changes: SettingChange[];
 }) {
-  const { host, by, at } = change;
-  const field = fieldOf(catalogue, change);
-  const [before, after] = wordsOf(catalogue, change);
-  const place = [field?.path[0], host && (servers.names.get(host) ?? host)];
+  const [change] = changes;
+  const { by, at, id } = change;
+  const server = changes.every((one) => serverOf(one) === serverOf(change)) && serverOf(change);
+  const field = recordedField(catalogue, change);
+  const several = changes.length > 1;
+  const names = changes.map((one) => recordedField(catalogue, one)?.label ?? one.key);
+  const place = [!several && field?.path[0], server && (servers.names.get(server) ?? server)];
   const name = (
     <>
-      <span className="font-medium">{field?.label ?? change.key}</span>{' '}
+      <span className="font-medium">{several ? `${names.length} settings` : names[0]}</span>{' '}
       <span className="text-muted">{place.filter(Boolean).join(', ')}</span>
     </>
   );
+  const href = several
+    ? `/admin/audit?entry=${id}`
+    : server
+      ? `${serverHref(server, change.document === 'lease' ? 'lease' : 'settings')}#${change.key}`
+      : field && hrefIn(catalogue, field);
   return (
     <li className={ROW}>
-      {field ? (
+      {href ? (
         <Link
-          href={hrefIn(catalogue, field)}
+          href={href}
           prefetch={false}
           className="ui-focus-ring min-w-0 justify-self-start rounded-sm hover:underline [overflow-wrap:anywhere]"
         >
@@ -101,12 +81,7 @@ function Change({
         {by ? <Actor by={by} /> : null}
       </span>
       <span className="line-clamp-2 min-w-0 text-secondary [overflow-wrap:anywhere]">
-        <span className="text-muted">{before}</span>
-        <span aria-hidden="true" className="mx-1 text-muted">
-          →
-        </span>
-        <span className="sr-only"> to </span>
-        {after}
+        {several ? theFirst(names) : <Changed words={changeInWords(field, change)} />}
       </span>
       {at ? (
         <Time value={at} className="text-right text-xs leading-5 text-muted">
@@ -115,6 +90,36 @@ function Change({
       ) : null}
     </li>
   );
+}
+
+function Changed({ words: [before, after] }: { words: [string, string] }) {
+  return (
+    <>
+      <span className="text-muted">{before}</span>
+      <span aria-hidden="true" className="mx-1 text-muted">
+        →
+      </span>
+      <span className="sr-only"> to </span>
+      {after}
+    </>
+  );
+}
+
+/** "Memory, CPU and 3 more". */
+const theFirst = (names: string[]) =>
+  listed(names.length > 3 ? [...names.slice(0, 2), `${names.length - 2} more`] : names);
+
+/**
+ * The changes by the save that made them, in the order they came. Each document of a save has its
+ * own record; what they share is who saved it, and the time to the microsecond.
+ */
+function savesOf(changes: SettingChange[]): SettingChange[][] {
+  const saves = new Map<string, SettingChange[]>();
+  for (const change of changes) {
+    const save = `${change.at} ${change.by?.actor_id}`;
+    saves.set(save, [...(saves.get(save) ?? []), change]);
+  }
+  return [...saves.values()].slice(0, RECENT_SAVES);
 }
 
 const OUTLINE = Array.from({ length: RECENT_SAVES }, (_, index) => (
@@ -126,7 +131,7 @@ const OUTLINE = Array.from({ length: RECENT_SAVES }, (_, index) => (
   </div>
 ));
 
-/** The newest changes of every setting, the servers' own values included. */
+/** The newest saves of every setting, the servers' own values included. */
 export function RecentChanges({
   catalogue,
   servers,
@@ -138,21 +143,16 @@ export function RecentChanges({
   /** Differs once something was saved. */
   revision: number;
 }) {
-  const view = useAdminView(recentSaves, RECENT_SAVES, null);
+  const view = useAdminView(recentSaves, RECENT_RECORDS, null);
   /** The settings may be read after the changes, which are then not read again for them. */
   const first = useRef<number | null>(null);
   if (catalogue) first.current ??= revision;
   const saved = revision - (first.current ?? revision);
   const { data, error, stale, answered, retry } = useAdminRead(view, saved, ignoreDenied);
-  const changes = (data?.changes ?? []).slice(0, RECENT_SAVES);
+  const saves = savesOf(data?.changes ?? []);
   const rows =
     catalogue &&
-    changes.map((change) => (
-      <Change
-        key={[change.id, change.document, change.host, change.key].join('/')}
-        {...{ catalogue, servers, change }}
-      />
-    ));
+    saves.map((changes) => <Save key={changes[0].id} {...{ catalogue, servers, changes }} />);
   return (
     <Section
       title="Recently changed"
@@ -177,7 +177,7 @@ export function RecentChanges({
             onRetry={retry}
             className="pt-3"
           />
-          {data && catalogue && !changes.length ? (
+          {data && catalogue && !saves.length ? (
             <EmptyState className="pt-3 text-sm">Nothing has been changed.</EmptyState>
           ) : null}
           <ul>{rows}</ul>

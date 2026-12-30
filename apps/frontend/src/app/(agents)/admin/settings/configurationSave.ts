@@ -9,7 +9,13 @@ import type {
   SettingValue,
   ValueRef,
 } from '@/components/features/admin/values/types';
-import { idOf, refOf } from '@/components/features/admin/values/words';
+import {
+  ANSWER_LOST,
+  ANSWER_LOST_UNREAD,
+  idOf,
+  refOf,
+  sameValue,
+} from '@/components/features/admin/values/words';
 import {
   CONFIGURATION_CHANGED,
   SAVED_NOT_LOADED,
@@ -19,6 +25,7 @@ import {
   type ConfigurationChange,
   type RefusedSetting,
   type SavedConfiguration,
+  type SettingChange,
   type SettingDefinition,
 } from '@/lib/api/adminConfiguration';
 import { APIError, getErrorMessage } from '@/lib/utils/errors';
@@ -29,8 +36,10 @@ export interface ConfigurationStore {
   /** The settings on screen, or those saved now where none are. */
   current: () => Promise<Configuration>;
   /** Reads again, for the page too, what it shows of them. */
-  readAgain: () => Promise<unknown>;
+  readAgain: () => Promise<Configuration>;
   send: (change: ConfigurationChange) => Promise<SavedConfiguration>;
+  /** The newest changes of `document`, and whether this administrator made each. Setup has none. */
+  recorded?: (document: string) => Promise<(SettingChange & { mine: boolean })[]>;
 }
 
 type Definitions = ReadonlyMap<string, SettingDefinition>;
@@ -108,8 +117,8 @@ type Related = NonNullable<ChangedSetting['also_changed']>[number];
 function conflictOf(changed: ChangedSetting, definitions: Definitions): Conflict {
   const { document, key: named, value, revision, by, at, destinations } = changed;
   const { also_changed: besides, defaults_revision: defaults } = changed;
-  /** `previous` is left out by a control plane from before it, and null where it is not known. */
-  const related = (one: Related & { previous?: ChangedSetting['value'] }) => ({
+  /** `previous` is null where it is not known, and left out by a control plane from before it. */
+  const related = (one: Related) => ({
     key: one.key,
     value: valueIn(definitions, one, one.value),
     previous: one.previous == null ? undefined : valueIn(definitions, one, one.previous),
@@ -177,21 +186,81 @@ function refusalOf(cause: unknown, definitions: Definitions): SaveOutcome {
   return { failed: getErrorMessage(cause) };
 }
 
+/** Whether the save may have been made: no answer came, only a part of one, or that of a proxy. */
+const isLost = (cause: unknown) =>
+  cause instanceof APIError
+    ? (cause.statusCode ?? 500) >= 500
+    : cause instanceof TypeError || cause instanceof SyntaxError;
+
+/** Whether `now` has `change`. Of a secret it says only whether there is one. */
+function isIn(now: Configuration, definitions: Definitions, { document, key, to }: Change) {
+  const definition = definitions.get(idOf({ document, key }));
+  const state = now.documents[document as keyof Configuration['documents']]?.settings[key];
+  if (!definition || !state || state.problem) return false;
+  if (definition.secret) return Boolean(state.configured) === (to !== null);
+  const wanted = to ?? valueFrom(definition, definition.default);
+  return sameValue(valueFrom(definition, state.value), wanted);
+}
+
+/**
+ * The documents of a save whose answer was lost, if it was made. The values alone do not tell:
+ * somebody else may have saved the same ones. The record has to name this administrator, after
+ * `before`, for the last change of each of them, and a save is one entry in it.
+ */
+async function madeOf(
+  changes: Change[],
+  before: Configuration,
+  now: Configuration,
+  recorded: ConfigurationStore['recorded'],
+): Promise<SavedDocument[] | null> {
+  const definitions = definitionsIn(now);
+  if (!recorded || !changes.every((change) => isIn(now, definitions, change))) return null;
+  const revisionOf = ({ documents }: Configuration, document: string) =>
+    documents[document as keyof Configuration['documents']]?.revision ?? 0;
+  const made: SavedDocument[] = [];
+  for (const document of new Set(changes.map((change) => change.document))) {
+    const since = revisionOf(before, document);
+    const newest = await recorded(document);
+    const last = changes
+      .filter((change) => change.document === document)
+      .map(({ key }) => newest.find((one) => one.key === key));
+    const isMine = last.every(
+      (one) => one?.mine && Number(one.revision) > since && one.id === last[0]?.id,
+    );
+    if (!isMine) return null;
+    made.push({ document, revision: revisionOf(now, document) });
+  }
+  return made;
+}
+
 /** Saves reviewed changes of any documents, all of them or none. */
-export function configurationSave({ current, readAgain, send }: ConfigurationStore): Save {
+export function configurationSave(store: ConfigurationStore): Save {
+  const { current, readAgain, send, recorded } = store;
   return async (changes, note) => {
+    let before: Configuration | null = null;
     let definitions: Definitions = new Map();
     let documents: SavedConfiguration['documents'];
     try {
-      const now = await current();
-      definitions = definitionsIn(now);
-      ({ documents } = await send(requestFor(changes, note, defaultsNow(now, definitions))));
+      before = await current();
+      definitions = definitionsIn(before);
+      ({ documents } = await send(requestFor(changes, note, defaultsNow(before, definitions))));
     } catch (cause) {
       if (cause instanceof APIError && cause.code === SAVED_NOT_LOADED) {
         await readAgain().catch(() => undefined);
         return { saved: [], warning: cause.message };
       }
       const outcome = refusalOf(cause, definitions);
+      if ('failed' in outcome && before && isLost(cause)) {
+        const from = before;
+        const look = (now: Configuration) => madeOf(changes, from, now, recorded);
+        const now = await readAgain().catch(() => null);
+        const made = now && (await look(now).catch(() => null));
+        if (made) return { saved: made };
+        // Without a record only the reader can tell.
+        const lost = now ? ANSWER_LOST : ANSWER_LOST_UNREAD;
+        const failed = recorded ? outcome.failed : lost;
+        return { failed, look: async () => look(await current()) };
+      }
       if ('conflicts' in outcome) {
         try {
           // The page shows what somebody else saved before it asks about it.

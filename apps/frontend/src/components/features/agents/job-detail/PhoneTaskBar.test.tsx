@@ -4,26 +4,26 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { useState, type ReactNode } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
-import { listAllAgentThreadEvents, listSideChats } from '@/lib/api/agents';
+import { listSideChats } from '@/lib/api/agents';
 import { stubMedia } from '@/lib/mediaTestSupport';
 import { PHONE_QUERY } from '@/lib/phoneQuery';
 import { appQueryClient } from '@/lib/query/appQueryClient';
-import { PhoneBarPlace } from '../phoneBar';
+import { PhoneBarPlace } from '@/components/ui/phoneBar';
 import { taskList } from '../taskList';
+import { saveTaskLog } from '@/components/features/agents/taskLog';
 import type { AgentJob } from '../types';
 import { header, job, type Lists } from './headerTestSupport';
 import type { JobDetailPanels } from './useJobDetailPanels';
 
 vi.mock('@/lib/api/agents', async (original) => ({
   ...(await original<object>()),
-  listAllAgentThreadEvents: vi.fn(),
   listSideChats: vi.fn(async () => []),
 }));
 vi.mock('@/components/providers/AuthProvider', async (original) => ({
   ...(await original<object>()),
   useSignedInAccount: () => 'me',
 }));
-vi.mock('../trajectory/taskLog', () => ({ saveTaskLog: vi.fn() }));
+vi.mock('@/components/features/agents/taskLog', () => ({ saveTaskLog: vi.fn() }));
 
 const done: AgentJob = { ...job, state: 'done', conversationState: 'idle' };
 const running: AgentJob = { ...job, state: 'running' };
@@ -259,8 +259,8 @@ it('asks for a new name once the sheet is gone', async () => {
 });
 
 it('keeps a name being typed as the log it was asked for before arrives', async () => {
-  let arrive = (_events: never[]) => {};
-  vi.mocked(listAllAgentThreadEvents).mockReturnValue(
+  let arrive = () => {};
+  vi.mocked(saveTaskLog).mockReturnValue(
     new Promise((resolve) => {
       arrive = resolve;
     }),
@@ -271,7 +271,7 @@ it('keeps a name being typed as the log it was asked for before arrives', async 
   fireEvent.click(sheet.getByRole('button', { name: 'Rename' }));
   const name = await screen.findByRole('textbox', { name: 'Task name' });
   fireEvent.change(name, { target: { value: 'half typed' } });
-  await act(async () => arrive([]));
+  await act(async () => arrive());
   expect(name).toBeInTheDocument();
   expect(name).toHaveValue('half typed');
 });

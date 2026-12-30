@@ -18,7 +18,7 @@ import { SectionLink } from '../SectionLink';
 import type { ResizablePane } from '../useResizablePane';
 import { AccountMenu } from './AccountMenu';
 import { ActiveRowBar, ActiveRowSlide } from './ActiveRowBar';
-import { SidebarBrand } from './SidebarBrand';
+import { SIDEBAR_SECTION_LABEL, SidebarBrand } from './SidebarBrand';
 
 // The navigation that takes the task list's place: My settings' pages and the admin sections.
 
@@ -28,8 +28,9 @@ const FADE_PX = 32;
 const FADE = 'pointer-events-none absolute inset-x-0 z-[2] h-8 from-surface-muted';
 
 /**
- * The pages, in a list that scrolls where the window is short. An end with more
- * past it fades, and the current page's row is brought clear of the fades.
+ * The pages. Their rows are lower in a low window (`low`, `lower`), so that all are in sight; the
+ * list scrolls only where that is not enough. An end with more past it then fades, with an arrow at
+ * the lower one, and the current page's row is brought clear of the fades.
  */
 function PageList({
   label,
@@ -85,7 +86,13 @@ function PageList({
       </nav>
       {more.above ? <div aria-hidden="true" className={`${FADE} top-0 bg-gradient-to-b`} /> : null}
       {more.below ? (
-        <div aria-hidden="true" className={`${FADE} bottom-0 bg-gradient-to-t`} />
+        <div
+          aria-hidden="true"
+          data-more-below
+          className={`${FADE} bottom-0 flex items-end justify-center bg-gradient-to-t`}
+        >
+          <BackIcon className="-rotate-90 text-accent" />
+        </div>
       ) : null}
     </div>
   );
@@ -143,7 +150,7 @@ export function SectionSidebar({
         <div className={`px-2 pb-px ${headerAction ? '' : 'pt-2'}`}>
           <Link
             href={backHref}
-            className="ui-focus-ring flex min-h-9 items-center gap-2.5 rounded-md px-2 text-[13.5px] leading-5 text-secondary transition-colors hover:bg-surface-hover hover:text-foreground [@media(pointer:coarse)]:min-h-11"
+            className="ui-focus-ring flex min-h-9 items-center gap-2.5 rounded-md px-2 text-[13.5px] leading-5 text-secondary transition-colors hover:bg-surface-hover hover:text-foreground phone:text-[16px] [@media(pointer:coarse)]:min-h-11"
           >
             <BackIcon />
             <span className="truncate">{t('settings.backToChats')}</span>
@@ -170,13 +177,12 @@ export function SectionGroup({ label, children }: { label?: string; children: Re
     <div
       role={label ? 'group' : undefined}
       aria-labelledby={label ? labelId : undefined}
-      className="mt-5"
+      className="mt-2 lower:mt-1.5"
     >
       {label ? (
-        // Secondary ink: these name what is under them, and the muted ink is kept for little text.
         <p
           id={labelId}
-          className="flex min-h-8 items-center px-2 text-[12px] font-medium text-secondary"
+          className={`flex min-h-7 items-center px-2 lower:min-h-6 ${SIDEBAR_SECTION_LABEL}`}
         >
           {label}
         </p>
@@ -200,7 +206,7 @@ export function SectionRow({
     <SectionLink
       href={href}
       aria-current={current ? 'page' : undefined}
-      className={`ui-focus-ring flex min-h-9 items-center gap-2.5 rounded-md px-2 py-1 text-[13.5px] leading-5 transition-colors [@media(pointer:coarse)]:min-h-11 ${
+      className={`ui-focus-ring flex min-h-9 items-center gap-2.5 rounded-md px-2 py-1 text-[13.5px] leading-5 transition-colors low:min-h-8 lower:min-h-7 phone:text-[16px] [@media(pointer:coarse)]:min-h-11 ${
         current
           ? 'relative bg-surface-raised font-medium text-foreground shadow-xs ring-1 ring-inset ring-border'
           : 'text-secondary hover:bg-surface-hover hover:text-foreground'

@@ -12,6 +12,7 @@ import {
   stopAdminSandbox,
   type AdminSandbox,
 } from '@/lib/api/adminSandboxes';
+import { getAdminOverview } from '@/lib/api/adminOverview';
 import { getComputeServers } from '@/lib/api/compute';
 import { APIError } from '@/lib/utils/errors';
 import {
@@ -20,6 +21,7 @@ import {
   adminSandboxUsage as usage,
   SANDBOX_OBSERVED_AT as observedAt,
 } from '@/test/adminSandboxes';
+import { quietOverview } from '@/test/adminOverview';
 import { deferred } from '@/test/deferred';
 import { fakePollTimers } from '@/test/pollTimers';
 
@@ -51,6 +53,7 @@ vi.mock('@/components/providers', () => ({
     },
   }),
 }));
+vi.mock('@/lib/api/adminOverview');
 vi.mock('@/lib/api/adminSandboxes', () => ({
   archiveAdminSandbox: vi.fn(),
   deleteAdminSandbox: vi.fn(),
@@ -115,6 +118,9 @@ beforeEach(() => {
   fleet = [adminSandbox('one')];
   window.history.replaceState(null, '', '/admin/sandboxes');
   list.mockImplementation(async (filters) => answer(filters));
+  vi.mocked(getAdminOverview).mockResolvedValue(
+    quietOverview({ turns: { running: 4, waiting: 1 } }),
+  );
   vi.mocked(getAdminSandboxes).mockImplementation(async (filters, signal) =>
     filters?.limit === 1 ? answer(filters) : list(filters, signal),
   );
@@ -287,6 +293,16 @@ describe('the list of sandboxes', () => {
     expect(within(line).getAllByText('No reading')).toHaveLength(2);
   });
 
+  it('calls a task without a title what Activity does, with the end of its ID in the second line', async () => {
+    await open([adminSandbox('sandbox/one', { title: null })]);
+    const line = row('Untitled');
+    expect(line).toHaveTextContent('Untitled…ox/one · org/repo · Codex');
+    expect(within(line).getByTitle('thread-sandbox/one')).toBeInTheDocument();
+    expect(
+      within(line).getByRole('button', { name: 'Actions for Untitled thread-sandbox/one' }),
+    ).toBeInTheDocument();
+  });
+
   it('shows what is used of the limits, and that an old reading is old', async () => {
     await open([
       adminSandbox('one', {
@@ -451,6 +467,9 @@ describe('the list of sandboxes', () => {
     expect(await screen.findByText(/Server error\. Please try again/)).toBeInTheDocument();
     expect(titles()).toEqual(['Task one']);
     list.mockImplementation(async (filters) => answer(filters));
+    vi.mocked(getAdminOverview).mockResolvedValue(
+      quietOverview({ turns: { running: 4, waiting: 1 } }),
+    );
     fleet = [];
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(await screen.findByText('No running sandboxes.')).toBeInTheDocument();
@@ -510,7 +529,8 @@ describe('the figures over the list', () => {
       adminSandbox('three'),
     ]);
     expect(figure('Running')).toBe('Running32 idle');
-    expect(figure('Turns running')).toBe('Turns running1');
+    // The Overview's count, which a silent server's turns are in as well.
+    expect(figure('Turns running')).toBe('Turns running41 waiting');
     expect(figure('Tasks')).toBe('Tasks6on 2 servers');
     expect(figure('CPU in use')).toBe('CPU in use0.25 cores1 of 3 measured');
     expect(figure('Memory in use')).toBe('Memory in use1 MiB1 of 3 measured');
@@ -704,7 +724,9 @@ describe('the views and filters', () => {
     expect(await screen.findByText('No sandboxes match')).toBeInTheDocument();
     fireEvent.click(screen.getAllByRole('button', { name: 'Clear filters' })[0]);
     expect(titles()).toHaveLength(4);
-    expect(list).toHaveBeenCalledTimes(1);
+    // What the search may find in the other lists was read, and this one not again.
+    expect(list).toHaveBeenCalledTimes(2);
+    expect(list.mock.lastCall![0]).toMatchObject({ state: 'all', include_archived: true });
   });
 
   it.each([

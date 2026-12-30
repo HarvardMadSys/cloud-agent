@@ -7,6 +7,7 @@ import toast from 'react-hot-toast';
 import { useDocumentTitle } from '@/components/ui/DocumentTitle';
 import { finishConnection, type ConnectOutcome } from '@/components/features/agents/connectReturn';
 import { connectUrl, leaveFor } from '@/components/features/agents/githubAccess';
+import { tellNimbo } from '@/components/features/profile/nimboNews';
 import { callbackAlreadyUsed, takeReturnPath } from '@/components/features/agents/githubReturn';
 import { useT } from '@/components/providers';
 import { Button, buttonClass } from '@/components/ui/Button';
@@ -109,7 +110,10 @@ function ConnectedInner() {
     (connected: boolean) => {
       const back = provider === 'github' ? takeReturnPath() : null;
       const path = back ?? `/settings/integrations?connected=${provider}`;
-      if (back && connected) toast.success(t('integrations.connectedNotice', { name }));
+      if (back && connected) {
+        toast.success(t('integrations.connectedNotice', { name }));
+        tellNimbo({ kind: 'github' });
+      }
       setOutcome(null);
       setTo(path);
       router.replace(path);

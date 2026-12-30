@@ -12,6 +12,7 @@ import httpx
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from tests.support.host_calls import AnswersCalls, Asked, answers, terminal
 from tests.support.process_backend import ProcessBackend
 
 from cloud_agent import settings
@@ -26,6 +27,12 @@ from cloud_agent_host.container.sandbox import TerminalProcess
 from cloud_agent_host.ephemeral_sign_in import EphemeralSignInManager
 from cloud_agent_host.kept_logins import KeptLoginCopy
 from cloud_agent_host.sandbox_manager import create_app as create_sandbox_manager_app
+from cloud_agent_shared.contract.manager_terminals import (
+    CANCEL_SIGN_IN,
+    HARVEST_SIGN_IN,
+    START_SIGN_IN,
+    TYPE_INTO_SIGN_IN,
+)
 from cloud_agent_shared.kept_logins import SIGN_IN_SANDBOX_MAX_S, login_digest
 
 if TYPE_CHECKING:
@@ -401,26 +408,28 @@ def test_control_plane_pre_task_sign_in_lifecycle(monkeypatch: pytest.MonkeyPatc
         subscription_logins = _FakeSubRepo()
         host_pool = _FakeHostPool()
 
-    class _FakeManagerClient:
+    class _FakeManagerClient(AnswersCalls):
         def __init__(self) -> None:
             self.deleted: list[str] = []
             self.inputs: list[tuple[str, str]] = []
             self.refusal: SandboxManagerError | None = None
             self.refusals = 100
 
-        async def create_ephemeral_sign_in(self, **_kwargs: Any) -> dict[str, Any]:
+        @answers(START_SIGN_IN)
+        async def start(self, _asked: Asked) -> dict[str, Any]:
             if self.refusal is not None and self.refusals > 0:
                 self.refusals -= 1
                 raise self.refusal
-            return {"id": "sgn_test1", "state": "running", "rows": 24, "cols": 80, "last_seq": 0}
+            return {**terminal(id="sgn_test1"), "runtime_id": "grok"}
 
-        async def send_ephemeral_sign_in_input(
-            self, session_id: str, *, data_b64: str
-        ) -> dict[str, Any]:
-            self.inputs.append((session_id, data_b64))
-            return {"id": session_id, "state": "running"}
+        @answers(TYPE_INTO_SIGN_IN)
+        async def type(self, asked: Asked) -> dict[str, Any]:
+            session_id = asked.path["session_id"]
+            self.inputs.append((session_id, asked.request.data))
+            return terminal(id=session_id)
 
-        async def harvest_ephemeral_sign_in(self, session_id: str) -> dict[str, Any]:
+        @answers(HARVEST_SIGN_IN)
+        async def harvest(self, _asked: Asked) -> dict[str, Any]:
             raw = json.dumps({"token": "grok-secret"}).encode("utf-8")
             return {
                 "changed": True,
@@ -428,7 +437,9 @@ def test_control_plane_pre_task_sign_in_lifecycle(monkeypatch: pytest.MonkeyPatc
                 "digest": login_digest(raw),
             }
 
-        async def delete_ephemeral_sign_in(self, session_id: str) -> dict[str, Any]:
+        @answers(CANCEL_SIGN_IN)
+        async def cancel(self, asked: Asked) -> dict[str, Any]:
+            session_id = asked.path["session_id"]
             self.deleted.append(session_id)
             return {"id": session_id, "state": "closed"}
 

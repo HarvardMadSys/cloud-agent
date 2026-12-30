@@ -25,7 +25,7 @@ import {
 } from '@/lib/api/accountAdmin';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import { useAction } from '@/lib/useAction';
-import { AccountName, useShownNames } from '../../../accountNames';
+import { AccountName, useAccounts, useShownNames } from '../../../accountNames';
 import { AdminPage } from '../../../AdminPage';
 import { useAdminView } from '../../../adminKept';
 import { DETAIL_COLUMN, DetailLines, Notice } from '../../../console';
@@ -138,7 +138,7 @@ function MessageFacts({ entry }: { entry: MailEntry }) {
       <OutcomeFact entry={entry} />
       <Fact label={t('adminAccounts.mail.by')}>
         {entry.created_by.startsWith('admin:') ? (
-          <AccountName id={entry.created_by} localized />
+          <AccountName id={entry.created_by} localized stacked />
         ) : (
           entry.created_by
         )}
@@ -155,6 +155,7 @@ const keyOf = (row: MailRecipient) => row.account_id;
 function columnsOf(
   t: Translator,
   shownAs: ReturnType<typeof useShownNames>,
+  accountOf: ReturnType<typeof useAccounts>,
   cancelled: boolean,
 ): ListColumn<MailRecipient>[] {
   return [
@@ -162,12 +163,18 @@ function columnsOf(
       key: 'person',
       label: t('adminAccounts.mail.person'),
       cell: (row) => {
-        const [name = row.email] = shownAs(row.account_id);
+        const [name] = shownAs(row.account_id);
+        const second = () => {
+          if (accountOf(row.account_id) === null) return t('adminAccounts.missingTitle');
+          if (name === undefined) return '\u00a0';
+          return name === row.email ? t('adminAccounts.unnamed') : row.email;
+        };
         return (
           <>
-            <AccountName id={row.account_id} label={name} localized />
-            {/* The address it went to, which the account may have changed since. */}
-            {name !== row.email && <RowLine className="pl-[26px]">{row.email}</RowLine>}
+            <AccountName id={row.account_id} label={name ?? row.email} localized />
+            {/* Under a name, the address it went to, which the account may have changed since. The
+                line is there before the names are read, so that none of the rows moves. */}
+            <RowLine className="pl-[26px]">{second()}</RowLine>
           </>
         );
       },
@@ -208,9 +215,14 @@ function People({
   onRetry: () => void;
 }) {
   const { t } = useLocale();
-  const shownAs = useShownNames((rows ?? []).map(keyOf));
+  const people = (rows ?? []).map(keyOf);
+  const shownAs = useShownNames(people);
+  const accountOf = useAccounts(people);
   const cancelled = entry.status === 'cancelled';
-  const columns = useMemo(() => columnsOf(t, shownAs, cancelled), [t, shownAs, cancelled]);
+  const columns = useMemo(
+    () => columnsOf(t, shownAs, accountOf, cancelled),
+    [t, shownAs, accountOf, cancelled],
+  );
   return (
     <Section
       id="mail-people"

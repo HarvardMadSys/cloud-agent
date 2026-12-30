@@ -50,7 +50,7 @@ CLAIM_KEY = "_claim"
 
 #: The parent's additions a turn's child reads; every other underscore key of a
 #: claim is stripped, so a claim can supply none.
-CHILD_HANDOFF_KEYS = frozenset({"_profiling", "_host_settings", CLAIM_KEY})
+CHILD_HANDOFF_KEYS = frozenset({"_host_settings", CLAIM_KEY})
 
 #: The lease owner name the turn runs under, added after the strip.
 WORKER_ID_KEY = "_worker_id"

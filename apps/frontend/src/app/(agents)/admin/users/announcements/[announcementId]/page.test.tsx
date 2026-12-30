@@ -123,6 +123,33 @@ describe('one announcement', () => {
     expect(screen.queryByRole('button', { name: 'Cancel sending' })).not.toBeInTheDocument();
   });
 
+  it('has a second line at every person before the names are read, and after', async () => {
+    const names = held<Awaited<ReturnType<typeof lookupAccounts>>>();
+    vi.mocked(lookupAccounts).mockReturnValue(names.promise);
+    vi.mocked(admin.mailDetail).mockResolvedValue(
+      detail({}, [person(5, 'sent'), person(6, 'sent'), person(7, 'sent')]),
+    );
+    render(<AnnouncementPage />);
+    await screen.findAllByText('person5@example.test');
+    const line = (email: string) => rowOf(email).querySelector('th > :last-child')!.textContent;
+    expect([line('person5@example.test'), line('person6@example.test')]).toEqual([
+      '\u00a0',
+      '\u00a0',
+    ]);
+    const named = { ...RENAMED, id: 'a5' };
+    const { user_name: _none, ...identity } = RENAMED.identity!;
+    const unnamed = {
+      ...RENAMED,
+      id: 'a6',
+      email: 'person6@example.test',
+      identity: { ...identity, label: 'person6@example.test' },
+    } as AccountEntry;
+    await names.answer({ accounts: [named, unnamed] });
+    expect(line('person5@example.test')).toBe('person5@example.test');
+    expect(line('person6@example.test')).toBe('Unnamed user');
+    expect(line('person7@example.test')).toBe('No such user');
+  });
+
   it('says of a cancelled one that nobody waits for it', async () => {
     vi.mocked(admin.mailDetail).mockResolvedValue(
       detail({ status: 'cancelled' }, [person(4, 'pending')]),

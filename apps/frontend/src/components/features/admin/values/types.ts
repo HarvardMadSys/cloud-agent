@@ -95,7 +95,11 @@ export type SaveOutcome =
   | { saved: SavedDocument[]; warning?: string }
   | { refused: Refusal[] }
   | { conflicts: Conflict[] }
-  | { failed: string };
+  /**
+   * `look` where the save may have been made all the same, since its answer was lost: what it
+   * saved, if the settings that the page has read by now hold all of its changes.
+   */
+  | { failed: string; look?: () => Promise<SavedDocument[] | null> };
 
 /**
  * Saves all of `changes` or none. It answers once the editor has the values that are saved now, its

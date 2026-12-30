@@ -32,6 +32,10 @@ vi.mock('@/lib/api/adminSettings', () => ({
   getAgentAdminSettings: async () => ({ setup: { required: false, groups: [] } }),
 }));
 vi.mock('@/lib/api/admin', { spy: true });
+vi.mock('@/lib/api/adminConfiguration', async (original) => ({
+  ...(await original<typeof import('@/lib/api/adminConfiguration')>()),
+  getConfiguration: async () => (await import('@/test/settings')).configurationOf(),
+}));
 vi.mock('@/lib/api/compute', { spy: true });
 
 describe('capacity panel', () => {
@@ -99,6 +103,31 @@ describe('capacity panel', () => {
     expect((await screen.findAllByText(/Highest observed in range: 89.0%/)).length).toBe(1);
   });
 
+  it('says once that the figures of a silent server are old', async () => {
+    answerPool(
+      pool([
+        host({
+          status: 'offline',
+          seconds_since_seen: 600,
+          capacity: capacity({ sample_age_seconds: 600, freshness: 'stale' }),
+        }),
+      ]),
+    );
+    openServer();
+    await serverShown();
+    expect(screen.getByText('Last reported 10m ago')).toBeVisible();
+    // The last count stays, and says on hover that it is the last.
+    const last = within(screen.getByLabelText('Work')).getByText('3 running · 7 stopped');
+    expect(last.title).toMatch(/last reported, not the current count/);
+    expect(screen.getByText('Retained sandboxes')).not.toBeVisible();
+    const old = screen
+      .getAllByText(/stale|expired|excluded/i)
+      .filter((it) => it.closest('[hidden]') === null);
+    expect(old.map((it) => it.textContent)).toEqual([
+      'The last observation is stale, so the curve stops before now.',
+    ]);
+  });
+
   it('lets an operator read the other enrollment behind one physical server', async () => {
     // A physical row can be two deployments, and they are never added: each
     // keeps its own curve, and the operator says which one they meant.
@@ -125,6 +154,11 @@ describe('capacity panel', () => {
     );
     openServer('gpu-box-kata');
     await serverShown('gpu-box');
+
+    // Why the count is partial is on the page, since a phone has nothing to point with.
+    expect(
+      screen.getByText(/^Expired observations are excluded from the total: gpu-box-runc\./),
+    ).toBeVisible();
 
     // The default is the enrollment the row's own numbers came from.
     const switcher = await screen.findByLabelText('Curve source');

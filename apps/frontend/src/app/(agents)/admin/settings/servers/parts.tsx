@@ -5,7 +5,7 @@ import { Bone } from '@/components/ui/Bone';
 
 import { SECTION_LINK } from '../../console';
 import type { PoolRead } from '../../hosts/AutoscalingDrawer';
-import { AUTOSCALING_HREF } from '../../serverName';
+import { AUTO_SCALING_HREF } from '../../serverName';
 import type { ServerChoices } from '../choices';
 import type { GroupParts } from '../SubjectGroups';
 import { subjectHref } from '../subjects';
@@ -25,7 +25,7 @@ export interface ComputeParts {
   unread: Unread;
   /** The accounts, the keys, the setups or the settings are others now. */
   onChanged: () => void;
-  onDenied: () => void;
+  onDenied: (cause: unknown) => void;
 }
 
 const HOST_KEYS =
@@ -126,7 +126,7 @@ export function autoScalingParts(
   return {
     Pool: {
       actions: (
-        <Link href={AUTOSCALING_HREF} className={SECTION_LINK}>
+        <Link href={AUTO_SCALING_HREF} className={SECTION_LINK}>
           What it does now
         </Link>
       ),

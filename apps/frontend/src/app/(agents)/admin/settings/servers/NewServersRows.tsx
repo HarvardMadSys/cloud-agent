@@ -77,7 +77,7 @@ function KeysRow({
   isChosen,
   onChanged,
   onDenied,
-}: RowProps & { isChosen: boolean; onChanged: () => void; onDenied: () => void }) {
+}: RowProps & { isChosen: boolean; onChanged: () => void; onDenied: (cause: unknown) => void }) {
   const row = { label: 'SSH keys', href: SSH_KEYS, box: useFocusKept() };
   const missing = 'New servers have no key to accept yet.';
   if (!setup) {
@@ -162,7 +162,7 @@ export function NewServersRows({
   unread: string | null;
   /** The keys or the setups are others, which the settings name. */
   onChanged: () => void;
-  onDenied: () => void;
+  onDenied: (cause: unknown) => void;
 }) {
   const view = useAdminView(serverSetup);
   const { data, error, stale, retry } = useAdminRead(view, revision, onDenied);

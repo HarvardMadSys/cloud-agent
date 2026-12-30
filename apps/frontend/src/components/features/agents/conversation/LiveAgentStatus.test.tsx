@@ -10,8 +10,7 @@ import { loadDictionary } from '@/lib/i18n/translate';
 
 import { OUTPUT_LINE_MS } from './LatestOutputLine';
 import { LatestOutput, LiveAgentStatus } from './LiveAgentStatus';
-import type { LiveNote, LiveTool } from '../trajectory/agentLiveStatus';
-import type { AgentJob } from '../types';
+import type { AgentJob, LiveNote, LiveTool } from '../types';
 import { soleTurnConversationState } from '@/test/conversationState';
 
 function job(overrides: Partial<AgentJob> = {}): AgentJob {
@@ -219,7 +218,14 @@ function running(call: Partial<LiveTool['call']>, output?: string): Partial<Agen
     // When the note began: before this call, which started later.
     liveNoteStartedAt: '2026-10-10T12:00:00Z',
     liveTool: {
-      call: { kind: 'tool_use', tool: 'Bash', detail: '', sourceEventId: 7, ...call },
+      call: {
+        kind: 'tool_use',
+        tool: 'Bash',
+        detail: '',
+        resultState: 'waiting',
+        spanId: '2:7',
+        ...call,
+      },
       ...(output === undefined ? {} : { output }),
     },
   };
@@ -230,7 +236,7 @@ describe('the running call', () => {
     const command = 'for i in 1 2 3; do echo $i; sleep 10; done';
     render(
       <LiveAgentStatus
-        job={job(running({ id: 'loop', input: { command }, at: '2026-10-10T12:00:46Z' }))}
+        job={job(running({ spanId: '2:loop', input: { command }, at: '2026-10-10T12:00:46Z' }))}
       />,
     );
     const status = screen.getByRole('status', { name: 'Agent status' });
@@ -246,7 +252,7 @@ describe('the running call', () => {
       <LiveAgentStatus
         job={job(
           running({
-            id: 'a',
+            spanId: '2:a',
             tool: 'Read',
             input: { file_path: 'src/app.ts' },
             at: '2026-10-10T12:00:50Z',
@@ -260,7 +266,9 @@ describe('the running call', () => {
     expect(screen.getByRole('timer')).toHaveTextContent(/^8s$/);
     rerender(
       <LiveAgentStatus
-        job={job(running({ id: 'b', input: { command: 'npm test' }, at: '2026-10-10T12:00:58Z' }))}
+        job={job(
+          running({ spanId: '2:b', input: { command: 'npm test' }, at: '2026-10-10T12:00:58Z' }),
+        )}
       />,
     );
     expect(screen.getByRole('status', { name: 'Agent status' })).toHaveTextContent(
@@ -277,7 +285,7 @@ describe('the running call', () => {
   });
 
   const outputLine = () => document.querySelector('[data-output-line]') as HTMLElement;
-  const make = { id: 'loop', input: { command: 'make' } };
+  const make = { spanId: '2:loop', input: { command: 'make' } };
 
   it('shows the last line of the output outside the announced status, and the lines before in its tooltip', () => {
     render(<LiveAgentStatus job={job(running(make, 'one\ntwo\nthree\nfour\n\n'))} />);
@@ -334,7 +342,7 @@ describe('the running call', () => {
     expect(outputLine()).toHaveTextContent('tick 4');
     print('tick 5\n');
     // The next call starts with nothing of this one's.
-    rerender(<LiveAgentStatus job={job(running({ ...make, id: 'next' }))} />);
+    rerender(<LiveAgentStatus job={job(running({ ...make, spanId: '2:next' }))} />);
     expect(outputLine()).toBeEmptyDOMElement();
     unmount();
     expect(vi.getTimerCount()).toBe(0);

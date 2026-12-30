@@ -20,16 +20,18 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { useSignedInAccount } from '@/components/providers/AuthProvider';
 import type { AgentRunnerHostPool } from '@/lib/api/admin';
+import type { ComputeServerSnapshot } from '@/lib/api/compute';
 import { useLiveClock } from '@/lib/liveClock';
 import { useAction } from '@/lib/useAction';
 import { usePoll } from '@/lib/usePoll';
 import { getErrorMessage } from '@/lib/utils/errors';
 
 import { useAgainAfterChange } from '../adminKept';
-import { runnerPool, type RunnerPoolRead } from '../reads/servers';
+import { computeServers, runnerPool, type RunnerPoolRead } from '../reads/servers';
 import { accessDenied } from '../shared';
 import { lastExpiryMs, monotonicNow } from './capacity';
 import { serverInventory } from './format';
+import { knownHosts } from './hostState';
 import { snapshotOf, type PoolSnapshot } from './poolSnapshot';
 
 // Well under the staleness threshold, so a host that stops heartbeating is reported as stale
@@ -55,6 +57,10 @@ export function useRunnerPool() {
     const kept = runnerPool.last(account);
     return kept && snapshotOf(kept);
   });
+  /** The newest inventory of servers, which tells of the hosts too, and more often. */
+  const [inventory, setInventory] = useState<ComputeServerSnapshot | null>(() =>
+    computeServers.last(account),
+  );
   const [loading, setLoading] = useState(pool === null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<PoolNotice | null>(null);
@@ -182,7 +188,7 @@ export function useRunnerPool() {
 
   const executionProfile = pool?.executionProfile ?? DEFAULT_EXECUTION_PROFILE;
   // Memoised so the inventory below is rebuilt only when a response lands.
-  const hosts = useMemo(() => pool?.hosts ?? [], [pool]);
+  const hosts = useMemo(() => (pool ? knownHosts(pool, inventory) : []), [pool, inventory]);
   const servers = useMemo(
     () => serverInventory(hosts, executionProfile),
     [hosts, executionProfile],
@@ -194,7 +200,11 @@ export function useRunnerPool() {
 
   return {
     pool,
+    /** Each in the state that the newer of the pool and the inventory gives it. */
     hosts,
+    inventory,
+    /** Takes in an inventory of servers that the page has read. */
+    learn: setInventory,
     /** The hosts by the physical server they run on. */
     servers,
     executionProfile,

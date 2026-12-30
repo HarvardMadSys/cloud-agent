@@ -5,7 +5,7 @@ import { useContext, useLayoutEffect } from 'react';
 import { NewTaskOpening } from '@/components/features/agents/composer/NewTaskOpening';
 import { OpeningContext } from '@/components/features/agents/opening';
 import { PaneSeam } from '@/components/features/agents/PaneResizer';
-import { BarOutline } from '@/components/features/agents/phoneBar';
+import { BarOutline, BarTitleOutline } from '@/components/ui/phoneBar';
 import { AccountMenuOutline } from '@/components/features/agents/sidebar/AccountMenu';
 import { AddWorkspaceIcon } from '@/components/features/agents/sidebar/AddWorkspace';
 import { SidebarBrand } from '@/components/features/agents/sidebar/SidebarBrand';
@@ -15,10 +15,10 @@ import {
   ProjectsHeading,
 } from '@/components/features/agents/sidebar/sidebarParts';
 import { SIDEBAR_ICON_BUTTON } from '@/components/features/agents/sidebar/sidebarIconButton';
-import { isChatPath } from '@/lib/appPaths';
+import { isChatPath, isSettingsPath, USAGE_PATH } from '@/lib/appPaths';
 import { OPENING_SIDEBAR_WIDTH } from '@/lib/sidebarPlace';
 import { PencilIcon, SearchIcon } from '@/components/ui/icons';
-import { PAGE_EDGES, SHELL_FRAME, ShellHeader, SidebarToggleGhost } from './shellChrome';
+import { pageClasses, SHELL_FRAME, ShellHeader, SidebarToggleGhost } from './shellChrome';
 
 // The frame of the app as the server draws it for a signed-in request: what is the same for every
 // account, in the shell's own geometry, so that nothing moves when the shell takes its place. The
@@ -92,6 +92,13 @@ function Waiting() {
   );
 }
 
+/** What a phone's bar has in place of the app's name. */
+function barOutline(pathname: string) {
+  if (isSettingsPath(pathname) || pathname === USAGE_PATH || pathname === '/archived')
+    return <BarTitleOutline />;
+  return isChatPath(pathname) && pathname !== '/' ? <BarOutline /> : null;
+}
+
 export function OpeningShell({
   userId,
   pathname,
@@ -110,12 +117,12 @@ export function OpeningShell({
     if (opening) opening.current.drawn = true;
   }, [opening]);
   return (
-    <div className={`ui-opening ${SHELL_FRAME} ${PAGE_EDGES}`}>
+    <div className={`ui-opening ${SHELL_FRAME} ${pageClasses(pathname)}`}>
       <ShellHeader
         className={hasList ? 'hidden compact:flex' : ''}
-        toggle={hasList ? <SidebarToggleGhost /> : null}
+        toggle={hasList ? <SidebarToggleGhost phone settings={isSettingsPath(pathname)} /> : null}
         account={<AccountMenuOutline variant="header" />}
-        page={isChatPath(pathname) && pathname !== '/' ? <BarOutline /> : null}
+        page={barOutline(pathname)}
       />
       {hasList ? (
         <div className="flex min-h-0 flex-1">

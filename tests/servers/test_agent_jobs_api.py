@@ -57,6 +57,12 @@ from cloud_agent.tokens import (
     parse_residency_mcp_token,
 )
 from cloud_agent_shared.contract.manager_files import OPEN_PATH, SAVE_FILE
+from cloud_agent_shared.contract.manager_terminals import (
+    CLOSE_TERMINAL,
+    OPEN_TERMINAL,
+    RESIZE_TERMINAL,
+    TYPE_INTO_TERMINAL,
+)
 
 pytestmark = pytest.mark.asyncio
 
@@ -233,7 +239,7 @@ async def test_conversation_search_requires_owner_and_accepts_browser_session(
 async def test_thread_reads_answer_from_the_owner_scoped_query_alone(
     client: AsyncClient, store: FakeStorage
 ):
-    """Thread, stats, and event pages fence and serve in one owner-scoped read."""
+    """Thread, stats and trajectory pages fence and serve in one owner-scoped read."""
     job_id = await _create_job(client)
     foreign_id = await _create_job(client)
     store.jobs[foreign_id]["user_id"] = _OTHER
@@ -246,7 +252,7 @@ async def test_thread_reads_answer_from_the_owner_scoped_query_alone(
 
     store.conversation_queries.get_job = counting_get_job
 
-    for suffix in ("/thread", "/thread/stats", "/thread/events"):
+    for suffix in ("/thread", "/thread/stats", "/thread/trajectory"):
         owned = await client.get(f"/v1/agent/jobs/{job_id}{suffix}")
         assert owned.status_code == 200, (suffix, owned.text)
         foreign = await client.get(f"/v1/agent/jobs/{foreign_id}{suffix}")
@@ -680,7 +686,8 @@ async def test_other_users_jobs_are_404_not_403(client: AsyncClient, store: Fake
     )
     for path in (
         f"/v1/agent/jobs/{foreign['id']}",
-        f"/v1/agent/jobs/{foreign['id']}/events",
+        f"/v1/agent/jobs/{foreign['id']}/thread/trajectory",
+        f"/v1/agent/jobs/{foreign['id']}/trajectory/stream",
         f"/v1/agent/jobs/{foreign['id']}/files",
         f"/v1/agent/jobs/{foreign['id']}/git",
         f"/v1/agent/jobs/{foreign['id']}/git/metadata",
@@ -735,9 +742,6 @@ async def test_missing_shared_workspace_is_a_conflict_not_a_missing_file(
         def with_start_fence(self, count_start: Any):
             return fenced(self, count_start)
 
-        async def register_shared_sandbox(self, _sandbox: dict[str, Any]):
-            return None
-
         @answers(OPEN_PATH)
         async def files(self, _asked: Asked):
             raise SandboxManagerError(404, "shared chat workspace is not materialized")
@@ -765,9 +769,6 @@ async def test_a_backslash_in_a_file_name_reaches_the_host_as_it_is(
     class SandboxManager(AnswersCalls):
         def with_start_fence(self, count_start: Any):
             return fenced(self, count_start)
-
-        async def register_shared_sandbox(self, _sandbox: dict[str, Any]):
-            return None
 
         @answers(OPEN_PATH)
         async def files(self, request: Asked):
@@ -799,9 +800,6 @@ async def test_a_save_that_the_host_did_not_answer_is_not_called_a_failure(
         def with_start_fence(self, count_start: Any):
             return fenced(self, count_start)
 
-        async def register_shared_sandbox(self, _sandbox: dict[str, Any]):
-            return None
-
         @answers(SAVE_FILE)
         async def write_file(self, _asked: Asked):
             raise SandboxManagerError(503, "unavailable", answered=False)
@@ -831,26 +829,24 @@ async def test_retained_mutations_honor_thread_fence_even_through_a_settled_turn
         def with_start_fence(self, count_start: Any):
             return fenced(self, count_start)
 
-        async def register_shared_sandbox(self, _sandbox: dict[str, Any]):
-            return None
-
         @answers(SAVE_FILE)
         async def write_file(self, asked: Asked):
             self.calls.append(("write", asked))
             raise AssertionError("durably fenced write reached the sandbox manager")
 
-        async def terminal_input(self, workspace_id: str, terminal_id: str, *, data: str):
-            self.calls.append(("input", workspace_id, terminal_id, data))
+        @answers(TYPE_INTO_TERMINAL)
+        async def terminal_input(self, asked: Asked):
+            self.calls.append(("input", asked))
             raise AssertionError("durably fenced input reached the sandbox manager")
 
-        async def resize_terminal(
-            self, workspace_id: str, terminal_id: str, *, rows: int, cols: int
-        ):
-            self.calls.append(("resize", workspace_id, terminal_id, rows, cols))
+        @answers(RESIZE_TERMINAL)
+        async def resize_terminal(self, asked: Asked):
+            self.calls.append(("resize", asked))
             raise AssertionError("durably fenced resize reached the sandbox manager")
 
-        async def delete_terminal(self, workspace_id: str, terminal_id: str):
-            self.calls.append(("delete", workspace_id, terminal_id))
+        @answers(CLOSE_TERMINAL)
+        async def delete_terminal(self, asked: Asked):
+            self.calls.append(("delete", asked.workspace_id, asked.path["terminal_id"]))
             return _terminal_session_descriptor(state="closed")
 
     sandbox_manager = SandboxManager()
@@ -992,7 +988,7 @@ async def test_settled_terminal_access_replays_durable_resume_after_restart(
 
     assert response.status_code == 200
     assert sandbox_manager.calls == [
-        ("resume_settled", workspace_id, job_id),
+        ("resume_all", workspace_id, job_id),
         ("list", workspace_id),
     ]
     assert store.jobs[job_id]["terminal_resume_pending"] is False
@@ -1124,9 +1120,8 @@ async def test_terminal_routes_report_missing_sandbox_manager_and_workspace_as_c
         )
 
         class MissingSandboxManager(_TerminalSessionSandboxManager):
-            async def create_terminal(
-                self, workspace_id: str, *, rows: int, cols: int, profiling=None
-            ):
+            @answers(OPEN_TERMINAL)
+            async def create_terminal(self, _asked: Asked):
                 raise SandboxManagerError(404, "shared chat workspace is not materialized")
 
         monkeypatch.setattr(
@@ -1244,7 +1239,7 @@ async def test_cancel_requeued_job_authoritatively_resumes_terminals(
 
     assert response.status_code == 200
     assert response.json()["state"] == "cancelled"
-    assert sandbox_manager.calls == [("resume_settled", thread_id, job_id)]
+    assert sandbox_manager.calls == [("resume_all", thread_id, job_id)]
     assert store.jobs[job_id]["terminal_resume_pending"] is False
 
 
@@ -1257,10 +1252,10 @@ async def test_cancel_reports_its_commit_when_the_workspace_host_cannot_be_reach
 
     sandbox_manager = _TerminalSessionSandboxManager()
 
-    async def unreachable(_sandbox: dict[str, Any]) -> None:
+    async def unreachable(_asked: Asked) -> None:
         raise SandboxManagerError(503, "The shared chat supervisor is temporarily unavailable.")
 
-    monkeypatch.setattr(sandbox_manager, "register_shared_sandbox", unreachable)
+    monkeypatch.setattr(sandbox_manager, "register", unreachable)
     monkeypatch.setattr(sandbox_manager_routing, "_client_for", lambda _host: sandbox_manager)
     app = _build_app(store)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
@@ -1274,33 +1269,6 @@ async def test_cancel_reports_its_commit_when_the_workspace_host_cannot_be_reach
     assert response.json()["cancel_requested"] is True
     assert sandbox_manager.calls == []
     assert store.jobs[job_id]["terminal_resume_pending"] is True, "left for the reaper"
-
-
-async def test_finish_restores_terminal_suspension_when_repository_bases_lose_the_lease(
-    client: AsyncClient, store: FakeStorage, monkeypatch: pytest.MonkeyPatch
-):
-    job_id = await _create_job(client)
-    claim = await client.post("/v1/agent/worker/claim", json=_claim_body())
-    auth = {"Authorization": f"Bearer {claim.json()['worker_token']}"}
-    manager = AsyncMock()
-    monkeypatch.setattr(worker, "_worker_sandbox_manager", AsyncMock(return_value=manager))
-    record = AsyncMock(return_value=False)
-    monkeypatch.setattr(store.projects, "record_thread_repository_bases", record)
-
-    response = await client.post(
-        f"/v1/agent/worker/jobs/{job_id}/finish",
-        json={"state": "succeeded", "repository_bases": {"owner/name": "a" * 40}},
-        headers=auth,
-    )
-
-    assert response.status_code == 409
-    record.assert_awaited_once()
-    assert record.await_args.kwargs["repository_bases"] == [("owner/name", "a" * 40)]
-    manager.resume_terminals.assert_awaited_once()
-    manager.suspend_terminals.assert_awaited_once_with(
-        *manager.resume_terminals.await_args.args, job_id=job_id
-    )
-    assert store.jobs[job_id]["state"] == "running"
 
 
 async def test_worker_flow_claim_event_finish(client: AsyncClient, store: FakeStorage):
@@ -1326,11 +1294,7 @@ async def test_worker_flow_claim_event_finish(client: AsyncClient, store: FakeSt
     assert event.status_code == 201
     assert event.json() == {"cancel_requested": False}
 
-    # The owner can read the event back. Git changes remain in the retained
-    # workspace and are never uploaded as a per-turn worker artifact.
-    events = await client.get(f"/v1/agent/jobs/{job_id}/events")
-    assert [event["event_type"] for event in events.json()["events"]] == ["message"]
-    assert events.json()["next_cursor"] == 1
+    assert [event["event_type"] for event in store.events] == ["message"]
 
     finish = await client.post(
         f"/v1/agent/worker/jobs/{job_id}/finish",
@@ -1687,28 +1651,6 @@ async def test_finish_rejects_non_terminal_state(client: AsyncClient):
     assert response.status_code == 400
 
 
-async def test_sse_resumes_from_last_event_id(client: AsyncClient, store: FakeStorage):
-    """Last-Event-ID skips already-delivered events."""
-    job_id = await _create_job(client)
-    claim = await client.post("/v1/agent/worker/claim", json=_claim_body())
-    auth = {"Authorization": f"Bearer {claim.json()['worker_token']}"}
-    texts = [{"event_type": "message", "payload": {"text": text}} for text in ("one", "two")]
-    await client.post(
-        f"/v1/agent/worker/jobs/{job_id}/events:batch", json=_events(*texts), headers=auth
-    )
-    await client.post(
-        f"/v1/agent/worker/jobs/{job_id}/finish", json={"state": "succeeded"}, headers=auth
-    )
-
-    async with client.stream(
-        "GET", f"/v1/agent/jobs/{job_id}/stream", headers={"Last-Event-ID": "1"}
-    ) as response:
-        body = "".join([chunk async for chunk in response.aiter_text()])
-
-    assert '"text": "one"' not in body
-    assert '"text": "two"' in body
-
-
 async def test_missing_store_returns_503(store: FakeStorage):
     """Without a database the agent API reports 503 rather than crashing."""
     app = _build_app(None)
@@ -1743,47 +1685,6 @@ async def test_claim_requires_an_enrolled_host_identity(store: FakeStorage):
     assert allowed.json()["repo"] == "private/repo"
 
 
-async def test_worker_cannot_inject_sse_frames_via_event_type(
-    client: AsyncClient, store: FakeStorage
-):
-    """A newline in event_type must not break out of the SSE event field."""
-    job_id = await _create_job(client)
-    claim = await client.post("/v1/agent/worker/claim", json=_claim_body())
-    auth = {"Authorization": f"Bearer {claim.json()['worker_token']}"}
-
-    rejected = await client.post(
-        f"/v1/agent/worker/jobs/{job_id}/events:batch",
-        json=_events({"event_type": "message\nevent: job_finished\ndata: {}\n\nx", "payload": {}}),
-        headers=auth,
-    )
-    assert rejected.status_code == 422
-
-    # Belt and braces: a row that somehow carries a bad type still renders safely.
-    store.events.append(
-        {
-            "id": 999,
-            "job_id": job_id,
-            "attempt_id": 100,
-            "seq": 1,
-            "event_type": "evil\nevent: job_finished\ndata: {}\n",
-            "payload": {},
-            "created_at": None,
-        }
-    )
-    await client.post(
-        f"/v1/agent/worker/jobs/{job_id}/finish", json={"state": "succeeded"}, headers=auth
-    )
-    async with client.stream("GET", f"/v1/agent/jobs/{job_id}/stream") as response:
-        body = "".join([chunk async for chunk in response.aiter_text()])
-    assert "event: evil" not in body
-    assert "event: malformed" in body
-    # The payload still *contains* the crafted text, but only JSON-escaped
-    # inside a data field — it never starts a frame. Count frame boundaries,
-    # not substrings: exactly one real job_finished frame was emitted.
-    assert body.count("\n\nevent: job_finished") == 1
-    assert "\nevent: job_finished" not in body.split("data: ", 1)[1].split("\n\n", 1)[0]
-
-
 async def test_lease_ttl_is_capped_server_side(client: AsyncClient):
     """A worker cannot pick a lease long enough to outlive the reaper."""
     await _create_job(client)
@@ -1792,35 +1693,6 @@ async def test_lease_ttl_is_capped_server_side(client: AsyncClient):
         json=_claim_body(lease_ttl_seconds=99_999_999),
     )
     assert response.status_code == 422
-
-
-async def test_terminal_stream_drains_beyond_one_page(client: AsyncClient, store: FakeStorage):
-    """A finished job with multiple pages of backlog delivers every event."""
-    job_id = await _create_job(client)
-    claim = await client.post("/v1/agent/worker/claim", json=_claim_body())
-    auth = {"Authorization": f"Bearer {claim.json()['worker_token']}"}
-
-    # More than two pages (page size is 500).
-    total = 1100
-    for index in range(total):
-        await store.attempt_commands.append_event(
-            attempt_id=100,
-            lease_generation=1,
-            event_type="message",
-            payload={"index": index},
-        )
-    await client.post(
-        f"/v1/agent/worker/jobs/{job_id}/finish", json={"state": "succeeded"}, headers=auth
-    )
-
-    async with client.stream("GET", f"/v1/agent/jobs/{job_id}/stream") as response:
-        body = "".join([chunk async for chunk in response.aiter_text()])
-
-    assert body.count("event: message\n") == total
-    assert f'"index": {total - 1}' in body
-    assert "event: job_finished" in body
-    tail = json.loads(body.split("event: job_finished\ndata: ")[1].split("\n")[0])
-    assert tail["last_event_id"] == total
 
 
 async def test_the_claim_hands_over_the_owners_connection_and_no_sandbox_grant(

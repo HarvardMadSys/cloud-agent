@@ -1,7 +1,9 @@
 'use client';
 
 import type { AgentJobApi } from '@/lib/api/agents';
+import type { Trajectory } from '@/lib/api/agents/spans';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { OpenPoint } from '../context/ContextSections';
 import type { RecordedFileSelection } from '../conversation/recordedTurnOutputs';
 import {
   normalizeStepTab,
@@ -9,17 +11,12 @@ import {
   type RunTab,
   type StepTab,
 } from '../trajectory/trajectoryInspectorTabs';
-import {
-  buildTrajectorySteps,
-  type StoredEvent,
-  type TrajectoryStep,
-} from '../trajectory/trajectorySteps';
-import { turnContextFromJobs } from '../trajectory/conversationSteps';
-import type { AgentEvent, AgentJob } from '../types';
+import { createStepsReader, type TrajectoryStep } from '../trajectory/trajectorySteps';
+import type { AgentJob, ToolUseEvent } from '../types';
 import { useResizablePane } from '../useResizablePane';
 import { useSidePane } from './useSidePane';
 import { useStepLink } from './useStepLink';
-import type { StepFilter } from '../trajectory/trajectoryNavigation';
+import { stepOfSpan, type StepFilter } from '../trajectory/trajectoryNavigation';
 import {
   useWorkspaceTabs,
   type SideChatTab,
@@ -30,7 +27,8 @@ import { useBackCloses } from '@/lib/backCloses';
 import { usePhone } from '@/lib/phoneScreen';
 import { useEscape } from '@/components/ui/escapeLayers';
 import { isEmptyMessageBoxEscape } from './escapeStopsRun';
-import { OTHER_DIALOG, useWideLayout } from './narrowSheet';
+import { OTHER_DIALOG } from '../pageKeys';
+import { useWideLayout } from './narrowSheet';
 import { useKeyboardShortcuts } from '@/lib/keyboardShortcutPreferences';
 import { KEYBOARD_INPUT_SELECTOR, matchesShortcut } from '@/lib/keyboardShortcuts';
 
@@ -62,15 +60,15 @@ export type ActivityKind = 'todos' | 'subagents';
 export function useJobDetailPanels({
   job,
   userId,
-  events,
+  trajectory,
   threadJobs,
-  eventsLoading = false,
+  loading = false,
 }: {
   job: AgentJob;
   userId?: string;
-  events: StoredEvent[];
+  trajectory: Trajectory;
   threadJobs: AgentJobApi[];
-  eventsLoading?: boolean;
+  loading?: boolean;
 }) {
   const [shortcuts] = useKeyboardShortcuts(userId);
   const [tab, setTab] = useState<ConversationView>('chat');
@@ -122,32 +120,15 @@ export function useJobDetailPanels({
   const [stepFilter, setStepFilter] = useState<StepFilter | null>(null);
   const [focusJobId, setFocusJobId] = useState<string | null>(null);
   const inspectorTriggerRef = useRef<HTMLElement | null>(null);
-  const trajectoryContext = useMemo(() => {
-    const context = turnContextFromJobs(threadJobs);
-    if (
-      !context.inputs?.some((input) => input.jobId === job.id) &&
-      typeof job.prompt === 'string'
-    ) {
-      context.inputs = [
-        ...(context.inputs ?? []),
-        {
-          jobId: job.id,
-          turnNo: job.turnNo,
-          text: job.prompt,
-          at: job.createdAt ?? null,
-        },
-      ];
-    }
-    return context;
-  }, [threadJobs, job.id, job.prompt, job.turnNo, job.createdAt]);
-  // The projection can be large, so build it only while a reader uses the trajectory or details.
+  const readSteps = useMemo(createStepsReader, []);
+  // There can be many, so they are read only while something shows them.
   const getTrajectorySteps = useMemo(() => {
     let steps: TrajectoryStep[] | undefined;
     return () => {
-      steps ??= buildTrajectorySteps(events, trajectoryContext);
+      steps ??= readSteps(trajectory, threadJobs);
       return steps;
     };
-  }, [events, trajectoryContext]);
+  }, [readSteps, trajectory, threadJobs]);
   const trajectoryBuilt = tab === 'trajectory' || inspector !== null;
   const trajectorySteps = trajectoryBuilt ? getTrajectorySteps() : EMPTY_TRAJECTORY_STEPS;
   const [requestedFile, setRequestedFile] = useState<{ path: string; token: number } | null>(null);
@@ -329,28 +310,11 @@ export function useJobDetailPanels({
     [rememberInspectorTrigger, showInspector, getTrajectorySteps],
   );
 
-  // Every inspectable transcript row holds this action, so it keeps one identity and reads the
-  // latest steps when used.
-  const inspection = useRef({ getTrajectorySteps, selectStep, threadJobs });
-  inspection.current = { getTrajectorySteps, selectStep, threadJobs };
-  const inspectTranscriptEvent = useCallback((event: AgentEvent, eventJobId: string) => {
-    const { getTrajectorySteps, selectStep, threadJobs } = inspection.current;
-    const holds = (candidate: TrajectoryStep) =>
-      candidate.jobId === eventJobId &&
-      (candidate.sourceEvents.some((source) => source.id === event.sourceEventId) ||
-        (event.kind === 'tool_use' &&
-          event.id &&
-          candidate.callId === event.id &&
-          candidate.attemptId ===
-            threadJobs.find((turn) => turn.id === eventJobId)?.current_attempt_id));
-    const steps = getTrajectorySteps();
-    // A call's record is also one of the message that made it, whose step comes first; a chip names
-    // the call, so its own step opens.
-    const step =
-      (event.kind === 'tool_use'
-        ? steps.find((candidate) => candidate.kind === 'tool' && holds(candidate))
-        : undefined) ?? steps.find(holds);
-    if (step) selectStep(step.key);
+  // Every call's row holds this action, so it keeps one identity.
+  const latestSelectStep = useRef(selectStep);
+  latestSelectStep.current = selectStep;
+  const inspectCall = useCallback(({ spanId }: ToolUseEvent) => {
+    if (spanId) latestSelectStep.current(spanId);
   }, []);
 
   const openRun = useCallback(
@@ -368,16 +332,11 @@ export function useJobDetailPanels({
     [openRun],
   );
 
-  // The Context view names a request by its stored event: open its step when this page has read
-  // that event, else its turn.
-  const openContextPoint = useCallback(
-    ({ jobId, turnNo, eventId }: { jobId: string; turnNo: number; eventId: number | null }) => {
-      const holds = (candidate: TrajectoryStep) =>
-        candidate.jobId === jobId &&
-        // The setup step gathers records that each have a step of their own.
-        !candidate.setup &&
-        candidate.sourceEvents.some((event) => event.id === eventId);
-      const step = eventId === null ? undefined : getTrajectorySteps().find(holds);
+  // The Context view names what it lists by its span: open that step, or the turn if this page has
+  // not read it.
+  const openContextPoint = useCallback<OpenPoint>(
+    ({ jobId, turnNo, spanId }) => {
+      const step = spanId === null ? undefined : stepOfSpan(getTrajectorySteps(), spanId);
       if (!step) {
         openRun(jobId, turnNo);
         return;
@@ -391,7 +350,7 @@ export function useJobDetailPanels({
   useStepLink({
     inspector,
     steps: trajectorySteps,
-    complete: trajectoryBuilt && !eventsLoading,
+    complete: trajectoryBuilt && !loading,
     openTrajectory: () => setTab('trajectory'),
     selectStep,
   });
@@ -539,7 +498,7 @@ export function useJobDetailPanels({
     selectStep,
     openContextPoint,
     openContextView,
-    inspectTranscriptEvent,
+    inspectCall,
     openRun,
     openMeasurements,
     selectInspectorTab,

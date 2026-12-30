@@ -1,7 +1,7 @@
-import type { AgentRunnerHost } from '@/lib/api/admin';
 import type { ComputeAllocation, ComputeServerSnapshot } from '@/lib/api/compute';
 
 import { serverInventory } from '../../hosts/format';
+import type { KnownHost } from '../../hosts/hostState';
 import {
   allocationHosts,
   existingServers,
@@ -22,25 +22,6 @@ export interface OneServer {
   status: () => string;
 }
 
-/**
- * The inventory with each host's state as the pool has it, which an action on the host answers
- * with: the page never shows two states of one host.
- */
-export function withPool(
-  inventory: ComputeServerSnapshot | null,
-  hosts: AgentRunnerHost[],
-): ComputeServerSnapshot | null {
-  if (inventory === null) return null;
-  const pooled = new Map(hosts.map((host) => [host.host, host]));
-  return {
-    ...inventory,
-    hosts: inventory.hosts.map((host) => {
-      const { status, drain_fence_active, removal_pending } = pooled.get(host.host) ?? host;
-      return { ...host, status, drain_fence_active, removal_pending };
-    }),
-  };
-}
-
 function managed(
   allocation: ComputeAllocation,
   inventory: ComputeServerSnapshot | null,
@@ -59,6 +40,10 @@ function managed(
     status: () => serverStatus(allocation, hosts),
   };
 }
+
+/** Whether it is several machines, each with its own state and controls. One may have no host. */
+export const isGroup = ({ allocation }: OneServer, nodes: ServerNode[]): boolean =>
+  Math.max(nodes.length, allocation?.nodes.length ?? 0) > 1;
 
 /** The server an address names by its own id, by one of its hosts, or by its name. */
 export function findServer(
@@ -97,7 +82,7 @@ export function findServer(
  * What to find a server by: its address, or once it was `before` on the page, what else it is known
  * by. The host that the address names may be forgotten while the server has others.
  */
-export function namesOf(id: string, before: OneServer | null, hosts: AgentRunnerHost[]): string[] {
+export function namesOf(id: string, before: OneServer | null, hosts: { host: string }[]): string[] {
   if (before === null) return [id];
   if (before.allocation) return [id, before.id];
   const left = before.hosts.filter((name) => hosts.some(({ host }) => host === name));
@@ -105,17 +90,21 @@ export function namesOf(id: string, before: OneServer | null, hosts: AgentRunner
   return left.includes(id) ? [id, ...left, before.name] : [...left, id, before.name];
 }
 
-export type ServerNode = ReturnType<typeof serverInventory>[number] & { host: AgentRunnerHost };
+/** Whether there is anything to say of a lease: when it ends, or how it is renewed. */
+export const hasLease = (allocation: ComputeAllocation | null): boolean =>
+  allocation !== null &&
+  (allocation.expires_at !== null ||
+    allocation.allowed_actions.some((action) => action === 'policy' || action === 'extend'));
+
+export type ServerNode = ReturnType<typeof serverInventory<KnownHost>>[number] & {
+  host: KnownHost;
+};
 
 /**
  * The machines of a server that take turns or could, each by the host new work goes to. Several
  * hosts of one machine are one node; a removed host is none.
  */
-export function serverNodes(
-  server: OneServer,
-  hosts: AgentRunnerHost[],
-  profile: string,
-): ServerNode[] {
+export function serverNodes(server: OneServer, hosts: KnownHost[], profile: string): ServerNode[] {
   return serverInventory(
     hosts.filter((host) => server.hosts.includes(host.host)),
     profile,

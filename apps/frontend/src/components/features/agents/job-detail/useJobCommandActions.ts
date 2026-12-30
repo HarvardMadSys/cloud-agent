@@ -3,13 +3,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
 import { useT } from '@/components/providers';
-import { listAllAgentThreadEvents } from '@/lib/api/agents';
 import { failure, say, type TranslationKey } from '@/lib/i18n/translate';
-import { saveFile } from '@/lib/saveFile';
 import { isActiveJobState } from '../conversationJob';
 import type { ActionCommandName } from '../composer/composerCommands';
 import type { ComposerAction, ComposerActions } from '../goal/useGoalCommand';
-import { toSessionLog } from '../trajectory/trajectory';
+import { saveTaskLog } from '@/components/features/agents/taskLog';
 import type { AgentJob } from '../types';
 import type { JobDetailPanels } from './useJobDetailPanels';
 import type { useJobRunActions } from './useJobRunActions';
@@ -20,10 +18,7 @@ function stopBlocked(job: Pick<AgentJob, 'state'>, stopping: boolean): Translati
   return stopping ? 'commands.stopping' : null;
 }
 
-/**
- * Save the task log: every turn's stored events, read from the server. Leaving the task drops the
- * read.
- */
+/** Save the task log. Leaving the task drops the read. */
 function useTaskLogExport(job: Pick<AgentJob, 'id' | 'threadId'>) {
   const t = useT();
   const download = useRef<AbortController | null>(null);
@@ -34,11 +29,7 @@ function useTaskLogExport(job: Pick<AgentJob, 'id' | 'threadId'>) {
     download.current = controller;
     const progress = toast.loading(t('commands.exporting'));
     try {
-      const events = await listAllAgentThreadEvents(job.id, { signal: controller.signal });
-      saveFile(
-        new Blob([toSessionLog(events)], { type: 'application/x-ndjson' }),
-        `task-log-${job.threadId}.ndjson`,
-      );
+      await saveTaskLog(job.id, `task-log-${job.threadId}.ndjson`, t, controller.signal);
       toast.dismiss(progress);
     } catch (cause) {
       if (controller.signal.aborted) toast.dismiss(progress);

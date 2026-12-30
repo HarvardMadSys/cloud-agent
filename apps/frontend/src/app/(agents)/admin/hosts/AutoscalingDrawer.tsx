@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useRef, useState } from 'react';
+import { useRef, useState, type RefObject } from 'react';
 
 import { About } from '@/components/ui/About';
 import { buttonClass } from '@/components/ui/Button';
@@ -14,12 +14,14 @@ import type { CloudLabAutoscalingSnapshot } from '@/lib/api/compute';
 import { LiveText, useLiveClock } from '@/lib/liveClock';
 
 import { ReadNotice } from '../ReadNotice';
+import type { PoolAnswer } from '../reads/servers';
 import { serverHref } from '../serverName';
-import { ago, number, Time } from '../shared';
+import { number, Time } from '../shared';
 import type { PartRead } from '../useAdminRead';
 import {
   failedServers,
   lastDecision,
+  lastLookNow,
   memberNotes,
   memberState,
   memberTurns,
@@ -40,9 +42,9 @@ const TURNS_AT_ONCE =
   'What its servers run together now. One that is not ready, does not report or has no confirmed limit is not counted. Each runs 3 turns for every 8 logical cores, or 1 for every 4 GiB of memory after the first 8, whichever is fewer, and at most 128. One too small for 2 turns gets no limit.';
 
 /** The read of the pool, and the two ways to a newer answer. */
-export interface PoolRead extends PartRead<CloudLabAutoscalingSnapshot> {
+export interface PoolRead extends PartRead<PoolAnswer> {
   /** Takes the answer of a change. */
-  replace: (pool: CloudLabAutoscalingSnapshot) => void;
+  replace: (pool: PoolAnswer) => void;
   /** Reads again. */
   retry: () => void;
 }
@@ -54,21 +56,23 @@ export interface PoolRead extends PartRead<CloudLabAutoscalingSnapshot> {
 export function AutoscalingDrawer({
   read: { data: pool, error, replace, retry },
   names,
+  returnFocus,
   onClose,
 }: {
   read: PoolRead;
   /** The names of the servers, also of removed ones, by their id. */
   names: Map<string, string>;
+  /** The button that opens it, also when the page's address did. */
+  returnFocus?: RefObject<HTMLElement>;
   onClose: () => void;
 }) {
-  const observed = pool?.runtime.observed_at;
   return (
     <Drawer
       title="Auto-scaling"
       description={
         pool && (
-          <Time value={observed} fallback="Not observed yet">
-            Observed <LiveText read={() => ago(observed)} />
+          <Time value={pool.runtime.observed_at} fallback="Not observed yet">
+            Observed <LiveText read={() => lastLookNow(pool)} />
           </Time>
         )
       }
@@ -77,6 +81,7 @@ export function AutoscalingDrawer({
           Settings
         </Link>
       }
+      returnFocus={returnFocus}
       onClose={onClose}
       lang="en"
     >

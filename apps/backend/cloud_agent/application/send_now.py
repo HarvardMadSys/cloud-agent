@@ -19,6 +19,7 @@ from cloud_agent.domain.pending_messages import HAND_OVER_LEASE_S
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
 from cloud_agent.sandbox_manager.sandbox_manager_routing import sandbox_manager_for_attempt
+from cloud_agent_shared.contract.manager_sessions import GIVE_INPUT, SaidOfInput, SharedInputRequest
 from cloud_agent_shared.log_context import bind
 from cloud_agent_shared.shared_protocol import (
     INPUT_PROCESS_GONE,
@@ -101,11 +102,15 @@ async def hand_over(
     if sandbox_manager is None:
         return INPUT_UNREACHABLE
     try:
-        answer = await sandbox_manager.inject_shared_input(
-            thread_id,
-            owner=f"attempt:{attempt_id}",
-            message_id=str(message["id"]),
-            text=str(message["prompt"]),
+        answer = await sandbox_manager.send(
+            GIVE_INPUT,
+            SharedInputRequest.model_construct(
+                owner=f"attempt:{attempt_id}",
+                message_id=str(message["id"]),
+                text=str(message["prompt"]),
+            ),
+            reading=SaidOfInput,
+            thread_id=thread_id,
         )
     except SandboxManagerError:
         logger.warning(
@@ -116,11 +121,10 @@ async def hand_over(
         # The host may have accepted before its response was lost, and requeueing would send
         # the message again as a later turn. Recovery replays the ID instead.
         raise
-    if answer.get("accepted") is True:
+    if answer.accepted:
         return None
-    refused = answer.get("reason")
-    if answer.get("accepted") is False and refused in INPUT_REFUSALS:
-        return str(refused)
+    if answer.accepted is False and answer.reason in INPUT_REFUSALS:
+        return answer.reason
     raise SandboxManagerError(502, "The shared chat supervisor returned invalid input status.")
 
 

@@ -106,7 +106,8 @@ export function Editor({
           followsDefault={savedOf(one).followsDefault}
           refusal={editor.refusalAt(one)}
           needs={editor.needsAt(one)}
-          onGo={editor.goTo}
+          secret={editor.secretFor(one)}
+          onShow={editor.show}
           id={`control-${one.key}`}
           link={`https://agent.example.org/admin/settings#control-${one.key}`}
           onChange={editor.edit}

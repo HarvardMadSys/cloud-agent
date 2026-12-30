@@ -7,10 +7,10 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 from tests.integration.servers.test_pending_message_queue import api as api
+from tests.support.due_chats import advance_due
 
 from cloud_agent.application.detached_work import finish_detached_work
 from cloud_agent.application.goals import controller, start
-from cloud_agent.application.goals.controller import run_goal_wakeups
 
 if TYPE_CHECKING:
     from tests.integration.servers.test_pending_message_queue import Api
@@ -72,7 +72,7 @@ async def test_a_pass_at_the_same_moment_adds_no_second_round(api: Api, write: s
 
     async def passes() -> None:
         for _ in range(20):
-            await run_goal_wakeups(store=api.store, owners=api.owners)
+            await advance_due(api.store, owners=api.owners)
 
     await asyncio.gather(_ask(api, thread_id, write), passes(), passes())
 
@@ -92,7 +92,7 @@ async def test_a_start_that_fails_is_left_to_the_pass(
         await _ask(api, thread_id, write)
     assert await _waiting_rounds(api, thread_id) == 0
 
-    await run_goal_wakeups(store=api.store, owners=api.owners)
+    await advance_due(api.store, owners=api.owners)
 
     assert await _waiting_rounds(api, thread_id) == 1
 

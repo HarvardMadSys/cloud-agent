@@ -11,8 +11,6 @@ export type LatestContextApi = Sent<ApiSchemas['LatestContext']>;
 
 export type ContextTurnApi = Sent<ApiSchemas['ContextTurn']>;
 
-export type ContextCompactionApi = Sent<ApiSchemas['ContextCompaction']>;
-
 export type ContextEventKind = ApiSchemas['ContextEvent']['kind'];
 export const CONTEXT_EVENT_KINDS: readonly ContextEventKind[] = [
   'injection',
@@ -22,14 +20,11 @@ export const CONTEXT_EVENT_KINDS: readonly ContextEventKind[] = [
   'mode',
 ];
 
-/**
- * A compaction's sizes are the CLI's (`tokens_basis` `cli`), an injection's an estimate from its
- * characters.
- */
+/** A compaction's `tokens` are the CLI's own count, an injection's an estimate from its length. */
 export type ContextEventApi = Sent<ApiSchemas['ContextEvent']>;
 
-/** The conversation's tokens two ways, never added together. */
-export type SessionTokensApi = Sent<ApiSchemas['SessionTokens']>;
+/** An estimate that counts each recorded text once. */
+export type RecordedContentApi = Sent<ApiSchemas['RecordedContent']>;
 
 export type TimingKind = ApiSchemas['TimingSegment']['kind'];
 
@@ -93,26 +88,29 @@ export type RequestCompositionApi = Sent<Omit<ApiSchemas['RequestComposition'], 
   native: NativeSnapshotApi | null;
 };
 
-export type EventContentApi = Sent<ApiSchemas['EventContent']>;
+/** A window of a text that a request carried. */
+export type CarriedContentApi = Sent<ApiSchemas['CarriedContent']>;
 
+/** What the request that `spanId` answers carried. */
 export function getRequestComposition(
   jobId: string,
-  eventId: number,
+  spanId: string,
   signal?: AbortSignal,
 ): Promise<RequestCompositionApi | null> {
   return getJsonOrNull(
-    `/v1/agent/jobs/${encodeURIComponent(jobId)}/thread/context/requests/${eventId}`,
+    `/v1/agent/jobs/${encodeURIComponent(jobId)}/thread/context/requests/${encodeURIComponent(spanId)}`,
     signal,
   );
 }
 
-export function getEventContent(
+/** What went into a span (`input`) or came out of it. */
+export function getCarriedContent(
   jobId: string,
-  eventId: number,
+  { spanId, side }: { spanId: string; side: NonNullable<CompositionEntryApi['side']> },
   offset = 0,
-): Promise<EventContentApi | null> {
+): Promise<CarriedContentApi | null> {
   return getJsonOrNull(
-    `/v1/agent/jobs/${encodeURIComponent(jobId)}/thread/context/content/${eventId}?offset=${offset}`,
+    `/v1/agent/jobs/${encodeURIComponent(jobId)}/thread/context/content/${encodeURIComponent(spanId)}/${side}?offset=${offset}`,
   );
 }
 

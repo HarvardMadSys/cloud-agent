@@ -34,7 +34,6 @@ vi.mock('@/lib/api/compute', () => ({
   createAutomaticComputeSetup: vi.fn(),
   saveComputeConnection: vi.fn(),
   validateComputeConnection: vi.fn(),
-  setComputePolicy: vi.fn(),
   getRetirementImpact: vi.fn(),
   extendComputeAllocation: vi.fn(),
   retireComputeAllocation: vi.fn(),

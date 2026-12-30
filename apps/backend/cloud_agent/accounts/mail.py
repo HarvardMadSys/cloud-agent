@@ -141,6 +141,11 @@ def _verification_lines(site: str, link: str, code: str) -> list[str]:
     ]
 
 
+def ending(name: str) -> str:
+    """The name at the end of a sentence: "Example Inc." has its full stop already."""
+    return name if name.endswith(tuple(".!?\u3002\uff01\uff1f")) else f"{name}."
+
+
 def _lines(mail: AccountMail) -> tuple[str, list[str]]:
     link, details, site = mail.link, mail.details, application_name()
     if mail.kind == "verify_email":
@@ -164,7 +169,7 @@ def _lines(mail: AccountMail) -> tuple[str, list[str]]:
         ]
     if mail.kind == "bind_email":
         return f"Confirm your new {site} email address", [
-            f"Someone asked to use this address to sign in to a {site} account.",
+            f"Someone asked to use this address to sign in to an account at {ending(site)}",
             "To confirm it, visit:",
             link,
             "This link will expire in 24 hours. Until it is followed, the account keeps "

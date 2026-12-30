@@ -13,7 +13,7 @@ import { getErrorMessage } from '@/lib/utils/errors';
 
 import { useAgainAfterChange, useAdminView, type AdminView } from '../adminKept';
 import { settingsChanged, settingsChangeFailed } from '../adminReads';
-import { configuration as configurationRead } from '../reads/settings';
+import { configuration as configurationRead, recentSaves } from '../reads/settings';
 import { accessDenied } from '../shared';
 import {
   appliesIn,
@@ -31,9 +31,12 @@ import { accountWith, keepsDefaults, poolField, unfitPool } from './poolRules';
 import { setupConfiguration } from './setupReads';
 
 const POLL_MS = 30_000;
+/** Among how many of the newest saves of a document one is looked for whose answer was lost. */
+const LOOKED_THROUGH = 10;
 const NOTHING: Catalogue = {
   subjects: [],
   fields: [],
+  ofOneServer: [],
   definitions: new Map(),
   when: new Map(),
   defaultsIn: new Map(),
@@ -103,11 +106,20 @@ function useConfigurationRead(
   useAgainAfterChange(() => void load());
 
   const readAgain = useCallback(() => take(view.reread), [take, view]);
+  const recorded = useCallback(
+    async (document: string) =>
+      (await recentSaves.reread(account, LOOKED_THROUGH, document)).changes.map((change) => ({
+        ...change,
+        mine: account !== undefined && change.by?.actor_account_id === account,
+      })),
+    [account],
+  );
   const save = useMemo(
     () =>
       configurationSave({
         current: async () => latest.current ?? (await view.read()),
         readAgain,
+        recorded: recoveryToken ? undefined : recorded,
         send: async (change) => {
           // Undo is still on screen after setup is locked, and the token goes with setup.
           if (recoveryToken && !mounted.current) throw new Error('Setup is locked.');
@@ -123,7 +135,7 @@ function useConfigurationRead(
           }
         },
       }),
-    [account, view, readAgain, recoveryToken, mounted, onDenied],
+    [account, view, readAgain, recorded, recoveryToken, mounted, onDenied],
   );
 
   return {
@@ -211,11 +223,11 @@ export function useConfiguration({
 
   /**
    * Shows the setting `key`, or what it depends on where it does not apply. Auto-scaling has some
-   * of the settings of new servers again, so the subject `on` comes before the others.
+   * of the settings of new servers again: the one of `subject` comes before the others.
    */
-  const reveal = (key: string, on?: string | null) => {
+  const reveal = (key: string, subject?: string | null) => {
     const named = catalogue.fields.filter((one) => one.key === key);
-    const { title } = catalogue.subjects.find((one) => one.key === on) ?? {};
+    const title = catalogue.subjects.find((one) => one.key === subject)?.title;
     const field = named.find(({ path }) => path[0] === title) ?? named[0];
     if (field) show(governorOf(catalogue, field, editor.valueOf) ?? field);
   };

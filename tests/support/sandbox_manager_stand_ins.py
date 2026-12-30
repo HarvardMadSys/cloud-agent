@@ -13,7 +13,7 @@ from __future__ import annotations
 import threading
 from contextlib import nullcontext
 from types import SimpleNamespace
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from tests.support.archive_policy import archives_turned_off
 from tests.support.process_backend import ProcessBackend
@@ -324,10 +324,8 @@ class SharedSupervisor:
         self.threads.update(member.thread_id for member in members)
         return []
 
-    def ensure_resident(
-        self, thread_id, token, launch, profiling=None, *, borrow_only=False, stages=None
-    ):
-        self.calls.append(("resident", thread_id, profiling))
+    def ensure_resident(self, thread_id, token, launch, *, borrow_only=False, stages=None):
+        self.calls.append(("resident", thread_id))
         return session_descriptor(thread_id)
 
     def borrowed_secrets(self, _thread_id, _token):
@@ -343,14 +341,13 @@ class SharedSupervisor:
         has_settled_context,
         manifest,
         expected_container_id=None,
-        profiling=None,
         start_seq=None,
         restore=None,
         environment_snapshot=None,
         wait_until=None,
         stages=None,
     ):
-        self.calls.append(("acquire", thread_id, profiling))
+        self.calls.append(("acquire", thread_id))
         self.start_seqs.append(start_seq)
         self.restores.append(restore)
         return SharedSessionLease(
@@ -366,7 +363,6 @@ class SharedSupervisor:
             resident_state="live",
             resident_slot_id=0,
             container_action="reuse",
-            stages=[],
         )
 
     def operation_opened(
@@ -420,10 +416,11 @@ class SharedSupervisor:
         )
 
 
-def manager_app(supervisor: SharedSupervisor):
+def manager_app(supervisor: SharedSupervisor, **options: Any):
     """The sandbox manager's app over ``supervisor``, behind ``sandbox-manager-secret``."""
     return create_app(
         backend=ProcessBackend(acknowledged_unsafe=True),
         token="sandbox-manager-secret",
         shared_session_supervisor=supervisor,  # type: ignore[arg-type]
+        **options,
     )

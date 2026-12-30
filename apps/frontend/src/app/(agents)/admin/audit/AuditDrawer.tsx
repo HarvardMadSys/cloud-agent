@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { useMemo, type ReactNode } from 'react';
+import { useEffect, useMemo, type ReactNode } from 'react';
 
 import { rowOpener } from '@/components/features/admin/list/listKeyboard';
 import { listTime } from '@/components/features/admin/list/listTime';
@@ -11,7 +11,6 @@ import { Drawer } from '@/components/ui/Drawer';
 import { Fact, Facts } from '@/components/ui/Facts';
 import { RetryNotice } from '@/components/ui/RetryNotice';
 import type { AdminAuditLogEntry } from '@/lib/api/admin';
-import type { ServerName } from '@/lib/api/serverNames';
 
 import { AccountName } from '../accountNames';
 import { useAdminView } from '../adminKept';
@@ -22,8 +21,10 @@ import { describeActor } from './actors';
 import { AuditActor } from './AuditActor';
 import { AuditResult } from './AuditResult';
 import type { NamedSetting } from './changes';
+import { ComingName } from './ComingName';
 import { describeRow, recordedChanges } from './describe';
 import { auditHref, type AuditFilters } from './filters';
+import { isNamedByIt, waitsForName, type RecordNames } from './recordNames';
 
 /** Actors the list shows while Automation is hidden. */
 const PEOPLE = new Set(['admin', 'named_token', 'break_glass']);
@@ -31,6 +32,9 @@ const CODE = 'font-mono text-[13px]';
 
 /** An account's name, 44px high under a finger. The entry gets longer by what it needs. */
 const REACH =
+  '[@media(pointer:coarse)]:-mt-2.5 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:pt-2.5';
+/** The same for one on a line, in the middle of that height. */
+const LINE_REACH =
   '[@media(pointer:coarse)]:-mt-2.5 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:items-center';
 
 /** The list held to this one. */
@@ -50,7 +54,13 @@ function By({ entry }: { entry: AdminAuditLogEntry }) {
   const account = entry.actor_type === 'admin' || entry.actor_type === 'user';
   return (
     <>
-      <AuditActor actor={entry} currentUserId={null} lines reach={REACH} />
+      <AuditActor
+        actor={entry}
+        currentUserId={null}
+        lines
+        stacked
+        reach={account ? REACH : LINE_REACH}
+      />
       {!account && entry.actor_id && entry.actor_id !== actor.label ? (
         <span className={`mt-0.5 block text-secondary ${CODE}`}>{entry.actor_id}</span>
       ) : null}
@@ -70,7 +80,13 @@ function By({ entry }: { entry: AdminAuditLogEntry }) {
 
 type Changes = ReturnType<typeof recordedChanges>;
 
-function ChangeTable({ changes }: { changes: Changes }) {
+/** `coming` is whether names in them are still read. */
+function ChangeTable({ changes, coming }: { changes: Changes; coming: boolean }) {
+  const said = (words: string) => (
+    <ComingName coming={coming} className="w-20">
+      {words}
+    </ComingName>
+  );
   return (
     <table aria-label="Changes" className={`${DATA_TABLE} mt-4 table-fixed`}>
       <thead>
@@ -86,10 +102,10 @@ function ChangeTable({ changes }: { changes: Changes }) {
         {changes.map((change, at) => (
           <tr key={`${at}:${change.field}`}>
             <th scope="row" className={`${DATA_TD} pl-0 !align-top font-normal`}>
-              {change.field}
+              {said(change.field)}
             </th>
-            <td className={`${DATA_TD} !align-top text-secondary`}>{change.before}</td>
-            <td className={`${DATA_TD} pr-0 !align-top`}>{change.after}</td>
+            <td className={`${DATA_TD} !align-top text-secondary`}>{said(change.before)}</td>
+            <td className={`${DATA_TD} pr-0 !align-top`}>{said(change.after)}</td>
           </tr>
         ))}
       </tbody>
@@ -100,13 +116,23 @@ function ChangeTable({ changes }: { changes: Changes }) {
 function Details({
   entry,
   definitions,
+  names,
 }: {
   entry: AdminAuditLogEntry;
   definitions: NamedSetting[];
+  names: RecordNames;
 }) {
   const { target_user_id: subject, target_type: type, target_id: id } = entry;
-  const changes = recordedChanges(entry, definitions);
+  const changes = recordedChanges(entry, definitions, names);
   const [change] = changes.length === 1 ? changes : [];
+  const waits = waitsForName(entry, names);
+  const said = (label: string, words: string) => (
+    <Fact label={label}>
+      <ComingName coming={waits} className="w-24">
+        {words}
+      </ComingName>
+    </Fact>
+  );
   return (
     <>
       <Facts look="drawer">
@@ -119,6 +145,7 @@ function Details({
         {subject ? (
           <Fact label="User">
             <AccountName
+              stacked
               id={subject}
               recorded={entry.subject_label}
               deleted={entry.subject_deleted}
@@ -139,9 +166,9 @@ function Details({
         </Fact>
         {change ? (
           <>
-            <Fact label="Changed">{change.field}</Fact>
-            <Fact label="Before">{change.before}</Fact>
-            <Fact label="After">{change.after}</Fact>
+            {said('Changed', change.field)}
+            {said('Before', change.before)}
+            {said('After', change.after)}
           </>
         ) : null}
         <Fact label="Note" tone={entry.reason ? 'default' : 'muted'}>
@@ -158,7 +185,7 @@ function Details({
         </Fact>
         <Fact label="Entry">#{entry.id}</Fact>
       </Facts>
-      {changes.length > 1 ? <ChangeTable changes={changes} /> : null}
+      {changes.length > 1 ? <ChangeTable changes={changes} coming={waits} /> : null}
       {entry.details ? (
         <Disclosure
           summary={
@@ -199,7 +226,7 @@ export const AUDIT_LIST = 'admin:audit';
 interface DrawerProps {
   id: number;
   definitions: NamedSetting[];
-  servers: Map<string, ServerName>;
+  names: RecordNames;
   onClose: () => void;
 }
 
@@ -208,7 +235,7 @@ export function AuditDrawer({
   id,
   entry,
   definitions,
-  servers,
+  names,
   onClose,
   children,
 }: DrawerProps & {
@@ -220,7 +247,18 @@ export function AuditDrawer({
   const opener = useMemo(() => rowOpener(String(id), AUDIT_LIST), [id]);
   return (
     <Drawer
-      title={entry ? describeRow(entry, definitions, servers).what : `Entry #${id}`}
+      title={
+        entry ? (
+          <ComingName
+            coming={waitsForName(entry, names) && isNamedByIt(entry)}
+            className="w-56 max-w-full"
+          >
+            {describeRow(entry, definitions, names).what}
+          </ComingName>
+        ) : (
+          `Entry #${id}`
+        )
+      }
       description={
         entry ? <Time value={entry.created_at}>{listTime(entry.created_at)}</Time> : undefined
       }
@@ -228,7 +266,11 @@ export function AuditDrawer({
       returnFocus={opener}
       lang="en"
     >
-      {entry ? <Details key={id} entry={entry} definitions={definitions} /> : children}
+      {entry ? (
+        <Details key={id} entry={entry} definitions={definitions} names={names} />
+      ) : (
+        children
+      )}
     </Drawer>
   );
 }
@@ -236,16 +278,23 @@ export function AuditDrawer({
 /** The entry of a link, read by itself: the list may not have come to it, or a filter hides it. */
 export function LinkedEntry({
   listed,
+  onRead,
   onDenied,
   ...props
 }: DrawerProps & {
   /** The same entry, where the list has it. */
   listed?: AdminAuditLogEntry;
+  /** For what the page reads to name what is in it. Memoize it. */
+  onRead: (entry: AdminAuditLogEntry) => void;
   onDenied: () => void;
 }) {
   const { data, error, retry } = useAdminRead(useAdminView(auditEntry, props.id), 0, onDenied);
+  const read = data?.entry;
+  useEffect(() => {
+    if (read) onRead(read);
+  }, [read, onRead]);
   return (
-    <AuditDrawer {...props} entry={data?.entry ?? listed}>
+    <AuditDrawer {...props} entry={read ?? listed}>
       {error !== null ? (
         <RetryNotice
           className="text-sm"

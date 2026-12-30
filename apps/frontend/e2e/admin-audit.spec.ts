@@ -1,4 +1,6 @@
 import { type Locator, type Page } from '@playwright/test';
+import { configurationOf } from '../src/test/settings';
+import { account } from './adminPages';
 import { hintRoom } from './hintRoom';
 import { settled } from './motion';
 import { expect, test } from './network-change';
@@ -77,30 +79,8 @@ async function asAdministrator(page: Page, asked: URL[], entries: object[] = ENT
       },
     }),
   );
-  await page.route('**/api/admin/agent/runner-hosts', (route) =>
-    route.fulfill({
-      json: {
-        hosts: [],
-        active_host: null,
-        runtime_versions: {},
-        observed_at: null,
-        execution_profile: 'untrusted-kata-v1',
-        host_settings: {},
-        host_setting_definitions: [
-          {
-            key: 'agent_timeout_s',
-            env: 'AGENT_TIMEOUT_S',
-            label: 'Longest turn',
-            description: '',
-            unit: 'seconds',
-            default: 3600,
-            minimum: 60,
-            maximum: 86400,
-            scope: 'runner',
-          },
-        ],
-      },
-    }),
+  await page.route('**/api/admin/agent/configuration', (route) =>
+    route.fulfill({ json: configurationOf() }),
   );
   await page.route('**/api/admin/agent/audit-log?*', (route) => {
     asked.push(new URL(route.request().url()));
@@ -345,18 +325,22 @@ test.describe('at the width an administrator reads it', () => {
     await expect(heading).toBeFocused();
   });
 
-  test('Clear filters ends the hold on one account too, and Back returns to it', async ({
+  test('Clear filters leaves the account of a link, which its cross ends and Back returns to', async ({
     page,
   }) => {
     await asAdministrator(page, []);
     await page.goto('/admin/usage');
-    await page.goto('/admin/audit?user=01KIT&actors=all');
+    await page.goto('/admin/audit?user=01KIT&actors=all&q=runner');
     const scope = page.getByRole('button', { name: 'Remove the filter Only about' });
     const automation = page.getByRole('button', { name: 'Remove the filter Automation' });
-    await page.getByRole('button', { name: 'Clear filters' }).click();
-    await expect(page).toHaveURL(/\/admin\/audit$/);
+    const clear = page.getByRole('button', { name: 'Clear filters' });
+    await clear.click();
+    await expect(page).toHaveURL(/\?user=01KIT&actors=all$/);
+    await expect(automation).toBeVisible();
+    await expect(clear).toBeHidden();
+    await scope.click();
+    await expect(page).toHaveURL(/\/admin\/audit\?actors=all$/);
     await expect(scope).toBeHidden();
-    await expect(automation).toBeHidden();
     await page.goBack();
     await expect(page).toHaveURL(/\?user=01KIT&actors=all$/);
     await expect(scope).toBeVisible();
@@ -405,6 +389,65 @@ test.describe('at the width an administrator reads it', () => {
     answer();
     await expect(page.getByRole('table', { name: 'Audit log' })).not.toHaveAttribute('aria-busy');
     expect(await places('table[aria-label="Audit log"]')).toEqual(drawn);
+  });
+
+  test('nothing moves as the names of keys and accounts arrive', async ({ page }) => {
+    const about = (id: number, key: string) =>
+      entry(id, {
+        action: 'agent.compute.connection.create',
+        target_type: 'compute_connection',
+        target_id: key,
+        details: { connection_id: key },
+      });
+    await asAdministrator(page, [], [about(3, 'conn-lab'), about(2, 'conn-old'), entry(1)]);
+    let answer = () => {};
+    const held = new Promise<void>((resolve) => (answer = resolve));
+    await page.route('**/api/admin/agent/compute-connections', async (route) => {
+      await held;
+      const lab = { id: 'conn-lab', name: 'Lab key', provider_id: 'existing_ssh' };
+      return route.fulfill({ json: { connections: [lab] } });
+    });
+    await page.goto('/admin/audit');
+    const rows = page.locator('[data-row]');
+    await expect(rows).toHaveCount(3);
+    const tops = () =>
+      rows.evaluateAll((all) => all.map((row) => Math.round(row.getBoundingClientRect().top)));
+    await expect(rows.first()).toContainText('Added the cloud account or SSH key conn-lab');
+    const before = await tops();
+    answer();
+    await expect(page.getByRole('button', { name: 'Added the SSH key Lab key' })).toBeVisible();
+    await expect(rows.nth(1)).toContainText('conn-old (removed)');
+    expect(await tops()).toEqual(before);
+    // Whole in the entry, where the row has no room for it.
+    await rows.nth(1).getByRole('button').first().click();
+    await expect(
+      page.getByRole('dialog', { name: 'Added the cloud account or SSH key conn-old (removed)' }),
+    ).toBeVisible();
+  });
+
+  test('nothing in an entry moves as the email of a person arrives', async ({ page }) => {
+    await asAdministrator(page, [], [entry(1, { actor_label: null })]);
+    let answer = () => {};
+    const held = new Promise<void>((resolve) => (answer = resolve));
+    await page.route('**/api/v1/admin/accounts/lookup?*', async (route) => {
+      await held;
+      return route.fulfill({ json: { accounts: [{ ...account(0), id: '01LEAD' }] } });
+    });
+    await page.goto('/admin/audit');
+    await page.locator('[data-row="1"]').getByRole('button').first().click();
+    const drawer = page.getByRole('dialog');
+    await settled(drawer);
+    const facts = () =>
+      drawer
+        .locator('dt')
+        .evaluateAll((all) => all.map((fact) => Math.round(fact.getBoundingClientRect().top)));
+    const by = drawer.locator('dd').filter({ has: page.locator('[data-initial]') });
+    await expect(by.locator('.ui-bone')).toBeVisible();
+    const before = await facts();
+    answer();
+    await expect(by.locator('.ui-bone')).toHaveCount(0);
+    await expect(by).toContainText('Researcher 0 researcher-0@example.test');
+    expect(await facts()).toEqual(before);
   });
 
   test('the controls are as tall as fields and buttons are in the rest of the app', async ({

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from contextlib import AbstractContextManager, contextmanager
+from contextlib import AbstractContextManager, contextmanager, nullcontext
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Protocol
 
@@ -10,13 +10,16 @@ from cloud_agent_shared.trajectory.stages import StageLog
 
 from .clock import clock
 from .measurement import _clamp_to_deadline, _recording
-from .models import _NULL_SPAN, Measurement
-from .schema import DEFAULT_PRODUCER
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
     from cloud_agent_shared.trajectory.stages import TimedStage
+
+    from .models import Measurement
+
+#: Shared, so the off path allocates nothing.
+_UNTIMED: AbstractContextManager[None] = nullcontext()
 
 
 class StageObserver(Protocol):
@@ -44,7 +47,7 @@ class StageRecorder:
     truncated: int = 0
     #: Sub-stages that never started because the deadline had passed.
     skipped: int = 0
-    #: What times them, and goes on past the deadline: see :func:`timed_by`.
+    #: What times them.
     log: StageLog = field(default_factory=lambda: StageLog(clock()))
 
     def expired(self) -> bool:
@@ -98,38 +101,10 @@ class StageRecorder:
         return True
 
 
-def timed_by(log: StageLog, recorder: StageRecorder | None) -> StageObserver:
-    """What times the sub-stages of one call on ``log``, and reports them to ``recorder`` if any."""
-    if recorder is None:
-        return log
-    recorder.log = log
-    return recorder
-
-
-@dataclass
-class _MeasurementObserver:
-    """Records sub-stages as children of the measurement's current stage."""
-
-    measurement: Measurement
-
-    def stage(self, name: str) -> AbstractContextManager[None]:
-        """Time one sub-stage under the last mark, or the whole operation without one."""
-        marks = self.measurement.marks
-        parent = marks[-1][0] if marks else self.measurement.operation
-        return attributed_stage(self.measurement, parent, name)
-
-
-def stage_observer(measurement: Measurement | None) -> StageObserver | None:
-    """Return an observer that records sub-stages onto a live measurement."""
-    if measurement is None or measurement.finished:
-        return None
-    return _MeasurementObserver(measurement)
-
-
 def substage(observer: StageObserver | None, name: str) -> AbstractContextManager[None]:
     """Return an observer's sub-stage context, or a shared no-op."""
     if observer is None:
-        return _NULL_SPAN
+        return _UNTIMED
     return observer.stage(name)
 
 
@@ -159,7 +134,7 @@ def attributed_stage(
             "stage": name,
             "duration_us": max(0, end - started),
             "outcome": outcome,
-            "source": producer or measurement.producer or DEFAULT_PRODUCER,
+            "source": producer or measurement.producer,
         }
         if truncate:
             entry["truncated"] = True

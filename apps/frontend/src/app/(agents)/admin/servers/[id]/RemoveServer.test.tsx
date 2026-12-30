@@ -13,6 +13,7 @@ import {
   host,
   managed,
   mocked,
+  OBSERVED_AT,
   pool,
   resetCalls,
   setDocumentHidden,
@@ -21,7 +22,7 @@ import {
 import { chooseAction, openServer, removalRead, serverShown } from './serverPageTestFixtures';
 
 const router = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn() }));
-const toast = vi.hoisted(() => ({ success: vi.fn(), dismiss: vi.fn() }));
+const toast = vi.hoisted(() => ({ success: vi.fn(), dismiss: vi.fn(), remove: vi.fn() }));
 vi.mock('react-hot-toast', () => ({ default: toast }));
 vi.mock('next/navigation', () => ({ useRouter: () => router }));
 vi.mock('@/components/providers', () => ({
@@ -313,7 +314,12 @@ describe('a server that does not answer', () => {
 
   it('forgets one added by hand whose machine is gone, or says what keeps its record', async () => {
     answerPool(pool([host({ ...SILENT, status: 'offline' })]));
-    mocked.remove.mockResolvedValue(pool([host({ status: 'disabled' })]));
+    // Removed, it is as silent as before, and every later read says the same of it.
+    const removed = pool([host({ ...SILENT, status: 'disabled' })]);
+    mocked.remove.mockImplementation(async () => {
+      answerPool(removed);
+      return removed;
+    });
     mocked.forget.mockRejectedValueOnce(refused('retained_groups_present'));
     openServer();
     const dialog = await open('runner-a');
@@ -543,6 +549,22 @@ it('waits for one that has only missed reports, and says when it last reported',
   expect(dialog.queryByRole('checkbox')).not.toBeInTheDocument();
   press(dialog, 'Remove');
   await waitFor(() => expect(mocked.remove).toHaveBeenCalledExactlyOnceWith('runner-a', false));
+});
+
+it('waits for one that reported between the reads of the pool and of the servers', async () => {
+  const heard = (seconds: number) => new Date(Date.parse(OBSERVED_AT) + seconds * 1000);
+  answerPool(pool([host({ ...SILENT, status: 'offline', slots_used: 1 })]));
+  vi.mocked(api.getComputeServers).mockResolvedValue(
+    snapshot({
+      observed_at: heard(30).toISOString(),
+      hosts: [serverHost('runner-a', 'draining', { last_heartbeat_at: heard(28).toISOString() })],
+    }),
+  );
+  openServer();
+  const dialog = await open('runner-a');
+  expect(dialog.getByText('1, waited for')).toBeInTheDocument();
+  expect(dialog.queryByText(/does not answer|last reported/)).not.toBeInTheDocument();
+  expect(dialog.queryByRole('checkbox')).not.toBeInTheDocument();
 });
 
 it('waits for one that registered again and has not reported since', async () => {

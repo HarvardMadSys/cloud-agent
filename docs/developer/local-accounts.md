@@ -35,6 +35,13 @@ within the first 50. Once one is decided, the next one opens, unless a note, the
 suspension message or the limit has been changed and not saved: leaving the page
 then asks first.
 
+The limit on running turns, the note for administrators and the suspension
+message are changed where they stand, as [a setting is](operations.md#editing-settings):
+**Review** lists what was changed, **Save** saves all of it in one request, and
+**Undo** puts it back. A change that somebody else made to the account meanwhile
+does not hold up the save, unless it is of the same value: the review then asks
+which one to keep.
+
 If the answer to an action is lost, or does not come within 30 seconds, the
 account is read again and the question says what it is now. The action may have
 been done all the same. Once the page has been left, a message says how the
@@ -59,7 +66,7 @@ failed and not tried. Closing the tab asks first.
 **Withdrawn** lists the active
 accounts whose access was withdrawn; suspending and closing an account
 withdraw access too, and those accounts are under **Suspended** and
-**Closed**. **Last
+**Closed**, with **None** for their access. **Last
 active** is the latest of the account's last sign-in, the last turn it started
 (a goal's automatic rounds excluded) and the last change the audit log records
 it making, as an administrator or to its own account. A session lasts 30 days
@@ -416,12 +423,12 @@ flow with PKCE ([design](../agents/specs/2026-12-06-provider-sign-in.md)).
 
 - **The first time**, no account here is linked to that subject, so one is
   created, linked and signed in. Continuing accepts the Terms. The account has
-  no email, phone or password until its owner adds one. With **Approve new
-  accounts** on, it is approved at once, audited as `sign-in-provider`;
+  no email, phone or password until its owner adds one. With **Approve sign-ups
+  from this provider automatically** on, it is approved at once, audited as `sign-in-provider`;
   otherwise the approval policy applies as to any verified account, and under
   `manual` the person applies from the waiting-list page. While public sign-up
   is off (`accounts.signup_enabled`) no account is created, and none while
-  **Create accounts** is off: Continue then signs in only to linked accounts,
+  **Allow sign-up with this provider** is off: Continue then signs in only to linked accounts,
   answers 403 `provider_not_linked_here` to anyone else, and the sign-up page
   does not offer it. Whether a mail
   transport is set does not matter: nothing is mailed, so where email sign-up
@@ -474,16 +481,16 @@ flow with PKCE ([design](../agents/specs/2026-12-06-provider-sign-in.md)).
   its id, in Admin and where deleting it asks for its identifier.
 
 Configure it under **Admin → Settings → Sign-in → Single sign-on**: the name
-the button shows, the authorization page, the token address, the keys address, the
-issuer, and the client id (`cloud-agent` by default), whether to **Create
-accounts** (on by default), and whether to **Approve
-new accounts**. Each URL must be HTTPS, without a
-query or fragment. Register `<web address>/sign-in/provider` with the provider
-as an allowed redirect, exactly. The web address must be set too, to the
-address people use: the browser always comes back to it, so a sign-in started
-at another address the deployment answers on first moves the browser to the
-same page there. With any of
-these empty or unusable nothing is offered, and the routes answer 404
+the button shows, the authorization page, the token address, the keys address,
+the issuer, and the client id (`cloud-agent` by default). Two switches decide
+about new people: **Allow sign-up with this provider** (on by default) and
+**Approve sign-ups from this provider automatically** (off by default). Each
+URL must be HTTPS, without a query or fragment. Register `<web
+address>/sign-in/provider` with the provider as an allowed redirect, exactly.
+The web address must be set too, to the address people use: the browser always
+comes back to it, so a sign-in started at another address the deployment
+answers on first moves the browser to the same page there. With any of these
+empty or unusable nothing is offered, and the routes answer 404
 `sign_in_provider_unavailable`. None of these settings has an environment
 variable. Each sign-in's PKCE verifier is kept encrypted with
 `AGENT_SOURCE_CONTROL_ENCRYPTION_KEY` until the browser comes back.

@@ -2,7 +2,9 @@
 import type { StatusTone } from '@/components/ui/StatusText';
 import type { CloudLabAutoscalingMember, CloudLabAutoscalingSnapshot } from '@/lib/api/compute';
 
+import type { PoolAnswer } from '../reads/servers';
 import { ago, number } from '../shared';
+import { monotonicNow } from './capacity';
 
 interface PoolState {
   tone: StatusTone;
@@ -85,7 +87,7 @@ export const REFUSED: Record<string, [string, string]> = {
   ],
   autoscaling_placement_pinned: [
     'One server is chosen',
-    'It cannot add or remove a server while new sandboxes go to one chosen server. Set their placement to Automatic.',
+    'It cannot add or remove a server while new sandboxes go to one chosen server. Set New sandbox location to Any server.',
   ],
   autoscaling_profile_unavailable: [
     'No free server setup',
@@ -101,7 +103,7 @@ export const REFUSED: Record<string, [string, string]> = {
   ],
 };
 
-/** Until an administrator does something, or null if its own last step was refused. */
+/** What an administrator has to act on first, or null if its own last step was refused. */
 function stoppedBy(code: string, decision: Record<string, unknown>): string | null {
   if (code === 'placement_pinned') return 'One server is chosen';
   if (code === 'failed_servers') {
@@ -110,6 +112,12 @@ function stoppedBy(code: string, decision: Record<string, unknown>): string | nu
   }
   return /^(acquire|retire)_/.test(code) ? NEEDS_DECISION : null;
 }
+
+/** Why it is stopped until an administrator acts, in a few words; null if it is not. */
+export const waitsFor = ({ policy, runtime }: CloudLabAutoscalingSnapshot): string | null =>
+  policy.enabled && runtime.blocker_code
+    ? stoppedBy(runtime.blocker_code, runtime.last_decision)
+    : null;
 
 function heldBy(code: string, most: number): PoolState {
   if (code in WAITING) return { tone: 'info', state: 'Waiting', why: WAITING[code] };
@@ -127,20 +135,30 @@ export const mostOf = ({ policy }: CloudLabAutoscalingSnapshot) =>
  */
 const WATCH_GAP_MS = 10 * 60_000;
 
-/** Whether the controller still looks. One that has never looked has left no time. */
-const looks = ({ runtime }: CloudLabAutoscalingSnapshot) =>
-  Date.now() - Date.parse(runtime.observed_at ?? '') <= WATCH_GAP_MS;
+/**
+ * Whether the controller still looked when the pool was read. Both times are the server's, since
+ * the browser's clock may be wrong. One that has never looked has left no time.
+ */
+export const looks = ({ runtime, observed_at: read }: CloudLabAutoscalingSnapshot) =>
+  Date.parse(read) - Date.parse(runtime.observed_at ?? '') <= WATCH_GAP_MS;
+
+/** How long ago it last looked, `later` milliseconds after the pool was read. */
+const lastLook = ({ runtime, observed_at: read }: CloudLabAutoscalingSnapshot, later = 0) =>
+  ago(runtime.observed_at, Date.parse(read) + later);
+
+/** The same as time passes. */
+export const lastLookNow = (pool: PoolAnswer) => lastLook(pool, monotonicNow() - pool.readAtMs);
 
 export function poolState(pool: CloudLabAutoscalingSnapshot): PoolState {
   const { policy, runtime } = pool;
   if (!policy.enabled) return { tone: 'neutral', state: 'Off' };
   const { observed_at: observed, blocker_code: blocker, last_decision: decision } = runtime;
   if (!looks(pool)) {
-    const why = observed ? `Last looked ${ago(observed)}` : 'Has not looked yet';
+    const why = observed ? `Last looked ${lastLook(pool)}` : 'Has not looked yet';
     return { tone: 'error', state: 'Not working', why };
   }
   if (blocker) {
-    const wanted = stoppedBy(blocker, decision);
+    const wanted = waitsFor(pool);
     if (wanted) return { tone: 'warning', state: 'Stopped', why: wanted };
     return { tone: 'error', state: 'Stopped', why: REFUSED[blocker]?.[0] ?? 'Last step refused' };
   }

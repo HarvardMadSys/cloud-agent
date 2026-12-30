@@ -4,10 +4,13 @@ import Link from 'next/link';
 import type { ReactNode, Ref } from 'react';
 import { BrandMark } from '@/components/BrandMark';
 import { SIDEBAR_ICON_BUTTON } from '@/components/features/agents/sidebar/sidebarIconButton';
+import { useTasksForYou } from '@/components/features/agents/sidebar/forYou';
 import { useApplePlatform } from '@/lib/keyboardShortcutPreferences';
 import { useT } from '@/components/providers';
 import { useSiteConfig } from '@/components/providers/SiteConfigProvider';
+import { BackIcon } from '@/components/ui/icons';
 import { Tooltip } from '@/components/ui/Tooltip';
+import { isSettingsPath, USAGE_PATH } from '@/lib/appPaths';
 import type { TranslationKey } from '@/lib/i18n/translate';
 import { shortcutAriaLabel, shortcutKeys, type ShortcutBinding } from '@/lib/keyboardShortcuts';
 
@@ -23,6 +26,12 @@ export const SHELL_FRAME =
   'fixed inset-x-0 bottom-view-b top-view-t z-50 flex flex-col bg-surface-muted pl-safe-l pt-safe-t compact:bg-surface compact:pl-0 compact:pt-0';
 /** What a phone's page keeps clear in the frame's place. */
 export const PAGE_EDGES = 'compact:pl-safe-l compact:pt-safe-t';
+
+/** The page and its bar. Settings and Usage are cards on a phone (`design/styles/settings.css`). */
+export function pageClasses(path: string): string {
+  const cards = isSettingsPath(path) || path === USAGE_PATH;
+  return cards ? `${PAGE_EDGES} ui-cards-page` : PAGE_EDGES;
+}
 
 /** The bar over the page on a phone, and at every width for an account with no task list. */
 export function ShellHeader({
@@ -101,11 +110,83 @@ export function PageStrip({
 }
 
 /** The toggle's place, drawn but neither named nor reachable. */
-export function SidebarToggleGhost() {
+export function SidebarToggleGhost({
+  phone = false,
+  settings = false,
+}: {
+  phone?: boolean;
+  settings?: boolean;
+}) {
   return (
-    <span aria-hidden="true" className={SIDEBAR_ICON_BUTTON}>
-      <SidebarIcon />
+    <span
+      aria-hidden="true"
+      className={`${SIDEBAR_ICON_BUTTON} ${phone ? '!text-foreground' : ''}`}
+    >
+      {phone ? <PhoneListIcon back={settings} /> : <SidebarIcon />}
     </span>
+  );
+}
+
+/** The same button in a phone's bar, over the list it opens. */
+export function PhoneListButton({ shortcut, settings, admin, onToggleSidebar }: ToggleProps) {
+  const t = useT();
+  const apple = useApplePlatform();
+  const { count, waits } = useTasksForYou();
+  // On settings and admin pages it opens their sections.
+  const said = settings || admin ? 0 : count;
+  const label = t(toggleLabel({ settings, admin }, true));
+  return (
+    <Tooltip content={label} shortcut={shortcut ? shortcutKeys(shortcut, apple) : undefined}>
+      <button
+        id="agents-sidebar-toggle"
+        type="button"
+        onClick={onToggleSidebar}
+        aria-label={said ? t('nav.expandTaskListForYou', { count: said }) : label}
+        aria-expanded={false}
+        aria-controls="agents-sidebar"
+        aria-keyshortcuts={shortcutAriaLabel(shortcut, apple)}
+        className={`relative ${SIDEBAR_ICON_BUTTON} !text-foreground`}
+      >
+        <PhoneListIcon back={settings} short={said > 0} />
+        {said ? (
+          <span
+            // Another number, or another ink, arrives as a new one.
+            key={`${said}:${waits}`}
+            className={`ui-icon-in absolute right-0.5 top-1 min-w-4 rounded-full px-1 text-center text-[12px] font-semibold leading-4 tabular-nums text-surface ${waits ? 'bg-status-warning' : 'bg-secondary'}`}
+          >
+            {said}
+          </span>
+        ) : null}
+      </button>
+    </Tooltip>
+  );
+}
+
+/**
+ * Three lines, the upper two shorter where a number stands over their ends. On a phone's settings
+ * page, whose sections are what one comes back to, an arrow. A wider window has the app's name
+ * beside it, and there an arrow would lead away from the settings.
+ */
+function PhoneListIcon({ back, short = false }: { back: boolean; short?: boolean }) {
+  return (
+    <>
+      {back ? (
+        <span className="hidden phone:block">
+          <BackIcon size={20} />
+        </span>
+      ) : null}
+      <svg
+        aria-hidden="true"
+        className={`h-[22px] w-[22px] ${back ? 'phone:hidden' : ''}`}
+        fill="none"
+        viewBox="0 0 24 24"
+        stroke="currentColor"
+        strokeWidth={1.7}
+        strokeLinecap="round"
+      >
+        <path d={short ? 'M4 7h7M4 12h12M4 17h10' : 'M4 7h16M4 12h16M4 17h10'} />
+      </svg>
+    </>
   );
 }
 

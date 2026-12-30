@@ -7,13 +7,18 @@ import { getUserProfile, saveUserProfile, type UserProfile } from '@/lib/api/use
 import { APIError } from '@/lib/utils/errors';
 import { AvatarGuide } from '@/components/features/profile/AvatarGuide';
 import { AvatarImage } from '@/components/features/profile/AvatarImage';
+import { CompanionRow } from '@/components/features/profile/CompanionRow';
 import {
   formNames,
   PROFILE_NAME_MAX_LENGTH,
   profileName,
   type ProfileNames,
 } from '@/components/features/profile/accountName';
-import { cacheUserProfile, lastUserProfile } from '@/components/features/profile/useUserProfile';
+import {
+  cacheUserProfile,
+  lastUserProfile,
+  useLastUserProfile,
+} from '@/components/features/profile/useUserProfile';
 import { Button, buttonClass } from '@/components/ui/Button';
 import { RetryNotice } from '@/components/ui/RetryNotice';
 import { SECTION_HEADING } from '@/components/ui/Section';
@@ -209,6 +214,11 @@ function ProfileStatus({
   );
 }
 
+/** The companion as last picked, which is saved apart from the form. */
+function useCompanionPicture(userId: string, saved: UserProfile | null): string | undefined {
+  return (useLastUserProfile(userId) ?? saved)?.companion_data_url;
+}
+
 function ProfileEditor({
   userId,
   signUpName,
@@ -224,6 +234,7 @@ function ProfileEditor({
   // The form opens with the profile the app has, as the account menu shows it, and reads it again.
   const [kept] = useState(() => lastUserProfile(userId));
   const [saved, setSaved] = useState<UserProfile | null>(kept);
+  const companion = useCompanionPicture(userId, saved);
   // The names the form started from: the saved ones, or the sign-up name.
   const [shownNames, setShownNames] = useState<ProfileNames>(() =>
     kept ? formNames(kept, signUpName) : { first_name: '', last_name: '' },
@@ -447,7 +458,7 @@ function ProfileEditor({
           }
         >
           <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-surface-muted text-base text-foreground">
-            <AvatarImage imageDataUrl={image} companionDataUrl={saved?.companion_data_url} />
+            <AvatarImage imageDataUrl={image} companionDataUrl={companion} />
           </div>
           <input
             ref={input}
@@ -490,6 +501,7 @@ function ProfileEditor({
             </Button>
           ) : null}
         </SettingsRow>
+        <CompanionRow userId={userId} disabled={disabled} />
         <AvatarGuide />
         <SettingsRow
           fill

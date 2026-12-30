@@ -63,6 +63,7 @@ what has failed, then warnings.
 | Failed turns | Turns created in the last 24 hours ended failed; the server that had the most is named | Activity, filtered to them |
 | A lease | Its renewal was refused, or it ends within three days and is not renewed on its own. Red under 24 hours | The server |
 | A server operation | It stopped, may not have finished, or has not moved for six hours | The server |
+| Auto-scaling | It is stopped until an administrator acts: servers failed in a row, an operation on one of its servers needs a decision, or one server is chosen for new sandboxes. This line stands for the lines of the operations that stopped it. A line of its own, in red, says when it is not working: it is on, and nothing has looked at its servers for ten minutes | Auto-scaling on Servers |
 | Not set up | A group of settings that the deployment needs is not complete | Settings |
 | A security check | It failed. A missing alert webhook is named too | The setting that fixes it |
 | A sandbox deletion | It was requested over six hours ago and has not finished, or its automatic retries stopped | The sandbox |
@@ -144,8 +145,8 @@ address that GitHub credentials are sent to. Saved credentials stay write-only.
 
 **All settings** says in a line what each page is set to and how many of its
 settings differ from their defaults. **Changed** lists those, and **To set up**
-the settings that a part of the service waits for. **Recently changed** names the
-newest changes with who made them; **Audit log** has all of them.
+the settings that a part of the service waits for. **Recently changed** has the
+newest saves with who made them; **Audit log** has all of them.
 
 Change a setting where it stands. A bar at the foot of the page
 counts what is not saved, across all the pages of Settings. **Discard** takes all
@@ -160,6 +161,12 @@ enters a new one, and an empty replacement keeps the saved value. The (i) beside
 a setting's name has **Use default**, or **Remove** for a credential. Both wait
 for the review like any other change. The **Administrator setup required**
 notice opens the list of required or partly configured fields.
+
+The (i) also says when the setting was changed last and by whom. **History** there
+lists every value it has had, with who saved it, when and with which note. **Use
+again** puts an earlier value into the setting, where it waits for the review.
+Of a credential the history says only when it was set, replaced or removed, and of
+a text over 4,096 characters it has the start; neither can be used again.
 
 When the server refuses a change, the review stays open and says why at that
 change. When somebody else has saved the same setting since you opened it, the
@@ -246,8 +253,12 @@ Two administrators who changed different settings both succeed. A setting that
 somebody else changed since the review is answered with
 `409 configuration_changed`, its value, who changed it and when. A secret is
 answered the same way when somebody changed where it is sent, with those
-settings under `destinations`, and so is auto-scaling that is turned on when any
-other setting of it was changed, with those under `also_changed`. The audit
+settings under `destinations`. A save that leaves auto-scaling on is compared
+with all settings of auto-scaling, also with those that it does not change: the
+setting of the save that was reviewed longest ago has the changed ones under
+`also_changed`, whether auto-scaling is on first. A save that leaves it off, or
+turns it off, is compared only by the settings that it changes, and turning it
+off is never a conflict itself. The audit
 records of the revisions in between say so; where one is missing, every setting
 that was reviewed before it is a conflict. `422 settings_refused` names every
 setting that cannot be saved. Nothing is saved in either case. A save that
@@ -418,7 +429,7 @@ connections to the control plane and the web app open between requests. It
 closes an idle one after 4 seconds, before uvicorn and the web app's Node
 server would at 5. It gzips JSON answers of 1 KiB or more, except pgAdmin's
 pages, and buffers API answers in memory. The event streams (`/api/v1/agent/changes`,
-`/api/v1/agent/jobs/<job>/stream`, `/api/v1/agent/jobs/<job>/trajectory/stream`,
+`/api/v1/agent/jobs/<job>/trajectory/stream`,
 `/api/v1/agent/jobs/<job>/terminals/open` and
 `/api/v1/agent/jobs/<job>/terminals/<terminal>/stream`) and the workspace
 archive pass through unbuffered and uncompressed, because buffering and
@@ -429,7 +440,7 @@ must treat those paths the same way. Every event stream also sends
 Every open page holds an event stream, which takes two of the 8,192 connections
 each nginx worker has, one worker per processor. The image's own limit is 1,024.
 
-A page of a task's events carries a weak `ETag`. A browser that opens the task
+A page of a task's trajectory carries a weak `ETag`. A browser that opens the task
 again asks with `If-None-Match`, and an unchanged page is answered with an empty
 `304`. nginx passes both headers on, and leaves a weak tag as it is when it
 compresses. A proxy that takes the edge's place should do the same; if it drops
@@ -1217,11 +1228,8 @@ once, a retry's attempt counts as its own report, and a Fork's copied history is
 not counted again. A turn that reported nothing shows as pending, then
 unavailable, never as zero.
 
-The control plane builds the context profile behind Context insights within about
-15 seconds of an attempt's end, so that opening the page does not wait for it.
-After a release that changes how it is made, it builds the profiles again, the
-newest attempts first and up to 10,000 events in 15 seconds. Context insights
-opened before that is done fills in as it asks again.
+Context insights reads the same tables. What an attempt's requests carried is among
+its totals, so no step is needed before the page can be opened.
 
 | Agent | What it reports | Input total |
 |---|---|---|
@@ -2853,21 +2861,21 @@ session and CLI process, and members run turns concurrently.
 
 #### Execution slots
 
-Set a host's concurrency in its server's settings (**Turns at once**), or with
-`PUT /admin/agent/runner-hosts/<host>/slots` and `{"slots": N}`; `null` returns
-it to the host's `AGENT_HOST_SLOTS` default (3). The range is 2 (a side chat
+Set a host's concurrency on its server's **Settings** tab (**Turns at once**), or
+with `PUT /admin/agent/runner-hosts/<host>/slots` and `{"slots": N}`. An empty
+field, or `null`, returns it to the host's `AGENT_HOST_SLOTS` default (3). The range is 2 (a side chat
 runs beside its parent) to 128. The limit is how many turns the host runs at
 once; the rest wait in the queue. A sandbox gets 2 vCPU and 4 GiB by default, so
 budget roughly that per slot. Environment runs and [sign-ins made before a
 task](#bring-your-own-subscription) hold slots too. The host reads a new limit from its next heartbeat
 answer, so nothing restarts.
 
-Saving is not applying, and the page shows the difference. Claims admit against
-the lower of the saved number and the host's reported `slots_total`, so lowering
-takes effect at once (running turns finish as _finishing_), while raising waits
-for the host to confirm (_applying N_). An offline host shows _N not applied_.
-The page has no reset; only the API's `null` returns the host to its
-environment value.
+Saving is not applying, and the server's page shows the difference. Claims admit
+against the lower of the saved number and the host's reported `slots_total`, so
+lowering takes effect at once (running turns finish as _finishing_), while raising
+waits for the host to confirm (_applying N_). An offline host shows _N not
+applied_. The **Settings** tab names every value that is _Not in use yet_, and
+behind its (i) the one that is.
 
 #### Member process cleanup
 
@@ -2913,8 +2921,8 @@ the chat is terminal.
 
 #### Removing a server
 
-Open the server's page under **Admin → Servers** and choose **Remove server** in the menu beside its
-name. The dialog lists what is on the server and asks for its name. While a host of it is at work,
+Under **Admin → Servers**, choose **Remove server** in the menu of the server, in the list or on its
+page. The dialog lists what is on the server and asks for its name. While a host of it is at work,
 this [takes the server out of use](operations-compute.md#recovery-and-release-boundaries) and keeps
 its records: those of a server added by hand are then under **Removed** on the Servers page, with
 **Forget**. Once no host is at work, the same dialog removes the records, which cannot be recovered:
@@ -3004,8 +3012,9 @@ kept_) and an ordinary removal finishes once that clears.
 **Admin → Settings → Sandboxes** holds the sandbox and workspace limits
 for every server: turn time limit, repository size limit, container CPU, memory
 and disk, idle timeout, sessions per sandbox, workspace command and file limits,
-and terminal limits (the less common ones under Advanced). The **Sandbox** table
-in a server's settings overrides them for that server. The API
+and terminal limits (the less common ones under Advanced). The **Settings** tab
+of a server gives that server values of its own, under **Only on this server**, and
+**Use here too** returns one to the value for every server. The API
 is `PUT /admin/agent/host-settings` and
 `PUT /admin/agent/runner-hosts/<host>/settings` with
 `{"settings": {"<key>": N}}`; `null` clears a key. A server's value wins over the
@@ -3691,13 +3700,16 @@ Turns waiting for the limit raise no queue alert, and the time they wait for it
 is in no [queue metric](deployment-reliability.md#metrics).
 
 An administrator can give one account a limit of its own, on the account's page
-in **Admin → Users** under **Running turns limit**. It replaces the setting for
-that account, whether it is higher or lower:
+in **Admin → Users** under **Limits**. It replaces the setting for that account,
+whether it is higher or lower:
 
-- **Use the default** follows the setting, whatever it is changed to.
-- **No limit for this account** lifts the setting's limit.
-- **A limit for this account** is a number from 1 to 10,000. It holds even
-  while the setting is `0`.
+- **Same as every user** follows the setting, whatever it is changed to. A
+  number typed over it is the account's own.
+- An own limit is a number from 1 to 10,000. It holds even while the setting is
+  `0`. **Use here too** goes back to the setting.
+- An own `0` lifts the setting's limit. Where the setting is no limit already,
+  **Keep for this user** makes that the account's own, whatever the setting
+  becomes.
 
 The change is in the audit log and applies to the next claim, as a change of the
 setting does. A deleted account keeps its limit in case it is resumed; erasing
@@ -4281,7 +4293,11 @@ a server as a dial: around it a segment for each turn it runs at once, lit where
 runs (one unbroken arc from 37 turns), and inside it an arc for CPU and one for memory, amber from 80%. A server of several
 machines adds up their turns and shows the highest CPU and memory among them, with each
 machine and its own figures beside the dial. **Table** shows
-the same servers in rows, and the choice is kept in the browser. The
+the same servers in rows, and the choice is kept in the browser. A server that has not
+reported for 90 seconds is **Offline**; one that is paused, updated or being removed stays so
+and says how long it has been silent. The menu of a server
+pauses it or puts it back to work, sends new sandboxes to it, releases it or removes it, as
+its own page does. The
 **New sandbox location** selector over the list, which is **Start on** in **Admin →
 Settings → Sandboxes**, picks where a chat with no sandbox is
 created; the default, **Any server**, lets whichever host polls first take it.
@@ -5105,7 +5121,7 @@ forge a record, so nothing acts on them; the request meter entry in
 A deployment can name one model provider where an owner creates an account, or
 signs in to the one they have, and comes back with a key of their own. The
 owner never copies a key: the composer's set-up notice and **Settings →
-Models** show **Create or link a *provider* account** while the owner has no
+Models** show **Create or link an account at *provider*** while the owner has no
 connection with that provider's Base URL. The flow follows OpenRouter's PKCE
 key flow
 ([design](../agents/specs/2026-11-28-model-provider-sign-in.md)).
@@ -5479,7 +5495,9 @@ control plane never sees it unless the deployment keeps it (below): the
 terminal relays keystrokes and output, which
 it keeps in memory for replay and does not log. Claude Code is pointed there
 with `CLAUDE_SECURESTORAGE_CONFIG_DIR`; Codex's `$CODEX_HOME/auth.json` is a
-link there; Grok Build is given its login file there with `GROK_AUTH_PATH`, and
+link there, and `codex login`, which first deletes the login it finds and
+revokes it, runs in an empty home there, so its new login replaces the old one
+only once it succeeds; Grok Build is given its login file there with `GROK_AUTH_PATH`, and
 keeps the rest of its home (`GROK_HOME`) per chat under the member's home.
 Muse Code keeps all of its configuration, its login included, under
 `XDG_CONFIG_HOME`, which names that directory itself, and keeps its sessions
@@ -5594,8 +5612,9 @@ during a turn can also reach a sign-in in progress.
 
 **Upgrading an agent on a subscription.** Check that the new version still
 keeps its login where it is pointed: Claude Code in the directory
-`CLAUDE_SECURESTORAGE_CONFIG_DIR` names, Codex by writing `auth.json` in place
-rather than renaming a new file over the link, Grok Build in the file
+`CLAUDE_SECURESTORAGE_CONFIG_DIR` names, Codex by writing `auth.json` where
+the link leads when it refreshes its login, and in `CODEX_HOME` when
+`codex login` succeeds, Grok Build in the file
 `GROK_AUTH_PATH` names, refusing a key under `GROK_DISABLE_API_KEY_AUTH`,
 Muse Code under `XDG_CONFIG_HOME`, staying on Meta under `--provider meta`, and
 Antigravity in the directory `--gemini-dir` names, with its conversations

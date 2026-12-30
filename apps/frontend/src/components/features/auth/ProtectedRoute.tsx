@@ -73,6 +73,15 @@ function Waiting({ opening }: { opening: ReactNode }) {
 }
 
 /**
+ * `opening` where the server sent it, in the reader's language. The browser draws none of its own:
+ * until that language has loaded it would be in English.
+ */
+function useSentOpening(signedIn: boolean, opening: ReactNode): ReactNode {
+  const [sent] = useState(signedIn);
+  return sent && signedIn ? opening : undefined;
+}
+
+/**
  * `signedOut`, when given, is shown to a visitor without a session instead of going to `/login`,
  * already during the page's own session read when its request carried no session.
  * `unavailable`, when given, replaces the notice shown when the session cannot be read.
@@ -98,6 +107,8 @@ export function ProtectedRoute({
   const { settling, t } = useLocale();
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
+  const signedIn = state.isAuthenticated && !state.loading;
+  const sentOpening = useSentOpening(signedIn, opening);
   // A flag, translated as it is shown: the language may land after the refusal.
   const [signInRefused, setSignInRefused] = useState(false);
   // One redirect per mount: a second would mint a second verifier, invalidating the first.
@@ -140,8 +151,7 @@ export function ProtectedRoute({
   const signedOutNow = !state.isAuthenticated && (!state.loading || noSessionCookie === true);
   if (signedOut && !settling && signedOutNow) return <>{signedOut}</>;
 
-  const signedIn = state.isAuthenticated && !state.loading;
-  if (!signedIn || settling || !mounted) return <Waiting opening={signedIn && opening} />;
+  if (!signedIn || settling || !mounted) return <Waiting opening={sentOpening} />;
 
   return <>{children}</>;
 }

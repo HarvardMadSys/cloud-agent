@@ -148,9 +148,13 @@ The host reports what happened, as a code with a sentence for the owner. The con
 
 ### What a conversation does next
 
-`advance(thread_id)` runs after the commit, sends a waiting message or judges the goal, and returns the turn it started. A mark for each conversation says only when to look. The transaction that creates the work writes it, only when a message waits or a goal is active. It has a counter, and is cleared only if the counter has not moved. Goal wakeups keep their rows, because an owner's edit and the end of a round can both be pending and decide differently.
+`advance(thread_id)` runs after the commit, sends a waiting message or judges the goal, and returns the turn it started. Goal wakeups keep their rows, because an owner's edit and the end of a round can both be pending and decide differently.
 
-One sweep reads turns, messages and goals, never only the marks, so a missing mark delays work and loses none. It replaces four loops.
+One sweep finds the conversations that no request advanced, by reading their turns, messages and goals. It replaces the three loops for waiting messages and goals. It looks at four conversations at a time, since GitHub can be slow to answer for one. Its cursor moves before it looks, and begins at a random place in a new process, so that no conversation is always first and none is always last.
+
+The sweep runs every 30 seconds. The reaper wakes it when it has ended a turn, and so does the recovery of a "Send now" when it gives a message back to its queue. Neither calls `advance` itself: GitHub can be slow to answer for one conversation, and the leases of the others must not wait for that. A wake during a sweep starts another one after it, and several wakes start one.
+
+The first design had a mark for each conversation that says when to look at it. It is left out. With 400,000 conversations, 4 million turns and 20,000 due wakeups, the sweep reads its first page in 0.56 seconds while 20,000 queues are paused, and in 2.6 seconds while 100,000 are. A mark would be written by each transaction that ends a turn or adds work, and the sweep would still have to find the marks that are missing. The question comes back near 100,000 paused queues: whether a queue has seen the end of its newest turn compares a conversation with another table's row, which no index can hold.
 
 A failure of `advance` is logged and left to the sweep. It never becomes the answer to a request whose turn has ended.
 
@@ -172,7 +176,7 @@ A call also says three things that the control plane acts on: whether it may sta
 - The receiver validates and the sender does not.
 - Between the control plane and hosts, a change is additive for one release in both directions, because hosts finish their turns and roll forward after the control plane. A receiver ignores unknown fields, and an unknown code is read as `unknown`. The runner and the Sandbox Manager are replaced together and need no such care.
 
-Of the runner's 28 requests to the Sandbox Manager, 22 are declared, in `cloud_agent_shared/contract/`:
+Of the runner's 28 requests to the Sandbox Manager, 25 are declared, in `cloud_agent_shared/contract/`:
 
 | Declared | Module |
 |---|---|
@@ -180,19 +184,18 @@ Of the runner's 28 requests to the Sandbox Manager, 22 are declared, in `cloud_a
 | A member's eleven other steps: settle, abandon, interrupt, wait for a sign-in, kept login, native memories, point before the run, forgotten installation, lost residency, idle stop, whether its sandbox was made | `manager_members` |
 | The host's settings, archive policy and profiling policy, stored incidents, inventory | `manager_host` |
 | Installation snapshots: capture, list, delete | `manager_snapshots` |
+| The preparation of an environment and its cancellation, the owner's SSH servers | `manager_environment` |
 
 The turn is answered with a stream. Its lines have no shared type: both sides are tested with the same recorded ones, and a check on reading would change what becomes of an incomplete line. It is never repeatable.
 
-Six are not declared:
+Three are not declared:
 
 | Request | Why not |
 |---|---|
 | `archive-initial`, `archive-initial/status` | Whether the initial archive stays is one of the [open decisions](#open-decisions) |
-| `environment/prepare`, `ssh-access` | The control plane sends both too, so they become calls with its other workspace requests, in step 3 |
-| `environment/cancel` | It belongs to `environment/prepare`. |
 | `/health` | The control plane and the host's update script read it too. The runner reads one field, and takes an answer that it cannot read for a manager that serves |
 
-The control plane's own requests become calls one group at a time. Those about files and Git are declared in `manager_files`: open, save and download, the artifacts' images, the comparison with an earlier state and the restore, and Git's views. The download is answered with bytes, which the control plane passes on. The refusals of all requests about a chat's workspace are in `manager_workspaces`. The control plane acts on three. It still understands two of them from a host that sends the sentence and no code, until every enrolled host is newer. The third has a status of its own.
+The control plane's own requests are calls as well. Those about files and Git are declared in `manager_files`: open, save and download, the artifacts' images, the comparison with an earlier state and the restore, and Git's views. `manager_terminals` has those about a chat's terminals and the sign-ins that have a sandbox of their own. `manager_environment` has the preparation of an environment and its state, and the owner's SSH servers. `manager_deletion` has the steps that delete a stopped sandbox, with an archive and without, and the state of a chat's sandbox. `manager_sessions` has what is asked about a chat's agent session: its registration, its Forks, and Stop, messages and answers for the turn that runs. The control plane sends the preparation, the servers, the inventory and the end of a residency as the runner does. The download and the output of a terminal are answered with bytes, which the control plane passes on. The refusals of all requests about a chat's workspace are in `manager_workspaces`. The control plane acts on three. It still understands two of them from a host that sends the sentence and no code, until every enrolled host is newer. The third has a status of its own.
 
 ### Opening a chat's workspace
 
@@ -280,7 +283,7 @@ Pieces of one step can be built at the same time unless the text says otherwise.
 | Splits on the host | Commands, labels and paths byte for byte the same |
 | Turn ledger | The recorded endings are identical, `test_lock_order.py` is unchanged, and finish, reaper and Stop are raced on PostgreSQL |
 | Stored outcome | A lost finish and a runner lost during the upload both end as decided. A message that the turn took is not sent again. An older runner and an older control plane each still work |
-| Advancer | No goal gets two rounds while old and new loops run together. Waiting messages and goals are backfilled first |
+| Advancer | No goal gets two rounds while old and new loops run together. The sweep finds what the old loops found |
 | `ChatWorkspace` | The order of registration, fence and request. A run on a real host |
 | `ModelConnections` | Both sets of API tests unchanged. No claim carries a key of the deployment |
 | Ports | The SQL text is unchanged |

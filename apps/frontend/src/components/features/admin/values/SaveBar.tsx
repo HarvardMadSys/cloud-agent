@@ -21,8 +21,8 @@ interface SaveBarProps {
   count: number;
   /** The sections of the editor the changes are in. */
   places: string[];
-  /** The name of the setting whose value keeps the review closed. */
-  blockedBy?: string;
+  /** What is wanted before the review opens. */
+  blocked?: string;
   /** What was entered and cannot be saved any more, and why. */
   leftOut?: { names: string; why: string; onDiscard: () => void };
   onDiscard: () => void;
@@ -106,7 +106,7 @@ function useSaidCount(count: number) {
 export function SaveBar({
   count,
   places,
-  blockedBy,
+  blocked,
   leftOut,
   onDiscard,
   onReview,
@@ -173,14 +173,14 @@ export function SaveBar({
             </Button>
             {/* A held `Button` ignores a press; this one goes to the value that is not allowed. */}
             <Tooltip
-              content={blockedBy === undefined ? words.review : words.notAllowed(blockedBy)}
-              shortcut={blockedBy === undefined ? (apple ? '⌘S' : 'Ctrl+S') : undefined}
+              content={blocked ?? words.review}
+              shortcut={blocked === undefined ? (apple ? '⌘S' : 'Ctrl+S') : undefined}
             >
               <button
                 ref={reviewButton}
                 type="button"
                 aria-label={words.review}
-                aria-disabled={blockedBy !== undefined}
+                aria-disabled={blocked !== undefined}
                 aria-keyshortcuts={chordAriaLabel('S', apple)}
                 onClick={onReview}
                 className={`${buttonClass('primary')} ui-button-held shrink-0`}

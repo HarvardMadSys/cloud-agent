@@ -89,32 +89,6 @@ export async function undrainAgentRunnerHost(host: string): Promise<AgentRunnerH
   return requestJson(hostPath(host, '/undrain'), { method: 'POST' });
 }
 
-/** Mirror `HOST_CONCURRENCY_MIN_SLOTS` and `HOST_CONCURRENCY_MAX_SLOTS` on the server. */
-export const MIN_HOST_SLOTS = 2;
-export const MAX_HOST_SLOTS = 128;
-
-/**
- * Saved is not applied: the host takes the number up from its next heartbeat. Running turns always
- * finish.
- */
-export async function setAgentRunnerHostSlots(
-  host: string,
-  slots: number | null,
-): Promise<AgentRunnerHostPool> {
-  return requestJson(hostPath(host, '/slots'), jsonRequest('PUT', { slots }));
-}
-
-/**
- * Null clears a value, unnamed settings keep theirs, and the host applies them from its next
- * heartbeat.
- */
-export async function setAgentRunnerHostSettings(
-  host: string,
-  settings: Record<string, number | null>,
-): Promise<AgentRunnerHostPool> {
-  return requestJson(hostPath(host, '/settings'), jsonRequest('PUT', { settings }));
-}
-
 /** Why a removal does not wait: the host is silent, is being removed, or a deployment holds it. */
 export type ForceReason = 'gone' | 'now' | 'deployment';
 
@@ -165,6 +139,16 @@ export type AdminAuditLogResponse = Omit<
   write_failures: Required<ApiSchemas['AuditWriteFailures']>;
 };
 
+/** One setting, and the server or the lease it is of, if any. */
+export interface SettingPlace {
+  document: string;
+  key: string;
+  /** With the document `server`. */
+  host?: string;
+  /** With the document `lease`. */
+  allocation_id?: string;
+}
+
 export interface AdminAuditLogQuery {
   category?: AdminAuditCategory | null;
   /** `change` leaves out what was only looked at, and accounts changing themselves. */
@@ -172,6 +156,8 @@ export interface AdminAuditLogQuery {
   actors?: 'people' | 'all';
   user?: string | null;
   target?: { type: string; id: string } | null;
+  /** The rows that recorded a change of it. */
+  setting?: SettingPlace | null;
   action?: string | null;
   actor?: string | null;
   targetText?: string | null;
@@ -183,7 +169,7 @@ export interface AdminAuditLogQuery {
 }
 
 export async function listAdminAuditLog(
-  { target, targetText, ...filters }: AdminAuditLogQuery = {},
+  { target, targetText, setting, ...filters }: AdminAuditLogQuery = {},
   signal?: AbortSignal,
 ): Promise<AdminAuditLogResponse> {
   const path = withQuery('/admin/agent/audit-log', {
@@ -193,6 +179,10 @@ export async function listAdminAuditLog(
     user: filters.user,
     target_type: target?.type,
     target_id: target?.id,
+    document: setting?.document,
+    setting: setting?.key,
+    host: setting?.host,
+    allocation_id: setting?.allocation_id,
     action: filters.action,
     actor: filters.actor,
     target: targetText,

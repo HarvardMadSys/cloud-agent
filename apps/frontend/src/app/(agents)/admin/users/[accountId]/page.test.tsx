@@ -11,8 +11,10 @@ import { loadDictionary } from '@/lib/i18n/translate';
 import { APIError } from '@/lib/utils/errors';
 import { LanguageMenu } from '@/test/locale';
 import * as usage from '@/lib/api/adminUsage';
+import { openReview } from '@/components/features/admin/values/editingTestHelpers';
 import { deferred } from '@/test/deferred';
 import { openAbout } from '../../aboutTestFixtures';
+import { selectionFromQuery } from '../../activity/filters';
 import { ask, offered } from '../accessTestFixtures';
 import { onDomainList } from '../AccountFacts';
 import { ANSWER_MS } from '../answer';
@@ -181,7 +183,7 @@ describe('the page of one user', () => {
       '/admin/audit?user=01WITHDRAWN',
     );
     expect(within(history).getByRole('button', { name: 'Show sign-in history' })).toBeVisible();
-    expect(screen.getByLabelText('Administrator note (never shown to the account)')).toBeVisible();
+    expect(screen.getByRole('textbox', { name: 'Note for administrators' })).toBeVisible();
 
     // What it connected and what it used, read for this account.
     const connected = screen.getByRole('region', { name: 'Connected credentials' });
@@ -196,10 +198,36 @@ describe('the page of one user', () => {
     const [filters] = vi.mocked(usage.getAdminUsage).mock.calls[0];
     expect(filters.user_id).toBe('01WITHDRAWN');
     expect(Date.parse(filters.until!) - Date.parse(filters.since!)).toBe(7 * 86_400_000);
-    expect(screen.getByRole('link', { name: 'Activity' })).toHaveAttribute(
-      'href',
-      '/admin/activity?user_id=01WITHDRAWN',
-    );
+    const activity = screen.getByRole<HTMLAnchorElement>('link', { name: 'Activity' });
+    expect(activity).toHaveAttribute('href', '/admin/activity?days=7&user_id=01WITHDRAWN');
+    // Activity refuses a filter without its period.
+    const opened = selectionFromQuery(new URL(activity.href).search);
+    expect([opened.error, opened.days, opened.filters.user_id]).toEqual([null, 7, '01WITHDRAWN']);
+  });
+
+  it('saves its limit and notes with a note for the Audit log', async () => {
+    open();
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Running turns' }), {
+      target: { value: '5' },
+    });
+    const review = await openReview();
+    expect(within(review).getByRole('textbox', { name: 'Note (optional)' })).toBeVisible();
+  });
+
+  it('has nothing that is read later over a field', async () => {
+    vi.mocked(admin.getAccount).mockResolvedValue({ ...withdrawn, status: 'deleted' });
+    vi.mocked(admin.listOwnedTeams).mockResolvedValue({
+      teams: [{ id: 'lab', name: 'Lab', members: [], ineligible_members: 0, revision: 1 }],
+    });
+    open();
+    const teams = await screen.findByRole('region', { name: /^Teams/ });
+    const last = screen.getByRole('textbox', { name: 'Suspension message' });
+    for (const late of [
+      teams,
+      screen.getByRole('region', { name: 'Usage, last 7 days' }),
+      screen.getByRole('region', { name: 'Connected credentials' }),
+    ])
+      expect(last.compareDocumentPosition(late)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   });
 
   it('says that usage could not be read, and has the rest of the page', async () => {
@@ -226,6 +254,15 @@ describe('the page of one user', () => {
     expect(
       suspended.compareDocumentPosition(approved) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
+  });
+
+  it('says of a suspended account only that, where its access went with it', async () => {
+    vi.mocked(admin.getAccount).mockResolvedValue({ ...withdrawn, status: 'suspended' });
+    open();
+    await heading('Former Member');
+    const head = screen.getByRole('banner');
+    expect(within(head).getByText('Suspended')).toBeInTheDocument();
+    expect(within(head).queryByText('Access withdrawn')).toBeNull();
   });
 
   it('reads the account again after an action, and stays on it', async () => {
@@ -598,7 +635,7 @@ describe('the page of somebody who waits for a decision', () => {
     vi.mocked(accounts.updateAccount).mockResolvedValue(approved);
     open('ada', 'status=pending');
     await screen.findByText('1 of 3 waiting');
-    const note = screen.getByLabelText('Administrator note (never shown to the account)');
+    const note = screen.getByRole('textbox', { name: 'Note for administrators' });
     fireEvent.change(note, { target: { value: 'Met at the workshop' } });
     ask('Approve access');
     vi.mocked(admin.getAccount).mockResolvedValue(approved);
@@ -613,7 +650,7 @@ describe('the page of somebody who waits for a decision', () => {
 
     fireEvent.click(step('Next'));
     const question = await screen.findByRole('dialog', { name: 'Leave without saving?' });
-    expect(question).toHaveTextContent('Not saved: Notes.');
+    expect(question).toHaveTextContent('Not saved: Note for administrators.');
     press('Stay');
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(note).toHaveValue('Met at the workshop');

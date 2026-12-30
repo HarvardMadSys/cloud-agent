@@ -173,11 +173,11 @@ def contents(records: Iterable[tuple[int, Record]]) -> dict[int, Content]:
             held[no] = replace(content, output=record.output, data=data)
     for no, texts in pieces.items():
         if held[no].output is None:
-            held[no] = replace(held[no], output=_grown(texts))
+            held[no] = replace(held[no], output=grown(texts))
     return held
 
 
-def _grown(pieces: Iterable[tuple[str, bool]]) -> str:
+def grown(pieces: Iterable[tuple[str, bool]]) -> str:
     """The text that a span's pieces add up to, each with whether it replaces those before it."""
     kept: list[str] = []
     for text, reset in pieces:

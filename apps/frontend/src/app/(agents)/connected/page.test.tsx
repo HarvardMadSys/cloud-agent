@@ -35,6 +35,7 @@ import {
   getAgentIntegrations,
   getConnectOutcome,
 } from '@/lib/api/agents';
+import { newsForNimbo, newsShown } from '@/components/features/profile/nimboNews';
 import { APIError } from '@/lib/utils/errors';
 
 const mockedConnectGitHub = connectGitHub as unknown as ReturnType<typeof vi.fn>;
@@ -44,6 +45,7 @@ const NOT_SAVED = { saved: false, connections: [], install_url: null };
 
 describe('AgentsConnectedPage', () => {
   beforeEach(() => {
+    newsShown();
     sessionStorage.clear();
     navigation.search = '';
     navigation.replace.mockReset();
@@ -101,6 +103,7 @@ describe('AgentsConnectedPage', () => {
 
     expect(navigation.replace).toHaveBeenCalledExactlyOnceWith('/');
     expect(toast.success).toHaveBeenCalledExactlyOnceWith('GitHub connected.');
+    expect(newsForNimbo()).toEqual({ kind: 'github' });
   });
 
   it('takes a slow answer that comes while it asks what was saved', async () => {
@@ -298,6 +301,7 @@ describe('AgentsConnectedPage', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
       expect(navigation.replace).toHaveBeenCalledWith('/');
       expect(toast.success).not.toHaveBeenCalled();
+      expect(newsForNimbo()).toBeNull();
     },
   );
 

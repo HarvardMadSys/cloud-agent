@@ -11,6 +11,7 @@ import { DETAIL_LINK, EMPTY_VALUE } from '../../console';
 import { HostName, type useServerNames } from '../../serverNames';
 import { agentName } from '../../agents/agentNames';
 import { ago, Time, TimeWithUtc } from '../../shared';
+import { taskName } from '../../taskTitle';
 import { WorkplaceFact } from '../../workplace';
 import { serverNow } from '../liveReadings';
 import { formatBytes, type SandboxObservation } from '../present';
@@ -43,7 +44,7 @@ export function SandboxFacts({
     <Section title="Facts">
       <Facts label="Sandbox facts" look="columns">
         <Fact label="Owner">
-          <AccountName id={sandbox.user_id} className={INITIAL_REACH} />
+          <AccountName id={sandbox.user_id} stacked className={INITIAL_REACH} />
         </Fact>
         <Fact label="Server">
           <HostName
@@ -70,7 +71,7 @@ export function SandboxFacts({
         </Fact>
         <Fact label="First task">
           <Link href={conversationHref(sandbox.origin_thread_id)} className={DETAIL_LINK}>
-            {sandbox.title ?? sandbox.origin_thread_id}
+            {taskName({ title: sandbox.title, id: sandbox.origin_thread_id })}
           </Link>
         </Fact>
         <Fact label="Isolation">

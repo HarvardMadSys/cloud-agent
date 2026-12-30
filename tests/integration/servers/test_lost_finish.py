@@ -20,10 +20,9 @@ from tests.integration.servers.test_pending_message_send_now import (
     _steerable,
     _waiting_behind_a_running_turn,
 )
+from tests.support.due_chats import advance_due
 
 from cloud_agent.application import send_now as send_now_delivery
-from cloud_agent.application.goals.controller import run_goal_wakeups
-from cloud_agent.application.pending_messages import settle_waiting_queues
 
 if TYPE_CHECKING:
     from tests.integration.servers.test_pending_message_queue import Api
@@ -91,8 +90,7 @@ async def _reap(api: Api, action: str) -> None:
 async def _go_on(api: Api) -> None:
     """The loops that follow the end of a turn."""
     await _recover(api)
-    await settle_waiting_queues(api.store, owners=api.owners, github_app=None)
-    await run_goal_wakeups(store=api.store, owners=api.owners)
+    await advance_due(api.store, owners=api.owners)
 
 
 async def test_a_lost_finish_ends_the_turn_as_decided_and_the_chat_goes_on(api: Api) -> None:

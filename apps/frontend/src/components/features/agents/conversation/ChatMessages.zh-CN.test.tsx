@@ -8,7 +8,7 @@ import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { loadDictionary } from '@/lib/i18n/translate';
 
 import { stepToggle } from '@/test/chatSteps';
-import type { AgentEvent } from '../types';
+import type { AgentEvent, ToolUseEvent } from '../types';
 import { EventList } from './ChatMessages';
 
 beforeAll(async () => {
@@ -21,7 +21,7 @@ afterEach(() => {
 
 describe('a recorded call in Chinese', () => {
   /** One ordinary call, as the transcript shows it in its standard presentation. */
-  function renderCall(event: Extract<AgentEvent, { kind: 'tool_use' }>) {
+  function renderCall(event: ToolUseEvent) {
     localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
     render(
       <LocaleProvider>
@@ -36,7 +36,6 @@ describe('a recorded call in Chinese', () => {
       tool: 'Bash',
       detail: 'pytest -q',
       input: { command: 'pytest -q' },
-      output: [''],
       resultState: 'received',
     });
     fireEvent.click(stepToggle('运行 pytest -q'));
@@ -57,10 +56,10 @@ describe("the run's own status in Chinese", () => {
 
   it('says the sandbox is ready, and a retried request, in Chinese', () => {
     renderList([
-      { kind: 'lifecycle', text: 'started', sourceEventId: 1 },
-      { kind: 'lifecycle', text: 'workspace_ready', sourceEventId: 2 },
-      { kind: 'model_retry', attempt: 6, maxRetries: 15, notices: 6, sourceEventId: 3 },
-      { kind: 'message', text: 'Done.', sourceEventId: 4 },
+      { kind: 'lifecycle', text: 'started', spanId: '1:1' },
+      { kind: 'lifecycle', text: 'workspace_ready', spanId: '1:2' },
+      { kind: 'model_retry', attempt: 6, maxRetries: 15, notices: 6, spanId: '1:3' },
+      { kind: 'message', text: 'Done.', spanId: '1:4' },
     ]);
 
     expect(screen.getByText('沙箱已就绪')).toBeInTheDocument();
@@ -68,7 +67,7 @@ describe("the run's own status in Chinese", () => {
   });
 
   it('counts down to the next try in Chinese while it is being retried', () => {
-    renderList([{ kind: 'model_retry', attempt: 2, maxRetries: 15, sourceEventId: 1 }], true);
+    renderList([{ kind: 'model_retry', attempt: 2, maxRetries: 15, spanId: '1:1' }], true);
 
     expect(screen.getByText('模型提供方繁忙。正在重试（第 2/15 次）…')).toBeInTheDocument();
   });
@@ -80,7 +79,7 @@ describe("the run's own status in Chinese", () => {
         tool: 'Bash',
         detail: 'sleep 600',
         resultState: 'cancelled',
-        sourceEventId: 1,
+        spanId: '1:1',
       },
     ]);
 
@@ -98,7 +97,7 @@ describe("the run's own status in Chinese", () => {
         outputIsError: true,
         resultState: 'cancelled',
         stoppedByOwner: true,
-        sourceEventId: 1,
+        spanId: '1:1',
       },
     ]);
 

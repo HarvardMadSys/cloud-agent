@@ -3,7 +3,6 @@
 import '@/lib/i18n/dictionaries/trajectorySteps';
 import '@/lib/i18n/dictionaries/conversationPage';
 import { useEffect, useMemo, useState } from 'react';
-import type { StoredEvent } from '@/components/features/agents/trajectory/trajectorySteps';
 import { JobComposer } from './JobComposer';
 import { JobDetailHeader } from './JobDetailHeader';
 import { JobDetailProviders } from './JobDetailProviders';
@@ -15,10 +14,10 @@ import { useJobConversation } from './useJobConversation';
 import { useJobDetailPanels } from './useJobDetailPanels';
 import { useJobRunActions } from './useJobRunActions';
 import { useJobCommandActions } from './useJobCommandActions';
-import { runRecovery } from './runRecovery';
+import { runRecovery, sendsOwn } from './runRecovery';
 import { useSignInAgain } from './useSignInAgain';
 import { useSingleKeys } from './singleKeys';
-import { useTerminalWorkspaceReady } from './terminalWorkspaceReady';
+import { terminalWorkspaceReady } from './terminalWorkspaceReady';
 import { JobActivityPane, useActivityPane, useActivityPaneEscape } from './JobActivityPane';
 import { JobMainPane, JobViewPage } from './JobMainPane';
 import {
@@ -39,12 +38,14 @@ import { questionTurnOf } from './questionTurn';
 import { useT } from '@/components/providers';
 
 import type { AgentJobApi } from '@/lib/api/agents';
+import type { Trajectory } from '@/lib/api/agents/spans';
+import { isIncomplete, NO_TRAJECTORY } from '@/lib/trajectory/trajectory';
 import { ScrollArea } from '@/components/ui/ScrollArea';
 import { turnActivityOverview } from '@/components/features/agents/conversation/activityOverview';
 import { hasLostContext } from '@/components/features/agents/conversationJob';
 import { useFirstRun } from '@/components/features/agents/composer/firstRun';
 import { mcpBlockedReason } from '@/components/features/agents/mcp/useComposerMcp';
-import { createRecordedOutputsSelector } from '@/components/features/agents/conversation/recordedTurnOutputs';
+import { createRecordedOutputsReader } from '@/components/features/agents/conversation/recordedTurnOutputs';
 import { RowDisclosureProvider } from '@/components/features/agents/conversation/steps/rowDisclosure';
 import {
   changesMode,
@@ -63,7 +64,6 @@ import '@/lib/i18n/dictionaries/chatSteps';
 import '@/lib/i18n/dictionaries/conversationActivity';
 import '@/lib/i18n/dictionaries/goal';
 
-const EMPTY_STORED_EVENTS: StoredEvent[] = [];
 const EMPTY_THREAD_JOBS: AgentJobApi[] = [];
 
 /**
@@ -73,30 +73,27 @@ const EMPTY_THREAD_JOBS: AgentJobApi[] = [];
 export function JobDetail({
   job,
   userId,
-  events = EMPTY_STORED_EVENTS,
+  trajectory = NO_TRAJECTORY,
   threadJobs = EMPTY_THREAD_JOBS,
-  eventsLoading = false,
-  eventsFailed = false,
+  loading = false,
+  failed = false,
   onReload,
-  onReadWhole,
 }: {
   job: AgentJob;
   userId?: string;
-  /** The stored stream; absent in fixtures. */
-  events?: StoredEvent[];
+  /** What the conversation's turns did, as far as it was read. */
+  trajectory?: Trajectory;
   /** The conversation's turn rows, so Run details can describe a past turn. */
   threadJobs?: AgentJobApi[];
-  /** The page is still reading the conversation's events, so a step link waits for them. */
-  eventsLoading?: boolean;
-  /** The page's last read of the conversation failed: the events may be incomplete. */
-  eventsFailed?: boolean;
+  /** The page is still reading the trajectory, so a step link waits for it. */
+  loading?: boolean;
+  /** The page's last read of the trajectory failed: it may be incomplete. */
+  failed?: boolean;
   onReload?: () => void;
-  /** Read the events with every streamed piece, for the lists of a step's and a run's records. */
-  onReadWhole?: () => void;
 }) {
   const t = useT();
   const threadId = job.threadId;
-  const panels = useJobDetailPanels({ job, userId, events, threadJobs, eventsLoading });
+  const panels = useJobDetailPanels({ job, userId, trajectory, threadJobs, loading });
   const { column, showWorkspace, workspaceTabs, activityToggleRef, layoutContainerRef } = panels;
   const singleKeys = useSingleKeys(panels, userId);
   const liveAttempt = job.attempts.at(-1)?.no ?? 0;
@@ -106,10 +103,10 @@ export function JobDetail({
   // Only the composer reads the text, so a keystroke does not draw this page again.
   const draft = useComposerDraftStore({ userId, threadId });
   const [presentation, setPresentation] = useTranscriptPresentation(userId, threadId);
-  const recordedOutputsSelector = useMemo(() => createRecordedOutputsSelector(), []);
+  const readOutputs = useMemo(createRecordedOutputsReader, []);
   const recordedOutputs = useMemo(
-    () => recordedOutputsSelector.select(threadJobs, events),
-    [recordedOutputsSelector, threadJobs, events],
+    () => readOutputs(threadJobs, trajectory),
+    [readOutputs, threadJobs, trajectory],
   );
   const followUp = useFollowUpState({ job, threadJobs, t });
   const { parentTurn, settings, attachments, mcp, ssh, followUpBox, goalHint, setGoalHint } =
@@ -121,11 +118,7 @@ export function JobDetail({
   const asking = useSessionReview(job);
   const run = runState(job, { latest: parentTurn === undefined, stopping, asking });
   useShowRun(job);
-  const { trajectoryBuilt } = panels;
-  const lineage = useForkLineage({ job, threadJobs, load: trajectoryBuilt });
-  useEffect(() => {
-    if (trajectoryBuilt) onReadWhole?.();
-  }, [trajectoryBuilt, onReadWhole]);
+  const lineage = useForkLineage({ job, threadJobs, load: panels.trajectoryBuilt });
   // The first turn of the owner's first conversation explains itself as it goes.
   const { onlyThreadId } = useFirstRun();
   const firstRun = job.turnNo === 1 && onlyThreadId === threadId;
@@ -133,7 +126,6 @@ export function JobDetail({
   const isArchived = Boolean(job.archivedAt);
   const contextLost = hasLostContext(job);
   const questionTurn = questionTurnOf(job, threadJobs, contextLost);
-  const terminalWorkspaceReady = useTerminalWorkspaceReady(job);
 
   const openReview = useCodeReview({
     job,
@@ -148,7 +140,7 @@ export function JobDetail({
   const selectedAttemptIsCurrent = attemptNo === 0 || attemptNo === liveAttempt;
 
   const conversation = useJobConversation({
-    ...{ job, panels, attemptNo, liveAttempt, setAttemptNo, userId, events, eventsLoading },
+    ...{ job, panels, attemptNo, liveAttempt, setAttemptNo, userId, loading },
   });
   const {
     historyTurns,
@@ -169,12 +161,12 @@ export function JobDetail({
     overview: activityOverview,
     open: activity.shownKind === 'todos',
     toggle: () => activity.toggleActivity('todos'),
-    loading: eventsLoading,
+    loading,
   };
   const subagentPane = useSubagentPane({
     panels,
     overview: activityOverview,
-    events,
+    trajectory,
     threadJobs,
     jobId: currentTurn.jobId,
     holdReading: scroll.holdReading,
@@ -184,7 +176,7 @@ export function JobDetail({
     panels,
     currentTurn,
     historyTurns,
-    events,
+    trajectory,
     threadJobs,
     t,
   });
@@ -233,8 +225,9 @@ export function JobDetail({
   });
   const composerHeight = scroll.viewport.composerHeight;
   const views = {
-    ...{ panels, job, events, threadJobs, subagentView, lineage, run, eventsLoading },
+    ...{ panels, job, threadJobs, subagentView, lineage, run, loading },
     ...{ recordedOutputs, singleKeys },
+    incomplete: isIncomplete(trajectory, failed),
   };
 
   const content = (
@@ -275,7 +268,7 @@ export function JobDetail({
           showingSubagent={showingSubagent}
           activityVisible={activityVisible}
           subagentsVisible={subagentPane.visible}
-          loading={eventsLoading}
+          loading={loading}
         />
         {/* The rail's positioning layer: a sibling of the scroller, so it never adds to its
             scrollHeight. */}
@@ -304,7 +297,6 @@ export function JobDetail({
                     historyTurns={historyTurns}
                     currentTurn={currentTurn}
                     presentation={presentation.mode}
-                    hasStoredEvents={events.length > 0}
                     rewindAnchors={rewindAnchors}
                     currentRewindAnchor={currentRewindAnchor}
                     forking={forking}
@@ -322,6 +314,7 @@ export function JobDetail({
                     laterTurn={parentTurn !== undefined}
                     recovery={recovery}
                     outgoing={outgoing}
+                    sending={sendsOwn(submitting)}
                     run={run}
                     atEnd={scroll.mode === 'following'}
                   />
@@ -409,10 +402,10 @@ export function JobDetail({
           userId={userId}
           presentation={presentation.mode}
           config={config}
-          {...{ events, eventsLoading, eventsFailed }}
+          {...{ trajectory, loading, failed }}
           threadJobs={threadJobs}
           lineage={lineage}
-          terminalWorkspaceReady={terminalWorkspaceReady}
+          terminalWorkspaceReady={terminalWorkspaceReady(job)}
           onReview={canReview ? openReview : undefined}
           onWatchPr={canWatchPr ? () => void watchPr() : undefined}
           onSignedIn={signInAgain.signedIn}
@@ -421,12 +414,7 @@ export function JobDetail({
     </section>
   );
   return (
-    <JobDetailProviders
-      panels={panels}
-      events={events}
-      eventsLoading={eventsLoading}
-      eventsFailed={eventsFailed}
-    >
+    <JobDetailProviders {...{ panels, trajectory, loading, failed }}>
       <ForkProviders
         lineage={lineage}
         phase={runActions.forkPhase}

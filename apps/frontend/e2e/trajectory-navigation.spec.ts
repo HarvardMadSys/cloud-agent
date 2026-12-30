@@ -1,67 +1,42 @@
 import { type Locator, type Page } from '@playwright/test';
 import { box, configure, noUnknownCalls } from './fixture';
 import { expect, test } from './network-change';
+import { answer, attempt, call, text } from './turns';
 
-function stored(id: number, job: 'source' | 'other', type: string, payload: object) {
-  const turn = job === 'source' ? 1 : 2;
-  const at = new Date(Date.UTC(2026, 11, 20, 10, 0, id)).toISOString();
-  return {
-    id,
-    attempt_id: turn,
-    seq: id,
-    event_type: type,
-    payload,
-    created_at: at,
-    job_id: job,
-    turn_no: turn,
-  };
-}
+/** A turn that says `words` and then makes twelve calls. The one at `failing` failed. */
+const turn = (
+  words: string,
+  calls: (index: number) => string,
+  failing: { at: number; command: string; output: string },
+) => [
+  answer(),
+  text(words),
+  ...Array.from({ length: 12 }, (_, index) =>
+    index === failing.at
+      ? call('Bash', { command: failing.command }, failing.output, { state: 'failed' })
+      : call('Bash', { command: calls(index) }, 'ok'),
+  ),
+];
 
-function call(
-  id: number,
-  job: 'source' | 'other',
-  callId: string,
-  command: string,
-  output: string,
-  failed = false,
-) {
-  return [
-    stored(id, job, 'tool_use', { id: callId, name: 'Bash', input: { command } }),
-    stored(id + 1, job, 'tool_result', { tool_use_id: callId, content: output, is_error: failed }),
-  ];
-}
-
-function conversation() {
-  const events = [stored(1, 'source', 'message', { text: 'Setting up.', usage_id: 'm1' })];
-  for (let index = 0; index < 12; index += 1) {
-    const failed = index === 3;
-    events.push(
-      ...call(
-        10 + index * 2,
-        'source',
-        `toolu_${index}`,
-        failed ? 'pip install -e .' : `step ${index}`,
-        failed ? 'ERROR: No matching distribution' : 'ok',
-        failed,
-      ),
-    );
-  }
-  events.push(stored(60, 'other', 'message', { text: 'Running the tests.', usage_id: 'm2' }));
-  for (let index = 0; index < 12; index += 1) {
-    const failed = index === 9;
-    events.push(
-      ...call(
-        70 + index * 2,
-        'other',
-        `toolu_${index}`,
-        failed ? 'pytest -q' : `check ${index}`,
-        failed ? '1 failed, 41 passed' : 'ok',
-        failed,
-      ),
-    );
-  }
-  return events;
-}
+const TURNS = [
+  attempt(
+    turn('Setting up.', (index) => `step ${index}`, {
+      at: 3,
+      command: 'pip install -e .',
+      output: 'ERROR: No matching distribution',
+    }),
+  ),
+  attempt(
+    turn('Running the tests.', (index) => `check ${index}`, {
+      at: 9,
+      command: 'pytest -q',
+      output: '1 failed, 41 passed',
+    }),
+    { attempt_id: 2, job_id: 'other', turn_no: 2 },
+  ),
+];
+/** The number of the span of the call at `index`, after the answer and its words. */
+const no = (index: number) => index + 3;
 
 async function expectOnScreen(page: Page, row: Locator) {
   await expect(row).toHaveAttribute('aria-current', 'true');
@@ -80,12 +55,10 @@ const row = (page: Page, key: string) => page.locator(`[data-step-key="${key}"]`
 test.use({ viewport: { width: 1046, height: 1100 } });
 
 test.beforeEach(async ({ request }) => {
-  const events = conversation();
-  const config = {
+  await configure(request, {
     jobs: { other: { thread_id: 'thread-source', turn_no: 2, parent_job_id: 'source' } },
-    threadEvents: { source: events, other: events },
-  };
-  await configure(request, config);
+    attempts: TURNS,
+  });
 });
 test.afterEach(noUnknownCalls);
 
@@ -97,8 +70,8 @@ test('a failed step’s row has a red left edge and tint, and Errors keeps only 
     .getByRole('navigation', { name: 'Run views' })
     .getByRole('button', { name: 'trajectory' })
     .click();
-  const failed = row(page, 'tool:source:1:toolu_3');
-  const passed = row(page, 'tool:source:1:toolu_2');
+  const failed = row(page, `1:${no(3)}`);
+  const passed = row(page, `1:${no(2)}`);
 
   const edge = await failed.evaluate((element) => getComputedStyle(element).boxShadow);
   expect(edge).toMatch(/rgb\(198, 64, 34\) 3px 0px 0px 0px inset/);
@@ -124,19 +97,19 @@ test('the keys move the selection, keep it above the composer, and put it in the
     .getByRole('button', { name: 'trajectory' })
     .click();
   await expect(page).toHaveURL(/\/other$/);
-  await expect(row(page, 'tool:other:2:toolu_11')).toBeVisible();
+  await expect(row(page, `2:${no(11)}`)).toBeVisible();
 
   await page.keyboard.press('e');
-  await expectOnScreen(page, row(page, 'tool:source:1:toolu_3'));
-  await expect(page).toHaveURL(/\/other#run-1\/step-tool:1:toolu_3$/);
+  await expectOnScreen(page, row(page, `1:${no(3)}`));
+  await expect(page).toHaveURL(/\/other#run-1\/step-1:6$/);
 
   await page.keyboard.press('e');
-  await expectOnScreen(page, row(page, 'tool:other:2:toolu_9'));
-  await expect(page).toHaveURL(/#run-2\/step-tool:2:toolu_9$/);
+  await expectOnScreen(page, row(page, `2:${no(9)}`));
+  await expect(page).toHaveURL(/#run-2\/step-2:12$/);
 
   await page.keyboard.press('j');
   await page.keyboard.press('j');
-  await expectOnScreen(page, row(page, 'tool:other:2:toolu_11'));
+  await expectOnScreen(page, row(page, `2:${no(11)}`));
 
   await page.keyboard.press('[');
   await expectOnScreen(page, row(page, 'user:source'));
@@ -155,22 +128,22 @@ test('the keys move the selection, keep it above the composer, and put it in the
 });
 
 test('a link to a step opens it on screen, from an earlier run’s address too', async ({ page }) => {
-  await page.goto('/source#run-2/step-tool:2:toolu_9');
+  await page.goto('/source#run-2/step-2:12');
 
-  await expect(page).toHaveURL(/\/other#run-2\/step-tool:2:toolu_9$/);
+  await expect(page).toHaveURL(/\/other#run-2\/step-2:12$/);
   await expect(
     page.locator('#job-inspector-pane').getByRole('heading', { name: 'Bash' }),
   ).toBeVisible();
   await expect(
     page.getByRole('navigation', { name: 'Run views' }).getByRole('button', { name: 'trajectory' }),
   ).toHaveAttribute('aria-current', 'page');
-  await expectOnScreen(page, row(page, 'tool:other:2:toolu_9'));
+  await expectOnScreen(page, row(page, `2:${no(9)}`));
 });
 
 test('a link to a step the task does not have goes from the address, with a note', async ({
   page,
 }) => {
-  await page.goto('/source#run-1/step-tool:1:toolu_99');
+  await page.goto('/source#run-1/step-1:99');
 
   await expect(page.getByText('The linked step is not in this task.')).toBeVisible();
   await expect(page).toHaveURL(/\/other$/);

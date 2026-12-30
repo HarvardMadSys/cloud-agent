@@ -79,8 +79,6 @@ FREE_TEXTS = {
 #: What a page shows of a setting is declared with it, so this list only shrinks, but for the line
 #: that All settings says of each page.
 WEB_MODULES_NAMING_SETTINGS = {
-    "app/(agents)/admin/hosts/HostSettings.tsx",
-    "app/(agents)/admin/hosts/settings.ts",
     "app/(agents)/admin/overview/security.ts",
     "app/(agents)/admin/settings/GitHubAppRow.tsx",
     "app/(agents)/admin/settings/github-app/page.tsx",

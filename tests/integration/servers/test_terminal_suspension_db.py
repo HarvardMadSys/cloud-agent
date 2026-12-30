@@ -32,12 +32,14 @@ from tests.support.turn_process import ENV_HOLD, HeldTurn
 
 from cloud_agent.app import create_app
 from cloud_agent.sandbox_manager import sandbox_manager_routing
+from cloud_agent.sandbox_manager.sandbox_commands import terminal_output
 from cloud_agent.sandbox_manager.sandbox_manager_client import (
     SandboxManagerClient,
     SandboxManagerError,
 )
 from cloud_agent.workers import attempts
 from cloud_agent.workers.terminal_replay import ReplayCursor, _reconcile_settled_terminals
+from cloud_agent_shared.contract.manager_terminals import RESUME_TERMINALS
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Callable, Iterator
@@ -46,6 +48,7 @@ if TYPE_CHECKING:
     import asyncpg
 
     from cloud_agent.storage.assembly import Storage
+    from cloud_agent_shared.contract.call import Call
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
@@ -139,7 +142,7 @@ class _Chat:
         )
 
     async def reaper_passes(self) -> None:
-        await attempts._reap_expired_attempts(self._storage, None)
+        await attempts._reap_expired_attempts(self._storage, None, None)
 
     async def replay_passes(self) -> None:
         await _reconcile_settled_terminals(self._storage, cursor=ReplayCursor())
@@ -224,7 +227,7 @@ def _keep_connections_apart(monkeypatch: pytest.MonkeyPatch, manager: TerminalHo
     monkeypatch.setattr(sandbox_manager_routing, "_client_for", client_for)
 
 
-async def _idle(_storage: object) -> None:
+async def _idle(_storage: object, **_kwargs: Any) -> None:
     await asyncio.Event().wait()
 
 
@@ -265,11 +268,12 @@ async def test_a_hand_back_whose_one_request_fails_thaws_the_terminals_all_the_s
 ):
     """The turn's record does not say that they are frozen, so no replay would thaw them."""
     turn = await chat.freeze()
-    monkeypatch.setattr(SandboxManagerClient, "resume_terminals", _refused)
+    asked = _refuse(monkeypatch, RESUME_TERMINALS)
 
     turn.held.hand_back()
     await turn.ended()
 
+    assert asked == [chat.thread_id]
     assert chat.shell.runs()
     job = await chat.job(turn.job_id)
     assert (job["state"], job["terminal_resume_pending"]) == ("queued", False)
@@ -328,9 +332,22 @@ async def test_a_killed_manager_leaves_the_shells_stopped_until_the_next_one_end
     await asyncio.to_thread(manager.start)
     await _until(lambda: process_state(chat.shell.pid) is None, "the shell was not ended")
     with pytest.raises(SandboxManagerError) as gone:
-        await manager.client().terminal_output(chat.thread_id, chat.shell.id)
+        await terminal_output(manager.client(), chat.thread_id, chat.shell.id)
     assert gone.value.status_code == 404
 
 
-async def _refused(*_asked: object, **_more: object) -> None:
-    raise SandboxManagerError(503, "the sandbox manager is away")
+def _refuse(monkeypatch: pytest.MonkeyPatch, refused: Call[Any, Any]) -> list[str]:
+    """Have the control plane's ``refused`` fail, and return each chat that it is sent for."""
+    asked: list[str] = []
+    send = SandboxManagerClient.send
+
+    async def fails(
+        client: SandboxManagerClient, call: Call[Any, Any], request: Any, **more: Any
+    ) -> Any:
+        if call is not refused:
+            return await send(client, call, request, **more)
+        asked.append(more["workspace_id"])
+        raise SandboxManagerError(503, "the sandbox manager is away")
+
+    monkeypatch.setattr(SandboxManagerClient, "send", fails)
+    return asked

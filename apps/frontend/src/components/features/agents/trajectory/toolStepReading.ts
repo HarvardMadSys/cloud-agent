@@ -1,14 +1,13 @@
 // A tool step read as the call it describes, for its row, its search text and its inspector.
 
+import { withoutErrorTag } from '@/lib/payload';
 import {
   lastLines,
   readToolCall,
   type RecordedCall,
   type ToolCallReading,
 } from '../conversation/toolCallReading';
-import { asRecord } from '@/lib/record';
-import { withoutErrorTag } from './taskStepText';
-import { preview } from './trajectory';
+import { preview } from './stepLine';
 import type { TrajectoryStep } from './trajectorySteps';
 
 // A step's call, kept per step: `readToolCall` keeps a reading by its call, and text arguments have
@@ -21,7 +20,7 @@ export function stepReading(step: TrajectoryStep): ToolCallReading | null {
   let call = calls.get(step);
   if (!call) {
     // An ACP agent names a call by a title and records its kind beside it.
-    const nativeKind = asRecord(step.sourceEvents[0]?.payload).kind;
+    const nativeKind = step.spans[0].data.kind;
     call = {
       tool: step.toolName,
       input: step.payloadValue,

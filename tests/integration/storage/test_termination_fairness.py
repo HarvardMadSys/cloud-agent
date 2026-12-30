@@ -8,16 +8,23 @@ from contextlib import suppress
 from typing import Any
 
 import pytest
+from tests.support.host_calls import TERMINAL_LIMITS, AnswersCalls, Asked, answers, member_state
 from tests.support.local_accounts import LOCAL_SECRET, act, make_account
 
 from cloud_agent.accounts import config
 from cloud_agent.application import detached_work, owner_termination, residency
 from cloud_agent.application.owner_termination import enforce_ended_access, terminate_owner_access
+from cloud_agent_shared.contract.manager_members import RESIDENCY_LOST
+from cloud_agent_shared.contract.manager_terminals import (
+    LIST_TERMINALS,
+    RESUME_TERMINALS,
+    SUSPEND_TERMINALS,
+)
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
 
-class _Manager:
+class _Manager(AnswersCalls):
     """One host's sandbox manager; a hung one accepts a request and never answers."""
 
     def __init__(self, host: str, hosts: _Hosts) -> None:
@@ -28,17 +35,24 @@ class _Manager:
         if self.hung:
             await self.hosts.hang()
 
-    async def shared_residency_lost(self, thread_id: str, *, generation: int) -> None:
+    @answers(RESIDENCY_LOST)
+    async def close_residency(self, _asked: Asked) -> dict[str, Any]:
         await self._answer()
+        return member_state()
 
-    async def suspend_terminals(self, workspace: str, *, job_id: str) -> None:
+    @answers(SUSPEND_TERMINALS)
+    async def suspend_terminals(self, _asked: Asked) -> dict[str, Any]:
         await self._answer()
+        return {"ok": True, "suspended": 0}
 
-    async def list_terminals(self, workspace: str) -> dict[str, Any]:
-        return {"terminals": []}
+    @answers(LIST_TERMINALS)
+    async def list_terminals(self, _asked: Asked) -> dict[str, Any]:
+        return {"terminals": [], **TERMINAL_LIMITS}
 
-    async def resume_terminals(self, workspace: str, *, job_id: str) -> None:
-        self.hosts.cleaned.append(workspace)
+    @answers(RESUME_TERMINALS)
+    async def resume_terminals(self, asked: Asked) -> dict[str, Any]:
+        self.hosts.cleaned.append(asked.workspace_id)
+        return {"ok": True, "resumed": 0}
 
 
 class _Hosts:

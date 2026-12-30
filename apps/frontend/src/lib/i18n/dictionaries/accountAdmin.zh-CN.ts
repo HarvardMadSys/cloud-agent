@@ -1,12 +1,14 @@
 import type { accountAdminEn } from './accountAdmin';
+import type { countsAdminEn } from './countsAdmin';
 
-export const accountAdminZhCN: Record<keyof typeof accountAdminEn, string> = {
+type OwnKey = Exclude<keyof typeof accountAdminEn, keyof typeof countsAdminEn>;
+
+export const accountAdminZhCN: Record<OwnKey, string> = {
   'adminAccounts.tool.policy': '注册规则',
   'adminAccounts.views': '用户视图',
   'adminAccounts.view.people': '人员',
   'adminAccounts.view.teams': '团队',
   'adminAccounts.filter.pending': '等待审核',
-  'adminAccounts.filter.approved': '已批准',
   'adminAccounts.filter.rejected': '已拒绝',
   'adminAccounts.filter.revoked': '已撤销权限',
   'adminAccounts.filter.notApplied': '未申请',
@@ -19,7 +21,6 @@ export const accountAdminZhCN: Record<keyof typeof accountAdminEn, string> = {
   'adminAccounts.sort.lastLogin': '最近登录',
   'adminAccounts.search': '搜索账号',
   'adminAccounts.searchPlaceholder': '姓名、邮箱、手机号或 ID',
-  'adminAccounts.applicationStatus': '申请状态',
   'adminAccounts.accountState': '账号状态',
   'adminAccounts.sortLabel': '排序',
   'adminAccounts.refresh': '刷新',
@@ -143,7 +144,6 @@ export const accountAdminZhCN: Record<keyof typeof accountAdminEn, string> = {
   'adminAccounts.done.revokeAdmin': '{label} 已不再是管理员',
   'adminAccounts.done.delete': '已关闭 {label} 的账号',
   'adminAccounts.done.resume': '已重新开启 {label} 的账号',
-  'adminAccounts.heading.notes': '备注',
   'adminAccounts.heading.account': '账号',
   'adminAccounts.heading.history': '记录',
   'adminAccounts.many.approve': '批准',
@@ -168,10 +168,6 @@ export const accountAdminZhCN: Record<keyof typeof accountAdminEn, string> = {
   'adminAccounts.stale': '其间有人修改了该账号，因此未做任何更改。请关闭后重新查看。',
   'adminAccounts.lost.now': '没有收到答复。{label} 现在的状态：{state}。',
   'adminAccounts.lost.unread': '没有收到答复，也无法重新读取该账号。操作可能已经完成。',
-  'adminAccounts.leave.title': '不保存就离开？',
-  'adminAccounts.leave.unsaved': '尚未保存：{parts}。',
-  'adminAccounts.leave.stay': '留下',
-  'adminAccounts.leave.leave': '离开',
 
   'adminAccounts.erase.title': '彻底擦除',
   'adminAccounts.erase.explain':
@@ -223,19 +219,6 @@ export const accountAdminZhCN: Record<keyof typeof accountAdminEn, string> = {
   'adminAccounts.credentials.offHint':
     '关闭期间不会使用：账号本人关闭了它，或者本部署已不再为该 agent 保存登录。',
 
-  'adminAccounts.notes.note': '管理员备注（账号本人看不到）',
-  'adminAccounts.notes.message': '停用账号登录时显示的消息',
-  'adminAccounts.notes.save': '保存备注',
-  'adminAccounts.runningTurns.label': '同时运行的轮次上限',
-  'adminAccounts.runningTurns.about':
-    '超出上限的轮次在队列中等待。调低上限不会停止正在运行的轮次。',
-  'adminAccounts.runningTurns.default': '使用默认值（{limit}）',
-  'adminAccounts.runningTurns.defaultUnlimited': '使用默认值（不限制）',
-  'adminAccounts.runningTurns.unlimited': '不限制该账号',
-  'adminAccounts.runningTurns.limited': '为该账号单独设置上限',
-  'adminAccounts.runningTurns.limit': '上限',
-  'adminAccounts.runningTurns.range': '请输入 1 到 {max} 之间的整数。',
-  'adminAccounts.runningTurns.save': '保存上限',
   'adminAccounts.history.show': '显示登录记录',
   'adminAccounts.history.audit': '审计日志',
   'adminAccounts.history.by': '操作者',
@@ -314,7 +297,7 @@ export const accountAdminZhCN: Record<keyof typeof accountAdminEn, string> = {
   'adminAccounts.mail.field.description': '功能说明',
   'adminAccounts.mail.to': '收件人',
   'adminAccounts.mail.toAbout':
-    '只有已验证的邮箱会收到。收件人在你发送或安排发送的那一刻确定。已关闭的账号不会收到邮件。',
+    '只有已验证的邮箱会收到。收件人在你发送或安排发送的那一刻确定。已关闭的账号不会收到邮件。已批准的账号停用后算作“已撤销”。',
   'adminAccounts.mail.access': '权限',
   'adminAccounts.mail.account': '账号',
   'adminAccounts.mail.when': '时间',
@@ -337,6 +320,7 @@ export const accountAdminZhCN: Record<keyof typeof accountAdminEn, string> = {
   'adminAccounts.mail.back': '返回',
   'adminAccounts.mail.doubt': '之前的一次尝试可能已经发出。',
   'adminAccounts.mail.from': '发件人',
+  'adminAccounts.mail.noSender': '未设置',
   'adminAccounts.mail.doubtRepeatable':
     '之前的一次尝试可能已经发出。如果已经发出，再次发送也不会重复发出。',
   'adminAccounts.mail.gone': '这份公告的较早版本已被接受。发送此版本将是另一封邮件。',
@@ -369,6 +353,7 @@ export const accountAdminZhCN: Record<keyof typeof accountAdminEn, string> = {
   'adminAccounts.mail.whatPeople': '收件人',
   'adminAccounts.mail.everyone': '所有人',
   'adminAccounts.mail.audience': '{access}的用户',
+  'adminAccounts.mail.audienceHadAccess': '曾有权限的已停用用户',
   'adminAccounts.mail.audienceAccounts': '{who}（{accounts}）',
   'adminAccounts.mail.toCount': '{who}，{count} 人',
   'adminAccounts.mail.sentAt': '发送时间',

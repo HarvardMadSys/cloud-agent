@@ -5,7 +5,7 @@ import type { Sent } from './sent';
 
 const PROFILE = '/v1/agent/profile';
 
-/** `companion_data_url` is the account's fixed Pokémon companion, shown when no photo is saved. */
+/** `companion_data_url` is the account's Pokémon companion, shown when no photo is saved. */
 export type UserProfile = Sent<ApiSchemas['ProfileResponse']>;
 
 /** Leave out `image_data_url` to keep the saved picture; null removes it. */

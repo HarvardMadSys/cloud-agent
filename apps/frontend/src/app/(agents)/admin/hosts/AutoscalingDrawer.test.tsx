@@ -13,6 +13,7 @@ import {
 } from '@/lib/api/compute';
 import { autoscalingMember, autoscalingPool } from '@/test/autoscaling';
 
+import { answeredNow, type PoolAnswer } from '../reads/servers';
 import { AutoscalingDrawer } from './AutoscalingDrawer';
 
 vi.mock('@/lib/api/compute', async (original) => ({
@@ -41,7 +42,7 @@ function open(data: CloudLabAutoscalingSnapshot | null, error: string | null = n
 }
 
 /** Reads the pool again: what it takes is given the newer answer. */
-const reread = vi.fn<(replace: (pool: CloudLabAutoscalingSnapshot) => void) => void>();
+const reread = vi.fn<(replace: (pool: PoolAnswer) => void) => void>();
 function Opened({
   first,
   error,
@@ -51,7 +52,7 @@ function Opened({
   error: string | null;
   onClose: () => void;
 }) {
-  const [data, replace] = useState(first);
+  const [data, replace] = useState(() => first && answeredNow(first));
   const [closed, setClosed] = useState(false);
   if (closed) return null;
   const read = { data, error, replace, retry: () => reread(replace) };
@@ -188,6 +189,14 @@ describe('the drawer of auto-scaling', () => {
     expect(screen.getByText(/has no confirmed limit is not counted/)).toBeInTheDocument();
   });
 
+  it('says when the controller looked by the clock of the server', () => {
+    // The browser's is a quarter of an hour ahead.
+    vi.setSystemTime(Date.parse(LATER) + 15 * 60_000);
+    open({ ...autoscalingPool({}, { observed_at: NOON }), observed_at: LATER });
+    expect(screen.getByRole('dialog')).toHaveTextContent('Observed 5m ago');
+    expect(screen.getByText('On')).toBeInTheDocument();
+  });
+
   it('says that the controller has stopped looking, and what it said last', () => {
     const blocker = { blocker_code: 'acquire_blocked', blocker_message: 'Decide about cedar.' };
     open(autoscalingPool({}, { observed_at: '2026-10-11T09:00:00Z', ...blocker }));
@@ -259,6 +268,19 @@ describe('the drawer of auto-scaling', () => {
       expect(reread).toHaveBeenCalledTimes(1);
     });
 
+    it('is as old as its answer where nothing newer is read', async () => {
+      vi.mocked(retryAutoscaling).mockResolvedValue(autoscalingPool({}, failed(0)));
+      open(autoscalingPool({}, { ...stopped, ...failed(3) }));
+      act(() => void vi.advanceTimersByTime(5 * 60_000));
+      expect(screen.getByRole('dialog')).toHaveTextContent('Observed 5m ago');
+      fireEvent.click(button()!);
+      await act(async () => {});
+      expect(screen.getByRole('dialog')).toHaveTextContent('Observed just now');
+      act(() => void vi.advanceTimersByTime(20 * 60_000));
+      expect(screen.getByRole('dialog')).toHaveTextContent('Observed 20m ago');
+      expect(screen.queryByText('Not working')).toBeNull();
+    });
+
     it('says why it could not, and reads the pool again', async () => {
       const why = 'There is nothing to try again.';
       vi.mocked(retryAutoscaling).mockRejectedValue(
@@ -287,10 +309,10 @@ describe('the drawer of auto-scaling', () => {
       await act(async () => {});
       expect(screen.getByRole('alert')).toBeInTheDocument();
       const [replace] = reread.mock.calls[0];
-      act(() => replace(autoscalingPool({}, failed(0))));
+      act(() => replace(answeredNow(autoscalingPool({}, failed(0)))));
       expect(screen.queryByRole('alert')).toBeNull();
       // The next stop is another one.
-      act(() => replace(autoscalingPool({}, { ...stopped, ...failed(3) })));
+      act(() => replace(answeredNow(autoscalingPool({}, { ...stopped, ...failed(3) }))));
       expect(button()).toBeInTheDocument();
       expect(screen.queryByRole('alert')).toBeNull();
     });

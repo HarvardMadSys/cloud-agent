@@ -42,6 +42,19 @@
     height: 90px;
   }
 
+  /* Nimbo on the card of a finished first task (`FirstRunOutcome.tsx`): still, beside the text. */
+  .ui-nimbo.ui-nimbo-glad {
+    @apply pointer-events-none relative !z-auto shrink-0 cursor-default touch-auto;
+    right: auto;
+    bottom: auto;
+    width: 44px;
+    height: 38px;
+  }
+
+  .ui-nimbo-glad * {
+    animation: none !important;
+  }
+
   /*
    * Nimbo in the list of its tricks (`settings/NimboTricks.tsx`): a picture and no toy. It is
    * still, and moves as it does on the task box while the pointer is over its tile.
@@ -74,6 +87,15 @@
   .ui-nimbo.ui-nimbo-tile[data-unfound] {
     @apply text-muted;
     opacity: 0.7;
+  }
+
+  /*
+   * It drops onto the box where a notice stood over it (`NimboOnBox.tsx`), once the box has moved
+   * into the notice's place. The times are those of `LANDS_MS` in `Nimbo.tsx`.
+   */
+  .ui-nimbo[data-landing] > span {
+    animation: ui-nimbo-land var(--ui-duration-gentle) var(--ui-ease) var(--ui-duration-gentle)
+      backwards;
   }
 
   /* What Nimbo says, beside it and over the heading. */
@@ -136,15 +158,6 @@
 
   button.ui-nimbo-line {
     @apply cursor-pointer;
-  }
-
-  /* Text the bubble would lie on makes way for it, and keeps its room (`useSpeaksInPlace`). */
-  [data-yields-to-nimbo] {
-    transition: opacity var(--ui-duration-fast) var(--ui-ease);
-  }
-
-  [data-yields-to-nimbo][data-nimbo-speaks] {
-    opacity: 0;
   }
 
   .ui-nimbo svg * {
@@ -545,6 +558,15 @@
     animation-delay: -0.16s;
   }
 
+  /* It looks over the edge of a panel (`peek.ts`), and leans towards what is in it. */
+  .ui-nimbo[data-away] {
+    pointer-events: none;
+  }
+
+  .ui-nimbo[data-away][data-mood='amazed'] .ui-nimbo-body {
+    rotate: -7deg;
+  }
+
   /* It reads the book it holds (`props/book.tsx`), and blinks at a new light (`props/blink.tsx`). */
   .ui-nimbo:has(.ui-nimbo-book) .ui-nimbo-eyes {
     transform: translateY(4.4px);
@@ -616,6 +638,12 @@
     to {
       transform: rotate(4deg) translateX(1px);
     }
+  }
+
+  /* The card it tucks under its scarf (`props/keepsake.tsx`). */
+  .ui-nimbo-keepsake {
+    animation: ui-nimbo-tuck var(--ui-duration-gentle) var(--ui-ease) var(--ui-duration-enter)
+      backwards;
   }
 
   /* Late at night it blinks slowly under its nightcap (`sources/lateNight.ts`). */
@@ -700,6 +728,38 @@
     }
     to {
       transform: rotate(9deg);
+    }
+  }
+
+  @keyframes ui-nimbo-land {
+    from {
+      opacity: 0;
+      transform: translateY(-26px) scale(0.96, 1.05);
+    }
+    40% {
+      opacity: 1;
+    }
+    55% {
+      transform: none;
+    }
+    72% {
+      transform: scale(1.09, 0.88);
+    }
+  }
+
+  /* Held up for a moment, and pushed down. */
+  @keyframes ui-nimbo-tuck {
+    from {
+      opacity: 0;
+      transform: translateY(-34px);
+    }
+    30%,
+    50% {
+      opacity: 1;
+      transform: translateY(-26px);
+    }
+    85% {
+      transform: translateY(3px);
     }
   }
 

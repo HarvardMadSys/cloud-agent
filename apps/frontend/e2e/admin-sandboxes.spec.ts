@@ -221,6 +221,29 @@ test.describe('on a phone', () => {
   });
 });
 
+for (const width of [1440, 1280, 1024, 390])
+  test(`every fact stands beside its label, whole, at ${width} px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await serve(page, three());
+    await page.goto('/admin/sandboxes/a');
+    const facts = page.getByLabel('Sandbox facts');
+    await expect(facts.locator('[data-initial="R"]')).toBeVisible();
+    const placed = await facts.locator('dt').evaluateAll((labels) =>
+      labels.map((label) => {
+        const value = label.nextElementSibling!;
+        const cut = [value, ...value.querySelectorAll('*')].some(
+          (part) =>
+            part.scrollWidth - part.clientWidth > 1 &&
+            getComputedStyle(part).overflowX !== 'visible',
+        );
+        const apart = value.getBoundingClientRect().left - label.getBoundingClientRect().right;
+        return `${label.textContent}: ${apart >= 0 ? 'beside' : 'below'}${cut ? ', cut' : ''}`;
+      }),
+    );
+    expect(placed.length).toBeGreaterThan(5);
+    expect(placed.filter((place) => !place.endsWith(': beside'))).toEqual([]);
+  });
+
 test('a yes from the bar over ticked rows gives the focus to the box for all of them', async ({
   page,
 }) => {
@@ -296,6 +319,23 @@ test.describe('under a finger', () => {
     ).toEqual([]);
     const audit = await page.getByRole('link', { name: 'Audit log' }).last().boundingBox();
     expect(audit!.height).toBeGreaterThanOrEqual(44);
+  });
+
+  test('a search leads to what it finds under another tab', async ({ page }) => {
+    const stopped = row('report', { state: 'stopped' });
+    const removed = row('report-old', { state: 'stopped', archived_at: at(3600) });
+    await serve(page, { rows: [...three().rows, stopped, removed] });
+    await page.goto('/admin/sandboxes');
+    await page.getByRole('searchbox', { name: 'Search sandboxes' }).fill('report');
+    await expect(page.getByText('No sandboxes match')).toBeVisible();
+    const there = page.getByRole('button', { name: '1 under Stopped' });
+    expect((await there.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    await there.tap();
+    await expect(page.getByRole('link', { name: 'Task report', exact: true })).toBeVisible();
+    const others = page.getByRole('button', { name: '1 under Removed' });
+    await expect(others).toBeVisible();
+    expect((await others.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
   });
 });
 

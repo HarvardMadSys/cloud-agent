@@ -1,0 +1,53 @@
+An active goal has no wakeup and nothing runs: one pass makes it, and the sweep takes it.
+
+starts turn-3
+
+locks, in order
+  - agent_threads chat-1: no key update
+  - agent_jobs turn-2: no key update
+
+locks, in order
+  - agent_threads chat-1: no key update
+  - agent_goal_wakeups new: update
+  - agent_jobs turn-2: no key update
+  - advisory lock: exclusive
+  - agent_environment_bindings #1: key share
+
+rows
+agent_goal_wakeups new: inserted
+  thread_id: "chat-1"
+  goal_id: "goal-1"
+  revision: 1
+  trigger: "owner"
+  trigger_ref: "recovery:1"
+  state: "processed"
+  attempts: 1
+  now: not_before, created_at, updated_at
+agent_jobs turn-3: inserted
+  id: "turn-3"
+  thread_id: "chat-1"
+  user_id: "01KA0000000000000000000001"
+  parent_job_id: "turn-2"
+  turn_no: 3
+  base_sha: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  task_prompt: "<goal_round kind=\"work\" round=\"2\"> ..."
+  runtime: "claude-code"
+  model: "glm-5.1"
+  state: "queued"
+  cancel_requested: false
+  terminal_resume_pending: false
+  metadata: {}
+  client_request_id: "goal:chat-1:goal-1:work:recovery:1"
+  client_request_fingerprint: "goal-round:work:2"
+  turn_source: "goal"
+  goal_round: 2
+  goal_revision: 1
+  goal_id: "goal-1"
+  goal_round_kind: "work"
+  input_seq_at_create: 1
+  revision: 0
+  model_connection_id: "model_connections #1"
+  now: created_at, updated_at
+agent_threads chat-1: updated
+  queue_settled_job_id: "turn-1" -> "turn-2"
+  renewed updated_at, revision, last_activity_at

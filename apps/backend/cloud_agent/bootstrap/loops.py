@@ -21,7 +21,8 @@ pass, so that a saved change needs no restart.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+import asyncio
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from cloud_agent import settings
@@ -32,7 +33,6 @@ from cloud_agent.deployment.operational_health import monitor_queue
 from cloud_agent.mcp.runtime import HOST_MAINTENANCE_INTERVAL_S, maintain_host_sessions
 from cloud_agent.workers import (
     agent_memory,
-    attempt_summaries,
     capacity_history,
     environment_maintenance,
     notification_maintenance,
@@ -41,15 +41,14 @@ from cloud_agent.workers import (
     running_turn_exceptions,
     sandbox_deletion,
     sandbox_move_out,
+    trajectory_conversion,
 )
 from cloud_agent.workers.account_access import run_account_access_enforcement
 from cloud_agent.workers.account_broadcasts import run_account_broadcasts
 from cloud_agent.workers.attempts import REAP_INTERVAL_S, reap_expired_attempts
 from cloud_agent.workers.notifications import listen
 from cloud_agent.workers.recovery_maintenance import (
-    run_goal_scheduling_maintenance,
-    run_goal_wakeup_maintenance,
-    run_pending_message_maintenance,
+    run_conversation_advance,
     run_queued_follow_up_maintenance,
 )
 
@@ -87,6 +86,8 @@ class MainNeeds(ListenerNeeds):
     database_url: str
     receivers: Sequence[Receiver]
     outbox: NotifyOutbox
+    #: Set by the reaper when a chat may have a turn to start, for the loop that starts it.
+    chats_due: asyncio.Event = field(default_factory=asyncio.Event)
 
 
 SETTINGS: Loop[ListenerNeeds] = Loop(
@@ -117,7 +118,7 @@ MAIN_LOOPS: tuple[Loop[MainNeeds], ...] = (
         run=lambda needs: needs.compute_worker.run(),
         # Of its scheduler. Its workers ask for an operation every 5 seconds.
         interval="compute.poll_seconds",
-        stop_place=19,
+        stop_place=17,
         shares="the connections to hosts' Sandbox Managers, the providers' sessions "
         "(`ComputeCommands.registry`), and whether any account has its own cap on running turns",
     ),
@@ -130,11 +131,12 @@ MAIN_LOOPS: tuple[Loop[MainNeeds], ...] = (
     ),
     Loop(
         name="reaper_task",
-        run=lambda needs: reap_expired_attempts(needs.storage),
+        run=lambda needs: reap_expired_attempts(needs.storage, chats_due=needs.chats_due),
         interval=REAP_INTERVAL_S,
         stop_place=4,
         shares="the connections to hosts' Sandbox Managers, which it closes for idle and removed "
-        "hosts, and the event streams that it wakes (`ProcessWakes`)",
+        "hosts, the event streams that it wakes (`ProcessWakes`), and `chats_due`, with which it "
+        "wakes `conversation_advance_task`",
     ),
     Loop(
         name="residency_ends_task",
@@ -165,94 +167,74 @@ MAIN_LOOPS: tuple[Loop[MainNeeds], ...] = (
         shares=None,
     ),
     Loop(
-        name="goal_wakeup_maintenance_task",
-        run=lambda needs: run_goal_wakeup_maintenance(
-            needs.storage, github_app=needs.github_app, owners=needs.owners
+        name="conversation_advance_task",
+        run=lambda needs: run_conversation_advance(
+            needs.storage,
+            github_app=needs.github_app,
+            owners=needs.owners,
+            chats_due=needs.chats_due,
         ),
+        # And at once when the reaper has ended a turn.
         interval=REAP_INTERVAL_S,
         stop_place=9,
-        shares="the GitHub App's tokens and repository answers, and the renewals of owners' "
-        "GitHub tokens under way",
-    ),
-    Loop(
-        name="goal_scheduling_maintenance_task",
-        run=lambda needs: run_goal_scheduling_maintenance(needs.storage),
-        interval=REAP_INTERVAL_S,
-        stop_place=10,
-        shares=None,
-    ),
-    Loop(
-        name="pending_message_maintenance_task",
-        run=lambda needs: run_pending_message_maintenance(
-            needs.storage, github_app=needs.github_app, owners=needs.owners
-        ),
-        interval=REAP_INTERVAL_S,
-        stop_place=11,
-        shares="the GitHub App's tokens and repository answers, and the renewals of owners' "
-        "GitHub tokens under way",
+        shares="the GitHub App's tokens and repository answers, the renewals of owners' GitHub "
+        "tokens under way, and `chats_due`, with which the reaper wakes it",
     ),
     Loop(
         name="sandbox_deletion_task",
         run=lambda needs: sandbox_deletion.coordinate_sandbox_deletions(needs.storage),
         # Of its requests. Its sweep of deleted chats' sandboxes runs every minute.
         interval=sandbox_deletion.POLL_SECONDS,
-        stop_place=12,
+        stop_place=10,
         shares="the connections to hosts' Sandbox Managers",
     ),
     Loop(
         name="sandbox_move_out_task",
         run=lambda needs: sandbox_move_out.coordinate_move_out(needs.storage),
         interval=sandbox_move_out.MOVE_OUT_SWEEP_SECONDS,
-        stop_place=13,
+        stop_place=11,
         shares=None,
     ),
     Loop(
         name="capacity_task",
         run=lambda needs: capacity_history.prune_host_capacity_history(needs.storage),
         interval=capacity_history.PRUNE_INTERVAL_S,
-        stop_place=14,
-        shares=None,
-    ),
-    Loop(
-        name="attempt_summaries_task",
-        run=lambda needs: attempt_summaries.keep_attempt_summaries(needs.storage.attempt_summaries),
-        interval=attempt_summaries.INTERVAL_S,
-        stop_place=15,
+        stop_place=12,
         shares=None,
     ),
     Loop(
         name="trajectory_conversion_task",
-        run=lambda needs: attempt_summaries.convert_trajectories(needs.storage),
-        interval=attempt_summaries.INTERVAL_S,
-        stop_place=24,
+        run=lambda needs: trajectory_conversion.convert_trajectories(needs.storage),
+        interval=trajectory_conversion.INTERVAL_S,
+        stop_place=13,
         shares=None,
     ),
     Loop(
         name="agent_memory_task",
         run=lambda needs: agent_memory.maintain_agent_memories(needs.storage),
         interval=agent_memory.PURGE_INTERVAL_S,
-        stop_place=16,
+        stop_place=14,
         shares=None,
     ),
     Loop(
         name="account_access_task",
         run=lambda needs: run_account_access_enforcement(needs.storage),
         interval=ENFORCEMENT_INTERVAL_S,
-        stop_place=20,
+        stop_place=18,
         shares="the connections to hosts' Sandbox Managers",
     ),
     Loop(
         name="account_broadcast_task",
         run=lambda needs: run_account_broadcasts(needs.storage, needs.mailer),
         interval=BROADCAST_INTERVAL_S,
-        stop_place=21,
+        stop_place=19,
         shares="the few threads that hand mail to its server (`accounts.mail_threads`)",
     ),
     Loop(
         name="running_turn_exceptions_task",
         run=lambda needs: running_turn_exceptions.run_running_turn_exceptions(needs.storage),
         interval=running_turn_exceptions.RUNNING_TURN_EXCEPTIONS_INTERVAL_S,
-        stop_place=22,
+        stop_place=20,
         shares="whether any account has its own cap on running turns, which every claim reads",
     ),
     # Only in the main process, where file and terminal requests begin.
@@ -261,7 +243,7 @@ MAIN_LOOPS: tuple[Loop[MainNeeds], ...] = (
         run=lambda needs: needs.profiling_policy_worker.run(),
         # 5 seconds while a profiling run is on, and at once when the admin route wakes it.
         interval=profiling_control.IDLE_INTERVAL_S,
-        stop_place=18,
+        stop_place=16,
         shares="the profiling policy that file and terminal requests read, and the wake-up from "
         "the admin route",
     ),
@@ -269,7 +251,7 @@ MAIN_LOOPS: tuple[Loop[MainNeeds], ...] = (
         name="queue_monitor_task",
         run=lambda needs: monitor_queue(needs.storage),
         interval="queue_monitor_interval_s",
-        stop_place=17,
+        stop_place=15,
         shares="the connections to hosts' Sandbox Managers, which of them refuse this "
         "deployment's credential, and whether any account has its own cap on running turns",
     ),
@@ -278,7 +260,7 @@ MAIN_LOOPS: tuple[Loop[MainNeeds], ...] = (
         name="notification_listener_task",
         run=lambda needs: listen(needs.database_url, needs.receivers, needs.outbox),
         interval=None,
-        stop_place=23,
+        stop_place=21,
         shares="the signals that event streams, change streams and waiting hosts are woken by, "
         "and the outbox that commits fill",
     ),

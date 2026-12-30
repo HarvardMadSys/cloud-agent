@@ -57,7 +57,8 @@ export function Figures({ label, reads }: { label?: string; reads: OverviewReads
       </Figure>
       <Figure label="Tokens" href={usage} read={week}>
         {({ usage: { summary } }) => {
-          const tokens = reportedTokens(summary);
+          // No turn has no totals either, and used none.
+          const tokens = summary.run_count === 0 ? 0 : reportedTokens(summary);
           return {
             value: compactCount(tokens),
             title: tokens === null ? 'No usage reported yet' : `${number(tokens)} tokens`,

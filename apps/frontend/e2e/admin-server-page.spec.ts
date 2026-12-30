@@ -35,7 +35,7 @@ test("a server's tabs open without reading the server again, and Back returns", 
 
   await tabs(page).getByRole('link', { name: 'Settings' }).click();
   await expect(page).toHaveURL(new RegExp(`${SERVER}/settings$`));
-  const turns = page.getByLabel(/^Turns at once for/);
+  const turns = page.getByLabel('Turns at once', { exact: true });
   await turns.fill('9');
   await tabs(page).getByRole('link', { name: 'History' }).click();
   await expect(page.getByText('Paused new work on runner-a').first()).toBeVisible();
@@ -48,38 +48,46 @@ test("a server's tabs open without reading the server again, and Back returns", 
   );
   await expect(turns).toHaveValue('9');
   await page.goBack();
-  await page.goBack();
+  await expect(page).toHaveURL(new RegExp(`${SERVER}$`));
+  // Another page would lose what is entered, so this step asks first.
+  await page.evaluate(() => window.history.back());
+  const question = page.getByRole('dialog', { name: 'Leave without saving?' });
+  await question.getByRole('button', { name: 'Leave' }).click();
   await expect(title(page, 'Servers')).toBeVisible();
 });
 
 /** Hosts added by hand, on one machine; `boxes` is what is left of them. */
 async function routeBoxes(page: Page, boxes: ReturnType<typeof host>[]) {
   await routeAdmin(page);
+  // Both reads tell of the same record of a host.
+  const heard = { last_heartbeat_at: new Date().toISOString() };
+  const observed_at = heard.last_heartbeat_at;
   await page.route('**/api/admin/agent/servers', (route) =>
     route.fulfill({
       json: {
         allocations: [],
         hosts: boxes.map((box) => ({
           host: box.host,
-          labels: box.labels,
+          physical_host: box.labels.physical_host,
           retained_groups: 0,
           status: box.status,
+          ...heard,
         })),
         active_host: null,
-        observed_at: null,
+        observed_at,
       },
     }),
   );
   await page.route('**/api/admin/agent/runner-hosts', (route) =>
     route.fulfill({
       json: {
-        hosts: boxes,
+        hosts: boxes.map((box) => ({ ...box, ...heard })),
         active_host: null,
         execution_profile: 'trusted-v1',
         host_settings: {},
         host_setting_definitions: [],
         runtime_versions: {},
-        observed_at: null,
+        observed_at,
       },
     }),
   );

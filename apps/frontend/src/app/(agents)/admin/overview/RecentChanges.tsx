@@ -8,7 +8,9 @@ import type { AdminAuditLogEntry } from '@/lib/api/admin';
 import type { AdminOverview } from '@/lib/api/adminOverview';
 
 import { describeActorByName } from '../audit/actors';
+import { ComingName } from '../audit/ComingName';
 import { auditOutcome } from '../audit/describe';
+import { isNamedByIt, waitsForName } from '../audit/recordNames';
 import { timeTitle } from '../shared';
 import type { PartRead } from '../useAdminRead';
 import { OverviewPart } from './OverviewPart';
@@ -73,6 +75,7 @@ function Change({
   userId: string | null;
 }) {
   const { text, detail } = recentChange(entry, names);
+  const waits = waitsForName(entry, names.records);
   const actor = describeActorByName(entry, userId);
   const outcome = auditOutcome(entry);
   return (
@@ -88,11 +91,18 @@ function Change({
               {outcome === 'refused' ? 'Refused' : 'Failed'}
             </span>
           )}
-          {text}
+          <ComingName coming={waits && isNamedByIt(entry)} className="w-40">
+            {text}
+          </ComingName>
         </Link>
         {detail && (
-          <p title={detail} className="mt-0.5 truncate text-xs leading-4 text-muted">
-            {detail}
+          <p
+            title={waits ? undefined : detail}
+            className="mt-0.5 truncate text-xs leading-4 text-muted"
+          >
+            <ComingName coming={waits} className="w-24">
+              {detail}
+            </ComingName>
           </p>
         )}
       </div>

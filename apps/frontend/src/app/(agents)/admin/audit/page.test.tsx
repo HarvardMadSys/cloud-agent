@@ -1,35 +1,14 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 
-vi.mock('@/lib/api/adminSettings', () => ({
-  getAgentAdminSettings: async () => ({
-    revision: 1,
-    definitions: [
-      {
-        key: 'accounts.session_ttl_days',
-        label: 'Sign in again after',
-        former_label: 'Session lifetime (days)',
-        unit: 'days',
-        description: '',
-        category: 'Accounts',
-        kind: 'integer',
-        default: 30,
-        secret: false,
-      },
-    ],
-    values: {},
-    secret_configured: {},
-    setup: { required: false, groups: [], bootstrap_missing: [] },
-  }),
-}));
-
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { AccountEntry } from '@/lib/api/accounts';
 import { lookupAccounts } from '@/lib/api/accountLookup';
 import type { AdminAuditLogEntry, AdminAuditLogResponse } from '@/lib/api/admin';
 import { openSelect } from '@/components/ui/__tests__/select';
+import { configurationOf } from '@/test/settings';
 import { inTimeZone } from '@/test/timeZone';
 
 vi.mock('next/navigation', async () =>
@@ -38,26 +17,31 @@ vi.mock('next/navigation', async () =>
 vi.mock('@/components/providers', () => ({
   useAuth: () => ({ state: { user: { id: 'u-me' } } }),
 }));
-vi.mock('@/lib/api/admin', () => ({
-  listAdminAuditLog: vi.fn(),
-  getAgentRunnerHosts: vi.fn(),
-}));
+vi.mock('@/lib/api/admin', () => ({ listAdminAuditLog: vi.fn() }));
 vi.mock('@/lib/api/compute', () => ({
   getComputeServers: async () => ({
     allocations: [{ id: 'allocation-1', name: 'hazel' }],
     hosts: [{ host: 'compute-1', allocation_id: 'allocation-1' }],
   }),
+  getComputeConnections: async () => ({
+    connections: [{ id: 'conn-key', name: 'Lab key', provider_id: 'existing_ssh' }],
+  }),
+}));
+vi.mock('@/lib/api/adminSettings', () => ({
+  getAgentAdminSettings: async () => ({ revision: 1, definitions: [], settings: {} }),
+}));
+vi.mock('@/lib/api/adminConfiguration', () => ({
+  getConfiguration: async () => configurationOf(),
 }));
 vi.mock('@/lib/saveFile', () => ({ saveFile: vi.fn() }));
 
-import { getAgentRunnerHosts, listAdminAuditLog } from '@/lib/api/admin';
+import { listAdminAuditLog } from '@/lib/api/admin';
 import { saveFile } from '@/lib/saveFile';
 
 import { followAddressBar, search } from '../searchParamsTestFixtures';
 import AdminAuditLogPage from './page';
 
 const list = vi.mocked(listAdminAuditLog);
-const pool = vi.mocked(getAgentRunnerHosts);
 const save = vi.mocked(saveFile);
 
 function entry(id: number, over: Partial<AdminAuditLogEntry> = {}): AdminAuditLogEntry {
@@ -108,6 +92,7 @@ const FIRST = {
   actors: 'people',
   user: null,
   target: null,
+  setting: null,
   action: null,
   actor: null,
   targetText: null,
@@ -122,29 +107,6 @@ beforeEach(() => {
   window.history.replaceState(null, '', '/admin/audit');
   save.mockReset();
   list.mockReset().mockResolvedValue(page([]));
-  pool.mockReset().mockResolvedValue({
-    host_settings_revision: 0,
-    hosts: [],
-    active_host: null,
-    runtime_versions: {},
-    observed_at: null,
-    host_setting_definitions: [
-      {
-        key: 'agent_timeout_s',
-        env: 'AGENT_TIMEOUT_S',
-        label: 'Longest turn',
-        description: '',
-        unit: 'seconds',
-        default: 3600,
-        minimum: 60,
-        maximum: 86400,
-        scope: 'runner',
-        guide: '',
-      },
-    ],
-    execution_profile: 'untrusted-kata-v1',
-    host_settings: {},
-  });
 });
 
 afterEach(() => {
@@ -228,6 +190,21 @@ describe('admin Audit log', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Paused new work on hazel' }));
     const drawer = within(screen.getByRole('dialog', { name: 'Paused new work on hazel' }));
     expect(drawer.getByText('host compute-1')).toBeInTheDocument();
+  });
+
+  it('names the SSH key that a change is about, which the log has only the ID of', async () => {
+    const key = {
+      action: 'agent.compute.ssh_key.set',
+      target_type: 'setting',
+      target_id: 'ssh_connection_id',
+      details: { changes: { ssh_connection_id: { previous: null, value: 'conn-key' } } },
+    };
+    list.mockResolvedValue(page([entry(1, key)]));
+    render(<AdminAuditLogPage />);
+    expect(await screen.findByText('SSH key: Not set → Lab key')).toBeInTheDocument();
+    await openRow(/^Changed the SSH key new servers sign in with$/);
+    expect(fact('After')).toHaveTextContent(/^Lab key$/);
+    expect(screen.getByRole('dialog')).toHaveTextContent('conn-key');
   });
 
   it('asks for one kind of change at a time', async () => {
@@ -615,6 +592,38 @@ describe('admin Audit log', () => {
     );
   });
 
+  it('names the account of a link once, when it knows it, and keeps the name', async () => {
+    search.value = 'user=acct-7';
+    const about = {
+      action: 'agent.local_account.approve',
+      target_type: 'account',
+      target_id: 'acct-7',
+      target_user_id: 'acct-7',
+      subject_label: 'alice@example.com',
+    };
+    let answer = (_page: AdminAuditLogResponse) => {};
+    list.mockImplementation(() => new Promise((resolve) => (answer = resolve)));
+    render(<AdminAuditLogPage />);
+    const chip = () => (screen.getByText('Only about').parentElement as HTMLElement).textContent;
+    expect(chip()).toBe('Only about');
+    await act(async () => answer(page([entry(1, about)])));
+    expect(chip()).toBe('Only aboutalice@example.com (acct-7)');
+
+    // Rows that are on their way, or none, do not take the name back.
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    expect(chip()).toBe('Only aboutalice@example.com (acct-7)');
+    await act(async () => answer(page([])));
+    expect(chip()).toBe('Only aboutalice@example.com (acct-7)');
+  });
+
+  it('has the ID of an account that the log could not be read for', async () => {
+    search.value = 'user=01JF8Z6Q3V0R5K7N2M4P6T8W9Y';
+    list.mockRejectedValue(new Error('Service unavailable'));
+    render(<AdminAuditLogPage />);
+    expect(await screen.findByText('…6T8W9Y')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Remove the filter Only about' })).toBeVisible();
+  });
+
   it('narrows to one object from the address', async () => {
     search.value = 'target_type=sandbox&target_id=asbx_1';
     render(<AdminAuditLogPage />);
@@ -796,20 +805,27 @@ describe('admin Audit log', () => {
       expect(window.location.search).toBe('');
     });
 
-    it('clear the one account too, which Back returns to with the rest', async () => {
+    it('clear all but the account that a link opened, which its cross ends and Back returns to', async () => {
       search.value = 'user=acct-7&actors=all&q=runner';
       window.history.replaceState(null, '', `/admin/audit?${search.value}`);
       render(<AdminAuditLogPage />);
       await screen.findByText('No entries match');
       fireEvent.click(screen.getAllByRole('button', { name: 'Clear filters' })[0]);
-      await waitFor(() => expect(list).toHaveBeenLastCalledWith(FIRST, expect.anything()));
-      expect(window.location.search).toBe('');
+      const linked = { ...FIRST, user: 'acct-7', actors: 'all' };
+      await waitFor(() => expect(list).toHaveBeenLastCalledWith(linked, expect.anything()));
+      expect(window.location.search).toBe('?user=acct-7&actors=all');
+      expect(screen.getByText('Only about')).toBeVisible();
+      expect(screen.queryByRole('button', { name: 'Clear filters' })).not.toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Remove the filter Only about' }));
+      const all = { ...FIRST, actors: 'all' };
+      await waitFor(() => expect(list).toHaveBeenLastCalledWith(all, expect.anything()));
+      expect(window.location.search).toBe('?actors=all');
       expect(screen.queryByText('Only about')).not.toBeInTheDocument();
 
       window.history.back();
       expect(await screen.findByText('Only about')).toBeVisible();
-      expect(window.location.search).toBe('?user=acct-7&actors=all&q=runner');
-      expect(screen.getByRole('searchbox', { name: 'Search' })).toHaveValue('runner');
+      expect(window.location.search).toBe('?user=acct-7&actors=all');
       expect(screen.getByRole('button', { name: 'Remove the filter Automation' })).toBeVisible();
     });
 

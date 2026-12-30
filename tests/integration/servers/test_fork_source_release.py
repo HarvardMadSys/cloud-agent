@@ -24,6 +24,7 @@ from tests.integration.servers.test_pending_message_queue import (
     api as api,
 )
 from tests.support.model_connections import verified_connection
+from tests.support.session_requests import REGISTERED
 
 from cloud_agent.application import session_fork
 from cloud_agent.domain.model_connections import ModelConnectionUnusable
@@ -48,7 +49,7 @@ class _Host:
     def __init__(self) -> None:
         self.requests: list[tuple[str, str | None]] = []
         self.answers: dict[str, httpx.Response | Exception] = {
-            "register": httpx.Response(200, json={"ok": True}),
+            "register": httpx.Response(200, json=REGISTERED),
             "prepare": httpx.Response(409, json={"detail": _BUSY}),
             "fork": httpx.Response(502, json={"detail": "the CLI could not fork this session"}),
             "end": httpx.Response(200, json={"ended": False}),
@@ -227,7 +228,8 @@ async def test_a_repeated_request_does_not_end_a_fork_another_one_works_on(
 async def test_a_repeated_fork_names_a_start_of_its_own(api: Api, host: _Host) -> None:
     """Its run may start the container, and only a checkpoint naming the group's count covers it."""
     job = await _settled_chat(api, environment=True)
-    host.answers["prepare"] = httpx.Response(200, json={"steps": []})
+    prepared = {"binding_id": "binding", "container_id": "box", "boot_id": "boot", "steps": []}
+    host.answers["prepare"] = httpx.Response(200, json=prepared)
     await _fork(api, job, "one")
     first = (await _group(api, job["thread_id"]))["start_seq"]
     assert host.requests == [("prepare", str(first)), ("fork", str(first))]

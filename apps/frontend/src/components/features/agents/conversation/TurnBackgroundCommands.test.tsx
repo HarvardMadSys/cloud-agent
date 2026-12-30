@@ -21,19 +21,16 @@ afterEach(() => {
 const LOOP = 'for i in $(seq 1 20); do echo "tick $i"; sleep 30; done';
 const PATH = '/tmp/claude-11001/-workspace/7c1d2e9a/tasks/bq7m2x4k1.output';
 
-/** A folded `Bash` call that Claude Code ran in the background. */
-function background(id: string, taskId: string, command: string, outputPath?: string): AgentEvent {
+/** A `Bash` call that Claude Code ran in the background. */
+function background(taskId: string, command: string, outputPath?: string): AgentEvent {
   return {
     kind: 'tool_use',
     tool: 'Bash',
-    id,
     detail: command,
     input: { command, run_in_background: true },
     output: [`Command running in background with ID: ${taskId}.`],
-    structuredOutput: {
-      backgroundTaskId: taskId,
-      ...(outputPath ? { backgroundOutputPath: outputPath } : {}),
-    },
+    taskId,
+    ...(outputPath ? { structuredOutput: { backgroundOutputPath: outputPath } } : {}),
     resultState: 'received',
   };
 }
@@ -46,7 +43,7 @@ describe('commands a turn left in the background', () => {
     render(
       <TurnBackgroundCommands
         job={{ state: 'done' }}
-        events={[background('toolu_loop', 'bq7m2x4k1', LOOP, PATH), ANSWER]}
+        events={[background('bq7m2x4k1', LOOP, PATH), ANSWER]}
         onOpenTerminal={onOpenTerminal}
       />,
     );
@@ -65,7 +62,7 @@ describe('commands a turn left in the background', () => {
   });
 
   it('shows nothing while the turn runs, or when nothing was left in the background', () => {
-    const events = [background('toolu_loop', 'b1', LOOP, PATH)];
+    const events = [background('b1', LOOP, PATH)];
     const { container, rerender } = render(
       <TurnBackgroundCommands
         job={{ state: 'running' }}
@@ -88,9 +85,7 @@ describe('commands a turn left in the background', () => {
     render(
       <TurnBackgroundCommands
         job={{ state: 'failed' }}
-        events={['a', 'b', 'c', 'd'].map((name) =>
-          background(`toolu_${name}`, `b_${name}`, `./serve ${name}`),
-        )}
+        events={['a', 'b', 'c', 'd'].map((name) => background(`b_${name}`, `./serve ${name}`))}
         onOpenTerminal={vi.fn()}
       />,
     );
@@ -130,7 +125,7 @@ describe('commands a turn left in the background', () => {
       'Archiving a task stops its background commands.',
     ],
   ] as const)('says that they ended when %s', (_when, job, one, other) => {
-    const events = [background('toolu_a', 'b1', LOOP), background('toolu_b', 'b2', './serve')];
+    const events = [background('b1', LOOP), background('b2', './serve')];
     const { rerender } = render(
       <TurnBackgroundCommands job={job} events={events.slice(0, 1)} onOpenTerminal={vi.fn()} />,
     );
@@ -153,7 +148,7 @@ describe('commands a turn left in the background', () => {
     render(
       <TurnBackgroundCommands
         job={{ state: 'done', ...job }}
-        events={[background('toolu_loop', 'b1', LOOP)]}
+        events={[background('b1', LOOP)]}
         onOpenTerminal={vi.fn()}
       />,
     );
@@ -166,7 +161,7 @@ describe('commands a turn left in the background', () => {
       <LocaleProvider>
         <TurnBackgroundCommands
           job={{ state: 'done' }}
-          events={[background('toolu_loop', 'bq7m2x4k1', LOOP, PATH)]}
+          events={[background('bq7m2x4k1', LOOP, PATH)]}
           onOpenTerminal={vi.fn()}
         />
       </LocaleProvider>,

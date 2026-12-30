@@ -1,5 +1,5 @@
 import { type Locator, type Page, type Request, type Route } from '@playwright/test';
-import { noUnknownCalls } from './fixture';
+import { listButton, noUnknownCalls } from './fixture';
 import { expect, test } from './network-change';
 
 // A click on Archived, a settings page or an admin page draws that page's heading at once, with the
@@ -478,13 +478,41 @@ test('a click on the page still shown takes the reader back to it at once', asyn
   await expect(heading(page)).toHaveText('What shall we build?');
 });
 
+for (const [name, from, link] of [
+  ['New task', '/', { name: 'New task', exact: true }],
+  ['the app’s name', '/', { name: 'Browser Regression Fixture', exact: true }],
+  ['a project’s New task', '/', { name: /^New task in / }],
+  ['Archived', '/archived', { name: 'Archived', exact: true }],
+] as const) {
+  test(`a task on its way is not marked once ${name} takes the reader back`, async ({ page }) => {
+    (await emptyArchive(page))();
+    const payloads = await holdPayloads(page, (path) => path === '/source');
+    await page.goto(from);
+    const task = sidebar(page).getByRole('link', { name: 'Source conversation', exact: true });
+    await task.click();
+    await expect(task).toHaveAttribute('aria-current', 'page');
+    await expect.poll(() => payloads.asked).toContain('/source');
+
+    await sidebar(page).getByRole('link', link).first().click();
+    await expect(sidebar(page).locator('[aria-current="page"]')).toHaveText(
+      from === '/' ? 'New task' : 'Archived',
+    );
+    payloads.release('/source');
+    await expect.poll(() => payloads.over).toContain('/source');
+    await expect(task).not.toHaveAttribute('aria-current');
+    await expect.poll(() => new URL(page.url()).pathname).toBe(from);
+  });
+}
+
 test('a phone shows the section over the list it was chosen from', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await holdPayloads(page);
   await page.goto('/source');
-  await page.getByRole('button', { name: 'Expand task list', exact: true }).click();
-  await sidebar(page).getByRole('link', { name: 'Archived', exact: true }).click();
-  await expect(heading(page)).toHaveText('Archived tasks');
-  await expect(heading(page)).toBeInViewport();
-  await expect(sidebar(page).getByRole('link', { name: 'Archived', exact: true })).toBeHidden();
+  await listButton(page).click();
+  await sidebar(page).getByRole('button', { name: 'View options' }).click();
+  await page.getByRole('menuitem', { name: 'Archived', exact: true }).click();
+  const title = page.getByRole('heading', { level: 1 });
+  await expect(title).toHaveText('Archived tasks');
+  await expect(title).toBeInViewport();
+  await expect(sidebar(page)).toBeHidden();
 });

@@ -66,13 +66,10 @@ export function OverviewTab({
       )}
       {allocation && (
         <ComputeResourcePanel
-          section="details"
           allocation={allocation}
           source={
             inventory.catalog?.providers.find(({ id }) => id === allocation.provider_id)?.label
           }
-          onSaved={() => undefined}
-          onOperation={onOperation}
         />
       )}
     </div>
@@ -108,11 +105,9 @@ function Work({ node: { host }, facts }: { node: ServerNode; facts: HostGroupCap
         >
           {sandboxes.text}
         </span>
-        {sandboxes.partial && (
+        {sandboxes.reasons.length > 0 && (
           <span className="mt-0.5 block text-xs text-status-warning">
-            {sandboxes.reasons.length > 0
-              ? sandboxes.reasons.map(reasonLabel).join(' · ')
-              : 'Partial coverage'}
+            {sandboxes.reasons.map(reasonLabel).join(' · ')}
           </span>
         )}
       </Fact>

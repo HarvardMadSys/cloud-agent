@@ -21,6 +21,13 @@ const ACCESS: Record<AccountEntry['waitlist']['status'], TranslationKey> = {
 
 export const isWaiting = (account: AccountEntry) => account.waitlist.status === 'pending';
 
+/**
+ * Whether its approved access went as it was suspended or closed. The service keeps that as
+ * withdrawn; to an administrator, access is withdrawn only from an account that is still active.
+ */
+export const endedWithAccount = ({ status, waitlist }: AccountEntry) =>
+  status !== 'active' && waitlist.status === 'revoked';
+
 export const isVerified = (account: AccountEntry) =>
   account.identity?.identity_verified ?? account.email_verified;
 
@@ -63,6 +70,9 @@ function State({ tone, children }: { tone?: StatusTone; children: string }) {
 export function AccessState({ account }: { account: AccountEntry }) {
   const t = useT();
   const { status } = account.waitlist;
+  // Why it has none is its own state, which stands beside this.
+  if (endedWithAccount(account))
+    return <span className="text-muted">{t('adminAccounts.none')}</span>;
   const label = Object.hasOwn(ACCESS, status) ? t(ACCESS[status]) : status;
   if (!isWaiting(account)) return <State>{label}</State>;
   return (
@@ -79,7 +89,7 @@ export function standing(account: AccountEntry, t: Translator, locale: Locale): 
   const { status } = account.waitlist;
   const parts = [
     account.status !== 'active' && stateLabel(STATES, account.status, t),
-    Object.hasOwn(ACCESS, status) ? t(ACCESS[status]) : status,
+    !endedWithAccount(account) && (Object.hasOwn(ACCESS, status) ? t(ACCESS[status]) : status),
     account.is_admin && t('adminAccounts.adminBadge'),
   ].filter((part) => part !== false);
   return cachedListFormat(LOCALE_HTML_LANG[locale], 'and', { type: 'conjunction' }).format(parts);

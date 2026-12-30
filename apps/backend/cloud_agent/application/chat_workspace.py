@@ -23,7 +23,6 @@ from cloud_agent.application.workspace_repositories import (
 from cloud_agent.domain.errors import Refused, Unavailable
 from cloud_agent.domain.execution import TERMINAL_STATES
 from cloud_agent.sandbox_manager.sandbox_manager_client import (
-    SHARED_SANDBOX_TIMEOUT_S,
     SandboxManagerError,
 )
 from cloud_agent.sandbox_manager.sandbox_manager_routing import (
@@ -32,6 +31,7 @@ from cloud_agent.sandbox_manager.sandbox_manager_routing import (
     sandbox_manager_for_host,
 )
 from cloud_agent_shared.contract.manager_members import WORKSPACE_MISSING
+from cloud_agent_shared.contract.manager_sessions import REGISTRATION_S
 from cloud_agent_shared.owner_requests import WorkspaceGate
 
 if TYPE_CHECKING:
@@ -205,7 +205,7 @@ async def registered_host(store: Storage, job: JobRow) -> SandboxManagerClient |
     host = sandbox_manager_for_host(route.host)
     try:
         async with (
-            asyncio.timeout(SHARED_SANDBOX_TIMEOUT_S),
+            asyncio.timeout(REGISTRATION_S),
             _REGISTRATIONS.enter(sandbox["sandbox_id"]),
             _SERVER_REGISTRATIONS.enter(sandbox["host"]),
         ):
@@ -323,8 +323,10 @@ class ChatWorkspace:
         answer = await self.host.send(
             call,
             request,
+            reading=None,
             in_query=in_query,
             profiling=profiling,
+            timeout=None,
             workspace_id=self.id,
             **path_values,
         )

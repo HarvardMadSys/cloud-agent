@@ -17,6 +17,7 @@ import {
 } from '@/components/ui/SettingsRows';
 import { Badge } from '@/components/ui/Badge';
 import { StatusText } from '@/components/ui/StatusText';
+import { PageAction } from '@/components/ui/PageAction';
 import { SettingsPage } from '@/components/ui/SettingsPage';
 import {
   environments as environmentsRead,
@@ -273,9 +274,9 @@ export function EnvironmentManager() {
       title={t('settings.environments')}
       headingRef={heading}
       action={
-        <Button disabled={items === null} onClick={() => setEditing(emptyEnvironment(''))}>
+        <PageAction disabled={items === null} onClick={() => setEditing(emptyEnvironment(''))}>
           {t('environment.new')}
-        </Button>
+        </PageAction>
       }
     >
       <SettingsSection title={t('environment.everyProject')}>

@@ -21,7 +21,7 @@ import { DeferredNewVersionNotice } from '@/components/features/agents/DeferredN
 import { ReconnectingNotice } from '@/components/features/agents/ReconnectingNotice';
 import { FirstRunProvider } from '@/components/features/agents/composer/firstRun';
 import { OpeningContext, useOpening, type Opening } from '@/components/features/agents/opening';
-import { PhoneBarPlace } from '@/components/features/agents/phoneBar';
+import { PhoneBarPlace } from '@/components/ui/phoneBar';
 import { AgentReadProvider } from '@/components/features/agents/AgentReadProvider';
 import { returnToPage, useSectionPath } from '@/components/features/agents/sectionOpening';
 import { isUnknownTaskAddress } from '@/components/features/agents/taskAddress';
@@ -50,7 +50,9 @@ import { usePageEntrance } from './pageEntrance';
 import { SectionStage } from './SectionStage';
 import {
   PAGE_EDGES,
+  pageClasses,
   PageStrip,
+  PhoneListButton,
   SHELL_FRAME,
   ShellHeader,
   SidebarToggleButton,
@@ -129,7 +131,7 @@ function AgentsHeader({
     <ShellHeader
       pageRef={pageRef}
       // Out of reach while the list is open: `PageStrip` is the way back then.
-      toggle={chrome.hasList ? <SidebarToggleButton {...toggle} sidebarCollapsed /> : null}
+      toggle={chrome.hasList ? <PhoneListButton {...toggle} /> : null}
       account={<AccountMenu variant="header" />}
     />
   );
@@ -230,6 +232,7 @@ function AgentsShell({
   const { page, uncovered } = usePageAside(mobile, mobileSidebarOpen, sidebarFrame);
   const workspace = usePageEntrance<HTMLElement>(uncovered);
   const aside = asideClasses(mobile, mobileSidebarOpen, uncovered);
+  const shownPath = useSectionPath();
   const opening = useOpening();
   // The frame is gone, and the parts that took its place have seen that it was there.
   useEffect(() => {
@@ -279,7 +282,7 @@ function AgentsShell({
           <div
             ref={page}
             inert={mobileSidebarOpen}
-            className={`flex min-h-0 min-w-0 flex-1 flex-col ${PAGE_EDGES} ${aside.page}`}
+            className={`flex min-h-0 min-w-0 flex-1 flex-col ${pageClasses(shownPath)} ${aside.page}`}
           >
             {header}
             {mobile ? notices : null}

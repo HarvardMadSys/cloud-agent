@@ -60,8 +60,7 @@ GROK, MUSE, ANTIGRAVITY = "grok", "muse", "antigravity"
 KEPT: dict[str, dict[str, set[str]]] = {
     "reads records that are stored in the CLI's own format": {
         "cloud_agent/context/context_events.py": {CLAUDE},
-        "cloud_agent/context/context_profile.py": {CLAUDE, CODEX, OPENCODE, PI},
-        "cloud_agent/context/context_request.py": {CLAUDE, CODEX, OPENCODE},
+        "cloud_agent/context/context_request.py": {CLAUDE},
         "cloud_agent/domain/trajectory_events.py": {
             ANTIGRAVITY,
             CLAUDE,
@@ -70,13 +69,7 @@ KEPT: dict[str, dict[str, set[str]]] = {
             KILO,
             MUSE,
             OPENCODE,
-            PI,
         },
-        "cloud_agent/file_activity/normalize.py": {CODEX},
-        "cloud_agent/file_activity/scan.py": {CODEX},
-        "cloud_agent/storage/_sql/context.py": {CLAUDE, CODEX},
-        "cloud_agent/storage/_sql/file_activity.py": {CODEX},
-        "cloud_agent/storage/repositories/context_queries.py": {CLAUDE},
         "cloud_agent_shared/event_payloads.py": {CODEX},
     },
     "answers the client of an API, inside the member's request meter or translator": {
@@ -293,20 +286,17 @@ cli = "made-up"
 
 #: Asks each owner of a fact in the control plane and the shared package.
 _FACTS = """
+from datetime import UTC, datetime
 from cloud_agent.application.session_fork import _numbers_to_count
-from cloud_agent.context.command_executions import (
-    _stated_exit_code,
-    poll_tool_names,
-    runtime_command_tools,
-)
 from cloud_agent.context.context_events import event_capabilities
 from cloud_agent.context.context_request import SNAPSHOT_RUNTIMES
 from cloud_agent.domain.execution_profiles import SHARED_SANDBOX_RUNTIME_PINS
 from cloud_agent.domain.execution import ReportedEvent
 from cloud_agent.domain.goals import GOAL_REPORT_RUNTIMES
 from cloud_agent.domain.trajectory_events import EventReader
-from cloud_agent.storage._sql import command_executions as command_sql
+from cloud_agent.domain.tool_calls import COMMAND_TOOLS
 from cloud_agent_shared.environment import INFERENCE_NAMES, RESERVED_PREFIXES
+from cloud_agent_shared.trajectory.records import End
 from cloud_agent_shared.model_connections import protocol_plan, runtime_plans
 from cloud_agent_shared.native_memories import keeps_native_memory
 from cloud_agent_shared.plugins import supported_plugin_runtimes, validate_sandbox_plugins
@@ -324,18 +314,27 @@ plugin = {"plugin": "a@b", "marketplace": "owner/repo"}
 assert validate_sandbox_plugins(cli, [plugin]) == [plugin]
 assert cli in GOAL_REPORT_RUNTIMES
 assert keeps_native_memory(cli)
-assert runtime_command_tools(cli) == {"run"}
-assert _stated_exit_code(cli, {"content_tail": "it left with 7"}) == 7
-assert {"look", "halt"} <= set(poll_tool_names())
-assert any(
-    "('made-up', 'run')" in text for text in vars(command_sql).values() if isinstance(text, str)
-)
+assert COMMAND_TOOLS[cli] == ("run",)
 assert [row.support for row in event_capabilities([cli])] == ["reported"]
 assert cli in SNAPSHOT_RUNTIMES
 reader = EventReader(cli)
 counts = {"usage_id": "u", "input_tokens": 5, "cache_read_input_tokens": 3, "output_tokens": 1}
 reader.read(ReportedEvent("usage", counts, 1, None))
 assert any(getattr(record, "facts", {}).get("prompt_tokens") == 5 for record in reader.records)
+launched = {"tool_use_id": "c", "structured_output": {"backgroundTaskId": "b"}}
+failed = {"tool_use_id": "d", "is_error": True, "content": "it left with 7"}
+for name, payload in (
+    ("tool_use", {"name": "run", "id": "c"}),
+    ("tool_result", launched),
+    ("tool_use", {"name": "halt", "id": "s", "input": {"task_id": "b"}}),
+    ("tool_result", {"tool_use_id": "s"}),
+    ("tool_use", {"name": "run", "id": "d"}),
+    ("tool_result", failed),
+):
+    reader.read(ReportedEvent(name, payload, 1, datetime.now(UTC)))
+ends = [record for record in reader.records if isinstance(record, End)]
+assert [end.state for end in ends] == ["done", "stopped", "failed"], ends
+assert ends[-1].facts["exit_code"] == 7
 assert _numbers_to_count({"runtime_id": cli, "latest_native_turn_no": 3}).latest == 3
 assert "MADE_" in RESERVED_PREFIXES and "MADE_API_KEY" in INFERENCE_NAMES
 """

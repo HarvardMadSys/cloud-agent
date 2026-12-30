@@ -41,6 +41,8 @@ beforeEach(() => {
     last_name: '',
     image_data_url: null,
     revision: 0,
+    companion: 'pikachu',
+    companion_chosen: false,
     companion_data_url: 'data:image/svg+xml,<svg id="fixed"></svg>',
   });
   localStorage.clear();
@@ -113,7 +115,11 @@ function config(overrides: Partial<AgentConfigApi> = {}): AgentConfigApi {
 
 function userProfile(overrides: Partial<WorkInsights> = {}): WorkInsights {
   return {
-    avatar: { data_url: 'data:image/svg+xml,<svg></svg>', style: 'illustrated' },
+    avatar: {
+      data_url: 'data:image/svg+xml,<svg></svg>',
+      species: 'pikachu',
+      style: 'illustrated',
+    },
     suggestions: [
       {
         id: 'success-checks',
@@ -268,7 +274,8 @@ describe('TaskComposer source-control onboarding', () => {
   it('runs a scratch workspace with the global variables and no task variables', async () => {
     account.id = 'alice';
     vi.mocked(getAgentConfig).mockResolvedValue(disconnected());
-    vi.mocked(createAgentJob).mockResolvedValue({ id: 'new-job' } as AgentJobApi);
+    // Not answered: a new New task would read the variables again.
+    vi.mocked(createAgentJob).mockReturnValue(new Promise(() => {}));
     render(<TaskComposer />);
     expect(await repositoryButton()).toHaveAccessibleName('Project: Scratch');
     await openAttachMenu();

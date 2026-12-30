@@ -8,6 +8,7 @@ import pytest
 import pytest_asyncio
 from tests.integration.servers.test_pending_message_queue import _OWNER, Api, api as api
 from tests.support.agent_jobs import expire_attempt
+from tests.support.host_calls import AnswersCalls, Asked, answers, member_state
 
 from cloud_agent.application.model_connections import (
     connection_residency_credential,
@@ -20,6 +21,8 @@ from cloud_agent.application.residency import (
 )
 from cloud_agent.domain.operator_models import ModelPrices
 from cloud_agent.storage._sql.residency_ends import ACCESS_ENDED, CONNECTION_CHANGED
+from cloud_agent_shared.contract.manager_members import RESIDENCY_LOST
+from cloud_agent_shared.contract.manager_sessions import STOP_TURN
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -29,7 +32,7 @@ pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 _PROVIDED = "oconn_" + "a" * 32
 
 
-class _Host:
+class _Host(AnswersCalls):
     """The sandbox manager of the one host: it notes what it is asked, or is away."""
 
     def __init__(self) -> None:
@@ -37,15 +40,19 @@ class _Host:
         self.closed: list[tuple[str, int]] = []
         self.away = False
 
-    async def stop_shared_turn(self, thread_id: str, *, owner: str) -> None:
+    @answers(STOP_TURN)
+    async def stop(self, asked: Asked) -> dict[str, Any]:
         if self.away:
             raise ConnectionError("host away")
-        self.interrupted.append(owner)
+        self.interrupted.append(asked.request.owner)
+        return {"interrupted": True}
 
-    async def shared_residency_lost(self, thread_id: str, *, generation: int) -> None:
+    @answers(RESIDENCY_LOST)
+    async def close(self, asked: Asked) -> dict[str, Any]:
         if self.away:
             raise ConnectionError("host away")
-        self.closed.append((thread_id, generation))
+        self.closed.append((asked.path["thread_id"], asked.request.generation))
+        return member_state()
 
 
 @pytest.fixture

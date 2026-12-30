@@ -29,7 +29,7 @@ export function KeyNames({
 }: {
   keys: readonly ComputeConnection[];
   nameOf?: (key: ComputeConnection) => string;
-  onDenied: () => void;
+  onDenied: (cause: unknown) => void;
 }) {
   const [shown, setShown] = useState<string | null>(null);
   useLoadWhen(keys.length > 0, ShownKey);

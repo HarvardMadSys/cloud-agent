@@ -61,7 +61,7 @@ async def test_every_look_at_the_queue_reads_the_cap_on_running_turns(monkeypatc
         pool_usage=Mock(),
     )
     reader = operational_health.QueueStatusReader(ttl_seconds=0)
-    metrics = turns.DeploymentMetrics(store, CollectorRegistry())
+    metrics = turns.DeploymentMetrics(partial_storage(metrics=store), CollectorRegistry())
     for cap, exist in ((0, False), (2, True)):
         saved["turns.max_running_per_user"] = cap
         saved["turns.max_queued_per_user"] = cap + 5
@@ -86,10 +86,10 @@ async def test_goal_scheduling_passes_the_saved_goal_settings_on_every_sweep(mon
         "goals.stalled_after_seconds": 1800.0,
     }
 
-    async def two_passes(_interval: float, sweep: Any) -> None:
-        await sweep()
+    async def two_passes(_interval: float, repair_goals: Any, _sweep: Any, *, wake: Any) -> None:
+        await repair_goals()
         saved["goals.arm_after_seconds"] = 30.0
-        await sweep()
+        await repair_goals()
 
     monkeypatch.setattr(recovery_maintenance, "number_setting", saved.__getitem__)
     monkeypatch.setattr(recovery_maintenance, "run_every", two_passes)
@@ -97,7 +97,9 @@ async def test_goal_scheduling_passes_the_saved_goal_settings_on_every_sweep(mon
         sweep_goal_scheduling=AsyncMock(return_value={"rearmed": [], "stalled": []})
     )
 
-    await recovery_maintenance.run_goal_scheduling_maintenance(SimpleNamespace(goals=goals))
+    await recovery_maintenance.run_conversation_advance(
+        SimpleNamespace(goals=goals), github_app=None, owners=None
+    )
 
     assert [call.kwargs for call in goals.sweep_goal_scheduling.await_args_list] == [
         {"arm_after_seconds": 120.0, "stalled_after_seconds": 1800.0},

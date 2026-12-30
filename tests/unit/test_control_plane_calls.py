@@ -14,8 +14,9 @@ from urllib.parse import parse_qsl, urlsplit
 
 import httpx
 import pytest
+import pytest_asyncio
 from fastapi.responses import StreamingResponse
-from tests.support.control_plane_calls import POINT, SENT
+from tests.support.control_plane_calls import PATH_VALUES, SENT, make_ready
 from tests.support.control_plane_wire import ControlPlaneWire
 from tests.support.host_calls import app_of
 from tests.support.workspace_manager import CHAT, WorkspaceManager
@@ -27,8 +28,41 @@ from cloud_agent.sandbox_manager.sandbox_manager_client import (
     SandboxManagerError,
 )
 from cloud_agent_host.refused_call import Refused
-from cloud_agent_shared.contract.call import Bytes, NoFields
+from cloud_agent_shared.contract.call import Bytes, NoFields, Unread
+from cloud_agent_shared.contract.manager_environment import (
+    APPLY_SSH_ACCESS,
+    PREPARE_ENVIRONMENT,
+    EnvironmentStatus,
+    PreparationStep,
+    PreparedPhase,
+    PreparedSteps,
+    StartOutcome,
+)
 from cloud_agent_shared.contract.manager_files import OPEN_PATH, SAVE_FILE, WorkspacePathRequest
+from cloud_agent_shared.contract.manager_host import READ_INVENTORY
+from cloud_agent_shared.contract.manager_sessions import ANSWER_QUESTION
+from cloud_agent_shared.contract.manager_terminals import (
+    CANCEL_SIGN_IN,
+    CLOSE_TERMINAL,
+    OPEN_TERMINAL,
+    START_SIGN_IN,
+    TAKE_NEW_SIGN_IN,
+    TYPE_INTO_SIGN_IN,
+    TYPE_INTO_TERMINAL,
+    ActionOutput,
+    FinishedSignIn,
+    HarvestedSignIn,
+    NewSignIn,
+    OpenedShell,
+    OpenedTerminal,
+    SignInScreen,
+    StartedAction,
+    StartedSignIn,
+    TakenSignIn,
+    TerminalIds,
+    TerminalList,
+    TerminalOutput,
+)
 
 if TYPE_CHECKING:
     from pydantic import BaseModel
@@ -36,8 +70,20 @@ if TYPE_CHECKING:
     from cloud_agent_shared.contract.call import Call, Refusal
 
 _READ = [call for call in SENT if call.answer is not Bytes]
-#: Each does something else when it is carried out again after what came between.
-NOT_REPEATABLE = {SAVE_FILE}
+_STREAMED = [call for call in SENT if call.answer is Bytes]
+#: Each does something else when it is carried out again, or finds that nothing is left to do.
+NOT_REPEATABLE = {
+    SAVE_FILE,
+    PREPARE_ENVIRONMENT,
+    APPLY_SSH_ACCESS,
+    OPEN_TERMINAL,
+    TYPE_INTO_TERMINAL,
+    START_SIGN_IN,
+    TYPE_INTO_SIGN_IN,
+    CANCEL_SIGN_IN,
+    TAKE_NEW_SIGN_IN,
+    ANSWER_QUESTION,
+}
 
 
 def _names(calls: list[Call[Any, Any]]) -> list[str]:
@@ -46,14 +92,24 @@ def _names(calls: list[Call[Any, Any]]) -> list[str]:
 
 every_call = pytest.mark.parametrize("call", SENT, ids=_names([*SENT]))
 every_call_with_an_object = pytest.mark.parametrize("call", _READ, ids=_names(_READ))
+#: Of a refused list the caller learns only that it was refused.
+_TOLD_WHY = [call for call in SENT if call is not READ_INVENTORY]
+_REPEATED = [call for call in _READ if call.repeatable]
+_WITH_A_BODY = [call for call in _READ if call.method != "GET" and call.request is not NoFields]
 
 
-@pytest.fixture
-def wire(tmp_path, monkeypatch) -> ControlPlaneWire:
-    """The client over a manager that answers every call."""
+@pytest_asyncio.fixture
+async def wire(request, tmp_path, monkeypatch) -> ControlPlaneWire:
+    """The client over a manager that grants the test's ``call``."""
     manager = WorkspaceManager(tmp_path, monkeypatch)
     manager.fill()
+    if (case := getattr(request.node, "callspec", None)) is not None:
+        await make_ready(manager, case.params["call"])
     return manager.wire
+
+
+def _path_values(call: Call[Any, Any]) -> dict[str, str]:
+    return {name: value for name, value in PATH_VALUES.items() if f"{{{name}}}" in call.path}
 
 
 async def _answered(call: Call[Any, Any], answer: httpx.Response) -> Any:
@@ -71,8 +127,7 @@ async def test_a_request_is_sent_and_answered_as_its_call_says(call, wire):
     await SENT[call](wire.client)
 
     (exchange,) = wire.exchanges
-    values = {"workspace_id": CHAT, "point": POINT}
-    path = call.url_path(**{name: values[name] for name in values if f"{{{name}}}" in call.path})
+    path = call.url_path(**_path_values(call))
     address = urlsplit(exchange.path)
     assert (exchange.method, address.path) == (call.method, path)
     assert exchange.timeout_s == call.timeout_s
@@ -86,14 +141,18 @@ async def test_a_request_is_sent_and_answered_as_its_call_says(call, wire):
 
 
 @pytest.mark.asyncio
-@every_call_with_an_object
+@pytest.mark.parametrize("call", _REPEATED, ids=_names(_REPEATED))
 async def test_a_repeat_is_answered_as_the_first_request_was(call, wire):
     await SENT[call](wire.client)
     await SENT[call](wire.client)
 
     first, repeat = wire.exchanges
-    assert first.status == 200
-    assert (repeat == first) or not call.repeatable
+    answers = [json.loads(exchange.answer) for exchange in wire.exchanges]
+    if call is CLOSE_TERMINAL:
+        # The number of its newest event is gone with the terminal.
+        assert [answer.pop("last_seq") for answer in answers] == [1, 0]
+    assert answers[0] == answers[1]
+    assert repeat._replace(answer=b"") == first._replace(answer=b"")
 
 
 def test_only_these_are_declared_as_not_repeatable():
@@ -143,11 +202,13 @@ async def test_an_answer_of_another_type_is_refused_without_quoting_it(call, cap
 
     failure, said = await _said_of(_answered(call, httpx.Response(200, json=answer)), caplog)
 
-    assert (failure.status_code, failure.message, failure.answered) == (
-        502,
-        "The live workspace returned an invalid response.",
-        True,
-    )
+    sentence = "The live workspace returned an invalid response."
+    if call.path.startswith("/shared-sandboxes/"):
+        sentence = "The chat's sandbox gave an answer that could not be read. Try again."
+    if call is READ_INVENTORY:
+        sentence = "The sandbox manager inventory is invalid."
+    assert (failure.status_code, failure.message, failure.answered) == (502, sentence, True)
+    assert failure.unreadable
     assert "a-value" not in said
     # The log alone says what was wrong, by the names of the fields.
     (record,) = caplog.records
@@ -162,30 +223,30 @@ async def test_an_answer_of_another_type_is_refused_without_quoting_it(call, cap
 
 
 @pytest.mark.asyncio
-async def test_an_answer_that_is_no_json_leaves_a_line_in_the_log(caplog):
-    page = httpx.Response(200, text="<html>a-value</html>")
+@pytest.mark.parametrize(
+    ("body", "wrong"),
+    [("<html>a-value</html>", ":json_invalid"), ('["a-value"]', ":model_type")],
+    ids=["no-json", "no-object"],
+)
+async def test_an_answer_that_is_no_object_says_nothing_of_what_the_host_did(body, wrong, caplog):
+    """Something between may have answered in the host's place."""
+    failure, said = await _said_of(_answered(OPEN_PATH, httpx.Response(200, text=body)), caplog)
 
-    _failure, said = await _said_of(_answered(OPEN_PATH, page), caplog)
-
+    assert (failure.status_code, failure.unreadable) == (502, False)
     (record,) = caplog.records
-    assert record.wrong == [":json_invalid"]
+    assert record.wrong == [wrong]
     assert "a-value" not in said + str(vars(record))
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "call",
-    [call for call in _READ if call.method != "GET"],
-    ids=_names([call for call in _READ if call.method != "GET"]),
-)
+@pytest.mark.parametrize("call", _WITH_A_BODY, ids=_names(_WITH_A_BODY))
 async def test_a_body_of_another_type_is_refused_without_quoting_it(call, wire, caplog):
     """The sender does not check what it sends, and the receiver names the field alone."""
     body = call.request.model_construct(**_of_no_type(call.request))
-    values = {"workspace_id": CHAT, **({"point": POINT} if "{point}" in call.path else {})}
     in_query = call.in_query.model_construct(path="README.md")
 
     failure, said = await _said_of(
-        wire.client.send(call, body, in_query=in_query, **values), caplog
+        wire.client.send(call, body, in_query=in_query, **_path_values(call)), caplog
     )
 
     assert failure.status_code == 422
@@ -193,7 +254,7 @@ async def test_a_body_of_another_type_is_refused_without_quoting_it(call, wire, 
 
 
 @pytest.mark.asyncio
-@every_call
+@pytest.mark.parametrize("call", _TOLD_WHY, ids=_names(_TOLD_WHY))
 async def test_every_refusal_that_a_call_declares_is_named_to_its_caller(call, monkeypatch):
     def refuse(refusal: Refusal) -> Any:
         raise Refused(refusal, "not now")
@@ -210,8 +271,8 @@ async def test_every_refusal_that_a_call_declares_is_named_to_its_caller(call, m
 
 
 @pytest.mark.asyncio
-async def test_a_file_arrives_as_the_host_sends_it(monkeypatch):
-    (call,) = (call for call in SENT if call.answer is Bytes)
+@pytest.mark.parametrize("call", _STREAMED, ids=_names(_STREAMED))
+async def test_what_is_streamed_arrives_as_the_host_sends_it(call, monkeypatch):
     app = app_of(call, lambda: StreamingResponse(iter([b"\x1f\x8b", b"\x00\xff"])))
 
     stream = await SENT[call](ControlPlaneWire(app, monkeypatch).client)
@@ -219,3 +280,48 @@ async def test_a_file_arrives_as_the_host_sends_it(monkeypatch):
     await stream.aclose()
 
     assert received == b"\x1f\x8b\x00\xff"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("body", "read"), [("{}", True), ('["a-value"]', False), ("", False)])
+async def test_a_caller_that_uses_nothing_of_an_answer_still_wants_an_object(body, read):
+    """Anything else may be from something between, and the host was perhaps never asked."""
+    transport = httpx.MockTransport(lambda _request: httpx.Response(200, text=body))
+    async with httpx.AsyncClient(transport=transport) as http:
+        client = SandboxManagerClient("http://sandbox_manager", "token", client=http)
+        sending = client.send(
+            CLOSE_TERMINAL, NoFields(), reading=Unread, workspace_id=CHAT, terminal_id="term_1"
+        )
+        if read:
+            await sending
+        else:
+            with pytest.raises(SandboxManagerError, match="invalid response"):
+                await sending
+
+
+#: The types of a part of an answer, with the answer.
+_PARTS = [
+    (TerminalList, TerminalIds),
+    (OpenedTerminal, OpenedShell),
+    (OpenedTerminal, StartedAction),
+    (TerminalOutput, ActionOutput),
+    (StartedSignIn, SignInScreen),
+    (HarvestedSignIn, FinishedSignIn),
+    (TakenSignIn, NewSignIn),
+    (EnvironmentStatus, PreparedSteps),
+    (EnvironmentStatus, StartOutcome),
+    (PreparationStep, PreparedPhase),
+]
+
+
+@pytest.mark.parametrize(("whole", "part"), _PARTS, ids=lambda model: model.__name__)
+def test_a_part_of_an_answer_reads_what_the_whole_says(whole, part):
+    """Its fields are the answer's. A type that differs is one that reads less, or is more lenient."""
+    differ = set()
+    for name, read in part.model_fields.items():
+        said = whole.model_fields[name]
+        assert read.is_required() == said.is_required()
+        assert repr(read.repr) == repr(said.repr)
+        if (read.annotation, read.metadata) != (said.annotation, said.metadata):
+            differ.add(f"{part.__name__}.{name}")
+    assert differ <= {"TerminalIds.terminals", "StartOutcome.steps", "NewSignIn.signed_in_at"}

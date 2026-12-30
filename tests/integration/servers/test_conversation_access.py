@@ -45,6 +45,8 @@ from tests.integration.servers.test_pending_message_queue import (
     api as api,
 )
 from tests.servers.test_file_restores_api import _DONE, POINT
+from tests.support.due_chats import advance_due
+from tests.support.host_calls import TERMINAL_LIMITS
 from tests.support.jobs import _terminal_session_descriptor
 from tests.support.local_accounts import LOCAL_SECRET, act, make_account
 from tests.support.model_connections import use_test_cipher, verified_connection
@@ -57,9 +59,7 @@ from cloud_agent.api import _owner_auth, environments, teams, workspace
 from cloud_agent.api.deps import get_agent_app_credentials, get_owner_directory
 from cloud_agent.app import install_environment_errors
 from cloud_agent.application import chat_terminals
-from cloud_agent.application.goals.controller import run_goal_wakeups
 from cloud_agent.application.owner_termination import enforce_ended_access, terminate_owner_access
-from cloud_agent.application.pending_messages import settle_waiting_queues
 from cloud_agent.domain.execution import SUCCEEDED
 from cloud_agent.environments.environments import EnvironmentEncryptionError
 from cloud_agent.sandbox_manager import sandbox_manager_client, sandbox_manager_routing
@@ -143,11 +143,15 @@ class _ChatHost(_Host):
 
     def __init__(self) -> None:
         super().__init__()
+        # A list, and what opening one answers.
+        self._terminals = {
+            **_terminal_session_descriptor(),
+            **TERMINAL_LIMITS,
+            "terminals": [_terminal_session_descriptor()],
+        }
         self.answers |= {
-            "terminals": httpx.Response(
-                200, json={**_terminal_session_descriptor(), "terminals": [{"id": "term_1"}]}
-            ),
-            "term_1": httpx.Response(200, json={"ok": True}),
+            "terminals": httpx.Response(200, json=self._terminals),
+            "term_1": httpx.Response(200, json=_terminal_session_descriptor(state="closed")),
             "input": httpx.Response(200, json=_terminal_session_descriptor()),
             "files": httpx.Response(
                 200, json={"path": "", "kind": "directory", "entries": [], "writable": True}
@@ -495,10 +499,10 @@ async def _send_the_waiting_message(world: _World) -> _Ask:
     )
 
     async def ask() -> list[str]:
-        settled = await settle_waiting_queues(
+        advanced = await advance_due(
             world.store, owners=world.owners, github_app=world.github_app()
         )
-        return [f"settled {settled}"]
+        return [f"advanced {advanced}"]
 
     return ask
 
@@ -511,10 +515,10 @@ async def _start_a_goal_round(world: _World) -> _Ask:
     assert written.status_code == 200, written.text
 
     async def ask() -> list[str]:
-        consumed = await run_goal_wakeups(
-            store=world.store, owners=world.owners, github_app=world.github_app()
+        advanced = await advance_due(
+            world.store, owners=world.owners, github_app=world.github_app()
         )
-        return [f"consumed {consumed}"]
+        return [f"advanced {advanced}"]
 
     return ask
 
@@ -666,9 +670,10 @@ async def _request(world: _World, method: str, path: str, **sent: Any) -> _Ask:
     await world.pool.execute("UPDATE agent_jobs SET files_point = $1", POINT)
     binding = await world.pool.fetchval("SELECT id FROM agent_environment_bindings")
     failed = {"phase": "start", "state": "failed"}
-    receipt = {"binding_id": binding, "setup_done": True, "steps": [failed]}
+    receipt = {"binding_id": binding, "setup_done": True, "steps": [failed], "ready": False}
+    prepared = {"binding_id": binding, "container_id": "box", "boot_id": "boot", "steps": []}
     world.host.answers |= {
-        "prepare": httpx.Response(200, json={"binding_id": binding, "steps": []}),
+        "prepare": httpx.Response(200, json=prepared),
         "status": httpx.Response(200, json=receipt),
     }
 

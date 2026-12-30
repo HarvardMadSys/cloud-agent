@@ -9,9 +9,8 @@ import { useT } from '@/components/providers';
 import type { Translator } from '@/lib/i18n/translate';
 import { useNow } from '@/lib/useNow';
 import { SUBAGENT_INK, SUBAGENT_RULE } from '@/design/colors/trajectory';
-import type { LiveTool } from '../../trajectory/agentLiveStatus';
 import { runClock } from '../../runState';
-import type { ToolUseEvent } from '../../types';
+import type { LiveTool, ToolUseEvent } from '../../types';
 import { ToolIcon } from '../activityIcons';
 import { subagentReturn } from '../activityOverview';
 import { ActivityTimer } from '../LiveAgentStatus';
@@ -48,7 +47,10 @@ import { readStep } from './stepReading';
 import { StepRow, type StepRowProps } from './StepRow';
 import type { SubagentChatRow } from './types';
 
-export type SubagentStepProps = Omit<StepRowProps, 'row' | 'actions'> & { row: SubagentChatRow };
+export type SubagentStepProps = Omit<StepRowProps, 'row' | 'actions'> & {
+  row: SubagentChatRow;
+  jobId: string;
+};
 
 type Delegation = Extract<ToolActivity, { kind: 'delegation' }>;
 
@@ -150,7 +152,7 @@ function RunningCall({ event }: { event: ToolUseEvent }) {
         {title}
       </span>{' '}
       <span aria-hidden="true" className="shrink-0 tabular-nums">
-        · <ActivityTimer key={event.id ?? event.sourceEventId} startedAt={event.at ?? undefined} />
+        · <ActivityTimer key={event.spanId} startedAt={event.at ?? undefined} />
       </span>
     </>
   );
@@ -258,13 +260,7 @@ function launchDetails({ call: { event }, agent }: SubagentChatRow): Delegation 
   };
 }
 
-function SubagentEvidence({
-  row,
-  openByDefault,
-  jobId,
-  onInspectEvent,
-  liveTool,
-}: SubagentStepProps) {
+function SubagentEvidence({ row, openByDefault, onInspectCall, liveTool }: SubagentStepProps) {
   const t = useT();
   const { event } = row.call;
   const activity = launchDetails(row);
@@ -276,7 +272,7 @@ function SubagentEvidence({
           {activity ? <ToolActivityDetails activity={activity} /> : null}
           {reply ? <DelegationReplyDetails reply={reply} showStatus={false} /> : null}
         </div>
-        {onInspectEvent ? <TrajectoryLink onOpen={() => onInspectEvent(event, jobId)} /> : null}
+        {onInspectCall ? <TrajectoryLink onOpen={() => onInspectCall(event)} /> : null}
       </div>
       {row.steps.length ? (
         <div
@@ -290,7 +286,7 @@ function SubagentEvidence({
               row={step}
               nested
               liveTool={drawsLiveCall(step, liveTool) ? liveTool : undefined}
-              {...{ openByDefault, jobId, onInspectEvent }}
+              {...{ openByDefault, onInspectCall }}
             />
           ))}
         </div>
@@ -408,7 +404,7 @@ export const SubagentStep = memo(
   (previous, next) =>
     previous.openByDefault === next.openByDefault &&
     previous.jobId === next.jobId &&
-    previous.onInspectEvent === next.onInspectEvent &&
+    previous.onInspectCall === next.onInspectCall &&
     previous.liveTool === next.liveTool &&
     sameRow(previous.row, next.row),
 );

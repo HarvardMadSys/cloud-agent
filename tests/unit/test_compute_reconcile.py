@@ -12,6 +12,7 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 from tests.support.compute_snapshot import snapshot_repository
+from tests.support.deletions import OwningHost
 from tests.support.saved_settings import adopt_settings
 from tests.support.storage import partial_storage
 
@@ -258,7 +259,7 @@ def harness(monkeypatch, *, kind="acquire", identified=False):
     host_pool = SimpleNamespace(
         get_host=AsyncMock(return_value=allocation["hosts"][0]), issue_enroll_token=AsyncMock()
     )
-    sandbox_manager = SimpleNamespace(health=AsyncMock(), list_sandboxes=AsyncMock(return_value=[]))
+    sandbox_manager = OwningHost()
     for module in (compute_reconcile, compute_retirement):
         monkeypatch.setattr(module, "sandbox_manager_for_host", lambda _host: sandbox_manager)
     reconciler = ComputeReconciler(

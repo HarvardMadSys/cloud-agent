@@ -63,6 +63,17 @@ interface CapacityPanelProps {
   restarted: boolean;
 }
 
+/**
+ * Whether to say where the count of sandboxes comes from: from several sources, not from all of
+ * them, or with something to explain. A complete count from one source is among the server's facts.
+ * So is the last count of a silent server, and the line over the curves says that it is old.
+ */
+function needsProvenance(sandboxes: CapacityPanelProps['sandboxes']): boolean {
+  const { perSource, reasons, staleOnly, partial, stale, explanation } = sandboxes;
+  if (perSource.length > 1 || reasons.length > 0) return true;
+  return !staleOnly && (partial || stale || explanation !== null);
+}
+
 export default function CapacityPanel({
   children,
   source,
@@ -87,15 +98,7 @@ export default function CapacityPanel({
     if (line.reason !== null) namedBySource.add(line.reason);
   }
   const panelReasons = sandboxes.reasons.filter((reason) => !namedBySource.has(reason));
-  // A complete count from one source is already visible among the server's facts.
-  // Keep this section for provenance that changes how the total is read:
-  // several sources, incomplete coverage, stale data, or an explanation.
-  const showSandboxDiagnostics =
-    sandboxes.perSource.length > 1 ||
-    sandboxes.partial ||
-    sandboxes.stale ||
-    sandboxes.explanation !== null ||
-    sandboxes.reasons.length > 0;
+  const showSandboxDiagnostics = needsProvenance(sandboxes);
 
   return (
     <Section

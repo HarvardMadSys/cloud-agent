@@ -7,20 +7,27 @@ import {
   type TaskList,
 } from './activityOverviewTasks';
 import type { ActivityTask, ToolActivity } from './toolActivity';
-import type { AgentEvent } from '../types';
+import type { ToolUseEvent } from '../types';
 
-type ToolUseEvent = Extract<AgentEvent, { kind: 'tool_use' }>;
 type TaskActivity = Extract<ToolActivity, { kind: 'tasks' }>;
 
 function call(
   tool: string,
   input: unknown,
-  result: Partial<Pick<RecordedCall, 'index' | 'output' | 'structuredOutput'>> = {},
+  result: Partial<Pick<RecordedCall, 'output' | 'structuredOutput'>> = {},
   overrides: Partial<ToolUseEvent> = {},
 ): RecordedCall {
   return {
-    event: { kind: 'tool_use', tool, detail: tool, input, attemptNo: 1, ...overrides },
-    index: 0,
+    event: {
+      kind: 'tool_use',
+      tool,
+      detail: tool,
+      input,
+      attemptNo: 1,
+      spanId: '1:1',
+      resultState: 'received',
+      ...overrides,
+    },
     key: tool.toLowerCase(),
     output: undefined,
     structuredOutput: undefined,
@@ -181,14 +188,14 @@ describe('applyTaskPatches', () => {
     expect(list.tasks.size).toBe(1);
   });
 
-  it('keys a created task without an ID by its call, or by its position without one', () => {
+  it('keys a created task without an ID by its call', () => {
     const list = emptyList();
-    applyTaskPatches(list, call('TaskCreate', { subject: 'First' }, {}, { sourceEventId: 12 }));
-    applyTaskPatches(list, call('TaskCreate', { subject: 'Second' }, { index: 3 }));
+    applyTaskPatches(list, call('TaskCreate', { subject: 'First' }, {}, { spanId: '1:12' }));
+    applyTaskPatches(list, call('TaskCreate', { subject: 'Second' }, {}, { spanId: '1:13' }));
 
     expect([...list.tasks.keys()]).toEqual([
-      JSON.stringify([1, 'call', 12, 0]),
-      JSON.stringify([1, 'call', 3, 0]),
+      JSON.stringify(['1:12', 0]),
+      JSON.stringify(['1:13', 0]),
     ]);
     expect(list.taskActivity).toEqual({
       kind: 'tasks',
@@ -239,7 +246,7 @@ describe('applyTaskPatches', () => {
     );
 
     expect([...list.tasks.entries()]).toEqual([
-      [JSON.stringify([1, 'call', 0, 0]), task({ subject: 'Run checks' })],
+      [JSON.stringify(['1:1', 0]), task({ subject: 'Run checks' })],
     ]);
   });
 

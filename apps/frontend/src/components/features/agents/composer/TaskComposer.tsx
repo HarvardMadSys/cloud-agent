@@ -1,10 +1,21 @@
 'use client';
 
-import { useCallback, useEffect, useReducer, useRef, useState, type CSSProperties } from 'react';
-import type { AgentConfigApi, AgentPluginInputApi } from '@/lib/api/agents';
+import {
+  startTransition,
+  useCallback,
+  useEffect,
+  useReducer,
+  useRef,
+  useState,
+  type CSSProperties,
+} from 'react';
+import { useRouter } from 'next/navigation';
+import type { AgentConfigApi, AgentJobApi, AgentPluginInputApi } from '@/lib/api/agents';
+import { announceAgentSessionsChanged } from '@/lib/api/agentSessionEvents';
 import { useFirstRun } from './firstRun';
 import { FirstVisitGuide, useFirstVisit } from './FirstVisitGuide';
 import { forgetComposerDraft, peekComposerDraft } from '../githubReturn';
+import { settleTaskOpening, taskOpeningSeq } from '../taskOpening';
 import { useOfferedEffort } from '@/components/features/agents/models/effort';
 import { useAuth, useT } from '@/components/providers';
 import { useComposerDraftStore } from './useComposerDraft';
@@ -28,7 +39,7 @@ import { takesGoals } from '../goal/takesGoals';
 import { useGoalCommand } from '../goal/useGoalCommand';
 import { mcpBlockedReason, useComposerMcp } from '../mcp/useComposerMcp';
 import { useComposerSsh } from '../ssh/useComposerSsh';
-import { readNewTaskDraft } from './newTaskDraft';
+import { NEW_TASK_DRAFT, readNewTaskDraft } from './newTaskDraft';
 import { pluginGate } from './pluginGate';
 import { branchListNote, ownBranch, useBranchChoice, useBranchList } from './useBranchChoice';
 import { useRepositoryChoice } from './useRepositoryChoice';
@@ -55,6 +66,7 @@ import { useNewTaskConfig } from './useNewTaskConfig';
 import { useNewTaskSend } from './useNewTaskSend';
 import { useOpenPopup } from './useOpenPopup';
 import { useSkillChoice } from './useSkillChoice';
+import { useSentText } from './useSentText';
 import { useTypedTask } from './useTypedTask';
 import { useComposerMode } from './useComposerMode';
 import { useComposerModel } from './useComposerModel';
@@ -211,12 +223,41 @@ function ComposerProjectDialog({
 export function TaskComposer({ initialRepo }: { initialRepo?: string }) {
   const { state } = useAuth();
   const userId = state.user?.id;
+  const router = useRouter();
+  const [created, setCreated] = useState<AgentJobApi | null>(null);
+  // In one transition, so this New task is drawn until the router has moved. A click on New task
+  // ends the move here instead, and then a new one takes its place: its text has been sent.
+  const moveTo = (task: AgentJobApi) =>
+    startTransition(() => {
+      router.push(`/${task.id}`);
+      setCreated(task);
+    });
+  // Only then: the sidebar reads its list again by itself when the address changes.
+  useEffect(() => {
+    if (!created) return;
+    settleTaskOpening(taskOpeningSeq());
+    announceAgentSessionsChanged({ threadIds: [created.thread_id] });
+  }, [created]);
   return (
-    <TaskComposerContent key={userId ?? 'anonymous'} userId={userId} initialRepo={initialRepo} />
+    <TaskComposerContent
+      key={`${userId ?? 'anonymous'}:${created?.id ?? ''}`}
+      userId={userId}
+      initialRepo={initialRepo}
+      moveTo={moveTo}
+    />
   );
 }
 
-function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; userId?: string }) {
+function TaskComposerContent({
+  initialRepo,
+  userId,
+  moveTo,
+}: {
+  initialRepo?: string;
+  userId?: string;
+  /** Moves to the page of the task created here. */
+  moveTo: (task: AgentJobApi) => void;
+}) {
   const t = useT();
   const userProfile = useUserHomeProfile(userId);
   // A create made before New task was opened again can land while it shows that task's text, which
@@ -227,6 +268,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
     userId,
     threadId: 'new-task',
     onSentElsewhere: () => setTask(''),
+    place: NEW_TASK_DRAFT,
   });
   // The draft noted before a trip to GitHub fills in when none was saved here.
   const [draft] = useState(() => {
@@ -294,11 +336,10 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
   const attachments = useAttachments(t, config?.attachment_limits);
   const mcp = useComposerMcp(t, userId);
   const ssh = useComposerSsh();
-  const saveDraft = draftStore.setValue;
   const savedBranch = ownBranch(branchChoice.picked.current, draft, repo);
-  const draftFor = (where: string) =>
+  const draftFor = (where: string, text: string) =>
     JSON.stringify({
-      task,
+      task: text,
       repo: where,
       repoLost: (!where && repository.asked) || undefined,
       ...modes.draftFields,
@@ -308,8 +349,9 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
       branch: savedBranch,
       plugins,
     });
-  const draftValue = draftFor(repository.held);
-  useEffect(() => saveDraft(draftValue), [saveDraft, draftValue]);
+  const { unsent, send: sendText } = useSentText(draftStore, task, (text) =>
+    draftFor(repository.held, text),
+  );
 
   useRepositoryRequest({
     initialRepo,
@@ -364,7 +406,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
   const send = useNewTaskSend({
     userId,
     task,
-    draftStore,
+    sendText,
     attachments,
     choices: {
       temporary,
@@ -385,6 +427,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
     pluginBlockedReason,
     setGoalHint,
     rereadEnvironments,
+    moveTo,
     t,
   });
   const { submitting } = send;
@@ -425,9 +468,9 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
     initialRepo,
     userId,
     temporary,
-    returnDraft: { task, repo: temporary ? '' : repo, runtime, ...draftFields },
-    saveDraft,
-    repositoryDraft: () => draftFor(''),
+    returnDraft: { task: unsent, repo: temporary ? '' : repo, runtime, ...draftFields },
+    saveDraft: draftStore.setValue,
+    repositoryDraft: () => draftFor('', unsent),
     setError: send.fail,
     t,
   });
@@ -502,7 +545,9 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
   return (
     <NewTaskFrame room={room}>
       <NewTaskHeading
-        avatar={<UserAvatar view={userProfile.view} />}
+        avatar={
+          <UserAvatar view={userProfile.view} failed={userProfile.error} firstVisit={firstVisit} />
+        }
         temporary={temporary}
         firstVisit={firstVisit}
         still={still}

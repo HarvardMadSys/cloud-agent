@@ -3,6 +3,8 @@
 // The relay records cost by whole UTC day, so the cost's change is from as many whole UTC days
 // before its own, not from the previous window.
 
+import { Fragment } from 'react';
+
 import { Bone } from '@/components/ui/Bone';
 import { Stat, StatStrip } from '@/components/ui/StatStrip';
 import { cachedShare, formatShare } from '@/lib/api/usagePresent';
@@ -57,7 +59,22 @@ function priceNote({ requests, unpriced_requests: unpriced }: AdminUsageProvided
 }
 
 const COST_NOTES = ['provided models', 'whole UTC days'];
-const NOTES = 'flex min-h-5 flex-wrap gap-x-2 tabular-nums';
+const CACHED_NOTES = ['00% cached'];
+
+/** A line ends between two parts, and after the dot. */
+const DOT = '\u00a0·';
+const together = (words: string) => words.replaceAll(' ', '\u00a0');
+
+/**
+ * What stands under a figure has the room of all that can: a turn may have reported nothing from
+ * a cache, or have none before it to compare with, and only the answer tells.
+ */
+const ROOM =
+  'grid min-h-5 tabular-nums before:invisible before:[grid-area:1/1] before:content-[attr(data-room)] [&>*]:[grid-area:1/1]';
+
+function roomFor(earlier: string, notes: string[]): string {
+  return [`+00% from the ${together(earlier)}`, ...notes.map(together)].join(`${DOT} `);
+}
 
 export function costHint(cost: AdminUsageProvidedCost): string {
   const estimated = cost.estimated_requests;
@@ -114,6 +131,7 @@ export function Headline({
             before={previous ? metricDisplay(previous, metric).display : null}
             earlier={earlier}
             notes={cached === null ? [] : [`${formatShare(cached)} cached`]}
+            room={metric === 'tokens_in' ? CACHED_NOTES : []}
           />
         );
       })}
@@ -142,6 +160,8 @@ function CostTile({ cost }: { cost: AdminUsageProvidedCost }) {
           ? [`${number(requests)} request${requests === 1 ? '' : 's'}, no price`, ...COST_NOTES]
           : COST_NOTES
       }
+      // The words without a price stand in the place of the comparison, which is longer.
+      room={COST_NOTES}
     />
   );
 }
@@ -157,6 +177,7 @@ function Tile({
   earlier,
   days,
   notes,
+  room,
 }: {
   label: string;
   hint: string;
@@ -171,9 +192,12 @@ function Tile({
   /** Its days, where its name leaves them out: in the tooltip, and to a screen reader. */
   days?: string;
   notes: string[];
+  /** The notes that its place is kept for. */
+  room: string[];
 }) {
   const relative = change?.absolute && change.relative ? ` (${change.relative})` : '';
   const named = days ? `${earlier}, ${days}` : earlier;
+  const compared = change && before !== null;
   return (
     <Stat
       label={<span title={hint}>{label}</span>}
@@ -186,27 +210,36 @@ function Tile({
         </span>
       }
       note={
-        <span className={NOTES}>
-          {change && before !== null && (
-            <span title={`${capitalize(named)}: ${before}${relative}`}>
-              {change.text}
-              <span>
-                {change.absolute ? ' in the ' : ' from the '}
-                <span className="whitespace-nowrap">{earlier}</span>
-                {days && <span className="sr-only">, {days}</span>}
+        <span data-room={roomFor(earlier, room)} className={ROOM}>
+          <span>
+            {compared && (
+              <span title={`${capitalize(named)}: ${before}${relative}`}>
+                {change.text}
+                <span>
+                  {change.absolute ? ' in the ' : ' from the '}
+                  <span className="whitespace-nowrap">{earlier}</span>
+                  {days && <span className="sr-only">, {days}</span>}
+                </span>
               </span>
-            </span>
-          )}
-          {notes.map((note) => (
-            <span key={note}>{note}</span>
-          ))}
+            )}
+            {compared && notes.length > 0 && `${DOT} `}
+            {notes.map((note, at) => (
+              <Fragment key={note}>
+                {at > 0 && ' '}
+                <span className="inline-block">
+                  {note}
+                  {at < notes.length - 1 && DOT}
+                </span>
+              </Fragment>
+            ))}
+          </span>
         </span>
       }
     />
   );
 }
 
-/** The strip while it is read. Its notes' words hold their room, however they wrap. */
+/** The strip while it is read. */
 export function HeadlineOutline({ filters }: { filters: AdminUsageFilters }) {
   const earlier = previousLabel(filters);
   return (
@@ -216,14 +249,14 @@ export function HeadlineOutline({ filters }: { filters: AdminUsageFilters }) {
           key={metric}
           label={label}
           earlier={earlier}
-          notes={metric === 'tokens_in' ? ['00% cached'] : []}
+          room={metric === 'tokens_in' ? CACHED_NOTES : []}
         />
       ))}
       {/* Only the answer tells whether there is a cost. */}
       <OutlineTile
         label={null}
         earlier={earlier.replace(/ (days?)$/, ' UTC $1')}
-        notes={COST_NOTES}
+        room={COST_NOTES}
       />
     </StatStrip>
   );
@@ -232,27 +265,19 @@ export function HeadlineOutline({ filters }: { filters: AdminUsageFilters }) {
 function OutlineTile({
   label,
   earlier,
-  notes,
+  room,
 }: {
   label: string | null;
   earlier: string;
-  notes: string[];
+  room: string[];
 }) {
   return (
     <Stat
       label={label ?? <OutlineLine className="h-5" bone="h-3 w-20" />}
       value={<OutlineLine className="h-7" bone="h-4 w-16" />}
       note={
-        <span className="relative block">
-          <span className={`${NOTES} invisible`}>
-            <span>
-              +00% from the <span className="whitespace-nowrap">{earlier}</span>
-            </span>
-            {notes.map((note) => (
-              <span key={note}>{note}</span>
-            ))}
-          </span>
-          <Bone className="absolute left-0 top-1 h-3 w-28 max-w-full" />
+        <span data-room={roomFor(earlier, room)} className={ROOM}>
+          <Bone className="mt-1 h-3 w-28 max-w-full" />
         </span>
       }
     />

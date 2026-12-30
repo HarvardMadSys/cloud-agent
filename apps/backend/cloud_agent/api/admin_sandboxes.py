@@ -24,6 +24,7 @@ from cloud_agent.sandbox_archive.sandbox_archive import (
     SandboxArchiveMissing,
     SandboxArchiveVerificationError,
 )
+from cloud_agent.sandbox_manager.sandbox_commands import held_sandboxes
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
 from cloud_agent.sandbox_manager.sandbox_manager_routing import (
     SandboxManagerUrlRefused,
@@ -48,6 +49,8 @@ from cloud_agent.schemas.admin_sandboxes import (
     sandbox_cursor_scope,
     sandbox_history_cursor_scope,
 )
+from cloud_agent_shared.contract.call import NoFields
+from cloud_agent_shared.contract.manager_deletion import READ_SANDBOX, ProvedState
 
 if TYPE_CHECKING:
     from cloud_agent.domain.sandbox_group import LostRestorePoint
@@ -77,7 +80,7 @@ async def _refresh_terminal_activity(detail: AdminSandboxDetail, storage: Storag
     if sandbox_manager is None:
         return "Terminal activity is unavailable. Check the host's sandbox manager connection."
     try:
-        rows = await sandbox_manager.list_sandboxes(thread_id=sandbox.origin_thread_id, timeout=5)
+        rows = await held_sandboxes(sandbox_manager, thread_id=sandbox.origin_thread_id, timeout=5)
     except SandboxManagerError:
         return (
             "The host's sandbox manager is unavailable. Restore its connection and refresh details."
@@ -91,8 +94,8 @@ async def _refresh_terminal_activity(detail: AdminSandboxDetail, storage: Storag
         or row.get("running") is not True
     ):
         return "The host's container changed. Refresh details before stopping it."
-    count = row.get("terminal_count")
-    if isinstance(count, bool) or not isinstance(count, int) or not 0 <= count <= 4096:
+    count = row["terminal_count"]
+    if count is None or not 0 <= count <= 4096:
         return "The host's sandbox manager reported no usable terminal count. Refresh details."
     recorded = await storage.sandbox.record_terminal_observation(
         sandbox_id=sandbox.id,
@@ -142,7 +145,13 @@ async def _confirm_force_delete_stopped(detail: AdminSandboxDetail, storage: Sto
             or "The owning host's sandbox manager is unavailable. Check its configuration and retry deletion.",
         )
     try:
-        row = await sandbox_manager.shared_chat_sandbox_status(sandbox.origin_thread_id, timeout=5)
+        state = await sandbox_manager.send(
+            READ_SANDBOX,
+            NoFields(),
+            reading=ProvedState,
+            timeout=5,
+            thread_id=sandbox.origin_thread_id,
+        )
     except SandboxManagerError as exc:
         if exc.status_code in {404, 410}:
             raise HTTPException(
@@ -188,48 +197,39 @@ async def _confirm_force_delete_stopped(detail: AdminSandboxDetail, storage: Sto
             detail=message,
         ) from None
     if (
-        row.get("thread_id") != sandbox.origin_thread_id
-        or row.get("origin_thread_id") != sandbox.origin_thread_id
-        or row.get("sandbox_id") != sandbox.id
-        or row.get("container_id") != sandbox.container_id
-        or row.get("generation") != sandbox.generation
+        state.thread_id != sandbox.origin_thread_id
+        or state.origin_thread_id != sandbox.origin_thread_id
+        or state.sandbox_id != sandbox.id
+        or state.container_id is None
+        or state.container_id != sandbox.container_id
+        or state.generation != sandbox.generation
     ):
         raise HTTPException(
             status_code=409,
             detail="The host's container changed. Refresh details before force deleting it.",
         )
-    if row.get("running") is True:
+    if state.running:
         raise HTTPException(
             status_code=409,
             detail="The host still reports this sandbox as running. Stop it before deleting it.",
         )
-    docker_status = row.get("docker_status")
-    if row.get("running") is not False or docker_status not in {"stopped", "dead"}:
+    if state.running is not False or state.docker_status not in {"stopped", "dead"}:
         raise HTTPException(
             status_code=409,
             detail="The host cannot prove that this container is stopped or dead.",
         )
-    terminal_count = row.get("terminal_count")
-    operation_count = row.get("operation_count")
-    counts_valid = (
-        not isinstance(terminal_count, bool)
-        and isinstance(terminal_count, int)
-        and not isinstance(operation_count, bool)
-        and isinstance(operation_count, int)
-    )
     if (
-        not counts_valid
-        or terminal_count != 0
-        or operation_count != 0
-        or row.get("busy") is not False
-        or row.get("group_busy") is not False
-        or row.get("snapshotting") is not False
+        state.terminal_count != 0
+        or state.operation_count != 0
+        or state.busy is not False
+        or state.group_busy is not False
+        or state.snapshotting is not False
     ):
         raise HTTPException(
             status_code=409,
             detail="The host reports active or unknown sandbox work. Wait until it is idle.",
         )
-    return str(docker_status)
+    return state.docker_status
 
 
 async def admin_sandbox_deletion_available(

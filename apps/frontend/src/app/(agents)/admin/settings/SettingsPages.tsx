@@ -23,6 +23,7 @@ import { PageHeader } from '@/components/ui/PageHeader';
 import { RefreshButton } from '@/components/ui/RefreshButton';
 import { RetryNotice } from '@/components/ui/RetryNotice';
 import { SearchField } from '@/components/ui/SearchField';
+import { APIError } from '@/lib/utils/errors';
 
 import { AtFoot } from '../AdminNoticePlace';
 import { AdminPage } from '../AdminPage';
@@ -43,6 +44,7 @@ import { COUNTS } from './counts';
 import { GitHubAppRow } from './GitHubAppRow';
 import { ListChips } from './ListChips';
 import { LastSaved } from './RecentChanges';
+import { SettingHistoryProvider } from './SettingHistoryProvider';
 import { found, foundInWords, SettingResults } from './SettingResults';
 import type { Found } from './searchSettings';
 import { setupLeft, type SetupLeft } from './setupLeft';
@@ -111,11 +113,11 @@ function useSubjectAddress() {
 
 /** Brings the setting in the address on screen, an address from before the subjects included. */
 function useAddressedSetting(
-  { subject, visits, replaces }: ReturnType<typeof useSubjectAddress>,
+  { visits, replaces }: ReturnType<typeof useSubjectAddress>,
   { configuration, reveal }: ConfigurationState,
 ) {
-  const latest = useRef({ subject, reveal });
-  latest.current = { subject, reveal };
+  const latest = useRef(reveal);
+  latest.current = reveal;
   const ready = configuration !== null;
   // What a redirect from one of the former tabs left in the address.
   useEffect(() => {
@@ -134,9 +136,9 @@ function useAddressedSetting(
         return;
       }
       if (!name) return;
-      replaces.current = true;
       const { key, subject: of } = settingIn(name);
-      latest.current.reveal(key, of ?? latest.current.subject);
+      replaces.current = true;
+      latest.current(key, of ?? subjectAt(window.location.pathname));
       replaces.current = false;
     };
     show();
@@ -437,10 +439,27 @@ function NoSubject() {
 const isSettings = (pathname: string) => subjectAt(pathname) !== undefined;
 
 export function SettingsPages() {
-  const [denied, setDenied] = useState(false);
-  const onDenied = useCallback(() => setDenied(true), []);
-  if (denied) return <AdminRequired message="Settings are visible to admins only." />;
-  return <SettingsView onDenied={onDenied} />;
+  /** The names of what was not saved, once the access is gone. */
+  const [denied, setDenied] = useState<string[] | null>(null);
+  if (denied) {
+    const lost = denied.length ? ` Your changes were not saved: ${denied.join(', ')}.` : '';
+    return <AdminRequired message={`You no longer have administrator access.${lost}`} />;
+  }
+  return <SettingsView onDenied={setDenied} />;
+}
+
+/** Calls `onDenied` with the names of what is not saved, for a request that was refused. */
+function useDenied(onDenied: (unsaved: string[]) => void) {
+  const unsaved = useRef<string[]>([]);
+  const denied = useCallback(
+    (cause: unknown) => {
+      // After a session that ended, the app goes to the sign-in page by itself.
+      if (cause instanceof APIError && cause.statusCode === 401) return;
+      onDenied(unsaved.current);
+    },
+    [onDenied],
+  );
+  return { unsaved, denied };
 }
 
 /** The way back, the title and the field that finds a setting. */
@@ -582,15 +601,16 @@ function Overview({
 const showsPool = (subject: string | null, { searching }: ReturnType<typeof useSearch>) =>
   subject === 'auto-scaling' || searching;
 
-/** Unmounted once a read or a save says admin access is gone, which stops every poll. */
-function SettingsView({ onDenied }: { onDenied: () => void }) {
+/** Unmounted once a read or a save says that admin access is gone, which stops every poll. */
+function SettingsView({ onDenied }: { onDenied: (unsaved: string[]) => void }) {
   const address = useSubjectAddress();
   const { subject: current, visits, go, follow } = address;
   const search = useSearch(current, visits, go);
   const { servers, pool, unread, readAgain } = useServerChoices(showsPool(current, search));
+  const { unsaved, denied } = useDenied(onDenied);
   const settings = useConfiguration({
     servers,
-    onDenied,
+    onDenied: denied,
     onSubject: ({ key }) => {
       search.clear();
       if (key !== subjectAt(window.location.pathname)) go(subjectHref(key));
@@ -598,6 +618,7 @@ function SettingsView({ onDenied }: { onDenied: () => void }) {
   });
   useAddressedSetting(address, settings);
   const { configuration, catalogue, editor, failed } = settings;
+  unsaved.current = [...editor.unsaved, ...editor.leftOut].map(({ field }) => field.label);
   useSettingsRevision(configuration?.documents.application?.revision);
 
   const setupRead = useAdminSetupRead();
@@ -632,36 +653,38 @@ function SettingsView({ onDenied }: { onDenied: () => void }) {
             unsaved={unsavedIn(settings)}
           />
           <div className="min-w-0">
-            {searching || !current ? (
-              <Overview
-                search={search}
-                hits={hits}
-                subjects={subjects}
+            <SettingHistoryProvider settings={settings} onDenied={denied}>
+              {searching || !current ? (
+                <Overview
+                  search={search}
+                  hits={hits}
+                  subjects={subjects}
+                  settings={settings}
+                  servers={servers}
+                  unread={unread}
+                  setupRead={setupRead}
+                  left={left}
+                  onShowAll={showAll}
+                />
+              ) : null}
+              {current && !searching && !configuration ? <Unread {...settings} /> : null}
+              <SubjectContent
+                current={searching ? null : current}
+                listed={searching ? undefined : subjects.find(({ key }) => key === current)}
                 settings={settings}
                 servers={servers}
+                followed={visits > 0}
+                pool={pool}
                 unread={unread}
-                setupRead={setupRead}
-                left={left}
-                onShowAll={showAll}
+                onChanged={() => {
+                  readAgain();
+                  void settings.retry();
+                }}
+                onDenied={denied}
               />
-            ) : null}
-            {current && !searching && !configuration ? <Unread {...settings} /> : null}
-            <SubjectContent
-              current={searching ? null : current}
-              listed={searching ? undefined : subjects.find(({ key }) => key === current)}
-              settings={settings}
-              servers={servers}
-              followed={visits > 0}
-              pool={pool}
-              unread={unread}
-              onChanged={() => {
-                readAgain();
-                void settings.retry();
-              }}
-              onDenied={onDenied}
-            />
-            {configuration && failed ? <StaleNotice {...settings} /> : null}
-            <ValueEditing editor={editor} counts={COUNTS} takesNote inside={isSettings} />
+              {configuration && failed ? <StaleNotice {...settings} /> : null}
+              <ValueEditing editor={editor} counts={COUNTS} takesNote inside={isSettings} />
+            </SettingHistoryProvider>
           </div>
         </div>
       </div>

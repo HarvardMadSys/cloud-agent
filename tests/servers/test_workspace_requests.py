@@ -338,6 +338,7 @@ def _served(method: str, path: str) -> httpx.Response:
     """A host's answer to a request that it does."""
     _, _, what = path.removeprefix("/").partition("/")
     _, _, what = what.partition("/")
+    prepared = {"binding_id": _BINDING, "container_id": "c1", "boot_id": "b1"}
     answers: dict[str, Any] = {
         "files": {"path": "", "kind": "directory", "entries": [], "writable": True},
         "files/image": _PICTURE,
@@ -353,12 +354,13 @@ def _served(method: str, path: str) -> httpx.Response:
             "content": encode_login(b'{"tokens": {}}'),
             "signed_in_at": 1,
         },
-        "terminals/term_run/output": {"state": "running", "output": "so far"},
-        "environment/prepare": {"binding_id": _BINDING, "steps": []},
+        "terminals/term_run/output": {**_terminal_session_descriptor(), "output": "so far"},
+        "environment/prepare": {**prepared, "steps": []},
         "environment/status": {
-            "binding_id": _BINDING,
+            **prepared,
             "setup_done": True,
             "steps": [{"phase": "start", "state": "failed"}],
+            "ready": False,
         },
     }
     if what == "archive":
@@ -371,7 +373,9 @@ def _served(method: str, path: str) -> httpx.Response:
         )
     if what.startswith("terminals/term_"):
         return httpx.Response(200, json=answers.get(what, _terminal_session_descriptor()))
-    return httpx.Response(200, json=answers.get(what, {"ok": True}))
+    known = {"sandbox_id": "asbx_shop", "member_count": 1}
+    settled = {"ok": True, "suspended": 0, "resumed": 0, **known}
+    return httpx.Response(200, json=answers.get(what, settled))
 
 
 def _refusal(status: int, detail: str) -> httpx.Response:

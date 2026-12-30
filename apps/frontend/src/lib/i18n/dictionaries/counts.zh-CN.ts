@@ -1,11 +1,8 @@
 // Chinese counts have one form; only "this" and "these" (这个 / 这些) differ.
-// Admin-only account counts live in `countsAdmin.zh-CN.ts` so regular pages never download them.
 
 import type { countsEn } from './counts';
 
-type CoreCountKey = Exclude<keyof typeof countsEn, `adminAccounts.${string}`>;
-
-export const countsZhCN: Record<CoreCountKey, string> = {
+export const countsZhCN: Record<keyof typeof countsEn, string> = {
   'environment.variableCountOne': '1 个变量',
   'environment.variableCount': '{count} 个变量',
   'environment.confirmImportOne': '导入 1 个变量',
@@ -25,7 +22,7 @@ export const countsZhCN: Record<CoreCountKey, string> = {
   'dashboard.timing.executions': '{count} 次执行',
   'dashboard.timing.toolCallsOne': '1 次工具调用',
   'dashboard.timing.toolCalls': '{count} 次工具调用',
-  'dashboard.timing.unpairedOne': '1 次调用没有结果，也就没有时长。',
+  'dashboard.timing.untimedTipOne': '1 次调用没有记录时长。',
   'goal.roundsRunOne': '已执行 1 轮',
   'files.filesCountOne': '1 个文件',
   'attach.mcpToolsOne': '1 个工具',

@@ -4,16 +4,23 @@ import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import { useCallback, useMemo, useState } from 'react';
 
 import { useSignedInAccount } from '@/components/providers/AuthProvider';
-import type { HostSettingDefinition } from '@/lib/api/admin';
+import type { AdminAuditLogEntry } from '@/lib/api/admin';
 import type { AdminOverview } from '@/lib/api/adminOverview';
 import { appQueryClient } from '@/lib/query/appQueryClient';
 import { getErrorMessage } from '@/lib/utils/errors';
 
 import { useAdminView, useBothViews } from '../adminKept';
 import { adminQueueQuery, adminSettingsQuery, settingsChanged } from '../adminReads';
+import { useRecordNames } from '../audit/useRecordNames';
 import { auditLosses, overviewSummary, securityChecks } from '../reads/overview';
 import { sandboxInventory } from '../reads/sandboxes';
-import { computeOperations, computeServers, runnerPool } from '../reads/servers';
+import {
+  autoScaling,
+  computeConnections,
+  computeOperations,
+  computeServers,
+  runnerPool,
+} from '../reads/servers';
 import { usage } from '../reads/usage';
 import type { SandboxInventorySnapshot } from '../sandboxes/inventorySync';
 import { listed } from '../settings/catalogue';
@@ -31,6 +38,7 @@ export type OverviewReads = {
 } & {
   sandboxes: PartRead<SandboxInventorySnapshot>;
   week: PartRead<UsageRead>;
+  connections: PartRead<unknown>;
 };
 
 /** What the parts are called in the line that says they could not be read. */
@@ -39,14 +47,17 @@ const NAMES: Record<keyof OverviewReads, string> = {
   overview: 'applications and turns',
   servers: 'servers',
   operations: 'server operations',
+  pool: 'auto-scaling',
   security: 'security checks',
   settings: 'settings',
   audit: 'the audit log',
   sandboxes: 'sandboxes',
   week: 'usage',
+  connections: 'the names of cloud accounts and SSH keys',
 };
 
-const NO_DEFINITIONS: HostSettingDefinition[] = [];
+const NO_SERVERS = new Map();
+const NO_ENTRIES: AdminAuditLogEntry[] = [];
 
 type Source<T> = PartRead<T> & {
   loading: boolean;
@@ -88,7 +99,9 @@ function problemOf(sources: Record<keyof OverviewReads, Source<unknown>>, unsent
     lines.push(`Could not load ${listed(unsent)}.`, 'The server did not send them.');
   }
   if (old.length > 0) {
-    const all = old.length === Object.keys(sources).length;
+    // The names are told of only where one is missing.
+    const all =
+      old.filter((part) => part !== 'connections').length === Object.keys(sources).length - 1;
     lines.push(`Could not refresh${all ? '' : ` ${listed(old.map((part) => NAMES[part]))}`}.`);
     const read = Date.now() - Math.max(...old.map((part) => sources[part].age()));
     if (Number.isFinite(read)) lines.push(`Showing ${dayTime(read)}.`);
@@ -134,6 +147,7 @@ export function useOverview(onDenied: () => void) {
     onDenied,
   );
   const activity = usePartRead(useAdminView(computeOperations), refreshKey, onDenied);
+  const pool = usePartRead(useAdminView(autoScaling), refreshKey, onDenied);
   const security = usePartRead(useAdminView(securityChecks), refreshKey, onDenied);
   const audit = usePartRead(useAdminView(auditLosses), refreshKey, onDenied);
   const sandboxes = usePartRead(
@@ -149,6 +163,11 @@ export function useOverview(onDenied: () => void) {
     () => (inventory.data ? overviewServers(...inventory.data) : null),
     [inventory.data],
   );
+  const { names, definitions, ...connections } = useRecordNames(
+    servers?.names ?? NO_SERVERS,
+    overview.data?.sensitive_events ?? NO_ENTRIES,
+    refreshKey,
+  );
   const sources = {
     queue,
     settings,
@@ -159,12 +178,14 @@ export function useOverview(onDenied: () => void) {
       data: activity.data?.operations ?? null,
       age: () => computeOperations.age(account),
     },
+    pool: { ...pool, age: () => autoScaling.age(account) },
     security: { ...security, age: () => securityChecks.age(account) },
     audit: { ...audit, age: () => auditLosses.age(account) },
     sandboxes: { ...sandboxes, age: () => sandboxInventory.age(account, 'running', false) },
     week: { ...used, retry: readWeek, age: () => usage.age(account, USAGE_DAYS, week, 'shown') },
+    connections: { ...connections, age: () => computeConnections.age(account) },
   };
-  const { sandboxes: _sandboxes, week: _week, ...attention } = sources;
+  const { sandboxes: _sandboxes, week: _week, connections: _connections, ...attention } = sources;
   const unsent = unsentOf(overview.data);
 
   return {
@@ -180,7 +201,7 @@ export function useOverview(onDenied: () => void) {
       readWeek();
       readShared();
     }, [readShared, readWeek]),
-    /** The names and units of the settings that servers take. */
-    hostSettings: inventory.data?.[1].pool.host_setting_definitions ?? NO_DEFINITIONS,
+    /** What the settings, servers, cloud accounts and SSH keys in the recent changes are called. */
+    names: useMemo(() => ({ definitions, records: names }), [definitions, names]),
   };
 }

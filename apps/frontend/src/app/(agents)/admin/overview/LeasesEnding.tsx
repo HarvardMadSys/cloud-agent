@@ -17,10 +17,14 @@ import type { OverviewServer, OverviewServers } from './servers';
 
 const ROWS = 5;
 
-/** The name, the time axis and what is said of the lease, in line from row to row. */
+/**
+ * The name, the time axis and what is said of the lease, in line from row to row. The names have as
+ * much room as the longest needs, and the axis what they leave.
+ */
 const COLUMNS =
-  'grid grid-cols-[4rem_minmax(6rem,1fr)_6.5rem] gap-x-3 [@container(min-width:24rem)]:grid-cols-[5.5rem_minmax(6rem,1fr)_6.5rem] [@container(min-width:24rem)]:gap-x-4';
-const ROW = `${COLUMNS} min-h-[3.3125rem] items-center border-b border-border/60 text-sm`;
+  'grid grid-cols-[minmax(0,max-content)_minmax(6rem,1fr)_6.5rem] gap-x-3 [@container(min-width:24rem)]:gap-x-4';
+const IN_LINE = 'col-span-full grid grid-cols-subgrid';
+const ROW = `${IN_LINE} min-h-[3.3125rem] items-center border-b border-border/60 text-sm`;
 
 const OUTLOOK: Record<LeaseOutlook, string> = {
   refused: 'Renewal refused',
@@ -73,18 +77,20 @@ function Leases({
   const weeks = leaseWeeks(leases, now);
   return (
     <div className="[container-type:inline-size]">
-      <ul>
-        {leases.map((lease) => (
-          <LeaseRow
-            key={lease.key}
-            lease={lease}
-            outlook={lease.allocation && leaseOutlook(lease.allocation, operations, now)}
-            weeks={weeks}
-            now={now}
-          />
-        ))}
-      </ul>
-      <Axis weeks={weeks} />
+      <div className={COLUMNS}>
+        <ul className={IN_LINE}>
+          {leases.map((lease) => (
+            <LeaseRow
+              key={lease.key}
+              lease={lease}
+              outlook={lease.allocation && leaseOutlook(lease.allocation, operations, now)}
+              weeks={weeks}
+              now={now}
+            />
+          ))}
+        </ul>
+        <Axis weeks={weeks} />
+      </div>
     </div>
   );
 }
@@ -142,7 +148,7 @@ function LeaseRow({
 /** A narrow axis has room for its two ends only. */
 function Axis({ weeks }: { weeks: number }) {
   return (
-    <div aria-hidden className={`${COLUMNS} mt-1.5 text-xs leading-4 text-muted`}>
+    <div aria-hidden className={`${IN_LINE} mt-1.5 text-xs leading-4 text-muted`}>
       <span className="relative col-start-2 h-4">
         {Array.from({ length: weeks + 1 }, (_, week) => (
           <span
@@ -167,13 +173,15 @@ function Axis({ weeks }: { weeks: number }) {
 function Outline() {
   return (
     <div className="[container-type:inline-size]">
-      {[0, 1, 2].map((row) => (
-        <div key={row} className={ROW}>
-          <Bone className="h-2.5 w-14" />
-          <Bone className="h-2 w-2/3" />
-          <Bone className="h-2.5 w-16 justify-self-end" />
-        </div>
-      ))}
+      <div className={COLUMNS}>
+        {[0, 1, 2].map((row) => (
+          <div key={row} className={ROW}>
+            <Bone className="h-2.5 w-20" />
+            <Bone className="h-2 w-2/3" />
+            <Bone className="h-2.5 w-16 justify-self-end" />
+          </div>
+        ))}
+      </div>
     </div>
   );
 }

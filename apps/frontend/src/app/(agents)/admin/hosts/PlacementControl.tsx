@@ -1,6 +1,6 @@
 'use client';
 
-// Where new sandboxes go: any server, or one the admin picks. Existing
+// Where new sandboxes go: any server, or one that the administrator chooses. Existing
 // sandboxes stay where they are.
 
 import { FIELD_LABEL } from '@/components/ui/FormField';
@@ -11,15 +11,18 @@ import type { ComputeServerSnapshot } from '@/lib/api/compute';
 import { HeadingAbout } from '../console';
 import { placementLabel, UNAVAILABLE_PLACEMENT } from './format';
 
+/** As the filters of Activity and Sandboxes and the setting's own page say it. */
+const ANY_SERVER = 'Any server';
+
 interface PlacementControlProps {
   busy: boolean;
   /** False until the pool has been read. */
   loaded: boolean;
-  /** The server new chats are pinned to, or null for any server. */
+  /** The server new sandboxes start on, or null for any of them. */
   activeHost: string | null;
-  /** The pinned server cannot take new chats now. */
+  /** That server cannot take new sandboxes now. */
   selectionUnavailable: boolean;
-  /** The servers that can take new chats now. */
+  /** The servers that can take new sandboxes now. */
   availableHosts: AgentRunnerHost[];
   /** Every server by its physical name, for the option labels. */
   servers: { name: string; members: { host: string }[] }[];
@@ -54,7 +57,7 @@ export default function PlacementControl({
         onValueChange={(next) => onPin(next || null)}
         className="ui-input w-full sm:w-auto sm:min-w-56"
         options={[
-          { value: '', label: 'Any server' },
+          { value: '', label: ANY_SERVER },
           ...(selectionUnavailable ? [UNAVAILABLE_PLACEMENT] : []),
           ...availableHosts.map((host) => ({
             value: host.host,

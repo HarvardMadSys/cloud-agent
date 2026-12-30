@@ -37,7 +37,7 @@ import { TurnDeliverables } from '../conversation/TurnDeliverables';
 import { TurnScreenshots } from '../conversation/TurnScreenshots';
 import { TurnPrompt } from '../conversation/TurnPrompt';
 import { TurnSection, type TurnParts } from '../conversation/TurnSection';
-import { EventsRead, useArrivals } from '../conversation/useArrivals';
+import { EventsRead, useArrivals } from '@/components/features/agents/useArrivals';
 import { hasEndedTranscript, isLiveTranscript } from '../conversation/transcriptStatus';
 import type { RunState } from '../runState';
 import type { AgentEvent, AgentJob } from '../types';
@@ -259,7 +259,6 @@ export function JobTranscript({
   historyTurns,
   currentTurn,
   presentation,
-  hasStoredEvents,
   rewindAnchors,
   currentRewindAnchor,
   forking,
@@ -277,6 +276,7 @@ export function JobTranscript({
   laterTurn,
   recovery,
   outgoing = null,
+  sending = false,
   run,
   atEnd,
 }: {
@@ -285,7 +285,6 @@ export function JobTranscript({
   historyTurns: ConversationTurnDescription[];
   currentTurn: ConversationTurnDescription;
   presentation: TranscriptPresentation;
-  hasStoredEvents: boolean;
   rewindAnchors: (string | undefined)[];
   currentRewindAnchor?: string;
   forking: boolean;
@@ -307,21 +306,19 @@ export function JobTranscript({
   recovery?: RunRecovery;
   /** A sent message whose turn the page does not show yet. */
   outgoing?: OutgoingMessageView | null;
+  /** One of the page's own messages is on its way (`FollowUpAction`). */
+  sending?: boolean;
   run: RunState;
   /** The reader is at the end, so the view shows its last turns. */
   atEnd: boolean;
 }) {
   const t = useT();
-  const { inspectTranscriptEvent, openRecordedFile, openRun, openWorkspace } = panels;
+  const { inspectCall, openRecordedFile, openRun, openWorkspace } = panels;
   const openMeasurements = inDetailed(presentation, panels.openMeasurements);
   // Stored turns are memoized, so their actions keep one identity and read the latest state through
   // this ref.
-  const storedTurnActions = useRef({
-    forkFrom,
-    inspectTranscriptEvent,
-    openRecordedFile,
-  });
-  storedTurnActions.current = { forkFrom, inspectTranscriptEvent, openRecordedFile };
+  const storedTurnActions = useRef({ forkFrom, openRecordedFile });
+  storedTurnActions.current = { forkFrom, openRecordedFile };
   const forkStoredTurn = useCallback(
     (anchorJobId: string) => void storedTurnActions.current.forkFrom(anchorJobId),
     [],
@@ -329,11 +326,6 @@ export function JobTranscript({
   const rewindStoredTurn = useCallback(
     (anchorJobId: string, prompt: string) =>
       void storedTurnActions.current.forkFrom(anchorJobId, prompt),
-    [],
-  );
-  const inspectStoredEvent = useCallback(
-    (event: AgentEvent, eventJobId: string) =>
-      storedTurnActions.current.inspectTranscriptEvent(event, eventJobId),
     [],
   );
   const openStoredFile = useCallback(
@@ -496,7 +488,7 @@ export function JobTranscript({
               shownKeys.at(-1),
               job.state,
               // The running call's row takes over the line at the end.
-              job.liveTool?.call.id,
+              job.liveTool?.call.spanId,
               presentation,
             ].join('|')}
             enabled={read && live}
@@ -512,9 +504,8 @@ export function JobTranscript({
           completed={completedTranscript(job, selectedAttemptIsCurrent)}
           live={live}
           running={{ job, run }}
-          startedAt={job.startedAt}
           firstRun={firstRun}
-          onInspectEvent={hasStoredEvents ? inspectTranscriptEvent : undefined}
+          onInspectCall={inspectCall}
           jobId={job.id}
           renderEvent={(event, index, blockKey) => (
             <EventRow
@@ -592,7 +583,7 @@ export function JobTranscript({
               skippable={index < storedTurns.length - 1}
               laterMs={later.get(turn.displayNo)}
               presentation={presentation}
-              onInspectEvent={hasStoredEvents ? inspectStoredEvent : undefined}
+              onInspectCall={inspectCall}
               outputs={recordedOutputs.get(turn.jobId)}
               onOpenFile={openStoredFile}
               threadId={job.threadId}
@@ -607,7 +598,7 @@ export function JobTranscript({
         }),
         lastPlace(job, newestTurn, outgoing, currentRewindAnchor),
       ]}
-      <OutgoingArrival message={outgoing} />
+      <OutgoingArrival message={outgoing} sending={sending} />
     </div>
   );
 }

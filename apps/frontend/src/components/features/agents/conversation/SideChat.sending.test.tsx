@@ -30,7 +30,6 @@ import {
   forkAgentJob,
   getAgentJob,
   getAgentJobThread,
-  streamAgentJob,
   type AgentJobApi,
 } from '@/lib/api/agents';
 import { getThreadQueue, submitThreadMessage } from '@/lib/api/pendingMessages';
@@ -233,6 +232,17 @@ describe('sending in a side chat', () => {
     expect(screen.getByRole('textbox', { name: 'Message side chat' })).toHaveValue(
       'And what about the logs?',
     );
+  });
+
+  it('moves the focus from Send to the box while the message is on its way', async () => {
+    vi.mocked(submitThreadMessage).mockReturnValueOnce(new Promise(() => {}));
+    render(<SideChat {...props()} />);
+    await ready();
+    const sendButton = screen.getByRole('button', { name: 'Send side chat message' });
+    sendButton.focus();
+    fireEvent.click(sendButton);
+    await waitFor(() => expect(submitThreadMessage).toHaveBeenCalledOnce());
+    expect(screen.getByRole('textbox', { name: 'Message side chat' })).toHaveFocus();
   });
 
   it('is empty on return when the reader left before the answer, and sends nothing twice', async () => {
@@ -478,8 +488,7 @@ describe('sending in a side chat', () => {
       );
       return { id, state: 'succeeded', cancel_requested: false };
     });
-    // Its stream has not told the page yet.
-    vi.mocked(streamAgentJob).mockReturnValue(new Promise(() => {}));
+    // Its stream has not told the page yet, and never does.
     render(<SideChat {...props()} />);
     await send();
     fireEvent.click(screen.getByRole('button', { name: 'Stop side chat' }));

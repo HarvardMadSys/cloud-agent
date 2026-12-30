@@ -1,6 +1,6 @@
 'use client';
 
-// The selected request's stored items in the order it carried them, as one strip (its DNA). The
+// The selected request's items in the order it carried them, as one strip (its DNA). The
 // server lists them by size.
 
 import { useLocale } from '@/components/providers';

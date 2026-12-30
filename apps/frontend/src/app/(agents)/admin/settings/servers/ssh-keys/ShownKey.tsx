@@ -17,7 +17,7 @@ export function ShownKey({
   onClose,
 }: {
   sshKey: ComputeConnection;
-  onDenied: () => void;
+  onDenied: (cause: unknown) => void;
   onClose: () => void;
 }) {
   const { data, error, stale, retry } = useAdminRead(useAdminView(savedConnections), 0, onDenied);

@@ -32,6 +32,18 @@ it('takes the controller to have stopped after ten minutes without a look', () =
   expect(after(10 * 60 + 5)).toBe('Not working');
 });
 
+it('goes by the time of the server in the answer, whatever the clock of the browser says', () => {
+  const pool = autoscalingPool({}, { observed_at: '2026-10-11T12:00:00Z' });
+  const answered = (after: string) => ({ ...pool, observed_at: `2026-10-11T12:${after}:00Z` });
+  // The browser's is far from both.
+  expect(poolState(answered('01')).state).toBe('On');
+  expect(poolReasons(answered('01'))).toEqual([]);
+  expect(poolState(answered('12'))).toMatchObject({
+    state: 'Not working',
+    why: 'Last looked 12m ago',
+  });
+});
+
 describe('a step that was refused', () => {
   it('says each reason in a sentence, and in a few words on the figure', () => {
     for (const code of Object.keys(REFUSED)) {

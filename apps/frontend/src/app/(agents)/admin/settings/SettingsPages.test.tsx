@@ -30,6 +30,7 @@ vi.mock('@/lib/api/adminConfiguration', async (original) => ({
   getConfiguration: vi.fn(),
   saveConfiguration: vi.fn(),
   getRecentSaves: vi.fn(async () => ({ changes: [], next_before: null })),
+  getSettingHistory: vi.fn(async () => ({ changes: [], next_before: null })),
   sendTestAlert: vi.fn(),
 }));
 vi.mock('@/lib/api/adminSettings', () => ({
@@ -483,7 +484,7 @@ describe('where a secret is sent', () => {
       for (const place of places) {
         const value =
           place.choices?.at(-1)?.value ?? (place.kind === 'integer' ? 2525 : 'new.example.net');
-        const words = place.choices?.at(-1)?.label ?? value.toLocaleString('en-US');
+        const words = place.choices?.at(-1)?.label ?? String(value);
         const saves = server.savesOf(document);
         saveElsewhere(server, { [place.key]: value }, document);
         dialog = await openReview();

@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock
 import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
+from tests.support.storage import partial_storage
 from tests.support.trajectories import attempt, totals
 
 from cloud_agent.api import usage
@@ -29,7 +30,7 @@ def own_turn() -> AsyncMock:
 def app(own_turn):
     app = FastAPI()
     app.include_router(usage.router)
-    app.dependency_overrides[get_storage] = lambda: SimpleNamespace(
+    app.dependency_overrides[get_storage] = lambda: partial_storage(
         trajectories=SimpleNamespace(own_turn=own_turn)
     )
     app.dependency_overrides[require_agent_owner] = lambda: {"user_id": "owner"}

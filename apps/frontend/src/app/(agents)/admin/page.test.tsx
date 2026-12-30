@@ -18,6 +18,7 @@ import {
   quietOverview,
   securityChecks,
 } from '@/test/adminOverview';
+import { autoscalingPool } from '@/test/autoscaling';
 import { renewalPolicy, serverHost } from '@/test/compute';
 import { runnerHost } from '@/test/runnerHost';
 import { runnerPool } from '@/test/runnerPool';
@@ -36,10 +37,18 @@ vi.mock('@/lib/api/adminOverview', () => ({
   getSecurityChecks: vi.fn(),
 }));
 vi.mock('@/lib/api/adminSettings', () => ({ getAgentAdminSettings: vi.fn() }));
+vi.mock('@/lib/api/adminConfiguration', () => ({
+  getConfiguration: async () => configurationOf(),
+}));
 vi.mock('@/lib/api/adminUsage', () => ({ getAdminUsage: vi.fn() }));
 vi.mock('@/lib/api/adminSandboxes', () => ({ getAdminSandboxes: vi.fn() }));
 vi.mock('@/lib/api/queueStatus', () => ({ getAdminQueueStatus: vi.fn() }));
-vi.mock('@/lib/api/compute', () => ({ getComputeServers: vi.fn(), getComputeOperations: vi.fn() }));
+vi.mock('@/lib/api/compute', () => ({
+  getCloudLabAutoscaling: vi.fn(),
+  getComputeServers: vi.fn(),
+  getComputeOperations: vi.fn(),
+  getComputeConnections: vi.fn(),
+}));
 vi.mock('@/lib/api/admin', () => ({ getAgentRunnerHosts: vi.fn(), listAdminAuditLog: vi.fn() }));
 
 import { lookupAccounts } from '@/lib/api/accountLookup';
@@ -49,9 +58,15 @@ import { getAdminOverview, getSecurityChecks } from '@/lib/api/adminOverview';
 import { getAdminSandboxes } from '@/lib/api/adminSandboxes';
 import { getAgentAdminSettings } from '@/lib/api/adminSettings';
 import { getAdminUsage } from '@/lib/api/adminUsage';
-import { getComputeOperations, getComputeServers } from '@/lib/api/compute';
+import {
+  getCloudLabAutoscaling,
+  getComputeConnections,
+  getComputeOperations,
+  getComputeServers,
+} from '@/lib/api/compute';
 import { getAdminQueueStatus } from '@/lib/api/queueStatus';
 import { appQueryClient } from '@/lib/query/appQueryClient';
+import { configurationOf } from '@/test/settings';
 
 import { adminQueueQuery } from './adminReads';
 import AdminOverviewPage from './page';
@@ -185,6 +200,18 @@ const usageLink = (since: number, until: number) =>
   `/admin/usage?since=${encodeURIComponent(iso(since))}&until=${encodeURIComponent(iso(until))}`;
 const WEEK_LINK = usageLink(NOW - 7 * DAY, NOW);
 
+/** Answers with these servers, and with the pool of their hosts. */
+function answerServers(servers: ComputeServerSnapshot) {
+  vi.mocked(getComputeServers).mockResolvedValue(servers);
+  vi.mocked(getAgentRunnerHosts).mockResolvedValue(
+    runnerPool({
+      execution_profile: 'trusted-v1',
+      hosts: servers.hosts.map(({ host, status }) => runnerHost({ host, status })),
+      observed_at: servers.observed_at,
+    }),
+  );
+}
+
 const part = (name: string) => screen.findByRole('region', { name });
 const texts = (scope: HTMLElement) =>
   within(scope)
@@ -200,14 +227,10 @@ beforeEach(() => {
   vi.mocked(getSecurityChecks).mockResolvedValue(securityChecks());
   vi.mocked(getAgentAdminSettings).mockResolvedValue(SETTINGS);
   vi.mocked(getAdminQueueStatus).mockResolvedValue(QUEUE);
-  vi.mocked(getComputeServers).mockResolvedValue(inventory());
+  answerServers(inventory());
   vi.mocked(getComputeOperations).mockResolvedValue({ operations: [] });
-  vi.mocked(getAgentRunnerHosts).mockResolvedValue(
-    runnerPool({
-      execution_profile: 'trusted-v1',
-      hosts: ['elm-host', 'oak-host', 'lab-box'].map((host) => runnerHost({ host })),
-    }),
-  );
+  vi.mocked(getCloudLabAutoscaling).mockResolvedValue(autoscalingPool());
+  vi.mocked(getComputeConnections).mockResolvedValue({ connections: [] });
   vi.mocked(listAdminAuditLog).mockResolvedValue(NOTHING_LOST);
   vi.mocked(getAdminSandboxes).mockResolvedValue(sandboxes([1, 0], [0, 0], [0, 2]));
   vi.mocked(getAdminUsage).mockImplementation(async (filters) => week(filters));
@@ -280,7 +303,7 @@ describe('the admin Overview', () => {
 
   it('gives each button a name of its own, by the server or the sandbox it opens', async () => {
     const servers = ['elm', 'maple', 'oak'];
-    vi.mocked(getComputeServers).mockResolvedValue({
+    answerServers({
       ...inventory(),
       allocations: servers.map((id) => allocation(id, { expires_at: iso(NOW + 2 * DAY + HOUR) })),
       hosts: servers.map((id) =>
@@ -399,7 +422,7 @@ describe('the admin Overview', () => {
   it('calls out a lease that nothing renews, and claims no renewal until those are read', async () => {
     let answer!: (read: { operations: [] }) => void;
     vi.mocked(getComputeOperations).mockReturnValue(new Promise((resolve) => (answer = resolve)));
-    vi.mocked(getComputeServers).mockResolvedValue({
+    answerServers({
       ...inventory(),
       allocations: [
         allocation('elm', { ...RENEWED, expires_at: iso(NOW + 5 * DAY + HOUR) }),
@@ -434,12 +457,6 @@ describe('the admin Overview', () => {
       ...[18, 17, 16, 15, 14].map((id) => auditEntry(id, { outcome: 'refused' })),
     ];
     vi.mocked(getAdminOverview).mockResolvedValue(quietOverview({ sensitive_events: sent }));
-    vi.mocked(getAgentAdminSettings).mockResolvedValue({
-      ...SETTINGS,
-      definitions: [
-        { key: 'accounts.signup_enabled', label: 'Public sign-up' },
-      ] as AgentAdminSettings['definitions'],
-    });
     render(<AdminOverviewPage />);
     const changes = await part('Recent changes');
     const rows = texts(changes);
@@ -458,8 +475,88 @@ describe('the admin Overview', () => {
     );
   });
 
+  /** A change of what holds an SSH key, which the log has only the ID of. */
+  const keyAdded = auditEntry(11, {
+    action: 'agent.compute.connection.create',
+    target_type: 'compute_connection',
+    target_id: 'conn-key',
+    details: { connection_id: 'conn-key' },
+  });
+  const keyed = () =>
+    vi.mocked(getComputeConnections).mockResolvedValue({
+      connections: [{ id: 'conn-key', name: 'Lab key', provider_id: 'existing_ssh' }],
+    } as Awaited<ReturnType<typeof getComputeConnections>>);
+
+  it('has an outline for the name of a key until it is read', async () => {
+    let answer = () => {};
+    vi.mocked(getComputeConnections).mockReturnValue(
+      new Promise((resolve) => (answer = () => resolve({ connections: [] }))),
+    );
+    vi.mocked(getAdminOverview).mockResolvedValue(quietOverview({ sensitive_events: [keyAdded] }));
+    render(<AdminOverviewPage />);
+    const changes = await part('Recent changes');
+    const [change] = await within(changes).findAllByRole('link', { name: /^Added/ });
+    expect(change).toHaveAccessibleName('Added the cloud account or SSH key conn-key');
+    expect(change.querySelector('[class*="animate-pulse"]')).not.toBeNull();
+    keyed();
+    await act(async () => answer());
+    expect(
+      await within(changes).findByRole('link', { name: 'Added the SSH key Lab key' }),
+    ).toBeInTheDocument();
+    expect(changes.querySelector('[class*="animate-pulse"]')).toBeNull();
+  });
+
+  it('says that the name of a key could not be read, with its ID, and reads it again', async () => {
+    vi.mocked(getComputeConnections).mockRejectedValue(new Error('Connection lost'));
+    vi.mocked(getAdminOverview).mockResolvedValue(quietOverview({ sensitive_events: [keyAdded] }));
+    render(<AdminOverviewPage />);
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      /^Could not load the names of cloud accounts and SSH keys\. Connection lost\.Try again$/,
+    );
+    const changes = await part('Recent changes');
+    expect(changes).toHaveTextContent('Added the cloud account or SSH key conn-key');
+
+    keyed();
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(
+      await within(changes).findByRole('link', { name: 'Added the SSH key Lab key' }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(getAdminOverview).toHaveBeenCalledTimes(1);
+  });
+
+  it('outlines a week without turns as one line where the last one had none, and no other', async () => {
+    const withTurns = async (filters: Parameters<typeof week>[0]) => week(filters);
+    const without = async (filters: Parameters<typeof week>[0]) => ({
+      ...week(filters),
+      summary: aggregate(0, null),
+    });
+    /** How many bones stand for the turns per day while they are read. */
+    const bones = async () => {
+      appQueryClient.clear();
+      vi.mocked(getAdminUsage).mockReturnValue(new Promise(() => {}));
+      render(<AdminOverviewPage />);
+      const turns = await part('Turns per day');
+      const count = turns.querySelectorAll('[class*="animate-pulse"]').length;
+      cleanup();
+      return count;
+    };
+    const visit = async (answer: typeof withTurns, said: string | RegExp) => {
+      vi.mocked(getAdminUsage).mockImplementation(answer);
+      render(<AdminOverviewPage />);
+      await screen.findAllByText(said);
+      cleanup();
+    };
+    await visit(withTurns, '1,204');
+    expect(await bones()).toBeGreaterThan(1);
+    await visit(without, 'No turns in the last 7 days');
+    expect(await bones()).toBe(1);
+    await visit(withTurns, '1,204');
+    expect(await bones()).toBeGreaterThan(1);
+  });
+
   it('says so when there is nothing to show', async () => {
-    vi.mocked(getComputeServers).mockResolvedValue({ ...inventory(), allocations: [], hosts: [] });
+    answerServers({ ...inventory(), allocations: [], hosts: [] });
     vi.mocked(getAdminOverview).mockResolvedValue(quietOverview());
     vi.mocked(getAdminUsage).mockImplementation(async (filters) => ({
       ...week(filters),
@@ -467,6 +564,9 @@ describe('the admin Overview', () => {
       by_user: { group_count: 0, groups: [], other: null },
     }));
     render(<AdminOverviewPage />);
+    const strip = await screen.findByLabelText('Headline figures');
+    // The server adds up nothing for no turns, and nothing is what they used.
+    expect(await within(strip).findByRole('link', { name: 'Tokens 0' })).toBeInTheDocument();
     expect(await part('Leases ending first')).toHaveTextContent('No server has a lease that ends');
     expect(await part('Recent changes')).toHaveTextContent('None of these changes yet');
     expect(await screen.findAllByText('No turns in the last 7 days')).toHaveLength(2);
@@ -567,6 +667,27 @@ describe('the Overview while something is slow or fails', () => {
     expect(texts(await part('Leases ending first'))).toHaveLength(2);
     expect(screen.queryByRole('alert')).toBeNull();
     expect(getAdminOverview).toHaveBeenCalledTimes(1);
+  });
+
+  it('says that auto-scaling waits for an administrator, or that it could not be read', async () => {
+    vi.mocked(getCloudLabAutoscaling).mockRejectedValueOnce(new Error('Pool unavailable'));
+    render(<AdminOverviewPage />);
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      /^Could not load auto-scaling\. Pool unavailable\.Try again$/,
+    );
+    expect(await part('Needs attention')).toHaveTextContent('Not everything could be checked');
+    expect(texts(await part('Leases ending first'))).toHaveLength(2);
+
+    vi.mocked(getCloudLabAutoscaling).mockResolvedValue(
+      autoscalingPool({}, { blocker_code: 'acquire_blocked' }),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    const line = 'Auto-scaling is stopped: needs a decision';
+    expect(await screen.findByRole('link', { name: `Open: ${line}` })).toHaveAttribute(
+      'href',
+      '/admin/servers?auto-scaling',
+    );
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('keeps what an earlier visit read, and says from when it is once a later read fails', async () => {

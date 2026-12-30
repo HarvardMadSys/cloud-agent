@@ -10,7 +10,7 @@ import { serverHref } from '../serverName';
 import { isHigh, ServerDial, type DialPart } from './ServerDial';
 import { Lease, LiveState, State } from './serverCells';
 import styles from './serverDials.module.css';
-import { nodeKey, type ServerEntry, type ServerNodeEntry } from './serverEntry';
+import { nodeKey, type MenuOf, type ServerEntry, type ServerNodeEntry } from './serverEntry';
 import type { LoadCell, ServerLoad } from './serverLoad';
 
 const DIAL = 'w-[8.5rem]';
@@ -263,7 +263,7 @@ function Nodes({ nodes, server }: { nodes: ServerNodeEntry[]; server: ServerEntr
   );
 }
 
-function ServerCard({ server }: { server: ServerEntry }) {
+function ServerCard({ server, menuOf }: { server: ServerEntry; menuOf?: MenuOf }) {
   const [{ part, node: pointed, title }, setPointed] = useState<Pointed>(NOWHERE);
   const point = (next: Pointed) =>
     setPointed((now) =>
@@ -283,7 +283,7 @@ function ServerCard({ server }: { server: ServerEntry }) {
       onPointerLeave={() => point(NOWHERE)}
       className={`ui-card relative isolate flex min-w-0 flex-col p-5 transition-[border-color,box-shadow] hover:border-border-strong hover:shadow-md ${nodes ? styles.group : ''}`}
     >
-      <div className="flex items-baseline justify-between gap-3">
+      <div className="flex items-baseline gap-3">
         <Link
           data-row-opener=""
           href={serverHref(server.id)}
@@ -291,7 +291,13 @@ function ServerCard({ server }: { server: ServerEntry }) {
         >
           {server.name}
         </Link>
-        <span className="shrink-0 text-xs text-secondary">{server.source}</span>
+        <span className="ml-auto shrink-0 text-xs text-secondary">{server.source}</span>
+        {/* Over the link that covers the card, in the middle of the name's first line. */}
+        {menuOf && (
+          <span className="relative z-[2] flex h-5 shrink-0 items-center self-start">
+            {menuOf(server.id)}
+          </span>
+        )}
       </div>
       <div className="mt-1 flex flex-wrap items-baseline justify-between gap-x-3 text-[13px] leading-5">
         <LiveState read={server.status} />
@@ -320,13 +326,13 @@ function sandboxesText(count: number | null): string {
 }
 
 /** The servers as cards, each with its dial. */
-export function ServerDials({ servers }: { servers: ServerEntry[] }) {
+export function ServerDials({ servers, menuOf }: { servers: ServerEntry[]; menuOf?: MenuOf }) {
   return (
     <div className={styles.list}>
       <ul aria-label="Server inventory" className={styles.grid}>
         {[...servers.filter(({ nodes }) => nodes), ...servers.filter(({ nodes }) => !nodes)].map(
           (server) => (
-            <ServerCard key={server.id} server={server} />
+            <ServerCard key={server.id} server={server} menuOf={menuOf} />
           ),
         )}
       </ul>

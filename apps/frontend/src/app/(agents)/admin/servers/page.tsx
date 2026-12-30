@@ -4,12 +4,11 @@
 // load, its settings and what can be done with it.
 
 import { useSearchParams } from 'next/navigation';
-import { useState } from 'react';
+import { useEffect, useRef } from 'react';
+import toast from 'react-hot-toast';
 
 import { useAuth } from '@/components/providers';
-import { useSignedInAccount } from '@/components/providers/AuthProvider';
 import { PageHeader } from '@/components/ui/PageHeader';
-import type { ComputeServerSnapshot } from '@/lib/api/compute';
 
 import { AdminPage } from '../AdminPage';
 import ComputeResources from '../hosts/ComputeResources';
@@ -22,9 +21,9 @@ import { ServersFigures } from '../hosts/ServersFigures';
 import { StaleReadNote } from '../hosts/StaleReadNote';
 import { useHostActions } from '../hosts/useHostActions';
 import { useRunnerPool } from '../hosts/useRunnerPool';
-import { computeServers } from '../reads/servers';
-import { asksForOperations, SERVERS_HREF } from '../serverName';
+import { asksForAutoScaling, asksForOperations, SERVERS_HREF } from '../serverName';
 import { AdminRequired } from '../shared';
+import { useServerMenus } from './serverMenus';
 
 // A host heartbeats every 30 seconds, busy or idle, so ten missed heartbeats
 // mean it has gone quiet, not that it is busy.
@@ -39,15 +38,24 @@ export default function AdminServersPage() {
 }
 
 function ServersView() {
-  const account = useSignedInAccount();
-  const [inventory, setInventory] = useState<ComputeServerSnapshot | null>(() =>
-    computeServers.last(account),
-  );
-  const showOperations = asksForOperations(useSearchParams());
+  const query = useSearchParams();
+  const showOperations = asksForOperations(query);
+  const showPool = asksForAutoScaling(query);
+  // A reload after what the address asked for is closed does not open it again.
+  const onClosed = () => {
+    if (showOperations || showPool) window.history.replaceState(null, '', SERVERS_HREF);
+  };
   const runners = useRunnerPool();
   const actions = useHostActions(runners);
-  const { pool, hosts, servers, elapsedMs, notice } = runners;
+  const title = useRef<HTMLHeadingElement>(null);
+  const menus = useServerMenus(runners, actions, title);
+  const { pool, hosts, inventory, servers, elapsedMs, notice } = runners;
   const busy = runners.busy !== false;
+  // It stands over the figures, out of sight of a row far down the list. It is read out there.
+  useEffect(() => {
+    if (notice?.error)
+      toast.error(notice.text, { ariaProps: { role: 'status', 'aria-live': 'off' } });
+  }, [notice]);
 
   if (runners.denied) {
     return <AdminRequired message="Your access to the runner host pool was revoked." />;
@@ -63,13 +71,10 @@ function ServersView() {
     <AdminPage section="servers">
       <ComputeResources
         showOperations={showOperations}
-        // A reload after they are closed does not open them again.
-        onOperationsClosed={() => {
-          if (showOperations) window.history.replaceState(null, '', SERVERS_HREF);
-        }}
+        onOperationsClosed={onClosed}
         header={(headActions) => (
           <>
-            <PageHeader title="Servers" actions={headActions} />
+            <PageHeader titleRef={title} title="Servers" actions={headActions} />
             <ServerDefaultsNote />
           </>
         )}
@@ -78,7 +83,7 @@ function ServersView() {
             <HostsBanners
               error={runners.error}
               onRetry={() => void runners.load()}
-              notice={notice?.text ?? null}
+              notice={notice}
               quiet={
                 staleActive && {
                   host: staleActive.host,
@@ -95,6 +100,8 @@ function ServersView() {
             servers={runners.refreshFailed ? { ...shown, error: 'The hosts were not read' } : shown}
             hosts={pool && !runners.refreshFailed ? hosts : null}
             allocations={inventory?.allocations ?? []}
+            showPool={showPool}
+            onPoolClosed={onClosed}
             onDenied={runners.deny}
           />
         )}
@@ -123,10 +130,11 @@ function ServersView() {
           )
         }
         onHostsChanged={() => void runners.load(true)}
-        onInventory={setInventory}
+        onInventory={runners.learn}
         activeHost={activeHost}
         serverGroups={pool === null ? undefined : servers}
         hostsPending={runners.loading}
+        menus={menus}
       />
     </AdminPage>
   );

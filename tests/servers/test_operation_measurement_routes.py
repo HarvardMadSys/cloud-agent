@@ -20,6 +20,11 @@ from tests.support.process_state import (
 )
 
 from cloud_agent_shared.contract.manager_files import OPEN_PATH, WorkspacePathRequest
+from cloud_agent_shared.contract.manager_terminals import (
+    FOLLOW_TERMINAL,
+    LIST_TERMINALS,
+    OPEN_TERMINAL,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -264,10 +269,6 @@ class _RecordingClient(AnswersCalls):
     def with_start_fence(self, count_start: Any):
         return fenced(self, count_start)
 
-    async def register_shared_sandbox(self, _sandbox: dict[str, Any]) -> None:
-        """Accept the manifest re-registration a workspace request performs."""
-        return None
-
     @answers(OPEN_PATH)
     async def files(self, asked: Asked) -> dict[str, Any]:
         """Answer a file or directory read."""
@@ -296,17 +297,11 @@ class _RecordingClient(AnswersCalls):
             answer["profiling_truncated"] = True
         return answer
 
-    async def create_terminal(
-        self,
-        workspace_id: str,
-        *,
-        rows: int,
-        cols: int,
-        profiling: dict[str, Any] | None = None,
-    ) -> dict[str, Any]:
+    @answers(OPEN_TERMINAL)
+    async def create_terminal(self, asked: Asked) -> dict[str, Any]:
         """Answer one PTY create."""
-        self.calls.append({"op": "create_terminal", "workspace_id": workspace_id})
-        call = self._open(profiling, "terminal.open")
+        self.calls.append({"op": "create_terminal", "workspace_id": asked.workspace_id})
+        call = self._open(asked.profiling, "terminal.open")
         if self.fail is not None:
             raise self.fail
         call.set_operation("terminal.open")
@@ -314,12 +309,11 @@ class _RecordingClient(AnswersCalls):
             pass
         return call.answer(dict(self._descriptor))
 
-    async def list_terminals(
-        self, workspace_id: str, *, profiling: dict[str, Any] | None = None
-    ) -> dict[str, Any]:
+    @answers(LIST_TERMINALS)
+    async def list_terminals(self, asked: Asked) -> dict[str, Any]:
         """Answer one terminal list."""
-        self.calls.append({"op": "list_terminals", "workspace_id": workspace_id})
-        call = self._open(profiling, "terminal.open")
+        self.calls.append({"op": "list_terminals", "workspace_id": asked.workspace_id})
+        call = self._open(asked.profiling, "terminal.open")
         if self.fail is not None:
             raise self.fail
         call.set_operation("terminal.open")
@@ -329,17 +323,11 @@ class _RecordingClient(AnswersCalls):
             {"terminals": [dict(self._descriptor)], "max_sessions": 4, "max_input_bytes": 65536}
         )
 
-    async def stream_terminal(
-        self,
-        workspace_id: str,
-        terminal_id: str,
-        *,
-        after: int,
-        profiling: dict[str, Any] | None = None,
-    ) -> Any:
+    @answers(FOLLOW_TERMINAL)
+    async def stream_terminal(self, asked: Asked) -> Any:
         """Answer a stream in headers, the way the sandbox manager's SSE route does."""
-        self.calls.append({"op": "stream_terminal", "workspace_id": workspace_id})
-        call = self._open(profiling, "terminal.open")
+        self.calls.append({"op": "stream_terminal", "workspace_id": asked.workspace_id})
+        call = self._open(asked.profiling, "terminal.open")
         call.set_operation("terminal.open")
         with call.stage("stream_attach"):
             pass
@@ -1299,17 +1287,10 @@ async def test_a_terminal_attach_is_stored_while_its_stream_is_still_open(
             """Release no external resource."""
 
     class _HeldSandboxManager(_RecordingClient):
-        async def stream_terminal(
-            self,
-            workspace_id: str,
-            terminal_id: str,
-            *,
-            after: int,
-            profiling: dict[str, Any] | None = None,
-        ) -> Any:
-            del terminal_id, after
-            self.calls.append({"op": "stream_terminal", "workspace_id": workspace_id})
-            call = self._open(profiling, "terminal.open")
+        @answers(FOLLOW_TERMINAL)
+        async def stream_terminal(self, asked: Asked) -> Any:
+            self.calls.append({"op": "stream_terminal", "workspace_id": asked.workspace_id})
+            call = self._open(asked.profiling, "terminal.open")
             call.set_operation("terminal.open")
             with call.stage("stream_attach"):
                 pass
@@ -1368,16 +1349,9 @@ async def test_response_validation_failure_cannot_be_stored_as_success(
     """A malformed sandbox manager answer is a failed operation, not a percentile sample."""
 
     class _InvalidTerminal(_RecordingClient):
-        async def create_terminal(
-            self,
-            workspace_id: str,
-            *,
-            rows: int,
-            cols: int,
-            profiling: dict[str, Any] | None = None,
-        ) -> dict[str, Any]:
-            del workspace_id, rows, cols
-            call = self._open(profiling, "terminal.open")
+        @answers(OPEN_TERMINAL)
+        async def create_terminal(self, asked: Asked) -> dict[str, Any]:
+            call = self._open(asked.profiling, "terminal.open")
             call.set_operation("terminal.open")
             return call.answer(
                 {

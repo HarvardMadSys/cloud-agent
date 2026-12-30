@@ -45,3 +45,22 @@ test('the web address warns when it names another origin, and still saves', asyn
   // By its id: the closed dialog's fading copy repeats the sentence for a moment.
   await expect(page.locator('#setting-web_base_url-warning')).toHaveText(warning(other));
 });
+
+test('an address that a saved secret goes to leads to the secret', async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 1100, height: 760 });
+  server = new SettingsServer({
+    'application/github_app_id': { value: '104233' },
+    'application/github_app_private_key': { configured: true },
+  });
+  await server.route(page);
+  await page.goto('/admin/settings/integrations#github_api_url');
+  await page
+    .getByRole('textbox', { name: 'GitHub API address' })
+    .fill('https://github.example.org/api');
+  const review = bar(page).getByRole('button', { name: 'Review' });
+  await review.hover();
+  await expect(page.getByRole('tooltip')).toContainText(/^Enter .* again, or remove it, to change/);
+  await page.screenshot({ path: testInfo.outputPath('address.png') });
+  await page.getByRole('button', { name: /^Enter .* again$/ }).click();
+  await expect(page.locator('#setting-github_app_private_key')).toBeFocused();
+});

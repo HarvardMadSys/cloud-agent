@@ -1817,16 +1817,6 @@ msgid ""
 "list again starts from its first page."
 msgstr "**下一页**。升级之前签发的对话列表或对话搜索的下一页游标会被拒绝。重新加载列表会从第一页开始。"
 
-#: ../developer/upgrade-notes.md:913
-msgid ""
-"**Profiling samples.** While operation profiling collects, each record a "
-"host of the previous release delivers is refused with 422, and the host "
-"drops that sample. Stop collection for the rollout to keep the samples "
-"whole."
-msgstr ""
-"**性能剖析样本**。操作性能剖析在采集时，上一版本的主机送来的每条记录都会以 422 "
-"被拒绝，主机随即丢弃这个样本。要让样本保持完整，请在上线期间停止采集。"
-
 #: ../developer/upgrade-notes.md:917
 msgid "The tunnel firewall on the control-plane machine"
 msgstr "控制平面机器上的隧道防火墙"
@@ -2278,7 +2268,7 @@ msgstr ""
 
 #: ../developer/upgrade-notes.md:1151
 msgid ""
-"`0209_lease_revision` adds `policy_revision` to "
+"`0211_lease_revision` adds `policy_revision` to "
 "`agent_compute_allocations` and starts it in the same way. It writes each"
 " row of the table once and waits at most five seconds for its lock. On "
 "each database connection of the control plane being replaced, one read of"
@@ -2289,7 +2279,7 @@ msgid ""
 "`policy_revision`, so a save reviewed before it can replace that change "
 "without a conflict."
 msgstr ""
-"`0209_lease_revision` 为 `agent_compute_allocations` 添加 `policy_revision"
+"`0211_lease_revision` 为 `agent_compute_allocations` 添加 `policy_revision"
 "`，并以同样的方式设定起始值。它会把该表的每一行写入一次，等待表锁最多五秒。"
 "在被替换的控制平面的每个数据库连接上，迁移后读取服务器可能有一次以 `Invali"
 "dCachedStatementError` 失败，工作进程和服务器页面会重新读取。降级会删除该列"
@@ -2474,6 +2464,58 @@ msgstr "用量页面、Context 和 Admin 中的 token 计数，以及 Admin 中�
 msgid "`GET /v1/agent/jobs/{id}/usage` and the usage in a run's admin detail name the whole input `prompt_tokens`, which was `normalized_input_tokens`. `GET /v1/agent/jobs/{id}/thread/stats` returns only turns, tokens, the uncached input, the cache hit ratio and the output rate."
 msgstr "`GET /v1/agent/jobs/{id}/usage` 和 Admin 运行详情中的用量把全部输入命名为 `prompt_tokens`，原来是 `normalized_input_tokens`。`GET /v1/agent/jobs/{id}/thread/stats` 只返回轮次数、token、未缓存的输入、缓存命中率和输出速度。"
 
+#: ../developer/upgrade-notes.md
+msgid "Conversations, commands and Context are read from the trajectories"
+msgstr "对话、命令和 Context 从轨迹读取"
+
+#: ../developer/upgrade-notes.md
+msgid "The web app reads the steps of a conversation, its commands and file activity, and its Context from `agent_records` and `agent_spans`."
+msgstr "Web 应用从 `agent_records` 和 `agent_spans` 读取对话的步骤、命令、文件活动和 Context。"
+
+#: ../developer/upgrade-notes.md
+msgid "`0208_context_totals` adds columns to `agent_attempts`, `agent_spans` and `agent_attempt_totals`, and rewrites no row. It waits at most five seconds for the lock of each table. The control plane being replaced serves on it, and the downgrade drops the columns."
+msgstr "`0208_context_totals` 为 `agent_attempts`、`agent_spans` 和 `agent_attempt_totals` 增加列，不重写任何行。它等待每张表的锁最多五秒。被替换的控制平面可以在该修订上继续提供服务，降级会删除这些列。"
+
+#: ../developer/upgrade-notes.md
+msgid "A worker then makes the logs of all ended turns again, newest first, as in the entry on [their tables](#tables-for-the-trajectories-of-turns). Until it has come to a turn:"
+msgstr "之后，一个后台任务会从最新的开始，重新生成所有已结束轮次的日志，方式与[这些表](#tables-for-the-trajectories-of-turns)一节所述相同。在它处理到某个轮次之前："
+
+#: ../developer/upgrade-notes.md
+msgid "A turn from before `0194_trajectory` shows its prompt and its reply, and no steps, commands or files. One that runs during that update gets them after its end."
+msgstr "早于 `0194_trajectory` 的轮次只显示提示和回复，不显示步骤、命令和文件。在那次更新期间运行的轮次，要在结束之后才有这些内容。"
+
+#: ../developer/upgrade-notes.md
+msgid "Context and Context insights count the sizes that a turn's model reported, and none of its texts."
+msgstr "Context 和“上下文洞察”计入该轮次的模型所报告的大小，不计入它的任何文本。"
+
+#: ../developer/upgrade-notes.md
+msgid "Run details do not list the commands that a turn left running."
+msgstr "运行详情不列出该轮次结束时仍在运行的命令。"
+
+#: ../developer/upgrade-notes.md
+msgid "Load pages again that were open during the update: the reads they make are gone. These are `GET /v1/agent/jobs/{id}/thread/events`, `GET /v1/agent/jobs/{id}/events`, `GET /v1/agent/jobs/{id}/stream` and `POST /v1/agent/jobs/trajectory-telemetry`, and with them `attempt_telemetry` in a turn's row. An API client reads `GET /v1/agent/jobs/{id}/thread/trajectory`, `GET /v1/agent/jobs/{id}/trajectory/stream` and `GET /v1/agent/jobs/{id}/attempts/{attempt_id}/records` instead ([web app](web-app.md)). A proxy of your own must pass `/api/v1/agent/jobs/<job>/trajectory/stream` unbuffered ([the edge](operations.md#the-edge-and-request-logs))."
+msgstr "更新期间打开的页面需要重新加载，因为它们使用的读取接口已经移除：`GET /v1/agent/jobs/{id}/thread/events`、`GET /v1/agent/jobs/{id}/events`、`GET /v1/agent/jobs/{id}/stream` 和 `POST /v1/agent/jobs/trajectory-telemetry`，轮次记录中的 `attempt_telemetry` 也一并移除。API 客户端改用 `GET /v1/agent/jobs/{id}/thread/trajectory`、`GET /v1/agent/jobs/{id}/trajectory/stream` 和 `GET /v1/agent/jobs/{id}/attempts/{attempt_id}/records`（见 [Web 应用](web-app.md)）。自己部署的代理必须不经缓冲地转发 `/api/v1/agent/jobs/<job>/trajectory/stream`（见 [edge](operations.md#the-edge-and-request-logs)）。"
+
+#: ../developer/upgrade-notes.md
+msgid "`GET /v1/agent/jobs/{id}/thread/context/commands` and `GET /v1/agent/jobs/{id}/thread/files/operations` name a call by `span_id`, its attempt and its number there, which was its call and event ids. The coverage of `GET /v1/agent/jobs/{id}/thread/files` counts calls, which were events. Context, Context insights and commands answer 503 with `read_timed_out` when a read takes longer than ten seconds."
+msgstr "`GET /v1/agent/jobs/{id}/thread/context/commands` 和 `GET /v1/agent/jobs/{id}/thread/files/operations` 用 `span_id` 标识一次调用，即它所属的 attempt 及其中的编号，以前用的是调用 ID 和事件 ID。`GET /v1/agent/jobs/{id}/thread/files` 的覆盖范围统计的是调用数，以前是事件数。读取超过十秒时，Context、“上下文洞察”和命令返回 503，代码为 `read_timed_out`。"
+
+#: ../developer/upgrade-notes.md
+msgid "Some figures of earlier turns change:"
+msgstr "更早轮次的一些数字会变化："
+
+#: ../developer/upgrade-notes.md
+msgid "A background command lasts until its work ended, and one with no recorded end reads **Left running**. A command that was stopped reads **Stopped** and does not count as failed. The commands of agents that speak ACP are listed, and the lines of very long edits are counted."
+msgstr "后台命令的时长算到它的工作结束为止，没有记录结束的命令显示 **Left running**。被停止的命令显示 **Stopped**，不计为失败。使用 ACP 的 agent 的命令也会列出，很长的编辑也会统计行数。"
+
+#: ../developer/upgrade-notes.md
+msgid "A model request is one answer of the agent, so a report that was repeated no longer counts as a second request, and an answer that was cut before its size was told is not counted. A request's own answer is no longer among what it carried. The time of a request goes up to the start of the next one."
+msgstr "一次模型请求对应 agent 的一次回答，所以重复的报告不再算作第二次请求，在报告大小之前就中断的回答也不计入。请求自己的回答不再算在它所携带的内容中。一次请求的时间算到下一次请求开始为止。"
+
+#: ../developer/upgrade-notes.md
+msgid "`agent_attempt_context_profiles` is no longer read or written, and a later revision drops it."
+msgstr "`agent_attempt_context_profiles` 不再读写，以后的修订会删除它。"
+
 #: ../developer/upgrade-notes.md:1121
 msgid "The control plane decides whether a turn is tried again"
 msgstr "由控制平面决定轮次是否再试一次"
@@ -2556,6 +2598,107 @@ msgstr ""
 "cloud_agent.accounts.import_accounts` 现在是 `python -m "
 "cloud_agent.deployment.import_accounts`。旧名称已不存在。参数、输出和写入的内容都不变。本仓库的部署脚本都不运行这两个命令；请修改你自己脚本中的名称。"
 
+#: ../developer/upgrade-notes.md
+msgid "Measurement no longer times startups"
+msgstr "测量不再记录启动的耗时"
+
+#: ../developer/upgrade-notes.md
+msgid ""
+"Every turn records [the stages of its startup](operations.md#the-stages-"
+"of-every-startup), which **Admin → Measurements** shows under "
+"**Startup**. What **Turn on** collects is about terminals and files only."
+" The startup samples that earlier releases stored stay in the list of "
+"**Terminals and files**."
+msgstr ""
+"每一轮都会记录[其启动的各个阶段](operations.md#the-stages-of-every-startup)，**Admin → "
+"Measurements** 在 **Startup** 中显示它们。**Turn on** "
+"之后采集的只有终端和文件的耗时。早先版本存下的启动样本仍留在 **Terminals and files** 的列表中。"
+
+#: ../developer/upgrade-notes.md
+msgid ""
+"**Collection that is on at the upgrade** goes on with the terminals or "
+"files it names, and goes on naming startup too. If it names startup "
+"alone, the control plane turns it off when it starts, with the reason "
+"*every turn records its own startup*."
+msgstr ""
+"**升级时正在进行的采集**会继续测量它所列的终端或文件操作，并继续在名目上列出启动。如果它只列出启动，控制平面一开始运行就会将其关闭，原因为 "
+"*every turn records its own startup*。"
+
+#: ../developer/upgrade-notes.md
+msgid ""
+"**A static run** (`AGENT_OPERATION_PROFILING_RUN`) can go on naming "
+"`attempt.startup`, for which nothing is collected."
+msgstr ""
+"**静态运行**（`AGENT_OPERATION_PROFILING_RUN`）可以继续列出 "
+"`attempt.startup`，但不会为它采集任何数据。"
+
+#: ../developer/upgrade-notes.md
+msgid ""
+"**Hosts and the control plane** can be updated in either order. A host of"
+" the release before goes on sending the startups that it measures, and "
+"the updated control plane keeps none of them. An updated host sends none."
+msgstr "**主机和控制平面**可以按任意顺序更新。上一版本的主机会继续发送它测量的启动，更新后的控制平面一条也不保留。更新后的主机不再发送。"
+
+#: ../developer/upgrade-notes.md
+msgid ""
+"**An Admin page from before the upgrade** that asks to measure startup is"
+" refused with 422, until it has been reloaded."
+msgstr "**升级前打开的 Admin 页面**如果要求测量启动，会以 422 被拒绝，重新加载页面后即恢复正常。"
+
+#: ../developer/upgrade-notes.md:1286
+msgid "Owners choose their companion"
+msgstr "所有者可以选择宝可梦伙伴"
+
+#: ../developer/upgrade-notes.md:1288
+msgid ""
+"`0209_chosen_companion` adds the empty column `companion` to "
+"`agent_user_profiles`. An account whose owner has not chosen keeps the "
+"companion it had. Adding the column changes no row and takes the table's "
+"lock for a moment; a revision that cannot have it within five seconds "
+"fails with nothing changed, and can be applied again. The control plane "
+"being replaced serves on this revision. The downgrade drops the column "
+"and every choice in it."
+msgstr ""
+"`0209_chosen_companion` 在 `agent_user_profiles` 中添加空列 "
+"`companion`。所有者没有选择的账号保留原来的宝可梦伙伴。添加该列不更改任何行，只短暂持有该表的锁；五秒内拿不到锁时，迁移失败且不作任何更改，可以重新执行。被替换的控制平面可以在此修订版上运行。降级会删除该列及其中的所有选择。"
+
+#: ../developer/upgrade-notes.md
+msgid "One background loop starts the next turns"
+msgstr "由一个后台循环启动后续轮次"
+
+#: ../developer/upgrade-notes.md
+msgid ""
+"One loop does the work of three, so names changed that your own alerts, "
+"dashboards or log searches may use. The rules and the dashboard in "
+"`deploy/monitoring` name none of them."
+msgstr ""
+"原来三个循环的工作现在由一个循环完成，因此您自己的告警、仪表板或日志查询可能用到的一些名称有了变化。`deploy/monitoring` "
+"中的规则和仪表板没有用到这些名称。"
+
+#: ../developer/upgrade-notes.md
+msgid ""
+"In the metrics of the background loops, the label `loop` has the value "
+"`conversation_advance_task` in place of `goal_wakeup_maintenance_task`, "
+"`goal_scheduling_maintenance_task` and "
+"`pending_message_maintenance_task`."
+msgstr ""
+"在后台循环的指标中，标签 `loop` 的值 `conversation_advance_task` 取代了 "
+"`goal_wakeup_maintenance_task`、`goal_scheduling_maintenance_task` 和 "
+"`pending_message_maintenance_task`。"
+
+#: ../developer/upgrade-notes.md
+msgid ""
+"The log events `agent_conversation_advance_failed` and "
+"`agent_conversation_advance_timeout` replace those that began with "
+"`agent_goal_wakeup_maintenance` and `agent_pending_message_maintenance`. "
+"The events that begin with `agent_goal_scheduling_maintenance` keep their"
+" names."
+msgstr ""
+"日志事件 `agent_conversation_advance_failed` 和 "
+"`agent_conversation_advance_timeout` 取代了以 `agent_goal_wakeup_maintenance`"
+" 和 `agent_pending_message_maintenance` 开头的事件。以 "
+"`agent_goal_scheduling_maintenance` 开头的事件名称不变。"
+
 #: ../developer/upgrade-notes.md:1051
 msgid "Records stored by earlier builds"
 msgstr "早期构建存储的记录"
@@ -2566,12 +2709,9 @@ msgid ""
 "Older records still open, with less detail:"
 msgstr "Web 应用只读取当前构建所存储的记录形式。较早的记录仍然可以打开，只是细节少一些："
 
-#: ../developer/upgrade-notes.md:1056
-msgid ""
-"**Trajectories.** A Codex event stored without the mark that names its "
-"protocol shows as a raw step, and a Claude progress counter that a run "
-"kept as a diagnostic shows as a step of its own."
-msgstr "**轨迹**。存储时没有标明协议的 Codex 事件显示为原始步骤；运行中作为诊断信息保留下来的 Claude 进度计数器会单独显示为一个步骤。"
+#: ../developer/upgrade-notes.md
+msgid "**Trajectories.** A Codex event stored without the mark that names its protocol, and a Claude progress counter that a run kept as a diagnostic, are in **Raw** in a run's details and are not steps."
+msgstr "**轨迹**。存储时没有标明协议的 Codex 事件，以及运行当作诊断信息保留下来的 Claude 进度计数器，只在运行详情的 **Raw** 中显示，不算步骤。"
 
 #: ../developer/upgrade-notes.md:1059
 msgid ""

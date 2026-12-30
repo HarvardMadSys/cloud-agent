@@ -367,7 +367,7 @@ function ReviewedChange({
       {needs.length ? (
         <NeededSettings
           needs={needs}
-          onGo={editor.goTo}
+          onGo={editor.show}
           className="mt-1 space-y-0.5 text-[13px] leading-5"
         />
       ) : null}
@@ -443,11 +443,14 @@ export function ValueReview({
   editor,
   counts = {},
   takesNote,
+  remark,
 }: {
   editor: ValueEditor;
   counts?: ConsequenceCounts;
   /** Whether the save keeps a note with the change, for the audit log. */
   takesNote: boolean;
+  /** What the page says of the changes together. */
+  remark?: string | null;
 }) {
   const { unsaved, saving, failure } = editor;
   const words = useValueWords();
@@ -536,6 +539,7 @@ export function ValueReview({
           />
         ))}
       </ul>
+      {remark ? <p className="mb-3 mt-1 text-sm leading-5">{remark}</p> : null}
       {takesNote ? (
         <FormField label={says.note} className="mt-1">
           <input
