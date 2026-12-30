@@ -2329,20 +2329,37 @@ export interface ApiSchemas {
     old_password?: string | null;
     phone_code?: string | null;
   };
+  /** A setting that says where a secret is sent, and that somebody else changed. */
+  ChangedDestination: {
+    at: string;
+    by: string;
+    /** In the document of the secret. */
+    key: string;
+    /** What it is now: of a secret whether it is set. */
+    value: string | number | boolean;
+  };
   /** Some files, by path from ``/workspace``. The count covers those not listed too. */
   ChangedFiles: {
     count?: number;
     paths?: string[];
   };
-  /** A setting of the save that somebody else changed since the review. */
+  /**
+   * A setting of the save that somebody else changed since the review.
+   *
+   * A secret is one as well when somebody changed where it is sent.
+   */
   ChangedSetting: {
     at?: string | null;
-    /** Who changed it. Absent when no record says so. */
+    /** Who changed it. Absent when no record says so, and for a secret that nobody changed itself. */
     by?: string | null;
+    /** Of a secret, the settings that say where it is sent and that were changed. Those that the save sets itself are not among them. */
+    destinations?: ApiSchemas['ChangedDestination'][] | null;
     document: 'application' | 'servers' | 'server' | 'sandbox-archive';
     /** The server, for the document server. */
     host?: string | null;
     key: string;
+    /** The revision of the document that has this value: a save that keeps its own value names it for this setting under reviewed. */
+    revision: number;
     /** What it is now, saved or default: of a secret whether it is set, and null on one server that has no value of its own. */
     value: string | number | boolean | null;
   };
@@ -2845,11 +2862,7 @@ export interface ApiSchemas {
   ConfigurationChangedDetail: {
     error: ApiSchemas['ConfigurationChangedError'];
   };
-  /**
-   * Nothing was saved: what somebody else changed since the review.
-   *
-   * Of a secret it may be the setting that says where it is sent.
-   */
+  /** Nothing was saved: what somebody else changed since the review. */
   ConfigurationChangedError: {
     message: string;
     settings: ApiSchemas['ChangedSetting'][];
@@ -2866,6 +2879,7 @@ export interface ApiSchemas {
     /** All but server: one server's values are in the answer of the pool. */
     documents: Partial<Record<'application' | 'servers' | 'server' | 'sandbox-archive', ApiSchemas['DocumentState']>>;
     pages: ApiSchemas['SettingsPageView'][];
+    setup: ApiSchemas['SetupState'];
   };
   /** The state of an authorization whose connect answer did not arrive. */
   ConnectOutcomeRequest: {
@@ -3136,6 +3150,12 @@ export interface ApiSchemas {
     /** The token itself. Store it now: it is not shown again. */
     secret: string;
     token: ApiSchemas['AdminTokenEntry'];
+  };
+  /** A text of which the record holds only the start. */
+  CutText: {
+    /** Of the whole text, in characters. */
+    length: number;
+    start: string;
   };
   /** Whether a backup may be downloaded, and whether this image can make one. */
   DatabaseBackupStatus: {
@@ -4411,6 +4431,11 @@ export interface ApiSchemas {
   MemoryVersion: {
     expected_version: number;
   };
+  /** The name of a setting that has no usable value. */
+  MissingSetting: {
+    key: string;
+    label: string;
+  };
   /**
    * One connection, as the claim of a turn running on it hands it to a host.
    *
@@ -5205,6 +5230,19 @@ export interface ApiSchemas {
     truncated?: boolean;
     turns: number;
   };
+  /** What one save made of one setting. */
+  RecordedSetting: {
+    /** Why previous cannot be saved again. null when it can. */
+    final?: string | null;
+    key: string;
+    /** null is the default, on one server the value for every server, or a value that was not recorded, as final says. */
+    previous: string | number | boolean | null;
+    /** Where only the start of previous was recorded: by this, whoever still has the whole text can tell that it is that one. */
+    previous_cut?: ApiSchemas['CutText'] | null;
+    /** Then the values say only whether it was set: false and true is set, true and true replaced, true and false removed. */
+    secret: boolean;
+    value: string | number | boolean | null;
+  };
   /**
    * A connection as a refresh of its reasoning levels left it.
    *
@@ -5588,6 +5626,8 @@ export interface ApiSchemas {
   };
   /** A document after a save. */
   SavedDocumentView: {
+    /** What the save changed. A setting that already was what the save makes it is not among them: there is nothing to take back. */
+    changes: ApiSchemas['RecordedSetting'][];
     document: 'application' | 'servers' | 'server' | 'sandbox-archive';
     /** The server, for the document server. */
     host?: string | null;
@@ -5639,8 +5679,8 @@ export interface ApiSchemas {
     not_yet?: string[];
     /** Servers that are connected. */
     online: number;
-    /** Those with a value of their own, which wins. */
-    own?: string[];
+    /** Those with a value of their own, which wins, each with that value. */
+    own?: Record<string, number>;
     /** Servers that say they use the value for every server. */
     using: number;
   };
@@ -5715,7 +5755,7 @@ export interface ApiSchemas {
     at?: string | null;
     by?: ApiSchemas['AdminAuditActor'] | null;
     document: 'application' | 'servers' | 'server' | 'sandbox-archive';
-    /** Why previous cannot be saved again. Absent when it can. */
+    /** Why previous cannot be saved again. null when it can. */
     final?: string | null;
     /** The server, for the document server. */
     host?: string | null;
@@ -5729,11 +5769,15 @@ export interface ApiSchemas {
     origin?: 'save' | 'earlier' | 'unrecorded';
     /** null is the default, on one server the value for every server, or a value that was not recorded, as final says. */
     previous: string | number | boolean | null;
+    /** Where only the start of previous was recorded: by this, whoever still has the whole text can tell that it is that one. */
+    previous_cut?: ApiSchemas['CutText'] | null;
     /** Of the document after the save. A record of an earlier release has none. */
     revision?: number | null;
     /** Then the values say only whether it was set: false and true is set, true and true replaced, true and false removed. */
     secret: boolean;
     value: string | number | boolean | null;
+    /** Of value, as previous_cut of previous. */
+    value_cut?: ApiSchemas['CutText'] | null;
     /** Why value cannot be saved again. null when it can. */
     value_final?: string | null;
   };
@@ -5784,9 +5828,11 @@ export interface ApiSchemas {
     multiline?: boolean;
     /** What a text names; empty is any of them. */
     refers_to?: 'server' | null;
+    /** Its environment variable and more words that a search finds it by. */
+    search_words?: string | null;
     /** Write-only: its value is never read back. */
     secret?: boolean;
-    /** For a secret, the settings that say where it is sent; changing one needs the secret entered again or cleared. */
+    /** For a secret, the settings that say where it is sent; changing one needs the secret entered again, or cleared where the deployment mounts none. */
     sent_to?: string[] | null;
     /** The unit an amount is stored in; a plain count has none. */
     unit?: 'seconds' | 'hours' | 'days' | 'bytes' | 'KiB' | 'MiB' | 'millicores' | 'per 15 minutes' | 'per hour' | 'per day' | null;
@@ -5852,12 +5898,32 @@ export interface ApiSchemas {
     password: string;
     setup_code: string;
   };
+  /** The settings one feature needs. */
+  SetupGroup: {
+    configured: boolean;
+    key: string;
+    label: string;
+    /** Of the document application. */
+    missing: ApiSchemas['MissingSetting'][];
+    /** Incomplete, and either required or started by setting a part of it. */
+    needs_setup: boolean;
+    /** Whether every deployment needs the feature. */
+    required: boolean;
+  };
   /** A stable infrastructure machine reached through an existing verified key. */
   SetupMachine: {
     address: string;
     connection_id?: string | null;
     port?: number;
     username: string;
+  };
+  /** What the deployment still needs before its features work. Names only, never a value. */
+  SetupState: {
+    /** Environment variables of the control plane, which no page can set. */
+    bootstrap_missing: ApiSchemas['MissingSetting'][];
+    groups: ApiSchemas['SetupGroup'][];
+    /** Whether something needs to be set up. */
+    required: boolean;
   };
   Side: 'input' | 'output';
   /** The one saved SSH key every server and Server setup's machine sign in with. */

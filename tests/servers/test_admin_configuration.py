@@ -18,8 +18,9 @@ from cloud_agent.api import admin_configuration
 from cloud_agent.api.errors import install_domain_errors
 from cloud_agent.deployment import site_content
 from cloud_agent.domain.audit import PEOPLE
-from cloud_agent.domain.audited_changes import RecordedChange
+from cloud_agent.domain.audited_changes import RecordedChange, recorded_value
 from cloud_agent.domain.configuration import (
+    ChangedDestination,
     ConfigurationChanged,
     CurrentDocument,
     Edit,
@@ -47,6 +48,7 @@ class _Repository:
         self.raises: Exception | None = None
         self.current: tuple[list[CurrentDocument], list[ServerReport]] = ([], [])
         self.recorded: list[RecordedSave] = []
+        self.changes: list[RecordedChange] = []
         self.asked: dict[str, Any] = {}
 
     async def read(self):
@@ -64,7 +66,13 @@ class _Repository:
         if refused:
             raise SettingsRefused(refused)
         return [
-            SavedDocument(edit.document, edit.host, edit.reviewed_revision + 1, edit.changes)
+            SavedDocument(
+                edit.document,
+                edit.host,
+                edit.reviewed_revision + 1,
+                edit.changes,
+                self.changes,
+            )
             for edit in edits
         ]
 
@@ -163,8 +171,8 @@ def test_a_save_answers_each_document_with_its_revision(client, repository) -> N
         200,
         {
             "documents": [
-                {"document": "application", "revision": 5},
-                {"document": "server", "host": "cedar", "revision": 3_000_002},
+                {"document": "application", "host": None, "revision": 5, "changes": []},
+                {"document": "server", "host": "cedar", "revision": 3_000_002, "changes": []},
             ]
         },
     )
@@ -173,6 +181,24 @@ def test_a_save_answers_each_document_with_its_revision(client, repository) -> N
     assert (save["actor_id"], save["note"]) == ("admin-token", "Course week")
     # The saving process does not wait for its next look at the row.
     assert settings.text_setting("site.app_name") == "Example"
+
+
+def test_a_save_answers_what_it_changed_with_the_values_from_before(client, repository) -> None:
+    """What the page needs to take it back, and to say beforehand what it cannot."""
+    text = "x" * 4100
+    repository.changes = [
+        RecordedChange("slots", True, None, 8, secret=False),
+        RecordedChange("serper_api_key", True, False, True, secret=True),
+        RecordedChange("accounts.terms_text", True, recorded_value(text), "", secret=False),
+    ]
+    answer = client.put(URL, json={"documents": [_application({"site.app_name": "Example"})]})
+    assert answer.status_code == 200, answer.text
+    [saved] = answer.json()["documents"]
+    slots, secret, terms = saved["changes"]
+    assert (slots["key"], slots["previous"], slots["value"]) == ("slots", None, 8)
+    assert (secret["secret"], secret["previous"]) == (True, False)
+    assert terms["final"] == "Only the start of this text was recorded."
+    assert terms["previous_cut"] == {"start": "x" * 4096, "length": 4100}
 
 
 def test_every_refused_setting_is_named_with_its_message(client, monkeypatch) -> None:
@@ -219,8 +245,18 @@ def test_a_conflict_says_the_value_who_and_when(client, repository) -> None:
     at = datetime(2026, 12, 20, 16, 11, tzinfo=UTC)
     repository.raises = ConfigurationChanged(
         [
-            SettingConflict("server", "cedar", "slots", None, "Ben Holt", at),
-            SettingConflict("application", None, "serper_api_key", True),
+            SettingConflict("server", "cedar", "slots", None, 7, "Ben Holt", at),
+            SettingConflict("application", None, "serper_api_key", True, 12),
+            SettingConflict(
+                "application",
+                None,
+                "accounts.smtp_password",
+                False,
+                12,
+                destinations=[
+                    ChangedDestination("accounts.smtp_host", "other.example.org", "Ben Holt", at)
+                ],
+            ),
         ]
     )
     answer = client.put(URL, json={"documents": [_application({"serper_api_key": "mine"})]})
@@ -235,10 +271,25 @@ def test_a_conflict_says_the_value_who_and_when(client, repository) -> None:
                 "host": "cedar",
                 "key": "slots",
                 "value": None,
+                "revision": 7,
                 "by": "Ben Holt",
                 "at": "2026-12-20T16:11:00Z",
             },
-            {"document": "application", "key": "serper_api_key", "value": True},
+            {"document": "application", "key": "serper_api_key", "value": True, "revision": 12},
+            {
+                "document": "application",
+                "key": "accounts.smtp_password",
+                "value": False,
+                "revision": 12,
+                "destinations": [
+                    {
+                        "key": "accounts.smtp_host",
+                        "value": "other.example.org",
+                        "by": "Ben Holt",
+                        "at": "2026-12-20T16:11:00Z",
+                    }
+                ],
+            },
         ],
     }
 
@@ -387,7 +438,7 @@ def test_a_value_says_which_servers_use_it(client, repository) -> None:
     servers = documents["servers"]["settings"]
     assert servers[memory] == {
         "value": 8192,
-        "servers": {"using": 1, "online": 4, "not_yet": ["elm", "fir"], "own": ["cedar"]},
+        "servers": {"using": 1, "online": 4, "not_yet": ["elm", "fir"], "own": {"cedar": 1024}},
     }
     assert servers["active_host"] == {"value": "birch"}
     archive = documents["sandbox-archive"]
@@ -395,7 +446,7 @@ def test_a_value_says_which_servers_use_it(client, repository) -> None:
         "using": 2,
         "online": 4,
         "not_yet": ["elm", "fir"],
-        "own": [],
+        "own": {},
     }
     assert archive["settings"]["aws_secret_access_key"] == {"configured": True}
     assert archive["settings"]["checkpoints_enabled"] == {"value": True}
@@ -424,8 +475,48 @@ def test_a_value_that_cannot_be_used_says_why_beside_the_others(client, reposito
     assert documents["servers"]["settings"][memory] == {
         "value": HOST_SETTINGS_BY_KEY[memory].default,
         "problem": "Too low.",
-        "servers": {"using": 1, "online": 1, "not_yet": [], "own": []},
+        "servers": {"using": 1, "online": 1, "not_yet": [], "own": {}},
     }
+
+
+def _setup(client) -> dict[str, Any]:
+    answer = client.get(URL)
+    assert answer.status_code == 200, answer.text
+    return answer.json()["setup"]
+
+
+def test_the_setup_is_what_the_older_route_says(client, repository) -> None:
+    """Pages read it from either while both routes are served."""
+    stored = settings.encode_changes({"github_app_client_secret": "hidden-client-secret"})
+    repository.current = ([CurrentDocument("application", 1, stored)], [])
+    setup = _setup(client)
+    assert setup == settings.settings_response(1, stored)["setup"]
+    assert setup["required"] is True
+    [github] = [group for group in setup["groups"] if group["key"] == "github"]
+    assert (github["required"], github["needs_setup"]) == (False, True)
+    assert {"key": "github_app_id", "label": "App ID"} in github["missing"]
+    assert "hidden-client-secret" not in client.get(URL).text
+
+
+def test_a_secret_that_cannot_be_decrypted_is_missing_in_the_setup(client, repository) -> None:
+    """Beside the setting it still counts as set, with the problem."""
+    stored = settings.encode_changes({"github_app_id": "12345"})
+    broken = {"github_app_client_secret": {"ciphertext": "broken"}}
+    repository.current = ([CurrentDocument("application", 1, stored | broken)], [])
+    [github] = [group for group in _setup(client)["groups"] if group["key"] == "github"]
+    missing = {one["key"] for one in github["missing"]}
+    assert "github_app_client_secret" in missing
+    assert "github_app_id" not in missing
+    shown = _read(client)["application"]["settings"]["github_app_client_secret"]
+    assert shown["configured"] is True
+
+
+def test_the_setup_names_a_missing_root_key(client, repository, monkeypatch) -> None:
+    monkeypatch.delenv("AGENT_SETTINGS_ENCRYPTION_KEY")
+    repository.current = ([CurrentDocument("application", 1, {})], [])
+    assert _setup(client)["bootstrap_missing"] == [
+        {"key": "AGENT_SETTINGS_ENCRYPTION_KEY", "label": "Settings encryption root key"}
+    ]
 
 
 def test_a_secret_of_the_archive_needs_the_encryption_key_too(client, repository, monkeypatch):

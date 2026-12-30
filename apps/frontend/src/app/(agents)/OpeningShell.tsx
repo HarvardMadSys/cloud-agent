@@ -18,7 +18,7 @@ import { SIDEBAR_ICON_BUTTON } from '@/components/features/agents/sidebar/sideba
 import { isChatPath } from '@/lib/appPaths';
 import { OPENING_SIDEBAR_WIDTH } from '@/lib/sidebarPlace';
 import { PencilIcon, SearchIcon } from '@/components/ui/icons';
-import { SHELL_FRAME, ShellHeader, SidebarToggleGhost } from './shellChrome';
+import { PAGE_EDGES, SHELL_FRAME, ShellHeader, SidebarToggleGhost } from './shellChrome';
 
 // The frame of the app as the server draws it for a signed-in request: what is the same for every
 // account, in the shell's own geometry, so that nothing moves when the shell takes its place. The
@@ -110,7 +110,7 @@ export function OpeningShell({
     if (opening) opening.current.drawn = true;
   }, [opening]);
   return (
-    <div className={`ui-opening ${SHELL_FRAME}`}>
+    <div className={`ui-opening ${SHELL_FRAME} ${PAGE_EDGES}`}>
       <ShellHeader
         className={hasList ? 'hidden compact:flex' : ''}
         toggle={hasList ? <SidebarToggleGhost /> : null}

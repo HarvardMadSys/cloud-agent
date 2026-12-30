@@ -4,7 +4,9 @@ import Link from 'next/link';
 import { useLocale, useT } from '@/components/providers/LocaleProvider';
 import { StatusText, type StatusTone } from '@/components/ui/StatusText';
 import type { AccountEntry, AccountTeam } from '@/lib/api/accounts';
+import { LOCALE_HTML_LANG, type Locale } from '@/lib/i18n/locales';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
+import { cachedListFormat } from '@/lib/intlCache';
 import { dateTime } from '../shared';
 import { STATES, stateLabel } from './options';
 
@@ -69,6 +71,18 @@ export function AccessState({ account }: { account: AccountEntry }) {
       <Waited account={account} />
     </span>
   );
+}
+
+/** All that a page says of an account's access in one line of text: `Suspended and Approved`. */
+export function standing(account: AccountEntry, t: Translator, locale: Locale): string {
+  if (account.erased_at) return t('adminAccounts.identity.erased');
+  const { status } = account.waitlist;
+  const parts = [
+    account.status !== 'active' && stateLabel(STATES, account.status, t),
+    Object.hasOwn(ACCESS, status) ? t(ACCESS[status]) : status,
+    account.is_admin && t('adminAccounts.adminBadge'),
+  ].filter((part) => part !== false);
+  return cachedListFormat(LOCALE_HTML_LANG[locale], 'and', { type: 'conjunction' }).format(parts);
 }
 
 /** The account's own state. Active is the normal one; a closed one is quiet. */

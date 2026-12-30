@@ -205,11 +205,15 @@ export function TaskOpeningView({
           <div className="sticky bottom-0 z-10 -mx-1 -mb-4 mt-3 bg-surface px-1 pb-[max(0.5rem,calc(1.5rem-var(--ui-safe-bottom)))] pt-2">
             {/* The status line on the composer keeps its height before its first figure. */}
             <div aria-hidden="true" className="h-7 max-sm:hidden" />
-            <div aria-hidden="true" className="ui-composer cursor-default rounded-2xl opacity-60">
-              <p className="h-16 truncate px-4 pt-3 text-sm leading-6 text-muted">
-                {t('composer.followUpPlaceholder')}
+            <div
+              aria-hidden="true"
+              className="ui-composer cursor-default rounded-2xl opacity-60 phone:rounded-[26px]"
+            >
+              {/* On a phone the box is one row, and the text stands after its + button. */}
+              <p className="h-16 truncate px-4 pt-3 text-sm leading-6 text-muted phone:h-[50px] phone:pl-[52px] phone:text-base">
+                {t(phone ? 'composer.phonePlaceholder' : 'composer.followUpPlaceholder')}
               </p>
-              <div className="h-11" />
+              <div className="h-11 phone:hidden" />
             </div>
           </div>
         </div>
