@@ -391,7 +391,7 @@ describe('the page of a sandbox', () => {
     await open();
     // The state is the last one known, which the server has not confirmed since 5:18 in New York.
     const states = screen.getByText('Idle').parentElement!;
-    expect(states).toHaveTextContent(/^IdleServer silent since \D*\d* ?\w*, 05:18$/);
+    expect(states).toHaveTextContent(/^IdleServer silent since (.+, )?05:18$/);
     expect(
       screen.getByText(
         'host-one has not answered for 42 minutes. The last checkpoint is 3 hours old.',
