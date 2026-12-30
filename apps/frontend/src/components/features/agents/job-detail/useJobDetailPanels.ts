@@ -27,7 +27,8 @@ import { useBackCloses } from '@/lib/backCloses';
 import { usePhone } from '@/lib/phoneScreen';
 import { useEscape } from '@/components/ui/escapeLayers';
 import { isEmptyMessageBoxEscape } from './escapeStopsRun';
-import { OTHER_DIALOG, useWideLayout } from './narrowSheet';
+import { OTHER_DIALOG } from '../pageKeys';
+import { useWideLayout } from './narrowSheet';
 import { useKeyboardShortcuts } from '@/lib/keyboardShortcutPreferences';
 import { KEYBOARD_INPUT_SELECTOR, matchesShortcut } from '@/lib/keyboardShortcuts';
 

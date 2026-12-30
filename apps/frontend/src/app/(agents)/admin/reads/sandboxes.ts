@@ -5,6 +5,7 @@ import {
   type AdminSandboxState,
 } from '@/lib/api/adminSandboxes';
 
+import { namesRead } from '../accountNames';
 import { adminKept } from '../adminKept';
 import { orderedEvents } from '../sandboxes/[sandboxId]/historyEvents';
 import { readInventory, type SandboxInventorySnapshot } from '../sandboxes/inventorySync';
@@ -40,7 +41,9 @@ export const sandboxCount = adminKept(
 /** A sandbox as it is now, with its deletion's attempts. `observedAtMs` is the page's clock. */
 export const sandboxDetail = adminKept('sandbox-detail', async (signal, id: string) => {
   const detail = await getAdminSandbox(id, signal);
-  return { ...detail, observedAtMs: performance.now() };
+  const observedAtMs = performance.now();
+  await namesRead([detail.sandbox.user_id]);
+  return { ...detail, observedAtMs };
 });
 
 /** How many of a sandbox's events a page of its history has. */
@@ -48,5 +51,6 @@ export const SANDBOX_EVENTS = 200;
 /** A sandbox with its newest events. */
 export const sandboxHistory = adminKept('sandbox', async (signal, id: string) => {
   const first = await getAdminSandboxHistory(id, { limit: SANDBOX_EVENTS }, signal);
+  await namesRead([first.sandbox.user_id]);
   return { ...first, events: orderedEvents(first.events) };
 });

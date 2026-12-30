@@ -18,6 +18,7 @@ from tests.support.compute_rotation import (
     rotation_of,
     successor_of,
 )
+from tests.support.deletions import OwningHost
 from tests.support.saved_settings import adopt_settings
 from tests.support.storage import partial_storage
 
@@ -180,9 +181,7 @@ async def rig(db, store, hosts, monkeypatch, *, node_types=("t1", "t2")):
         return_value={name: _profile(name) for name in ("slot-a", "slot-b")}
     )
     nodes = StatefulNodes(hosts)
-    sandbox_manager = SimpleNamespace(
-        health=AsyncMock(return_value={}), list_sandboxes=AsyncMock(return_value=[])
-    )
+    sandbox_manager = OwningHost()
     for module in (
         "compute_reconcile",
         "compute_retirement",

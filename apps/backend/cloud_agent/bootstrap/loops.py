@@ -21,7 +21,8 @@ pass, so that a saved change needs no restart.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+import asyncio
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from cloud_agent import settings
@@ -85,6 +86,8 @@ class MainNeeds(ListenerNeeds):
     database_url: str
     receivers: Sequence[Receiver]
     outbox: NotifyOutbox
+    #: Set by the reaper when a chat may have a turn to start, for the loop that starts it.
+    chats_due: asyncio.Event = field(default_factory=asyncio.Event)
 
 
 SETTINGS: Loop[ListenerNeeds] = Loop(
@@ -128,11 +131,12 @@ MAIN_LOOPS: tuple[Loop[MainNeeds], ...] = (
     ),
     Loop(
         name="reaper_task",
-        run=lambda needs: reap_expired_attempts(needs.storage),
+        run=lambda needs: reap_expired_attempts(needs.storage, chats_due=needs.chats_due),
         interval=REAP_INTERVAL_S,
         stop_place=4,
         shares="the connections to hosts' Sandbox Managers, which it closes for idle and removed "
-        "hosts, and the event streams that it wakes (`ProcessWakes`)",
+        "hosts, the event streams that it wakes (`ProcessWakes`), and `chats_due`, with which it "
+        "wakes `conversation_advance_task`",
     ),
     Loop(
         name="residency_ends_task",
@@ -165,12 +169,16 @@ MAIN_LOOPS: tuple[Loop[MainNeeds], ...] = (
     Loop(
         name="conversation_advance_task",
         run=lambda needs: run_conversation_advance(
-            needs.storage, github_app=needs.github_app, owners=needs.owners
+            needs.storage,
+            github_app=needs.github_app,
+            owners=needs.owners,
+            chats_due=needs.chats_due,
         ),
+        # And at once when the reaper has ended a turn.
         interval=REAP_INTERVAL_S,
         stop_place=9,
-        shares="the GitHub App's tokens and repository answers, and the renewals of owners' "
-        "GitHub tokens under way",
+        shares="the GitHub App's tokens and repository answers, the renewals of owners' GitHub "
+        "tokens under way, and `chats_due`, with which the reaper wakes it",
     ),
     Loop(
         name="sandbox_deletion_task",

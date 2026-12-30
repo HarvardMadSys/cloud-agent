@@ -15,6 +15,7 @@ from tests.support.agent_jobs import create_job
 from tests.support.archive_policy import hooked_supervisor
 from tests.support.audit import BY_ADMIN
 from tests.support.follow_ups import append_follow_up
+from tests.support.host_calls import AnswersCalls, answers
 from tests.support.host_pool import archive_settings
 from tests.support.local_accounts import LOCAL_SECRET, act, finish_termination, make_account
 from tests.support.sandbox_restores import (
@@ -41,6 +42,7 @@ from cloud_agent_host.container.chat_sandbox import ChatSandboxSpec, RetainedCha
 from cloud_agent_host.member_manifest import SharedMemberManifest
 from cloud_agent_host.session_lifecycle import SessionLeaseLost
 from cloud_agent_host.supervisor.sandbox_deletion_backup import SandboxDeletionBackupService
+from cloud_agent_shared.contract.manager_deletion import DISCARD_ABSENT
 from cloud_agent_shared.sandbox_restore import (
     CHECKPOINT_INVALID_RELEASE_REASON,
     INVALID_REPORTS_OF_ONE_HOST,
@@ -51,6 +53,8 @@ from cloud_agent_shared.sandbox_restore import (
 if TYPE_CHECKING:
     from pathlib import Path
 
+    from tests.support.host_calls import Asked
+
     from cloud_agent.schemas.admin_sandboxes import AdminSandbox
     from cloud_agent.storage.assembly import Storage
 
@@ -60,7 +64,7 @@ NEVER = "asbx_never"
 MOVED = "asbx_restore"
 
 
-class _Host:
+class _Host(AnswersCalls):
     """The host's own deletion service, reached without a network."""
 
     def __init__(self, state_dir: Path) -> None:
@@ -73,17 +77,17 @@ class _Host:
         self.lose_answer = False
         self.changed_answer: dict[str, Any] = {}
 
-    async def discard_absent_sandbox(self, thread_id: str, payload: dict[str, Any]) -> dict:
+    @answers(DISCARD_ABSENT)
+    async def discard_absent(self, asked: Asked) -> dict[str, Any]:
         self.asked += 1
-        assert set(payload) == {"request_id", "sandbox_id", "generation"}
         if self.error is not None:
             raise self.error
         try:
             answer = self.service.discard_absent(
-                payload["request_id"],
-                thread_id=thread_id,
-                sandbox_id=payload["sandbox_id"],
-                generation=payload["generation"],
+                asked.request.request_id,
+                thread_id=asked.path["thread_id"],
+                sandbox_id=asked.request.sandbox_id,
+                generation=asked.request.generation,
             )
         except SessionLeaseLost as exc:
             raise SandboxManagerError(409, str(exc)) from exc

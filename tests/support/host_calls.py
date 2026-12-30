@@ -34,6 +34,28 @@ def terminal(**changed: Any) -> dict[str, Any]:
     return {**state, "rows": 24, "cols": 80, "last_seq": 0, **changed}
 
 
+def member_state(**changed: Any) -> dict[str, Any]:
+    """What a host says of a sandbox that is stopped and idle."""
+    state = {
+        **{"thread_id": "athr_one", "origin_thread_id": "athr_one", "sandbox_id": "asbx_one"},
+        **{"generation": 1, "container_id": "container-one", "container_name": "chat-one"},
+        **{"docker_status": "stopped", "running": False, "group_busy": False, "busy": False},
+        **{"terminal_count": 0, "operation_count": 0, "snapshotting": False},
+        **{"activation_generation": 1, "process_generation": 1, "residency_generation": 1},
+        **{"resident_state": "stopped", "resident_slot_id": 0, "last_settled_job_id": None},
+        **{"native_session_id": None, "idle_deadline_monotonic": None, "context_status": "live"},
+        **{"resident_action": "none", "lifecycle_pending": False, "archive_request_id": None},
+    }
+    assert changed.keys() <= state.keys()
+    return {**state, **changed}
+
+
+def listed_sandbox(**changed: Any) -> dict[str, Any]:
+    """The same of a sandbox in the list of all that the host holds."""
+    of_the_group = {"members": [], "incidents": [], "resource_usage": None, "checkpoint": None}
+    return {**member_state(**changed), **of_the_group}
+
+
 #: What a host allows of a chat's terminals.
 TERMINAL_LIMITS = {"max_sessions": 4, "max_input_bytes": 65536}
 

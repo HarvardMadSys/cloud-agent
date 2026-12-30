@@ -43,6 +43,7 @@ from cloud_agent_host.session_lifecycle import (
 )
 from cloud_agent_host.supervisor.workspace_copy import CopyRequest
 from cloud_agent_shared.contract.call import Done
+from cloud_agent_shared.contract.manager_deletion import READ_SANDBOX
 from cloud_agent_shared.contract.manager_host import (
     READ_INVENTORY,
     AsideContainer,
@@ -519,15 +520,15 @@ class SharedSessionRoutes:
             self._context.turn_suspensions.turn_done(thread_id, token)
             await self._context.resume_left_terminals(thread_id)
 
-    @route("GET", "/shared-sandboxes/{thread_id}")
-    async def shared_chat_sandbox_status(self, thread_id: str) -> dict[str, Any]:
+    @serves(READ_SANDBOX)
+    async def shared_chat_sandbox_status(self, thread_id: str) -> MemberState:
         """Describe one member and its group."""
         owner = self._context.require_shared_supervisor()
         with supervised(SandboxError):
             descriptor = await self._context.joined_reads.read(
                 f"status {thread_id}", self._context.container_pool, owner.status, thread_id
             )
-        return asdict(descriptor)
+        return MemberState.model_construct(**asdict(descriptor))
 
     @serves(STOP_IDLE)
     async def stop_idle_shared_chat_sandbox(

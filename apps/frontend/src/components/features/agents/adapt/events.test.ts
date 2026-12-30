@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { attemptLog, happened } from '@/test/trajectories';
-import { eventRow, lifecyclePhaseLabel } from './events';
+import { eventRow, lifecyclePhaseLabel, toolErrorCount } from './events';
 import { ownerFailureMessage } from './jobState';
 
 const AT = '2026-12-20T10:00:00Z';
@@ -217,5 +217,25 @@ describe('what Chat leaves to the Trajectory', () => {
       text: 'thinking tokens',
       milestone: false,
     });
+  });
+});
+
+describe('toolErrorCount', () => {
+  it("reads the host's count, in both plurals and the older form", () => {
+    expect(toolErrorCount('1 tool call failed')).toBe(1);
+    expect(toolErrorCount('3 tool calls failed')).toBe(3);
+    expect(toolErrorCount('2 tool call(s) failed')).toBe(2);
+  });
+
+  it('reads no count in any other error', () => {
+    for (const text of [
+      'boom',
+      'agent reported an error: 2 tool calls failed',
+      '2 tool calls failed.',
+      'tool calls failed',
+      '',
+    ]) {
+      expect(toolErrorCount(text)).toBeNull();
+    }
   });
 });

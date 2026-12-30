@@ -18,8 +18,8 @@ from cloud_agent_host import archive_relay
 from cloud_agent_host.archive.sandbox_archive_presigned import (
     ARCHIVE_RELAY_PATH,
     MANAGER_TOKEN_HEADER,
-    MAX_SIGNED_OPERATIONS,
 )
+from cloud_agent_shared.sandbox_archive_settings import MAX_SIGNED_OPERATIONS
 
 TOKEN = "manager-token"
 CREDENTIAL = "aht.host-credential"

@@ -16,7 +16,6 @@ import random
 import sys
 from collections import Counter
 from datetime import UTC, datetime as real_datetime, timedelta
-from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
@@ -25,6 +24,7 @@ import httpx
 from tests.support.agent_jobs import SHARED_HOST_CAPABILITIES, shared_claim_attestation
 from tests.support.audit import BY_ADMIN
 from tests.support.db import db_config
+from tests.support.deletions import OwningHost
 from tests.support.saved_settings import adopt_settings
 from tests.support.ssh_keys import host_key, private_key
 from tests.support.storage import partial_storage
@@ -501,10 +501,8 @@ class World:
             for name in routes
         }
         self.commands.deployment_profiles = AsyncMock(return_value=profiles)
-        manager = SimpleNamespace(
-            health=AsyncMock(side_effect=self._manager_health),
-            list_sandboxes=AsyncMock(return_value=[]),
-        )
+        manager = OwningHost()
+        manager.health = AsyncMock(side_effect=self._manager_health)
         for module in ("compute_reconcile", "compute_retirement", "compute_rotation"):
             monkeypatch.setattr(
                 f"cloud_agent.application.{module}.sandbox_manager_for_host", lambda host: manager
