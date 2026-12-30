@@ -78,7 +78,7 @@ const DEPLOYMENTS = [
   }),
 ];
 
-// A copy of `NEUTRAL_SITE_CONFIG` in src/config/site.ts, which this script cannot import.
+// A copy of `NEUTRAL_SITE_CONFIG` in src/config/neutralSite.ts, which this script cannot import.
 const NEUTRAL = {
   appName: 'Cloud Agent',
   orgName: '',

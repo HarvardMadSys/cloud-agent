@@ -592,6 +592,35 @@ describe('its history', () => {
     expect(await screen.findByRole('dialog')).toHaveTextContent('#8, inventory_visibility_changed');
   });
 
+  it('tells each change of a deletion once, and still opens the record that repeats it', async () => {
+    const at = (minute: number) => `2026-10-10T09:0${minute}:00Z`;
+    const step = (id: number, type: string, minute: number, from_state: string, to_state: string) =>
+      event(id, type, at(minute), { from_state, to_state });
+    serve(DELETED, {
+      events: [
+        step(8, 'deletion_state_changed', 5, 'pending', 'deleted'),
+        step(7, 'inventory_visibility_changed', 5, 'visible', 'archived'),
+        step(6, 'state_changed', 5, 'stopped', 'lost'),
+        step(5, 'deletion_completed', 5, 'pending', 'deleted'),
+        step(4, 'deletion_state_changed', 3, 'none', 'pending'),
+        step(3, 'admin_delete_requested', 3, 'none', 'pending'),
+        // A change that nothing else tells.
+        step(2, 'state_changed', 2, 'running', 'stopped'),
+      ],
+    });
+    window.history.replaceState(null, '', `${window.location.pathname}?event=8`);
+    await open();
+    expect(await screen.findByRole('dialog')).toHaveTextContent('#8, deletion_state_changed');
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    expect(events()).toEqual([
+      'List entry changed',
+      'State changed',
+      'Deletion completed',
+      'Deletion requested',
+      'State changed',
+    ]);
+  });
+
   it.each([
     ['stopped', 'stopped → container removed'],
     ['cold', 'checkpoint only → deleted'],
@@ -804,6 +833,16 @@ describe('its deletion', () => {
     await open();
     expect(screen.getByText(/^Sandbox deleted without an S3 archive\./)).toBeInTheDocument();
     expect(screen.queryByText(/S3 archive:/)).not.toBeInTheDocument();
+  });
+
+  it('leaves no readings, and keeps what is known of the container among the facts', async () => {
+    serve({ ...DELETED, container_id: 'c0ffee' });
+    await open();
+    expect(screen.queryByRole('region', { name: 'Now' })).not.toBeInTheDocument();
+    expect(screen.queryByText('No reading')).not.toBeInTheDocument();
+    expect(fact('Limits set')).toHaveTextContent('2 CPU, 4g memory');
+    expect(fact('Container name')).toHaveTextContent('name-sandbox/one');
+    expect(fact('Container ID')).toHaveTextContent('c0ffee');
   });
 
   it('keeps nothing of its tasks, whatever was last recorded of them', async () => {

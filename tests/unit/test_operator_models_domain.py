@@ -264,7 +264,7 @@ def test_a_request_costs_what_the_gateway_would_count(api, usage, pricing, cost)
     reader = UsageReader(api, content_type="application/json")
     reader.feed(json.dumps({"usage": usage}).encode())
     used = reader.usage()
-    assert used is not None and reader.complete
+    assert used is not None and not reader.billed(0)[1]
     assert request_cost(_catalog(pricing), used) == cost
 
 

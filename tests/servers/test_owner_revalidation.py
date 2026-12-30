@@ -9,15 +9,18 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
-from fastapi import Depends, FastAPI, Header
+from fastapi import Depends, FastAPI, Header, Request
 from httpx import ASGITransport, AsyncClient
 from tests.servers.test_admin_surface_guards import _flatten
-from tests.support.owners import SESSIONS, use_session_secret
+from tests.support.owners import SESSIONS, CountedAccounts, use_session_secret
+from tests.support.services import use_services
 
 from cloud_agent.accounts.config import LOCAL_SESSION_COOKIE
-from cloud_agent.accounts.directory import OwnerDirectoryError
+from cloud_agent.accounts.directory import LocalOwnerDirectory, OwnerDirectoryError
+from cloud_agent.api import _owner_auth
 from cloud_agent.api._owner_auth import (
     authenticate_agent_owner,
+    owner_stream_guard,
     require_agent_owner,
 )
 from cloud_agent.api.deps import (
@@ -139,6 +142,67 @@ async def test_the_admin_surface_asks_the_directory_on_every_request(admin_env):
     assert directory.asked == [_OWNER, _OWNER, _OWNER]
 
 
+def _session_app(accounts: CountedAccounts) -> FastAPI:
+    """The owner check over real sessions, and an owner stream's check beside it."""
+    app = FastAPI()
+    storage = SimpleNamespace(local_accounts=accounts)
+    use_services(app, storage=storage, owners=LocalOwnerDirectory(accounts))
+
+    @app.get("/probe")
+    async def owner(user: dict[str, Any] = Depends(require_agent_owner)):
+        return user
+
+    @app.get("/stream/{change}")
+    async def stream(
+        change: str, request: Request, user: dict[str, Any] = Depends(require_agent_owner)
+    ):
+        still_admitted = owner_stream_guard(request, user["user_id"])
+        before = await still_admitted()
+        if change == "withdrawn":
+            accounts.add(_OWNER, approved=False)
+        elif change == "signed-out":
+            accounts.revoke_all()
+        return [before, await still_admitted()]
+
+    return app
+
+
+async def test_an_owner_request_reads_its_account_once(monkeypatch):
+    """The session read brings the whole account, and the next request reads it anew."""
+    use_session_secret(monkeypatch)
+    accounts = CountedAccounts()
+    async with AsyncClient(
+        transport=ASGITransport(app=_session_app(accounts)), base_url="https://test"
+    ) as client:
+        client.cookies.set(LOCAL_SESSION_COOKIE, accounts.sign_in(_OWNER))
+        admitted = await client.get("/probe")
+        assert admitted.status_code == 200
+        assert admitted.json()["agent_access"] == {"allowed": True, "permissions": ["agent.use"]}
+        assert accounts.reads == ["browser_state"]
+
+        accounts.add(_OWNER, approved=False)
+        refused = await client.get("/probe")
+    assert refused.status_code == 403
+    assert refused.json()["detail"] == "Agent access has not been granted for this account."
+    assert accounts.reads == ["browser_state"] * 2
+
+
+@pytest.mark.parametrize(
+    ("change", "after"), [("none", True), ("withdrawn", False), ("signed-out", False)]
+)
+async def test_an_open_stream_ends_with_its_owners_access(monkeypatch, change, after):
+    """The check between frames never answers from what the request was admitted on."""
+    use_session_secret(monkeypatch)
+    monkeypatch.setattr(_owner_auth, "LOCAL_STREAM_RECHECK_S", 0.0)
+    accounts = CountedAccounts()
+    async with AsyncClient(
+        transport=ASGITransport(app=_session_app(accounts)), base_url="https://test"
+    ) as client:
+        client.cookies.set(LOCAL_SESSION_COOKIE, accounts.sign_in(_OWNER))
+        response = await client.get(f"/stream/{change}")
+    assert response.json() == [True, after]
+
+
 def _gates(route: Any) -> list[Any]:
     """Every dependency callable reachable from a route, inherited ones included."""
     calls: list[Any] = []
@@ -152,7 +216,7 @@ def _gates(route: Any) -> list[Any]:
     return calls
 
 
-#: Gates that re-ask the directory before they allow a request. Compared by
+#: Gates that read the account again before they allow a request. Compared by
 #: identity, so a dependency that merely shares the name does not count.
 #: verify_admin_access is a browser gate too: its session path requires a fresh
 #: agent.admin decision, even though ADMIN_TOKEN needs no user lookup.

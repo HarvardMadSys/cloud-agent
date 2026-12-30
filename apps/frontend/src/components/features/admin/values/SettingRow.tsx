@@ -25,7 +25,7 @@ import {
 /** Switches and amounts take only their own width, so they stand beside the name on a phone too. */
 const BESIDE = {
   row: 'grid-cols-[minmax(0,1fr)_auto] max-[899px]:gap-x-3',
-  control: 'items-end max-[899px]:max-w-[188px]',
+  control: 'items-end max-[899px]:max-w-[212px]',
   controls: 'justify-end',
 };
 const UNDER = {
@@ -138,18 +138,14 @@ function lineUnder({
   if (missing) return words.settings.notSetUp;
   const source = sourceOf(field, saved.value);
   if (source) return <span>{source}</span>;
-  // Without an amount the field has a 0, which reads as none at all.
-  const zero = saved.value === 0 ? field.zero : undefined;
   if (followsAll(saved)) {
-    if (!zero || !shared.followed) return shared.followed;
-    const said = `${zero}${shared.after}`;
-    // No number can be typed that says it: a 0 over this one is the same again.
-    return onKeep ? (
+    // Where 0 is no amount, none can be typed that says the same: a 0 over this one is no change.
+    return onKeep && shared.followed && saved.value === 0 && field.zero ? (
       <LineWithLink key="keep" does={shared.keep} onPress={onKeep} className={link}>
-        {said}
+        {shared.followed}
       </LineWithLink>
     ) : (
-      said
+      shared.followed
     );
   }
   if (saved.everyServer !== undefined) {
@@ -157,7 +153,6 @@ function lineUnder({
       // On a phone the link goes under the value beside a control with a unit, not over its end.
       <span className="flex min-w-0 items-baseline gap-x-1 max-[899px]:flex-wrap">
         <LineWithLink key="reset" does={shared.useHereToo} onPress={onReset} className={link}>
-          {zero ? `${zero} · ` : null}
           {shared.is(valueInLine(field, saved.everyServer, words))}
         </LineWithLink>
       </span>

@@ -554,12 +554,8 @@ class SandboxCheckpointCapture:
         An image this host already holds under the checkpoint's name came from this same path, or is
         the original commit, and is reused.
         """
-        try:
-            restore.require_supported()
-        except ValueError as exc:
-            raise SandboxCheckpointError(str(exc)) from exc
         return self._load(
-            checkpoint_image_reference(sandbox_id, restore.checkpoint_id),
+            self._checkpoint_reference(sandbox_id, restore),
             restore.base_image,
             lambda output: download(
                 sandbox_id=sandbox_id,
@@ -574,6 +570,27 @@ class SandboxCheckpointCapture:
             max_bytes=max_bytes,
             deadline=deadline,
         )
+
+    def local_checkpoint(
+        self, sandbox_id: str, restore: CheckpointRestore, *, deadline: float
+    ) -> str | None:
+        """The name of the image :meth:`restore` would reuse, or ``None`` if it has to load one."""
+        reference = self._checkpoint_reference(sandbox_id, restore)
+        return reference if self._image_present(reference, deadline) else None
+
+    @staticmethod
+    def _checkpoint_reference(sandbox_id: str, restore: CheckpointRestore) -> str:
+        """The image name of a checkpoint, refused if this host release cannot restore it."""
+        try:
+            restore.require_supported()
+        except ValueError as exc:
+            raise SandboxCheckpointError(str(exc)) from exc
+        return checkpoint_image_reference(sandbox_id, restore.checkpoint_id)
+
+    def local_environment(self, snapshot: EnvironmentSnapshotRef, *, deadline: float) -> str | None:
+        """The name of the image :meth:`load_environment` would reuse, or ``None``."""
+        reference = snapshot_image_reference(snapshot.owner, snapshot.snapshot_id)
+        return reference if self._image_present(reference, deadline) else None
 
     def load_environment(
         self,
