@@ -489,7 +489,7 @@ msgstr ""
 msgid ""
 "A page that was open before an update still asks for `GET "
 "/admin/agent/overview/top-users`. It stays for now and will be removed."
-msgstr "更新前就打开的页面仍会请求`GET /admin/agent/overview/top-users`。它暂时保留，以后会移除。"
+msgstr "更新前就打开的页面仍会请求 `GET /admin/agent/overview/top-users`。它暂时保留，以后会移除。"
 
 #: ../developer/operations.md:91
 msgid "Security checks"

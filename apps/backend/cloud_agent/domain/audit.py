@@ -272,11 +272,14 @@ SENSITIVE_ACTIONS: tuple[str, ...] = (
     "agent.local_signup_domain.remove",
     "agent.admin_token.create",
     "agent.admin_token.revoke",
-    # Settings: every action the Audit log files under Settings.
+    # Settings: every action the Audit log files under Settings, and two it files under Servers.
     "agent.settings.update",
     "agent.settings.test_alert",
     "agent.host_settings.set",
     "agent.runner_host.set_settings",
+    # A save of only the server for new sandboxes, or of only a server's turns at once.
+    "agent.runner_host.set_active",
+    "agent.runner_host.set_slots",
     "agent.sandbox_archive_settings.set",
     "agent.compute.cloudlab_defaults.set",
     "agent.compute.chameleon_defaults.set",
@@ -315,10 +318,8 @@ ROUTINE_ACTIONS: tuple[str, ...] = (
     "agent.local_account.annotate",
     "agent.local_broadcast.create",
     "agent.local_broadcast.cancel",
-    "agent.runner_host.set_active",
     "agent.runner_host.drain",
     "agent.runner_host.undrain",
-    "agent.runner_host.set_slots",
     "agent.compute.profile.create",
     "agent.compute.profile.automatic_create",
     "agent.compute.profile.remove",

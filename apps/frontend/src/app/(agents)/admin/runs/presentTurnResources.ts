@@ -384,7 +384,7 @@ export interface TurnResourceBrief {
   memory: string | null;
   /** That these are not the whole turn's, or that nothing was measured; null where they are. */
   short: string | null;
-  /** All that `runResourceCells` says, a line each. */
+  /** What `runResourceCells` says, a line each. */
   title: string;
 }
 
@@ -419,7 +419,8 @@ export function runResourceBrief(summary: RunResourceSummaryApi | null): TurnRes
     title: [
       line('CPU time', cells.cpu),
       line('Peak memory', cells.memory),
-      line('Measured', cells.state),
+      // That the collection is complete says nothing where it measured neither.
+      ...(short === UNAVAILABLE ? [] : [line('Measured', cells.state)]),
     ].join('\n'),
   };
 }

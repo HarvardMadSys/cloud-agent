@@ -256,6 +256,7 @@ describe('what a turn used, in a list', () => {
     ]);
     const neither = { cpu: brief('unavailable'), memory: brief('unavailable') };
     expect(said(neither)).toEqual([null, null, 'Unavailable']);
+    expect(runResourceBrief(runSummary(neither)).title).not.toMatch(/Measured|Complete/);
     expect(said({ ...neither, state: 'collecting' })).toEqual([null, null, 'Collecting']);
     expect(runResourceBrief(null)).toMatchObject({ cpu: null, short: 'Not collected' });
   });

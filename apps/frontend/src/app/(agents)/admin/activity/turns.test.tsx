@@ -77,6 +77,7 @@ vi.mock('@/lib/api/adminConversations', async (importOriginal) => ({
 
 import { getAdminRunCounts, getAdminRuns } from '@/lib/api/adminRuns';
 import { getAdminConversations } from '@/lib/api/adminConversations';
+import { openAbout } from '../aboutTestFixtures';
 import ActivityPage from './page';
 import { chooseOption, optionNames } from '@/components/ui/__tests__/select';
 import { setBrowserNumberLocale } from '@/test/browserNumberLocale';
@@ -282,6 +283,8 @@ describe('the turns of Activity', () => {
     const used = within(row('job-1')).getByTitle(/^CPU time: 18\.2 CPU-s Peak memory: 1\.2 GiB/);
     expect(used).toHaveTextContent('18.2 CPU-s1.2 GiB');
     expect(within(row('b')).getByText('Not collected')).toBeInTheDocument();
+    // Nothing but this says it without a mouse.
+    expect(openAbout('Activity')).toHaveTextContent(/the whole turn and the most memory/);
   });
 
   it('counts tool calls in English, as the page is, in a German browser', async () => {

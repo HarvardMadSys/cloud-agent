@@ -230,7 +230,9 @@ def test_the_list_has_access_settings_and_what_is_rented() -> None:
         "compute.allocation.rotate",
         "compute.allocation.policy",
         "runner_host.remove",
+        "runner_host.set_active",
+        "runner_host.set_slots",
     ):
         assert f"agent.{name}" in listed, name
-    for name in ("runner_host.set_active", "runner_host.drain", "sandbox.stop"):
+    for name in ("runner_host.drain", "sandbox.stop"):
         assert f"agent.{name}" in ROUTINE_ACTIONS, name

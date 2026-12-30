@@ -50,6 +50,9 @@ const LEVELS: { value: ActivityLevel; label: string }[] = [
   { value: 'turns', label: 'Turns' },
 ];
 
+const ACTIVITY_ABOUT =
+  'In Turns, “CPU, memory” is the CPU time of the whole turn and the most memory it used at once.';
+
 export default function AdminActivityPage() {
   const { state } = useAuth();
   return (
@@ -73,6 +76,7 @@ function Activity() {
     <AdminPage section="activity">
       <ListHead
         title="Activity"
+        about={ACTIVITY_ABOUT}
         tabs={{
           label: 'Lists',
           current: view.level,
