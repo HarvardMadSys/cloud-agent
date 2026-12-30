@@ -2,8 +2,9 @@
 
 ``GET /workspaces/{id}/archive`` copies ``/workspace`` out through Docker's
 archive boundary, excludes Git metadata and the platform's tool folder, and
-answers only once the archive is complete, so a workspace over the host's download limit is refused instead of arriving
-truncated. The open workspace operation brackets the copy either way.
+answers only once the archive is complete, so a workspace over the host's
+download limit is refused instead of arriving truncated. The open workspace
+operation brackets the copy either way.
 """
 
 from __future__ import annotations
