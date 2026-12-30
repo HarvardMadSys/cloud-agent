@@ -160,9 +160,11 @@ test('a setting that has a form is found by its name, and opens there', async ({
   await expect(control).toBeFocused();
   await expect(control).toBeInViewport();
 
-  // Find a setting shows it as a link beside the settings that have rows.
+  // Find a setting shows it as a link beside the settings that have rows. Auto-scaling has one too.
   await page.getByRole('searchbox', { name: 'Find a setting' }).fill('template project');
-  await page.getByRole('link', { name: 'Template project' }).click();
+  const found = page.getByRole('link', { name: 'Template project' });
+  await expect(found).toHaveCount(2);
+  await found.and(page.locator('[href*="/settings/servers#"]')).click();
   await expect(page.getByRole('textbox', { name: 'Template project' })).toBeFocused();
 });
 

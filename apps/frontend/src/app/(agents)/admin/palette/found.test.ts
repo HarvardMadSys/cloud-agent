@@ -32,6 +32,12 @@ describe('the pages that the console’s search finds', () => {
     expect(names('models settings')).toEqual(['Models settings']);
   });
 
+  it('include a page of the settings by the words of its form', () => {
+    const page = { label: 'Auto-scaling settings', href: '/admin/settings/auto-scaling' };
+    expect(pagesFound('grow shrink')).toEqual([{ ...page, kind: 'Settings' }]);
+    expect(names('auto-scaling')).toEqual([page.label]);
+  });
+
   it('begin with the one whose name begins with what is typed, and are six at most', () => {
     // Users has the letters too.
     expect(names('se')[0]).toBe('Servers');
@@ -79,6 +85,17 @@ describe('the settings that the console’s search finds', () => {
       kind: 'Security',
       href: '/admin/security#admin-tokens',
     });
+  });
+
+  it('do not have a page of the settings, which is among the pages', () => {
+    const found = rows('auto-scaling');
+    expect(found[0]).toMatchObject({
+      label: 'Auto-scaling',
+      kind: 'Auto-scaling settings › Pool',
+      href: '/admin/settings/auto-scaling#enabled',
+    });
+    expect(found.filter(({ label }) => label.startsWith('Auto-scaling'))).toHaveLength(1);
+    expect(rows('grow shrink')).toEqual([]);
   });
 
   it('lead to the form of a setting that has no row', () => {

@@ -131,9 +131,10 @@ export const SEARCH_PLACES: SearchPlace[] = [
   compute('CloudLab defaults', 'cloudlab', 'settings initial duration hours lifetime 默认'),
   compute('Chameleon defaults', 'chameleon', 'settings initial duration hours lifetime 默认'),
   {
-    label: 'Auto-scaling',
-    path: 'Auto-scaling',
-    href: subjectHref('auto-scaling', 'compute-setting-autoscaling'),
+    // The setting that turns it on is called Auto-scaling.
+    label: 'Auto-scaling settings',
+    path: 'Settings',
+    href: subjectHref('auto-scaling'),
     words:
       'autoscaling grow shrink pool cloud servers demand CloudLab Chameleon 自动扩缩容 自动伸缩 服务器',
   },

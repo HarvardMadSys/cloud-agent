@@ -14,6 +14,7 @@ import {
 import { findSettings, type Found } from '../settings/searchSettings';
 import { SETTINGS } from '../settings/subjects';
 import { FOUND } from './bestFirst';
+import { isSettingsPage } from './pagesFound';
 
 /** No name of a server is shown here, nor is one chosen. */
 const NO_SERVERS: ServerChoices = { names: new Map(), available: null };
@@ -48,6 +49,7 @@ export function settingsIn(configuration: Configuration): (asked: string) => Pal
     findSettings(catalogue, asked, (field) =>
       appliesIn(catalogue, field, saved) ? field : governorOf(catalogue, field, saved),
     )
+      .filter((hit) => 'field' in hit || !isSettingsPage(hit.place.href))
       .slice(0, FOUND)
       .map(itemOf);
 }

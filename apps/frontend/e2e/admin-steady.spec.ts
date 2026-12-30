@@ -139,6 +139,8 @@ for (const [name, viewport] of [
         // The other subject's forms are in the page too, hidden.
         const forms = page.getByText(shown, { exact: true }).filter({ visible: true });
         await expect(forms).toHaveCount(0);
+        const waiting = page.getByRole('status').filter({ hasText: /^Loading…$/, visible: true });
+        await expect(waiting).toHaveCount(1);
         parts.release();
         await expect(forms).toBeVisible();
         if (setting) {
@@ -154,6 +156,19 @@ for (const [name, viewport] of [
       });
   });
 }
+
+test('forms whose code cannot be read say so, and are there after Retry', async ({ page }) => {
+  const parts = await holdParts(page, ['ComputeSettings']);
+  parts.refuse(true);
+  await openInTurn(page, '/admin/settings/servers', readsOf('/admin/settings'), 'few');
+  const alert = page.getByRole('alert').filter({ hasText: 'could not be loaded' });
+  await expect(alert).toBeVisible();
+  parts.refuse(false);
+  parts.release();
+  await page.getByRole('button', { name: 'Retry' }).click();
+  await expect(page.getByRole('heading', { name: 'Chameleon defaults' })).toBeVisible();
+  await expect(alert).toHaveCount(0);
+});
 
 const usersViews = (page: Page) => page.getByRole('group', { name: 'Show' });
 
