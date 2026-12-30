@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import { routeAdmin } from './adminTabFixtures';
-import { fileList, firstLoad, part } from './buildParts';
+import { fileList, firstLoad, part, sentTwice } from './buildParts';
 import { expect, test } from './network-change';
 import { NO_SESSION } from './session';
 
@@ -21,6 +21,11 @@ for (const [name, page, limit] of [
     expect(firstLoad(page)).toBeLessThanOrEqual(limit);
   });
 }
+
+// `sendLayoutsOnce` in `next.config.js` gives each layout a file of its own for this.
+test('no page is sent a module twice with the layouts around it', () => {
+  expect(sentTwice()).toEqual([]);
+});
 
 // VS Code's files take some 220 bytes of it, more or less with their names. A build without them
 // has the lower limit, so that what passes there passes with them too.

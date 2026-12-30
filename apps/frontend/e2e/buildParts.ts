@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { runInNewContext } from 'node:vm';
 import { gzipSync } from 'node:zlib';
 import { type Page } from '@playwright/test';
 import { expect } from './network-change';
@@ -14,9 +15,13 @@ function manifest<T>(name: string): T {
 
 const inApp = (page: string) => page.startsWith('/(agents)/');
 
+/** The scripts of each page and each layout. */
+const entries = () =>
+  manifest<{ pages: Record<string, string[]> }>('app-build-manifest.json').pages;
+
 /** The scripts of a page and of the layouts around it. */
 function scripts(page: string): string[] {
-  const { pages } = manifest<{ pages: Record<string, string[]> }>('app-build-manifest.json');
+  const pages = entries();
   const around = Object.keys(pages).filter(
     (entry) => entry.endsWith('/layout') && page.startsWith(entry.slice(0, -'layout'.length)),
   );
@@ -44,6 +49,28 @@ export function firstLoad(page: string): number {
   const standIns = STAND_INS.filter((screen) => inApp(page) || !inApp(screen));
   const files = new Set([page, ...standIns].flatMap(scripts));
   return sizeOf([...files].filter((file) => !isFileList(file)));
+}
+
+/** The modules in a script, which only names them until something asks for one. */
+function modulesIn(file: string): string[] {
+  const self: { webpackChunk_N_E: [unknown, object][] } = { webpackChunk_N_E: [] };
+  runInNewContext(readFileSync(join(BUILD, file), 'utf8'), { self });
+  return self.webpackChunk_N_E.flatMap(([, modules]) => Object.keys(modules));
+}
+
+/** The scripts that hold the same module, for each module that a page is sent more than once. */
+export function sentTwice(): string[] {
+  const inFile = new Map<string, string[]>();
+  const found = new Set<string>();
+  for (const page of Object.keys(entries()).filter((entry) => entry.endsWith('/page'))) {
+    const holders = new Map<string, string[]>();
+    for (const file of scripts(page).filter((file) => !isFileList(file))) {
+      if (!inFile.has(file)) inFile.set(file, modulesIn(file));
+      for (const id of inFile.get(file)!) holders.set(id, [...(holders.get(id) ?? []), file]);
+    }
+    for (const files of holders.values()) if (files.length > 1) found.add(files.join(' and '));
+  }
+  return [...found];
 }
 
 export function fileList(): number {
