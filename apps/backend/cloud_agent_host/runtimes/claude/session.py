@@ -16,6 +16,10 @@ from dataclasses import replace
 from typing import TYPE_CHECKING, Any, Literal
 
 from cloud_agent_host.bounded_output import HeldOutput, OutputPump
+from cloud_agent_host.cli_events.harness_event import LINE, HarnessEvent
+from cloud_agent_host.cli_events.line_guard import events_or_raw_line
+from cloud_agent_host.cli_events.normalized_event import ERROR, LIFECYCLE, one_of
+from cloud_agent_host.cli_events.unreadable_fields import OPTIONAL_TEXT, unreadable, unreadable_text
 from cloud_agent_host.container.sandbox import STATE_MOUNT_TARGET
 from cloud_agent_host.driver_errors import UnreadableLine, session_gone
 from cloud_agent_host.drivers import (
@@ -34,9 +38,6 @@ from cloud_agent_host.drivers import (
     question_choices,
     user_message_event,
 )
-from cloud_agent_host.harness_event import LINE, HarnessEvent
-from cloud_agent_host.line_guard import events_or_raw_line
-from cloud_agent_host.normalized_event import ERROR, LIFECYCLE, one_of
 from cloud_agent_host.observe.tool_windows import hook_settings
 from cloud_agent_host.runtimes import ClaudeCodeRuntime
 from cloud_agent_host.runtimes.claude.background import (
@@ -51,7 +52,6 @@ from cloud_agent_host.runtimes.claude.late_messages import id_in_turn, id_sent_a
 from cloud_agent_host.runtimes.claude.usage import SessionUsage
 from cloud_agent_host.shortened_record import SHORTENED
 from cloud_agent_host.subscription_sign_in import refused_sign_in
-from cloud_agent_host.unreadable_fields import OPTIONAL_TEXT, unreadable, unreadable_text
 from cloud_agent_shared.log_context import bind
 from cloud_agent_shared.shared_protocol import (
     INPUT_PROCESS_GONE,
@@ -98,7 +98,7 @@ _REPORTS = frozenset({"stream_event", "user", "rate_limit_event"})
 
 
 def _only_reports(record: dict[str, Any] | None) -> bool:
-    """Whether a turn goes on the same without this line (:mod:`cloud_agent_host.line_guard`).
+    """Whether a turn goes on the same without this line (``cli_events.line_guard``).
 
     The ``init`` line names the session.
     """

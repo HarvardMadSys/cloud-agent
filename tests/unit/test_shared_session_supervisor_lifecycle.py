@@ -43,8 +43,8 @@ from tests.unit.test_shared_session_supervisor import (
     threading,
 )
 
+from cloud_agent_host.cli_events.harness_event import HarnessEvent
 from cloud_agent_host.container.sandbox import KATA_RUNTIME
-from cloud_agent_host.harness_event import HarnessEvent
 from cloud_agent_host.observe.guest_observer import GuestObserverCursor
 from cloud_agent_host.observe.member_resources import CheckpointSchedule
 from cloud_agent_host.session_lifecycle import SessionInTransition, StaleStartFence

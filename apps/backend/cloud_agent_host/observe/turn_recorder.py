@@ -26,7 +26,7 @@ from cloud_agent_host.observe.tool_windows import ToolWindowTracker, tool_call_r
 from cloud_agent_host.observe.turn_clock import TurnClock
 
 if TYPE_CHECKING:
-    from cloud_agent_host.harness_event import HarnessEvent
+    from cloud_agent_host.cli_events.harness_event import HarnessEvent
     from cloud_agent_host.observe.tool_windows import ToolMark
 
 logger = get_logger("cloud_agent_host.sandbox_manager")
