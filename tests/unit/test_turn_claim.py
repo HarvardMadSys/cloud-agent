@@ -16,7 +16,6 @@ from cloud_agent.application.conversation_access import (
     Denied,
     Unknown,
 )
-from cloud_agent.application.sandbox_incidents import SandboxNotes
 from cloud_agent.application.turn_claim import (
     claim_environment,
     claim_fence,
@@ -26,6 +25,7 @@ from cloud_agent.application.turn_claim import (
     require_entitled_repository,
     require_owner_agent_access,
 )
+from cloud_agent.application.workspace.sandbox_incidents import SandboxNotes
 from cloud_agent.crypto.credential_cipher import CredentialCipherError
 from cloud_agent.domain.errors import Refused, Unavailable
 from cloud_agent.domain.execution import FAILED

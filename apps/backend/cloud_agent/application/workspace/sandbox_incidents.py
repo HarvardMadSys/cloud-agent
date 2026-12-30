@@ -29,7 +29,7 @@ if TYPE_CHECKING:
     from cloud_agent.schemas.hosts import RetainedSandboxBeat
     from cloud_agent.storage.assembly import Storage
 
-logger = get_logger(__name__)
+logger = get_logger("cloud_agent.application.sandbox_incidents")
 
 #: The most incidents one prompt's note lists; the rest are counted.
 MAX_TOLD = 5

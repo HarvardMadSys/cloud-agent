@@ -17,7 +17,7 @@ from tests.support.jobs import (  # noqa: F401 - shared pytest fixtures
 from tests.support.owners import CONNECTION_ID, CONNECTION_MODEL, connection_row
 
 from cloud_agent.api.deps import get_owner_directory
-from cloud_agent.application.operator_models import provided_default, provided_sources
+from cloud_agent.application.models.operator_models import provided_default, provided_sources
 from cloud_agent.domain.operator_models import ModelPrices
 from cloud_agent.schemas.model_preferences import ModelPreferenceView
 from cloud_agent.usage.turn_report import usage_source
