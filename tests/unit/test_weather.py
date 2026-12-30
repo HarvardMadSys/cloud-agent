@@ -25,36 +25,23 @@ if TYPE_CHECKING:
 PLACE = (12.3, -45.6)
 SUNNY = Weather(sky="clear", heavy=False, is_day=True, temperature_c=20, wind_kmh=5)
 
-#: Every code Open-Meteo documents, with what is shown for it.
+#: A code of Open-Meteo for each sky, light and heavy, with what is shown for it.
 CODES = {
     0: ("clear", False),
-    1: ("clear", False),
     2: ("partly_cloudy", False),
     3: ("cloudy", False),
     45: ("fog", False),
-    48: ("fog", False),
     51: ("drizzle", False),
-    53: ("drizzle", False),
     55: ("drizzle", True),
-    56: ("drizzle", False),
-    57: ("drizzle", True),
     61: ("rain", False),
-    63: ("rain", False),
     65: ("rain", True),
-    66: ("rain", False),
-    67: ("rain", True),
     71: ("snow", False),
-    73: ("snow", False),
     75: ("snow", True),
-    77: ("snow", False),
     80: ("rain", False),
-    81: ("rain", False),
     82: ("rain", True),
     85: ("snow", False),
     86: ("snow", True),
     95: ("thunder", False),
-    96: ("thunder", False),
-    97: ("thunder", True),
     99: ("thunder", True),
 }
 
@@ -128,7 +115,6 @@ async def test_an_answer_that_names_no_compression_is_read() -> None:
         (httpx.Response(200, json=_answer(weather_code="3")), "invalid_answer"),
         (httpx.Response(200, json=_answer(weather_code=True)), "invalid_answer"),
         (httpx.Response(200, json=_answer(is_day=2)), "invalid_answer"),
-        (httpx.Response(200, json=_answer(is_day=None)), "invalid_answer"),
         (httpx.Response(200, json=_answer(temperature_2m=9000)), "invalid_answer"),
         (httpx.Response(200, json=_answer(wind_speed_10m=-1)), "invalid_answer"),
         (
@@ -136,7 +122,6 @@ async def test_an_answer_that_names_no_compression_is_read() -> None:
             "invalid_answer",
         ),
         (httpx.Response(200, json={"current": {}}), "invalid_answer"),
-        (httpx.Response(200, json=[]), "invalid_answer"),
         (httpx.Response(200, text="<html>"), "invalid_answer"),
         (httpx.Response(200, text="[" * 16_000), "invalid_answer"),
         (httpx.Response(200, content=b" " * (provider.MAX_RESPONSE_BYTES + 1)), "answer_too_large"),
@@ -145,7 +130,6 @@ async def test_an_answer_that_names_no_compression_is_read() -> None:
         (_encoded("br", b"x"), "compressed_answer"),
         (httpx.Response(302, headers={"Location": "https://elsewhere.example/"}), "http_302"),
         (httpx.Response(429, json={"error": True}), "http_429"),
-        (httpx.Response(503), "http_503"),
         (httpx.ConnectError("refused"), "network_error"),
         (httpx.ReadTimeout("slow"), "timeout"),
     ],

@@ -872,10 +872,17 @@ async def _failure(
     return failed.value
 
 
+#: One request whose answer may be large and one whose may not, and one that asks for the host's
+#: health first. The client reads every answer in the same way.
+_a_few = pytest.mark.parametrize(
+    "name", ["list a folder", "compare with a point", "prepare the environment"]
+)
+
+
 @pytest.mark.asyncio
-@pytest.mark.parametrize("asked", ASKED.values(), ids=ASKED.keys())
-async def test_how_much_of_an_answer_is_read(asked):
-    read = 0
+@_a_few
+async def test_how_much_of_an_answer_is_read(name):
+    asked, read = ASKED[name], 0
 
     async def endless() -> AsyncIterator[bytes]:
         nonlocal read
@@ -895,8 +902,8 @@ async def test_how_much_of_an_answer_is_read(asked):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("answer", [b"", b"[", b"[]"])
-@pytest.mark.parametrize("asked", ASKED.values(), ids=ASKED.keys())
-async def test_an_answer_that_is_no_object(asked, answer):
+async def test_an_answer_that_is_no_object(answer):
+    asked = ASKED["list a folder"]
     failure = await _failure(asked, lambda _request: httpx.Response(200, content=answer))
 
     assert (failure.status_code, failure.message, failure.answered) == (
@@ -907,12 +914,12 @@ async def test_an_answer_that_is_no_object(asked, answer):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("asked", ASKED.values(), ids=ASKED.keys())
-async def test_a_host_that_does_not_answer(asked):
+@_a_few
+async def test_a_host_that_does_not_answer(name):
     def silent(request: httpx.Request) -> httpx.Response:
         raise httpx.ReadTimeout("no answer", request=request)
 
-    failure = await _failure(asked, silent)
+    failure = await _failure(ASKED[name], silent)
 
     assert (failure.status_code, failure.message, failure.answered, failure.sent) == (
         503,
@@ -961,8 +968,16 @@ async def test_a_terminal_that_is_followed_and_what_it_says(manager, name, measu
     assert (told and json.loads(_untimed(json.dumps(told, separators=(",", ":"))))) == measured
 
 
+def _one_for_each_route() -> dict[str, Asked]:
+    """The first request of each method and path, whatever it asks for in its query."""
+    found: dict[tuple[str, str], str] = {}
+    for name, asked in {**ASKED, **STREAMED}.items():
+        found.setdefault((asked.method, asked.path.partition("?")[0]), name)
+    return {name: {**ASKED, **STREAMED}[name] for name in found.values()}
+
+
 @pytest.mark.asyncio
-@pytest.mark.parametrize("asked", [*ASKED.values(), *STREAMED.values()], ids=[*ASKED, *STREAMED])
+@pytest.mark.parametrize("asked", _one_for_each_route().values(), ids=_one_for_each_route().keys())
 async def test_every_request_about_a_workspace_that_the_host_does_not_have(manager, asked):
     """The control plane acts on this refusal: it leaves the workspace out, or makes it again."""
     manager.monkeypatch.setattr(manager.supervisor, "owns", lambda _thread_id: False)

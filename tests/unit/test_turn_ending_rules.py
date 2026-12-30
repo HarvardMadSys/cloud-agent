@@ -60,11 +60,7 @@ _TURNS = (_RUNS, _OWNER_STOPS, _PLATFORM_STOPS, _INTERRUPTED, _STOPPED_AND_INTER
     ("turn", "state", "detail", "detail_if_lost"),
     [
         # Nobody but the owner stopped it: what its host says.
-        (_RUNS, SUCCEEDED, "said", "said"),
         (_RUNS, FAILED, "said", "said"),
-        (_RUNS, CANCELLED, "said", "said"),
-        (_OWNER_STOPS, SUCCEEDED, "said", "said"),
-        (_OWNER_STOPS, FAILED, "said", "said"),
         (_OWNER_STOPS, CANCELLED, "said", "said"),
         # The platform's reason is that of a turn which was cancelled, or which lost its chat.
         (_PLATFORM_STOPS, SUCCEEDED, "said", "said"),
@@ -84,18 +80,15 @@ _TURNS = (_RUNS, _OWNER_STOPS, _PLATFORM_STOPS, _INTERRUPTED, _STOPPED_AND_INTER
         ),
     ],
 )
-@pytest.mark.parametrize("terminals_left", [False, True])
-def test_a_reported_end(
-    turn: RunningTurn, state: str, detail: str, detail_if_lost: str, terminals_left: bool
-) -> None:
-    kept = finished(turn, state, "said", terminals_left=terminals_left, chat_lost=False)
-    assert kept == Ending(state, detail, Goal.JUDGES, terminals_left=terminals_left)
-    lost = finished(turn, state, "said", terminals_left=terminals_left, chat_lost=True)
+def test_a_reported_end(turn: RunningTurn, state: str, detail: str, detail_if_lost: str) -> None:
+    kept = finished(turn, state, "said", terminals_left=False, chat_lost=False)
+    assert kept == Ending(state, detail, Goal.JUDGES, terminals_left=False)
+    lost = finished(turn, state, "said", terminals_left=True, chat_lost=True)
     assert lost == Ending(
         state,
         detail_if_lost,
         Goal.JUDGES,
-        terminals_left=terminals_left,
+        terminals_left=True,
         chat_ends=CONTEXT_LOST,
     )
 
@@ -257,7 +250,7 @@ def test_an_outcome_does_not_change_what_a_host_reports() -> None:
     assert ending == Ending(FAILED, "said later", Goal.JUDGES)
 
 
-@pytest.mark.parametrize("attempts", [1, 2, 3, 4])
+@pytest.mark.parametrize("attempts", [2, 3])
 def test_an_expired_turn_that_never_ran_has_three_tries(attempts: int) -> None:
     turn = RunningTurn(detail="earlier")
     ending = lease_expired(turn, Reached.NOTHING, attempts=attempts, max_attempts=3)

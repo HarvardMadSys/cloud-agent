@@ -251,15 +251,15 @@ def test_a_request_of_codex_stays_as_it_came() -> None:
 @pytest.mark.parametrize(
     ("runtime", "content", "more", "code"),
     [
-        ("claude-code", "Exit code 3\nout", {}, 3),
+        ("claude-code", "Exit code 3\n" + "x" * 5_000, {}, 3),
         ("claude-code", "Exit code 127", {}, 127),
         ("claude-code", "Exit code 3\nout", {"exit_code": 4}, 4),
         ("claude-code", "Exit code 3\nout", {"is_error": False}, None),
         ("claude-code", "said: Exit code 3", {}, None),
         ("pi", 'out\\n\\nCommand exited with code 3"}]', {}, 3),
-        ("pi", "out\n\nCommand exited with code 3", {}, 3),
+        ("pi", "x" * 5_000 + "\n\nCommand exited with code 3", {}, 3),
         ("pi", "Command exited with code 3, it said", {}, None),
-        ("opencode", "Exit code 3", {}, None),
+        ("opencode", "Exit code 3\nout\nCommand exited with code 3", {}, None),
     ],
 )
 def test_a_failed_command_has_the_exit_code_that_only_its_words_say(
@@ -608,29 +608,6 @@ def test_an_end_that_is_told_in_a_later_turn_names_the_call_and_its_work() -> No
     [event] = _of("event", spans_of(_in_seconds(("lifecycle", {**ended, "status": "failed"}))))
     assert (event["name"], event["state"]) == ("background_task_ended", "failed")
     assert event["facts"] == {"call_id": "c", "task_id": "b1"}
-
-
-@pytest.mark.parametrize(
-    ("runtime", "content", "is_error", "code"),
-    [
-        ("claude-code", "Exit code 3\n" + "x" * 5_000, True, 3),
-        ("claude-code", "Exit code 127", True, 127),
-        ("claude-code", "Exit code 3\nout", False, None),
-        ("claude-code", "said: Exit code 3", True, None),
-        ("pi", '[{"type": "text", "text": "out\\n\\nCommand exited with code 3"}]', True, 3),
-        ("pi", "x" * 5_000 + "\n\nCommand exited with code 3", True, 3),
-        ("pi", "Command exited with code 3, it said", True, None),
-        ("opencode", "Exit code 3\nout\nCommand exited with code 3", True, None),
-    ],
-)
-def test_the_exit_code_that_a_failed_result_states_is_read(
-    runtime: str, content: str, is_error: bool, code: int | None
-) -> None:
-    call = ("tool_use", {"name": "bash", "id": "c", "input": {"command": "make"}})
-    result = ("tool_result", {"tool_use_id": "c", "content": content, "is_error": is_error})
-    [command] = _of("tool", spans_of(_in_seconds(call, result, runtime=runtime)))
-    assert command["facts"].get("exit_code") == code
-    assert command["state"] == ("failed" if is_error else "done")
 
 
 def test_the_attempts_own_count_says_which_answers_it_covers() -> None:
