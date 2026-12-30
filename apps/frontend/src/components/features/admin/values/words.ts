@@ -2,6 +2,9 @@ import { amountInWords } from '@/lib/amounts';
 import { cachedRelativeTimeFormat } from '@/lib/intlCache';
 
 import type { Change, Rollout, Saved, SettingField, SettingValue, ValueRef } from './types';
+import { countOf, ENGLISH_VALUE_WORDS, type ValueWords } from './valueWords';
+
+export { countOf };
 
 /** One name for a value among all documents. */
 export const idOf = ({ document, host, key }: ValueRef) => [document, host ?? '', key].join('/');
@@ -17,26 +20,31 @@ const isEmpty = (value: SettingValue) =>
   value === '' || (Array.isArray(value) && value.length === 0);
 
 /** `value` as the info icon and the review write it: `4 hours`, `On`, `No limit`, `Not set`. */
-export function valueInWords(field: SettingField, value: SettingValue): string {
-  if (field.kind === 'secret') return value ? 'Set' : 'Not set';
-  if (typeof value === 'boolean') return value ? 'On' : 'Off';
+export function valueInWords(
+  field: SettingField,
+  value: SettingValue,
+  words: ValueWords = ENGLISH_VALUE_WORDS,
+): string {
+  const { notSet, settings } = words;
+  if (field.kind === 'secret') return value ? settings.set : notSet;
+  if (typeof value === 'boolean') return value ? settings.on : settings.off;
   const choice = field.choices?.find((one) => one.value === value);
   if (choice) return choice.label;
-  if (isEmpty(value)) return field.unset ?? 'Not set';
+  if (isEmpty(value)) return field.unset ?? notSet;
   if (typeof value === 'number') {
     return value === 0 && field.zero ? field.zero : amountInWords(value, field.unit);
   }
-  return Array.isArray(value) ? value.join(', ') : value;
+  return Array.isArray(value) ? words.list(value) : value;
 }
 
-const lowerFirst = (words: string) => words.charAt(0).toLowerCase() + words.slice(1);
+const lowerFirst = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
 
 /** The same inside a line, where only what the administrator wrote keeps its capitals. */
-export function valueInLine(field: SettingField, value: SettingValue): string {
-  const words = valueInWords(field, value);
+export function valueInLine(field: SettingField, value: SettingValue, words?: ValueWords): string {
+  const text = valueInWords(field, value, words);
   const ours =
     typeof value === 'boolean' || isEmpty(value) || (value === 0 && field.zero !== undefined);
-  return ours ? lowerFirst(words) : words;
+  return ours ? lowerFirst(text) : text;
 }
 
 /** What `to: null` leaves the setting at. */
@@ -49,9 +57,6 @@ export const followsAll = ({ everyServer, own }: Saved) => everyServer !== undef
 /** Whether `draft` is what such a server has from all of them. */
 export const isShared = (saved: Saved, draft: SettingValue | null) =>
   followsAll(saved) && draft !== null && sameValue(draft, saved.value);
-
-/** Said after a value that a server has because every server has it. */
-export const AS_EVERY_SERVER = ', as every server';
 
 /** Whether saving `draft` would change what is stored. */
 export function isChange(field: SettingField, saved: Saved, draft: SettingValue | null): boolean {
@@ -70,56 +75,73 @@ export function isChange(field: SettingField, saved: Saved, draft: SettingValue 
  * The line under a name: `Default 2 hours`, where the value differs and the default says much, or
  * what the setting is without a value.
  */
-export function defaultInLine(field: SettingField, value: SettingValue): string | null {
+export function defaultInLine(
+  field: SettingField,
+  value: SettingValue,
+  words: ValueWords = ENGLISH_VALUE_WORDS,
+): string | null {
   if (field.unset !== undefined && isEmpty(value)) return field.unset;
   if (field.kind === 'secret' || field.kind === 'list' || field.kind === 'longText') return null;
   if (isEmpty(field.default) || sameValue(value, field.default)) return null;
-  return `Default ${valueInLine(field, field.default)}`;
+  return words.defaultIs(valueInLine(field, field.default, words));
 }
 
-function limits(field: SettingField): [lowest: string | null, highest: string | null] {
-  const words = (value: number | undefined) =>
+const digits = (count: number) => count.toLocaleString('en-US');
+
+function limits(
+  field: SettingField,
+  { bytes, characters }: ValueWords,
+): [lowest: string | null, highest: string | null] {
+  const amount = (value: number | undefined) =>
     value === undefined ? null : amountInWords(value, field.unit);
-  if (field.kind === 'number') return [words(field.minimum), words(field.maximum)];
-  const count = (value: number | undefined, what: string) =>
-    value === undefined ? null : `${value.toLocaleString('en-US')} ${what}`;
+  if (field.kind === 'number') return [amount(field.minimum), amount(field.maximum)];
+  const { minimumBytes, maximumLength } = field;
   return [
-    count(field.minimumBytes, 'bytes'),
+    minimumBytes === undefined ? null : bytes(digits(minimumBytes)),
     // Every text has a limit; only a long one comes near it.
-    count(field.kind === 'longText' ? field.maximumLength : undefined, 'characters'),
+    field.kind === 'longText' && maximumLength !== undefined
+      ? characters(digits(maximumLength))
+      : null,
   ];
 }
 
 /** `1 minute to 1 day`, `At least 32 bytes`, or null where anything is allowed. */
-export function allowedInWords(field: SettingField): string | null {
-  const [lowest, highest] = limits(field);
-  if (lowest && highest) return `${lowest} to ${highest}`;
-  if (lowest) return `At least ${lowest}`;
-  return highest && `At most ${highest}`;
+export function allowedInWords(
+  field: SettingField,
+  words: ValueWords = ENGLISH_VALUE_WORDS,
+): string | null {
+  const [lowest, highest] = limits(field, words);
+  if (lowest && highest) return words.range(lowest, highest);
+  if (lowest) return words.atLeast(lowest);
+  return highest && words.atMost(highest);
 }
 
-function numberRefusal(field: SettingField, value: number): string | null {
-  if (Number.isNaN(value)) return 'Enter a number.';
+function numberRefusal(field: SettingField, value: number, words: ValueWords): string | null {
+  if (Number.isNaN(value)) return words.enterNumber;
   const { minimum = Number.NEGATIVE_INFINITY, maximum = Number.POSITIVE_INFINITY } = field;
   if (value < minimum || value > maximum) {
-    const [lowest, highest] = limits(field);
-    if (lowest && highest) return `Between ${lowest} and ${highest}.`;
-    return `${allowedInWords(field)}.`;
+    const [lowest, highest] = limits(field, words);
+    if (lowest && highest) return words.between(lowest, highest);
+    return words.sentence(allowedInWords(field, words) ?? '');
   }
-  return field.integer && !Number.isInteger(value) ? 'Enter a whole number.' : null;
+  return field.integer && !Number.isInteger(value) ? words.enterWholeNumber : null;
 }
 
 /** Why the limits of `field` refuse `value`, said while it is typed. */
-export function refusalOf(field: SettingField, value: SettingValue | null): string | null {
-  if (typeof value === 'number') return numberRefusal(field, value);
+export function refusalOf(
+  field: SettingField,
+  value: SettingValue | null,
+  words: ValueWords = ENGLISH_VALUE_WORDS,
+): string | null {
+  if (typeof value === 'number') return numberRefusal(field, value, words);
   if (typeof value !== 'string' || !value) return null;
   const { minimumBytes = 0, maximumLength = Number.POSITIVE_INFINITY } = field;
   if (new TextEncoder().encode(value).length < minimumBytes) {
-    return `At least ${minimumBytes.toLocaleString('en-US')} bytes.`;
+    return words.sentence(words.atLeast(words.bytes(digits(minimumBytes))));
   }
   // In code points, as the server counts.
   return [...value].length > maximumLength
-    ? `At most ${maximumLength.toLocaleString('en-US')} characters.`
+    ? words.sentence(words.atMost(words.characters(digits(maximumLength))))
     : null;
 }
 
@@ -145,12 +167,9 @@ export function hasConsequence(
   return sameValue(when.to, after);
 }
 
-/** `Applies to new turns`. */
-export const appliesInWords = (field: SettingField) =>
-  field.appliesTo ? `Applies to ${lowerFirst(field.appliesTo)}` : null;
-
-/** `1 setting`, `3 changes`. */
-export const countOf = (count: number, one: string) => `${count} ${one}${count === 1 ? '' : 's'}`;
+/** `new turns`, inside a sentence. */
+export const appliesInLine = (field: SettingField) =>
+  field.appliesTo ? lowerFirst(field.appliesTo) : null;
 
 const AGO: [Intl.RelativeTimeFormatUnit, seconds: number][] = [
   ['day', 86_400],

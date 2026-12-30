@@ -10,8 +10,8 @@ import { SettingControl } from './SettingControl';
 import { SettingInfo } from './SettingInfo';
 import { SETTING_FIELD_ROW, SETTING_ROW_BOX } from './SettingRowsOutline';
 import type { Rollout, Saved, SettingField, SettingValue } from './types';
+import { useValueWords, type ValueWords } from './valueWords';
 import {
-  AS_EVERY_SERVER,
   defaultInLine,
   followsAll,
   idOf,
@@ -56,6 +56,7 @@ function Lock() {
 }
 
 interface LineProps {
+  words: ValueWords;
   field: SettingField;
   saved: Saved;
   unsaved: boolean;
@@ -68,6 +69,7 @@ interface LineProps {
 
 /** The one thing there is to say under a name, if any. It never explains the setting. */
 function lineUnder({
+  words,
   field,
   saved,
   unsaved,
@@ -76,23 +78,24 @@ function lineUnder({
   onReset,
   onUndo,
 }: LineProps): ReactNode {
+  const { shared } = words;
   const link = over ? LINK_BESIDE : LINK_UNDER;
   if (unsaved) {
     return (
       <>
         <span className="min-w-0 truncate font-medium text-status-info">
-          Was {valueInLine(field, saved.value)}
-          {followsAll(saved) ? AS_EVERY_SERVER : null}
+          {words.was(valueInLine(field, saved.value, words))}
+          {followsAll(saved) ? shared.after : null}
         </span>
         <span aria-hidden="true">·</span>
         <button
           key="undo"
           type="button"
-          aria-label={`Undo ${field.label}`}
+          aria-label={words.undoOf(field.label)}
           onClick={onUndo}
           className={link}
         >
-          Undo
+          {words.undo}
         </button>
       </>
     );
@@ -105,23 +108,22 @@ function lineUnder({
       </span>
     );
   }
-  if (missing) return 'Not set up';
-  // A server that has the value of every server says so by the section it is in.
-  if (followsAll(saved)) return null;
+  if (missing) return words.settings.notSetUp;
+  if (followsAll(saved)) return shared.followed;
   if (saved.everyServer !== undefined) {
     return (
       <>
         <span className="min-w-0 truncate">
-          Every server: {valueInLine(field, saved.everyServer)}
+          {shared.is(valueInLine(field, saved.everyServer, words))}
         </span>
         <span aria-hidden="true">·</span>
         <button key="reset" type="button" onClick={onReset} className={link}>
-          Use here too
+          {shared.useHereToo}
         </button>
       </>
     );
   }
-  const usual = defaultInLine(field, saved.value);
+  const usual = defaultInLine(field, saved.value, words);
   return usual && <span className="min-w-0 truncate">{usual}</span>;
 }
 
@@ -222,6 +224,7 @@ const UNSAVED =
  */
 function RowPlace({ id, row }: { id: string; row: SettingRowProps }) {
   const { field, href, former } = row;
+  const { formerly } = useValueWords().settings;
   if (!href) return null;
   return (
     <div
@@ -235,7 +238,7 @@ function RowPlace({ id, row }: { id: string; row: SettingRowProps }) {
       >
         {field.path.join(' › ')}
       </Link>
-      {former ? ` · was ${former}` : null}
+      {former ? formerly(former) : null}
     </div>
   );
 }
@@ -326,6 +329,7 @@ function warningAt(
 
 /** At an address that a saved secret goes to: the secret has to be entered again, further away. */
 function SecretAgain({ id, secret, onShow }: Pick<SettingRowProps, 'id' | 'secret' | 'onShow'>) {
+  const { settings } = useValueWords();
   if (!secret) return null;
   return (
     <p
@@ -333,7 +337,7 @@ function SecretAgain({ id, secret, onShow }: Pick<SettingRowProps, 'id' | 'secre
       className="col-span-full mt-1 text-right text-xs leading-4 max-[899px]:mt-0 max-[899px]:text-left"
     >
       <button type="button" onClick={() => onShow?.(secret)} className={LINK_UNDER}>
-        Enter {secret.label} again
+        {settings.enterAgain(secret.label)}
       </button>
     </p>
   );
@@ -341,6 +345,7 @@ function SecretAgain({ id, secret, onShow }: Pick<SettingRowProps, 'id' | 'secre
 
 function Row(props: SettingRowProps) {
   const { field, refusal, missing = false, id, draft, secret, onShow } = props;
+  const words = useValueWords();
   const { saved, unsaved, shown, change, undo, escape } = useRow(props);
   const reset = () => change(null);
   /** The link that was pressed goes with what it did. */
@@ -352,6 +357,7 @@ function Row(props: SettingRowProps) {
   const layout = field.kind === 'boolean' || field.kind === 'number' ? BESIDE : UNDER;
   const over = layout === UNDER;
   const line = lineUnder({
+    words,
     field,
     saved,
     unsaved,
@@ -392,7 +398,7 @@ function Row(props: SettingRowProps) {
             />
           ) : (
             <FixedValue id={id} aria-describedby={said}>
-              {valueInWords(field, shown)}
+              {valueInWords(field, shown, words)}
             </FixedValue>
           )}
         </div>
