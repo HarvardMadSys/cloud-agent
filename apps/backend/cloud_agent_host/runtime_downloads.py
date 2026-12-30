@@ -36,6 +36,7 @@ import threading
 import time
 from typing import TYPE_CHECKING, Any
 
+from cloud_agent_host.bounded_output import OutputLimitExceeded, capture_bounded
 from cloud_agent_host.container.runtime_images import (
     NAMESPACE_LABEL,
     RUNTIME_LABEL,
@@ -87,6 +88,8 @@ ENV_RUNTIME_REGISTRY_URL = "AGENT_RUNTIME_REGISTRY_URL"
 FETCH_TIMEOUT_S = 900.0
 SCRIPTS_TIMEOUT_S = 600.0
 _DOCKER_TIMEOUT_S = 120.0
+#: The most an install container may write to stdout, and to stderr: far past any honest install.
+_INSTALL_OUTPUT_BYTES = 8 * 1024 * 1024
 
 #: How long a version must go unneeded before it is removed. A new chat is given its version
 #: when claimed, but holds it by its container's label only once that container exists.
@@ -483,11 +486,30 @@ class RuntimeDownloads:
         return created.stdout.strip()
 
     def _attach(self, container: str, timeout: float) -> subprocess.CompletedProcess[str]:
+        """Run an install container to its end. A package's code chooses what it writes."""
+        argv = [self._docker, "start", "--attach", container]
         try:
-            return self._docker_run(["start", "--attach", container], timeout=timeout)
-        except _StepError:
+            ran = capture_bounded(
+                argv,
+                env=None,
+                timeout=timeout,
+                max_stdout_bytes=_INSTALL_OUTPUT_BYTES,
+                max_stderr_bytes=_INSTALL_OUTPUT_BYTES,
+            )
+        except (OutputLimitExceeded, subprocess.TimeoutExpired) as exc:
+            # Only the client has ended.
             self._docker_run(["rm", "-f", container])
-            raise
+            raise _StepError(
+                f"docker start timed out after {int(timeout)}s"
+                if isinstance(exc, subprocess.TimeoutExpired)
+                else f"the install wrote more than {_INSTALL_OUTPUT_BYTES >> 20} MiB of output"
+            ) from exc
+        return subprocess.CompletedProcess(
+            argv,
+            ran.returncode,
+            ran.stdout.decode("utf-8", "replace"),
+            ran.stderr.decode("utf-8", "replace"),
+        )
 
     def _install(self, target: DownloadTarget, base_id: str) -> None:
         definition = downloadable_runtimes()[target.runtime]

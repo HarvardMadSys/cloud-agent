@@ -15,11 +15,8 @@ from cloud_agent_host.local_settings import (
     host_setting,
 )
 from cloud_agent_host.logging_utils import get_logger
-from cloud_agent_host.turn.run_failure import (
-    control_plane_failure,
-    log_hidden_cause,
-    with_reason,
-)
+from cloud_agent_host.owner_errors import control_plane_failure, log_hidden_cause
+from cloud_agent_host.turn.run_failure import with_reason
 from cloud_agent_host.turn.startup_requests import (
     HandBack,
     ask_control_plane,

@@ -24,6 +24,8 @@ from tests.unit.test_acp_session import (
     _update,
 )
 
+from cloud_agent_host import bounded_output
+from cloud_agent_host.driver_errors import DriverError
 from cloud_agent_host.drivers import TurnInput
 from cloud_agent_host.normalized_event import ERROR, MESSAGE, TOOL_RESULT, TOOL_USE, cut_once_masked
 from cloud_agent_host.runtimes.acp import own_turns, session as acp
@@ -210,6 +212,58 @@ def test_calls_past_the_limit_between_turns_are_counted(tmp_path, monkeypatch) -
     assert rows[1]["is_error"]
     assert rows[1]["content"] == "[The output was left out.]"
     assert rows[2]["name"] == "2 more tool calls were left out"
+
+
+def test_what_later_updates_name_between_turns_counts_too(tmp_path, monkeypatch) -> None:
+    """A call that goes on can be named anew in every update."""
+    monkeypatch.setattr(own_turns, "OWN_CALLS_CHARS", 1_500)
+    calls = [_call(f"c{number}") for number in range(3)]
+    named = [
+        _update("tool_call_update", toolCallId=f"c{number}", title=f"{number}" * 1_500)
+        for number in range(3)
+    ]
+
+    rows = _between(tmp_path, *calls, *named, _call("late"))
+
+    rows = [row for row in rows if "id" in row]
+    assert [row["id"] for row in rows] == [*(f"c{n}" for n in range(3)), "calls-left-out"]
+    # The first is under the limit and passes it; the others keep the name they began with.
+    assert ["0" * 100 in str(rows[0]), "1" * 100 in str(rows[1])] == [True, False]
+
+
+def test_an_agent_that_names_too_many_subagents_between_turns_is_given_up(
+    tmp_path, monkeypatch
+) -> None:
+    """Nobody reads what it does from then on, so its process ends and takes no other turn."""
+    monkeypatch.setattr(bounded_output, "MAX_HELD_OUTPUT_BYTES", 1024 * 1024)
+    spawned = [_unasked(_spawned(f"{number}-{'x' * 10_000}")) for number in range(120)]
+    process = _AcpProcess(*_opened(), _done("prompt-3"), *spawned, _done("prompt-4"))
+    session, _ = _session(process, tmp_path)
+    _turn(session)
+    process.wait_until(process.killed.is_set)
+
+    assert not session.reserve()
+    # A turn that had the process already fails with the reason.
+    with pytest.raises(DriverError, match="subagents passed the 1 MiB limit"):
+        _turn(session)
+
+
+def test_a_line_that_fails_as_the_watch_begins_fails_the_next_turn() -> None:
+    """It came before the turn ended, so the thread that ends the turn hands it over."""
+
+    def fail(line: str) -> None:
+        raise DriverError(f"cannot take {line}")
+
+    output = own_turns.SharedOutput(iter(["a line"]), fail)
+    deadline = time.monotonic() + 5
+    while output._pump.queue.empty():
+        assert time.monotonic() < deadline
+        time.sleep(0.002)
+
+    output.watch(True)
+
+    with pytest.raises(DriverError, match="cannot take a line"):
+        output.get(0)
 
 
 _NOT_ASKED = {"stopReason": "cancelled"}
