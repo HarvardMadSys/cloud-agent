@@ -34,8 +34,7 @@ from cloud_agent.source_control.entitlement import (
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Mapping, Sequence
 
-    from cloud_agent.ports import SourceControlRepository
-    from cloud_agent.ports.environments import EnvironmentBindingRepository
+    from cloud_agent.storage.assembly import Storage
 
 #: The sentence the request path gives for the same decision.
 AGENT_ACCESS_WITHDRAWN = "Agent access has not been granted for this account."
@@ -92,12 +91,12 @@ async def account_access(owners: Any, user_id: str) -> ConversationAccess[Refuse
 
 
 def _check(
-    user_id: str, source_control: SourceControlRepository | None, app_credentials: Any | None
+    user_id: str, store: Storage, app_credentials: Any | None
 ) -> Callable[[str], Awaitable[None]]:
     return partial(
         require_entitled_repo,
         user_id=user_id,
-        store=source_control,
+        store=store.source_control,
         app_credentials=app_credentials,
     )
 
@@ -106,7 +105,7 @@ async def repository_access(
     repos: Sequence[str],
     user_id: str,
     *,
-    source_control: SourceControlRepository | None,
+    store: Storage,
     app_credentials: Any | None,
     project: str | None = None,
 ) -> ConversationAccess[RepoNotAllowed]:
@@ -115,7 +114,7 @@ async def repository_access(
     One that is denied is told before one that is unknown, which a retry may allow. In a
     ``project`` the advice is about the project.
     """
-    check = _check(user_id, source_control, app_credentials)
+    check = _check(user_id, store, app_credentials)
     try:
         await require_repositories(repos, check, project=project)
     except RepoNotAllowed as exc:
@@ -129,14 +128,14 @@ async def chat_repository_access(
     chat: Mapping[str, Any],
     user_id: str,
     *,
-    source_control: SourceControlRepository | None,
+    store: Storage,
     app_credentials: Any | None,
 ) -> ConversationAccess[RepoNotAllowed]:
     """Whether the owner may work on the chat's repository, or on each of its project's."""
     return await repository_access(
         conversation_repositories(chat),
         user_id,
-        source_control=source_control,
+        store=store,
         app_credentials=app_credentials,
         project=chat.get("project_name"),
     )
@@ -146,11 +145,11 @@ async def closed_repositories(
     repos: Sequence[str],
     user_id: str,
     *,
-    source_control: SourceControlRepository | None,
+    store: Storage,
     app_credentials: Any | None,
 ) -> dict[str, Denied[RepoNotAllowed] | Unknown]:
     """Every one of ``repos`` that is not allowed, for what needs only one of them."""
-    refused = await refused_repositories(repos, _check(user_id, source_control, app_credentials))
+    refused = await refused_repositories(repos, _check(user_id, store, app_credentials))
     return {
         repo: Unknown(exc) if isinstance(exc, RepoAccessUnavailable) else Denied(exc)
         for repo, exc in refused.items()
@@ -158,7 +157,7 @@ async def closed_repositories(
 
 
 async def environment_access(
-    bindings: EnvironmentBindingRepository, user_id: str, binding_id: str
+    store: Storage, user_id: str, binding_id: str
 ) -> ConversationAccess[EnvironmentAccessRevoked | EnvironmentNotFound]:
     """Whether the owner may still use the chat's environment, which a team may own.
 
@@ -166,7 +165,7 @@ async def environment_access(
     the transaction of the read.
     """
     try:
-        await bindings.require_binding_access(user_id, binding_id)
+        await store.environments.require_binding_access(user_id, binding_id)
     except (EnvironmentAccessRevoked, EnvironmentNotFound) as exc:
         return Denied(exc)
     except Exception as exc:

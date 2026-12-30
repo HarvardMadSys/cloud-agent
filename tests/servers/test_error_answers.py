@@ -43,6 +43,7 @@ from cloud_agent.application.model_connections import ResidencyGone
 from cloud_agent.application.owner_model_connections import OwnerModelConnections
 from cloud_agent.attachments.models import AttachmentError, AttachmentLeaseLost
 from cloud_agent.domain.conversation_refusals import SelectedSessionForking
+from cloud_agent.domain.goals import GoalConflict
 from cloud_agent.domain.model_connections import ModelConnectionAccessEnded, ModelConnectionConflict
 from cloud_agent.domain.projects import (
     ProjectConflict,
@@ -53,7 +54,6 @@ from cloud_agent.domain.projects import (
 from cloud_agent.domain.ssh_servers import SshServerConflict, SshServerUnavailable
 from cloud_agent.environments import environment_source
 from cloud_agent.environments.environments import EnvironmentConflict, EnvironmentEncryptionError
-from cloud_agent.goals.models import GoalConflict
 from cloud_agent.memory.agent_memory import (
     AgentMemoryConflict,
     AgentMemoryExists,

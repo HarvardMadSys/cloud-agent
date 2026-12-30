@@ -14,7 +14,7 @@ import {
   type ProfileNames,
 } from '@/components/features/profile/accountName';
 import { cacheUserProfile, lastUserProfile } from '@/components/features/profile/useUserProfile';
-import { Button } from '@/components/ui/Button';
+import { Button, buttonClass } from '@/components/ui/Button';
 import { RetryNotice } from '@/components/ui/RetryNotice';
 import { SECTION_HEADING } from '@/components/ui/Section';
 import { SettingsGroup, SettingsRow } from '@/components/ui/SettingsRows';
@@ -118,7 +118,7 @@ function SaveButton({ ready, saving }: { ready: boolean; saving: boolean }) {
   return (
     <button
       type="submit"
-      className="ui-button ui-button-primary ui-button-held"
+      className={`${buttonClass('primary')} ui-button-held`}
       disabled={!ready && !focused}
       aria-disabled={!ready && focused}
       aria-busy={saving}

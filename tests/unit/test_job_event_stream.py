@@ -31,7 +31,7 @@ from typing import Any
 import pytest
 from tests.support.observers import subscribers
 
-from cloud_agent.api import threads
+from cloud_agent.api import _live_stream, threads
 from cloud_agent.domain.execution import JobStreamState
 from cloud_agent.workers.change_wakes import NotifyOutbox, ProcessWakes
 from cloud_agent.workers.job_event_signal import JobEventSignal
@@ -133,8 +133,8 @@ async def _settle() -> None:
 @pytest.fixture
 def idle_read_never(monkeypatch):
     """A backstop no test can reach, so a frame on time proves a wake-up."""
-    monkeypatch.setattr(threads, "_IDLE_READ_S", 30.0)
-    monkeypatch.setattr(threads, "_KEEPALIVE_S", 60.0)
+    monkeypatch.setattr(_live_stream, "IDLE_READ_S", 30.0)
+    monkeypatch.setattr(_live_stream, "KEEPALIVE_S", 60.0)
 
 
 def _listening() -> JobEventSignal:
@@ -163,8 +163,8 @@ async def test_an_event_this_process_stored_wakes_the_stream_once_it_commits(idl
 
 async def test_an_event_whose_wake_is_lost_still_arrives_at_the_backstop(monkeypatch):
     """A lost wake costs the stream a wait of at most ``_IDLE_READ_S``, never the event."""
-    monkeypatch.setattr(threads, "_IDLE_READ_S", 0.1)
-    monkeypatch.setattr(threads, "_KEEPALIVE_S", 60.0)
+    monkeypatch.setattr(_live_stream, "IDLE_READ_S", 0.1)
+    monkeypatch.setattr(_live_stream, "KEEPALIVE_S", 60.0)
     queries = Queries()
     stream = await _open(queries, _listening())
     frame = asyncio.create_task(anext(stream))
@@ -279,7 +279,7 @@ async def test_a_reset_listener_makes_every_stream_read_once(idle_read_never):
 async def test_with_nothing_listening_the_stream_reads_on_the_short_clock(
     signal, idle_read_never, monkeypatch
 ):
-    monkeypatch.setattr(threads, "_POLL_INTERVAL_S", 0.01)
+    monkeypatch.setattr(_live_stream, "POLL_INTERVAL_S", 0.01)
     queries = Queries()
     stream = await _open(queries, signal)
     frame = asyncio.create_task(anext(stream))
@@ -355,7 +355,7 @@ async def test_a_client_that_stops_reading_holds_no_page_and_misses_nothing(
     idle_read_never, monkeypatch, state
 ):
     """The rest of the page is dropped, and read again once the client goes on."""
-    monkeypatch.setattr(threads, "_PAGE_HELD_S", 0.02)
+    monkeypatch.setattr(_live_stream, "PAGE_HELD_S", 0.02)
     queries = Queries()
     queries.job["state"] = state
     if state == "succeeded":
@@ -403,8 +403,8 @@ async def test_a_running_jobs_stream_ends_at_the_cap_for_the_client_to_resume(
 
 
 async def test_an_idle_stream_sends_a_keepalive_at_the_backstop(monkeypatch):
-    monkeypatch.setattr(threads, "_IDLE_READ_S", 0.05)
-    monkeypatch.setattr(threads, "_KEEPALIVE_S", 0.04)
+    monkeypatch.setattr(_live_stream, "IDLE_READ_S", 0.05)
+    monkeypatch.setattr(_live_stream, "KEEPALIVE_S", 0.04)
     queries = Queries()
     stream = await _open(queries, _listening())
 

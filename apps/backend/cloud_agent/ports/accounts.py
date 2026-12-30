@@ -15,7 +15,7 @@ if TYPE_CHECKING:
     from datetime import datetime, timedelta
     from typing import Any
 
-    from cloud_agent.domain.accounts import AccountRecord, AdmissionEdit
+    from cloud_agent.domain.accounts import AccountRecord, AccountValues, AdmissionEdit
 
 EmailTokenPurpose = Literal["verify_email", "reset_password", "bind_email"]
 #: What one check of a verification code came to: it matched and verified the
@@ -764,36 +764,22 @@ class LocalAccountRepository(AccountBroadcasts, AccountTeams, Protocol):
         """
         ...
 
-    async def annotate_account(
+    async def set_account_values(
         self,
         *,
         account_id: str,
-        admin_note: str | None,
-        suspension_message: str | None,
-        fields: frozenset[str],
+        values: AccountValues,
         expected_version: int,
         actor_id: str,
         actor_account_id: str | None,
         admin_ip: str,
+        note: str | None = None,
     ) -> AccountRecord:
-        """Set the administrator's note and/or the message a suspended account is shown."""
-        ...
+        """Set the values that are in ``values``, together; ``note`` says why in the audit record.
 
-    async def set_running_turns_cap(
-        self,
-        *,
-        account_id: str,
-        max_running_turns: int | None,
-        expected_version: int,
-        actor_id: str,
-        actor_account_id: str | None,
-        admin_ip: str,
-    ) -> AccountRecord:
-        """Give the account a cap on running turns of its own, or take it away.
-
-        ``None`` takes it away, so the deployment's cap applies again; ``0``
-        is a cap of its own that sets no limit. A deleted account keeps its cap
-        in case it is resumed; an erased one keeps nothing, so it is refused.
+        Only those that differ are changed and recorded; where none does, the account and its
+        version stay as they are. A deleted account keeps its values in case it is resumed; an
+        erased one keeps nothing, so every value is refused.
         """
         ...
 

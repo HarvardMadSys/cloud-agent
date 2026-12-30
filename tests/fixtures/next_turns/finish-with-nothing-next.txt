@@ -1,0 +1,16 @@
+A turn succeeds in a chat with no message and no goal.
+
+starts nothing
+
+locks, in order
+  - agent_threads chat-1: no key update
+  - agent_jobs turn-1: no key update
+
+rows
+agent_jobs turn-1: updated
+  state: "running" -> "succeeded"
+  detail: null -> "ended succeeded"
+  renewed updated_at, revision
+agent_threads chat-1: updated
+  queue_settled_job_id: null -> "turn-1"
+  renewed revision, last_activity_at

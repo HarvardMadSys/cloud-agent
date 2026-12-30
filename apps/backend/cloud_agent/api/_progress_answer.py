@@ -22,9 +22,9 @@ from cloud_agent.api._database_unavailable import (
     database_unavailable,
     database_unavailable_response,
 )
+from cloud_agent.api._live_stream import SSE_HEADERS
 from cloud_agent.api._sensitive_routes import SensitiveRoute
 from cloud_agent.api.errors import as_http_exception
-from cloud_agent.api.threads import _SSE_HEADERS
 from cloud_agent.application.detached_work import start_detached
 from cloud_agent.domain.errors import Refused, Unavailable
 from cloud_agent.logging_utils import get_logger
@@ -104,7 +104,7 @@ async def answer_with_progress(
             if not task.done():
                 task.add_done_callback(functools.partial(_note_unread, request))
 
-    return StreamingResponse(frames(), media_type="text/event-stream", headers=_SSE_HEADERS)
+    return StreamingResponse(frames(), media_type="text/event-stream", headers=SSE_HEADERS)
 
 
 def _frame(event: str, data: dict[str, Any]) -> str:

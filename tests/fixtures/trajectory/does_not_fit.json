@@ -19,5 +19,8 @@
     {"no": 7, "kind": "event", "name": "unopened", "parent": 0, "agent": null, "state": "done", "started_at": null, "duration_ms": null, "clock": "read", "facts": {}, "opened": 8, "ended": 8},
     {"no": 8, "kind": "tool", "name": "Read", "parent": 0, "agent": null, "state": "open", "started_at": "2026-12-29T10:00:03.000000+00:00", "duration_ms": null, "clock": "read", "facts": {"status": "running"}, "opened": 10, "ended": null}
   ],
-  "outputs": {"1": "first", "7": "whose?"}
+  "contents": {
+    "1": {"input": 1, "output": "first"},
+    "7": {"output": "whose?"}
+  }
 }

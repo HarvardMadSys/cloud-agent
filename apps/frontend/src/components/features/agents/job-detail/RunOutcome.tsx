@@ -7,7 +7,8 @@ import { useT } from '@/components/providers';
 import { About } from '@/components/ui/About';
 import { Button, buttonClass } from '@/components/ui/Button';
 import { Callout } from '@/components/ui/Callout';
-import { CheckIcon } from '@/components/ui/icons';
+import { PartWaiting } from '@/components/ui/PartWaiting';
+import { onDemand, useLoadWhen } from '@/lib/onDemand';
 import type { TranslationKey } from '@/lib/i18n/translate';
 import { signInRefusal, siteMisconfiguredReason } from '../adapt/jobState';
 import { ChangesIcon, OpenPageIcon } from '../conversation/messageIcons';
@@ -26,6 +27,7 @@ import {
   workspaceStarted,
 } from '../conversationJob';
 import type { AgentEvent, AgentJob } from '../types';
+import type { FirstRunLeft } from './FirstRunOutcome';
 import type { RecoveryAction, RunRecovery } from './runRecovery';
 import { RetryButton, RunRecoveryActions } from './RunRecoveryActions';
 import { savedEdits, type SavedEdits } from './savedEdits';
@@ -234,27 +236,11 @@ function RunActions({
   );
 }
 
-/**
- * The first pull request someone gets: where it is, that merging is theirs, and that the
- * conversation goes on.
- */
-function FirstRunOutcome() {
-  const t = useT();
-  return (
-    <div className="mt-6 flex gap-3 rounded-xl border border-border bg-surface-muted px-4 py-3.5">
-      <span
-        aria-hidden="true"
-        className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-status-success-tint text-status-success ring-1 ring-inset ring-status-success/20"
-      >
-        <CheckIcon size={14} />
-      </span>
-      <div className="min-w-0 flex-1">
-        <p className="text-sm font-medium text-foreground">{t('firstRun.doneTitle')}</p>
-        <p className="mt-0.5 text-xs leading-relaxed text-secondary">{t('firstRun.doneBody')}</p>
-      </div>
-    </div>
-  );
-}
+// Its code comes with the first run's page, and with no other.
+const FirstRunOutcome = onDemand<FirstRunLeft>(
+  () => import('./FirstRunOutcome').then((module) => module.FirstRunOutcome),
+  (_, waiting) => (waiting.retry ? <PartWaiting {...waiting} /> : null),
+);
 
 /** A turn the site's own setup made impossible: an alert, since only an admin can fix it. */
 function SiteMisconfiguredAlert({ note }: { note: string | undefined }) {
@@ -464,7 +450,16 @@ function OutcomeNotice({
     }
     return <StoppedCard {...stopped} />;
   }
-  if (firstRun && job.prUrl) return <FirstRunOutcome />;
+  // A pull request can be merged whatever became of the session; a reply needs it.
+  if (firstRun && (job.prUrl || (!hasLostContext(job) && !job.archivedAt))) {
+    return (
+      <FirstRunOutcome
+        pullRequest={Boolean(job.prUrl)}
+        changes={offersChanges(job, laterTurn)}
+        scratch={isTemporaryWorkspace(job.repo)}
+      />
+    );
+  }
   return hasLostContext(job) ? (
     <div className="mt-4">
       <RunGuidance job={job} laterTurn={laterTurn} started />
@@ -504,6 +499,7 @@ export function OutcomeCard({
   /** Absent while the page shows another attempt than the turn's last. */
   left?: RunLeft;
 }) {
+  useLoadWhen(firstRun, FirstRunOutcome);
   const settled = !isActiveJobState(job.state);
   const actions = runActionsOf(job, laterTurn, signIn);
   // A turn that stopped or failed still links its pull request, with both offers disabled.

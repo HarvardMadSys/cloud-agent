@@ -10,5 +10,8 @@
     {"no": 1, "kind": "text", "name": null, "parent": 0, "agent": null, "state": "open", "started_at": "2026-12-29T10:00:00.000000+00:00", "duration_ms": null, "clock": "read", "facts": {}, "opened": 1, "ended": null},
     {"no": 2, "kind": "tool", "name": "Bash", "parent": 0, "agent": null, "state": "open", "started_at": "2026-12-29T10:00:01.000000+00:00", "duration_ms": null, "clock": "read", "facts": {}, "opened": 3, "ended": null}
   ],
-  "outputs": {"1": "I will now"}
+  "contents": {
+    "1": {"output": "I will now"},
+    "2": {"input": {"command": "make"}}
+  }
 }

@@ -21,6 +21,7 @@ import { appShellZhCN } from './appShell.zh-CN';
 import { sidebarZhCN } from './sidebar.zh-CN';
 import { sidebarTimeZhCN } from './sidebarTime.zh-CN';
 import { homeSuggestionsZhCN } from './homeSuggestions.zh-CN';
+import { starterTasksZhCN } from './starterTasks.zh-CN';
 import { avatarZhCN } from './avatar.zh-CN';
 import { settingsZhCN } from './settings.zh-CN';
 import { integrationsZhCN } from './integrations.zh-CN';
@@ -110,6 +111,7 @@ export const zhCNCore = {
   ...sidebarZhCN,
   ...sidebarTimeZhCN,
   ...homeSuggestionsZhCN,
+  ...starterTasksZhCN,
   ...avatarZhCN,
   ...settingsZhCN,
   ...integrationsZhCN,

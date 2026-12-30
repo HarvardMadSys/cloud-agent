@@ -25,34 +25,13 @@ def test_the_api_names_every_fact_with_the_type_that_is_stored() -> None:
         assert known_facts({name: _EXAMPLES[type_]}) == {name: _EXAMPLES[type_]}, name
 
 
-@pytest.mark.parametrize(
-    ("state", "status", "standing"),
-    [
-        ("open", "running", "open"),
-        ("open", "finished", "left"),
-        ("open", "superseded", "lost"),
-        ("open", "aborted", "lost"),
-        ("done", "running", "done"),
-        ("failed", "finished", "failed"),
-        ("stopped", "superseded", "stopped"),
-    ],
-)
-def test_a_span_that_did_not_end_stands_as_its_attempt_ended(state, status, standing) -> None:
-    span = Span(no=1, kind="tool", state=state)
-    trajectory = trajectory_of(span, status=status)
+def test_a_span_is_told_as_it_is_stored_beside_how_its_attempt_stands() -> None:
+    """Whether one that is still open was left or lost is for the reader to say."""
+    trajectory = trajectory_of(Span(no=1, kind="tool"), status="superseded")
 
-    assert trajectory.standing(span) == standing
-    [shown] = AgentAttemptTrajectory(**trajectory_fields(trajectory)).spans
-    assert shown.state == standing
+    told = AgentAttemptTrajectory(**trajectory_fields(trajectory))
 
-
-def test_the_attempts_own_span_is_done_once_the_attempt_finished() -> None:
-    own = Span(no=ATTEMPT, kind="attempt")
-    stands = {
-        status: trajectory_of(own, status=status).standing(own)
-        for status in ("running", "finished", "superseded")
-    }
-    assert stands == {"running": "open", "finished": "done", "superseded": "lost"}
+    assert (told.status, told.spans[0].state) == ("superseded", "open")
 
 
 def test_the_owner_is_not_shown_what_only_admins_are() -> None:

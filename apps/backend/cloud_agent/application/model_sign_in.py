@@ -73,7 +73,7 @@ if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Iterable, Mapping
 
     from cloud_agent.application.model_connection_check import ReportProgress
-    from cloud_agent.ports import ModelConnectionRepository, SourceControlRepository
+    from cloud_agent.storage.assembly import Storage
 
 logger = get_logger(__name__)
 
@@ -126,14 +126,6 @@ class AccountLink(Protocol):
     async def make(self, identity_key: str) -> None:
         """Link the account to the owner, unless they have a link or someone else has it."""
         ...
-
-
-class SignInStorage(Protocol):
-    """What a sign-in reads and writes: the flow's state, and the owner's connections."""
-
-    #: Only its OAuth states: the flow's single-use state and verifier.
-    source_control: SourceControlRepository
-    model_connections: ModelConnectionRepository
 
 
 def sign_in_provider() -> SignInProvider | None:
@@ -219,7 +211,7 @@ def pkce_pair() -> tuple[str, str]:
     return verifier, base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
 
 
-async def start_sign_in(store: SignInStorage, *, user_id: str) -> str:
+async def start_sign_in(store: Storage, *, user_id: str) -> str:
     """Issue the owner's state and verifier; answer where to send the browser.
 
     Raises ``SignInLimitReached`` once the owner started :data:`STARTS_PER_HOUR`
@@ -293,7 +285,7 @@ class SignInSaved:
 
 
 async def _reserve(
-    store: SignInStorage, provider: SignInProvider, *, user_id: str
+    store: Storage, provider: SignInProvider, *, user_id: str
 ) -> tuple[str, list[str]]:
     """The new connection's name and models, with their hourly checks reserved, or refuse."""
     rows = await store.model_connections.list_model_connections(user_id=user_id)
@@ -308,7 +300,7 @@ async def _reserve(
 
 
 async def finish_sign_in(
-    store: SignInStorage,
+    store: Storage,
     *,
     user_id: str,
     code: str,
@@ -361,7 +353,7 @@ def _tell_key_stage(report: ReportProgress | None) -> None:
 
 
 async def _save_verified(
-    store: SignInStorage,
+    store: Storage,
     provider: SignInProvider,
     *,
     user_id: str,
@@ -377,7 +369,7 @@ async def _save_verified(
     """
     started = time.monotonic()
     connection = GrowingConnection(
-        store.model_connections,
+        store,
         user_id=user_id,
         values={
             "id": connection_id or new_connection_id(),
@@ -630,7 +622,7 @@ async def _links_accounts(provider: SignInProvider, handle: str) -> bool:
 
 
 async def _account_key(
-    store: SignInStorage,
+    store: Storage,
     provider: SignInProvider,
     claim: ModelAccountClaim,
     link: AccountLink | None,
@@ -669,7 +661,7 @@ async def _account_key(
 
 
 async def create_account(
-    store: SignInStorage,
+    store: Storage,
     *,
     user_id: str,
     report: ReportProgress | None = None,

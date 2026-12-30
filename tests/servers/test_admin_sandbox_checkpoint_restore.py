@@ -15,7 +15,7 @@ from tests.support.usage import END
 
 from cloud_agent.api import admin_sandboxes
 from cloud_agent.api.deps import get_storage
-from cloud_agent.ports.sandbox import LostRestorePoint
+from cloud_agent.domain.sandbox_group import LostRestorePoint
 from cloud_agent.sandbox_archive.sandbox_archive import (
     SandboxArchiveError,
     SandboxArchiveMissing,

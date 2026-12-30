@@ -13,7 +13,7 @@ import time
 from collections import deque
 from contextlib import contextmanager
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any
 
 from pydantic import ValidationError
 
@@ -57,7 +57,8 @@ if TYPE_CHECKING:
 
     import httpx
 
-    from cloud_agent.ports import ModelConnectionRepository
+    from cloud_agent.storage.assembly import Storage
+
 
 logger = get_logger(__name__)
 
@@ -105,12 +106,6 @@ class RewriteUse:
     used: TokenUsage
     #: The answer named no usage, or was cut short: ``used`` is an estimate.
     estimated: bool
-
-
-class RewriteStorage(Protocol):
-    """What a rewrite reads: the connection it runs on."""
-
-    model_connections: ModelConnectionRepository
 
 
 class RewriteLimiter:
@@ -209,7 +204,7 @@ def _stopped(stop: CheckStop, *, provided: bool) -> Refused | Unavailable:
 
 
 async def _connection(
-    store: RewriteStorage, *, user_id: str, connection_id: str, model: str
+    store: Storage, *, user_id: str, connection_id: str, model: str
 ) -> tuple[dict[str, Any], str]:
     """The live connection named and the native API ``model`` is called on, or refuse."""
     if not is_connection_id(connection_id):
@@ -290,7 +285,7 @@ async def rewrite_prompt(
     body: PromptRewriteRequest,
     *,
     user_id: str,
-    store: RewriteStorage,
+    store: Storage,
     limiter: RewriteLimiter,
     record: Callable[[RewriteUse], Awaitable[None]] | None = None,
     resolve: Callable[[str, int], Awaitable[Iterable[str]]] | None = None,

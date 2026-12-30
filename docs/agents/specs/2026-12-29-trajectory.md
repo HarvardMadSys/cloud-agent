@@ -39,7 +39,7 @@ There are four, and every runtime's turn can be written with them.
 
 A thing without a length, such as a Stop, is one record: an `open` that carries its end. A process and a request found only afterwards are written the same way.
 
-All but `grow` can also have **`data`**: what the runtime said beside the text, as it said it. It stays in the log with the text. Facts are the few values that readers filter and add up, and no reader needs a key of `data`.
+All but `grow` can also have **`data`**: what the runtime said beside the text, as it said it. It stays in the log with the text. Facts are the few values that readers filter and add up in SQL. A page that shows one step can also show what stands in its `data`, such as the trigger of a compaction.
 
 Each record has `at`, when it happened, on the attempt's one clock. A record without a known time says so by leaving it empty.
 
@@ -131,21 +131,39 @@ await trajectories.append(claim, records)   # the log and the spans it changes, 
 
 ### Reading
 
-```python
-trajectory = await trajectories.turn(job_id)
-for span in trajectory.main_agent():
-    print(span.started_at, span.kind, span.name, span.duration_ms)
-```
-
 ```sql
 -- How long each tool ran, over a month. No cache, no JSON.
 SELECT name, count(*), sum(duration_ms) FROM agent_spans
 WHERE kind = 'tool' AND started_at >= now() - interval '30 days' GROUP BY name;
 ```
 
+One port, `Trajectories`, reads the log and its spans for every page:
+
+```python
+await trajectories.turn(job_id)                       # its attempts, and what each adds up to
+await trajectories.attempt(job_id=…, attempt_id=…)    # one attempt with its spans, without texts
+await trajectories.page(job_id=…, before=…)           # the conversation: spans with their texts
+await trajectories.news(job_id=…, after=…)            # the records after a place, for a stream
+await trajectories.records(job_id=…, attempt_id=…)    # the log as it is stored
+```
+
 ### In the browser
 
-The first page is spans. The live stream is the records after it, and the same four rules add them up. The store is one small module that both Chat and the Trajectory view read.
+**History is spans, and what is live is records.** A page of a conversation has its spans with their texts, as the log told of them at one moment. The live stream sends the records after that moment. The same rules add up both, in one small module that Chat and the Trajectory view read. The examples in `tests/fixtures/trajectory` hold it to the rules that the control plane writes by.
+
+| Request | Answer |
+|---|---|
+| `GET /v1/agent/jobs/{job}/thread/trajectory` | A page: attempts, each with its times, the `seq` its log had reached, and its spans |
+| `GET /v1/agent/jobs/{job}/trajectory/stream?after=<attempt>.<seq>` | Server-sent events of one turn |
+| `GET /v1/agent/jobs/{job}/attempts/{attempt}/records` | The records of an attempt, or of some of its spans |
+
+- **A page has the newest attempts first, and the spans of an attempt oldest first.** So a conversation opens at its end, and what a reader holds of an attempt is always its beginning, to which records can be added. A page ends after 1,000 spans, or with the one that takes its texts past 4 MB. An attempt that does not fit goes on in the next page with the other spans that its log had opened by its `seq`. A span can say more by then than the log did at that place. The records after it say the same again, which ends in the same span.
+- **A span comes with `input`, `output` and `data`.** The first two are its texts; of an open span, `output` is the text it has grown. `data` is everything else its records said by name, a later value in place of an earlier one.
+- **An attempt that was over when it was read never changes for a reader.** A conversation that is opened again asks for the attempts after the last of those, with `after`.
+- **The stream has three events.** `record` is one record, and its place is the event's id, so a connection that breaks goes on after the last one. `attempt` says how an attempt stands, before the first record of a new one and whenever its state changes. `turn` says how the turn stands, once every record so far was sent. The stream closes after the `turn` that has ended.
+- **An attempt says whether its log is `whole`.** One of an earlier release has no log until it is converted, and one that a control plane of each release wrote to has a hole. A page has such an attempt without spans, its stream sends no records of it, and its tool time is unknown. A reader drops what it held of the log, since a new one can number its records differently. It shows the turn's stored messages, and reads on from that attempt the next time. This goes with the events in step 6.
+- **A state is told as it is stored.** A span that is still open although its attempt is over was left running, or lost with the attempt. The attempt's own `status` says which, so the reader derives it, and a page and a stream need not agree on when to say so.
+- **Some of the log is only read when it is asked for:** processes, requests to a model's provider, and the text that an event grows, such as the output of a runtime. There can be more of these than of all else, and no conversation shows them before a step is opened.
 
 ## The log is the source, and spans are derived
 
@@ -178,6 +196,7 @@ Three tables take the place of six.
 - **The control plane numbers its own spans downwards from -1**, so it never waits for the host's numbers. A number below 0 from a host is refused. Spans are shown in the order of `opened`, which both share.
 - **The totals only save time.** The same SQL adds up an attempt that has no row, such as one that runs, so a missing row never changes a figure. They need no version, no saved state and no worker of their own.
 - **Both tables refer to the attempt and not to the turn.** A reference to the turn would lock it before its conversation, against the order every writer keeps.
+- **Notes are indexed by their span.** What the sandbox measured of a call comes minutes after it, so a note can stand anywhere in the log. Without the index, a page of an attempt with 56,000 spans took 24 seconds; with it, 0.2.
 - **The pieces stay in the log after the span ends.** They say when each word was written. If their size matters later, those of a span whose `end` has the whole text can go, which is 22% of a large turn. For some of Codex's commands only the pieces have the whole output.
 
 `agent_thread_messages` stays. A turn's first message is stored before any attempt exists, and a fork has messages without attempts. Its reference to an event becomes one to a span.
@@ -257,7 +276,7 @@ Each step is one or a few pull requests, and leaves the product working. Until s
 1. **The model**: records, spans, their rules and the shared examples.
 2. **The log and the spans as tables**, and the store that appends and reads. The totals come with the statistics that read them, and the number of an upload with the hosts that send it.
 3. **From events to records**, as described above. New turns have both. The resource reports become notes and spans of processes, and a worker converts finished turns, one attempt at a time.
-4. **Readers move**, one at a time: resources and the admin pages, statistics and usage, context, commands and files, then the page and the stream with the web app. Each pull request compares old and new answers over the recorded turns and lists every figure that changes, with the reason.
+4. **Readers move**, one at a time: resources and the admin pages, statistics and usage, then the page and the stream with the web app, then context, commands and files, which link to the page's steps. Each pull request compares old and new answers over the recorded turns and lists every figure that changes, with the reason.
 5. **Hosts write records**, one runtime at a time. What the control plane acts on gets its own requests. Runners that still send events are drained first.
 6. **The old tables and the converter go.** Before that, every attempt is checked: the number of tool calls, the tokens, the texts' fingerprints, and no event left without a place in the log.
 

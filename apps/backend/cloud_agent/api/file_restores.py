@@ -8,7 +8,7 @@ another run or restore came after it.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, NamedTuple, Protocol
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
@@ -25,8 +25,8 @@ from cloud_agent.application.chat_workspace import (
 from cloud_agent.application.file_restores import record_ended_restore
 from cloud_agent.application.workspace_repositories import require_every_repository
 from cloud_agent.domain.errors import Refused, Unavailable
+from cloud_agent.domain.file_restores import UNKNOWN, asked_at, was_given_up
 from cloud_agent.logging_utils import get_logger
-from cloud_agent.ports.file_restores import UNKNOWN, asked_at, was_given_up
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
 from cloud_agent.schemas.file_restores import (
     FileChanges,
@@ -45,12 +45,8 @@ from cloud_agent_shared.shared_protocol import LOST_RUN_CLEANUP_CAPABILITY
 
 if TYPE_CHECKING:
     from cloud_agent.domain.execution import JobRow
-    from cloud_agent.ports import (
-        ConversationQueries,
-        SandboxRepository,
-        SourceControlRepository as SourceControlPort,
-    )
-    from cloud_agent.ports.file_restores import FileRestoreRepository, FileRestoreRow
+    from cloud_agent.domain.file_restores import FileRestoreRow
+    from cloud_agent.storage.assembly import Storage
 
 logger = get_logger(__name__)
 
@@ -76,15 +72,6 @@ _UNKNOWN_OUTCOME = "failed"
 _OUTDATED = "outdated"
 
 
-class _RestoreStorage(Protocol):
-    """What these routes reach for."""
-
-    conversation_queries: ConversationQueries
-    file_restores: FileRestoreRepository
-    sandbox: SandboxRepository
-    source_control: SourceControlPort
-
-
 class _Target(NamedTuple):
     """The saved state to go to, and the turn it is named after."""
 
@@ -97,7 +84,7 @@ def _sandbox_id(job: JobRow) -> str | None:
     return (job.get("thread_sandbox") or {}).get("sandbox_id")
 
 
-async def _target(store: _RestoreStorage, job: JobRow, reverses: str | None) -> _Target:
+async def _target(store: Storage, job: JobRow, reverses: str | None) -> _Target:
     """What the caller asks to go back to, or a refusal."""
     if reverses is None:
         point = job.get("files_point")
@@ -137,7 +124,7 @@ def _session_lost(job: JobRow) -> bool:
     return (job.get("thread_sandbox") or {}).get("context_status") == "lost"
 
 
-async def _require_restorable(job: JobRow, store: _RestoreStorage) -> None:
+async def _require_restorable(job: JobRow, store: Storage) -> None:
     """Refuse a restore while the files are not ready, or that the chat's host would do unsafely."""
     await require_files_ready(job, store)
     if _session_lost(job) and not await store.sandbox.host_advertises(
@@ -190,11 +177,11 @@ async def preview_file_restore(
     job_id: str,
     reverses: str | None = Query(None, max_length=64, description="A restore to undo instead."),
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _RestoreStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
     app_credentials: Any | None = Depends(get_agent_app_credentials),
 ) -> FileChanges:
     """What putting the files back to before this turn would change now."""
-    job_store: _RestoreStorage = require_store(store)
+    job_store: Storage = require_store(store)
     job = await _owned_job(job_store.conversation_queries, job_id, user)
     target = await _target(job_store, job, reverses)
     workspace = await ChatWorkspace.open(
@@ -214,14 +201,14 @@ async def restore_files(
     job_id: str,
     body: FileRestoreRequest,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _RestoreStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
     app_credentials: Any | None = Depends(get_agent_app_credentials),
 ) -> FileRestore:
     """Put the files back to before this turn, once no agent works on them.
 
     It covers every change since, those of other chats in the workspace and of its owner included.
     """
-    job_store: _RestoreStorage = require_store(store)
+    job_store: Storage = require_store(store)
     job = await _owned_job(job_store.conversation_queries, job_id, user)
     target = await _target(job_store, job, body.reverses)
     # Before a repeat's answer as well: it names files, also of a repository closed since.
@@ -278,8 +265,8 @@ async def restore_files(
     thread_id = str(job["thread_id"])
     # Those before it may have ended without an answer.
     for earlier in answer.get("ended_restores") or ():
-        await record_ended_restore(restores, earlier["id"], earlier, thread_id=thread_id)
-    finished = await record_ended_restore(restores, body.request_id, answer, thread_id=thread_id)
+        await record_ended_restore(job_store, earlier["id"], earlier, thread_id=thread_id)
+    finished = await record_ended_restore(job_store, body.request_id, answer, thread_id=thread_id)
     if heard := answer.get("heard"):
         await restores.close_unanswered(thread_id=thread_id, **heard)
     logger.info(
@@ -295,10 +282,10 @@ async def restore_files(
 async def list_file_restores(
     job_id: str,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _RestoreStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> FileRestoreList:
     """The restores of the files in this chat's workspace."""
-    job_store: _RestoreStorage = require_store(store)
+    job_store: Storage = require_store(store)
     job = await _owned_job(job_store.conversation_queries, job_id, user)
     sandbox_id = _sandbox_id(job)
     if sandbox_id is None:

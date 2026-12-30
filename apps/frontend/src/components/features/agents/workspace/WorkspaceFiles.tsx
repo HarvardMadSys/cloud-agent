@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 
 import { useLocale } from '@/components/providers';
-import { Button } from '@/components/ui/Button';
+import { Button, buttonClass } from '@/components/ui/Button';
 import type { TranslationKey } from '@/lib/i18n/translate';
 import { useSettledValue } from '@/lib/useSettledValue';
 
@@ -271,7 +271,7 @@ export function WorkspaceFiles({
             copiedLabel={t('workspaceFiles.copied')}
             said={t('workspaceFiles.pathCopied')}
             onCopy={(copied) => setPathNotCopied(copied ? undefined : selected)}
-            className="ui-button ui-button-ghost ui-button-compact ml-auto shrink-0"
+            className={`${buttonClass('ghost', 'compact')} ml-auto shrink-0`}
           />
         ) : null}
       </div>

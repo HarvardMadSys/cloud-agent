@@ -1,12 +1,11 @@
-"""Postgres implementation of the Source-control authorization port."""
+"""Repo grants, OAuth state, the GitHub account and the stored GitLab connection."""
 
 from __future__ import annotations
 
 from collections import defaultdict
 from contextlib import asynccontextmanager, contextmanager
-from typing import TYPE_CHECKING, override
+from typing import TYPE_CHECKING
 
-from cloud_agent.ports.source_control import SourceControlRepository
 from cloud_agent.storage._sql.advisory import LOCK_KEY_SQL, finish_lock_cleanup
 
 if TYPE_CHECKING:
@@ -15,7 +14,11 @@ if TYPE_CHECKING:
 
     import asyncpg
 
-    from cloud_agent.ports.source_control import GitHubAccountSession, GitLabAccountSession
+    from cloud_agent.source_control.account_sessions import (
+        GitHubAccountSession,
+        GitLabAccountSession,
+    )
+
 
 #: Account locks this process holds at once for one provider, over all users. Each keeps one pooled
 #: connection for its provider calls, which a slow provider can stretch to minutes. Each provider
@@ -24,7 +27,7 @@ if TYPE_CHECKING:
 ACCOUNT_SESSIONS_PER_PROVIDER = 2
 
 
-class PostgresSourceControlRepository(SourceControlRepository):
+class PostgresSourceControlRepository:
     """Repository authorization and the GitLab credentials behind it."""
 
     def __init__(
@@ -86,8 +89,8 @@ class PostgresSourceControlRepository(SourceControlRepository):
         # The connection is back in the pool first, so a caller waiting for the holder holds none.
         yield None
 
-    @override
     async def list_repo_grants(self, *, user_id: str) -> list[dict[str, Any]]:
+        """Return the installations this user has connected."""
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
                 "SELECT installation_id, account_login FROM agent_repo_grants "
@@ -99,8 +102,8 @@ class PostgresSourceControlRepository(SourceControlRepository):
             for row in rows
         ]
 
-    @override
     async def revoke_repo_grant(self, *, user_id: str, installation_id: int) -> bool:
+        """Drop one connection. Uninstalling on GitHub is the other half."""
         async with self._pool.acquire() as conn:
             deleted = await conn.fetchval(
                 "DELETE FROM agent_repo_grants WHERE user_id = $1 AND installation_id = $2 "
@@ -110,23 +113,49 @@ class PostgresSourceControlRepository(SourceControlRepository):
             )
         return deleted is not None
 
-    @override
     @asynccontextmanager
     async def try_serialize_github_account(
         self, *, user_id: str
     ) -> AsyncIterator[GitHubAccountSession | None]:
+        """Take the lock on one user's GitHub authorization if it is free now, else ``None``.
+
+        GitHub's revoke endpoint withdraws the complete user authorization, not
+        merely one access token. The OAuth callback therefore takes this lock
+        before exchanging its code, while disconnect holds it until the remote
+        revoke finishes. A token renewal holds it across its refresh, so
+        disconnect never revokes with a token that refresh has just retired. A
+        session advisory lock is shared across every control-plane process while
+        each bound database mutation commits before its provider call.
+
+        A session keeps one pooled connection for those provider calls, so a
+        process holds only a few at once for each provider. ``None`` means that
+        another session holds the lock or that this process holds as many as it
+        may. It comes at once and with nothing held: whoever waits for its turn
+        (:func:`~cloud_agent.source_control.token_renewal.when_unlocked`) tries
+        again and keeps no connection meanwhile. The lock itself keeps no order
+        among those who try.
+
+        This orders live callers; it cannot make GitHub's external revoke
+        atomic with the database across a process crash, so revocation retains
+        the endpoint's documented best-effort failure semantics.
+        """
         async with self._try_serialize_account(provider="github", user_id=user_id) as session:
             yield session
 
-    @override
     @asynccontextmanager
     async def try_serialize_gitlab_account(
         self, *, user_id: str
     ) -> AsyncIterator[GitLabAccountSession | None]:
+        """Take the lock on one user's GitLab connection if it is free now, else ``None``.
+
+        The lock spans token exchange/revocation as well as the local mutation,
+        so whichever operation enters first completes before the other starts.
+        Refresh rotation takes the same lock for claim, provider I/O and store.
+        ``None`` means what it does in :meth:`try_serialize_github_account`.
+        """
         async with self._try_serialize_account(provider="gitlab", user_id=user_id) as session:
             yield session
 
-    @override
     async def connect_github_account(
         self,
         *,
@@ -139,6 +168,7 @@ class PostgresSourceControlRepository(SourceControlRepository):
         refresh_token_ciphertext: str | None = None,
         refresh_expires_at: Any = None,
     ) -> None:
+        """Record the GitHub account and make its installation grants exactly ``installations``."""
         # One transaction: GitHub said who this is and what they can reach now, so a reconnect
         # drops the grants of an installation the user has lost.
         grants_by_id = {
@@ -194,8 +224,8 @@ class PostgresSourceControlRepository(SourceControlRepository):
                 account_logins,
             )
 
-    @override
     async def get_github_account(self, *, user_id: str) -> dict[str, Any] | None:
+        """Return the GitHub account this user connected, if any."""
         async with self._acquire() as conn:
             row = await conn.fetchrow(
                 """
@@ -208,10 +238,10 @@ class PostgresSourceControlRepository(SourceControlRepository):
             )
         return dict(row) if row else None
 
-    @override
     async def claim_github_token_refresh(
         self, *, user_id: str, lease_seconds: int, margin_seconds: int
     ) -> dict[str, Any] | None:
+        """Take the lease to refresh an expiring token, or ``None`` if it is not ours."""
         # A caller that lost the race reads the row again: the new token, or one still valid.
         async with self._acquire() as conn, conn.transaction():
             locked = await conn.fetchval(
@@ -238,7 +268,6 @@ class PostgresSourceControlRepository(SourceControlRepository):
             )
         return dict(row) if row else None
 
-    @override
     async def store_github_tokens(
         self,
         *,
@@ -249,6 +278,11 @@ class PostgresSourceControlRepository(SourceControlRepository):
         refresh_token_ciphertext: str | None,
         refresh_expires_at: Any,
     ) -> bool:
+        """Write only if this generation's lease is still live, then release it.
+
+        Expiry makes the claim eligible for takeover and invalidates even a
+        same-generation result that returns late.
+        """
         async with self._acquire() as conn, conn.transaction():
             locked = await conn.fetchval(
                 "SELECT 1 FROM agent_github_accounts WHERE user_id = $1 FOR UPDATE", user_id
@@ -277,8 +311,8 @@ class PostgresSourceControlRepository(SourceControlRepository):
             )
         return written is not None
 
-    @override
     async def clear_github_tokens(self, *, user_id: str, access_token_ciphertext: str) -> bool:
+        """Forget a token GitHub no longer honours, unless it was replaced meanwhile."""
         # Matched on the ciphertext that failed: a newer one must survive this.
         async with self._acquire() as conn, conn.transaction():
             cleared = await conn.fetchval(
@@ -299,12 +333,12 @@ class PostgresSourceControlRepository(SourceControlRepository):
             )
         return cleared is not None
 
-    @override
     async def disconnect_github_account(
         self,
         *,
         user_id: str,
     ) -> dict[str, Any] | None:
+        """Atomically take and forget the current account and all of its grants."""
         async with self._acquire() as conn, conn.transaction():
             account = await conn.fetchrow(
                 """
@@ -323,7 +357,6 @@ class PostgresSourceControlRepository(SourceControlRepository):
             await conn.execute("DELETE FROM agent_github_accounts WHERE user_id = $1", user_id)
         return dict(account)
 
-    @override
     async def create_oauth_state(
         self,
         *,
@@ -333,6 +366,7 @@ class PostgresSourceControlRepository(SourceControlRepository):
         code_verifier_ciphertext: str | None,
         expires_at: Any,
     ) -> None:
+        """Persist a short-lived state without retaining the bearer value."""
         async with self._pool.acquire() as conn, conn.transaction():
             await conn.execute(
                 "DELETE FROM agent_oauth_states WHERE expires_at < clock_timestamp() - INTERVAL '1 day'"
@@ -350,8 +384,13 @@ class PostgresSourceControlRepository(SourceControlRepository):
                 expires_at,
             )
 
-    @override
     async def count_recent_oauth_states(self, *, user_id: str, provider: str, seconds: int) -> int:
+        """How many states the user was issued for ``provider`` in the last ``seconds``.
+
+        Read on the database's clock, which ``created_at`` was written with. A
+        state is kept a day past its expiry, so a window of up to a day sees
+        every one.
+        """
         async with self._pool.acquire() as conn:
             count = await conn.fetchval(
                 """
@@ -365,10 +404,10 @@ class PostgresSourceControlRepository(SourceControlRepository):
             )
         return int(count or 0)
 
-    @override
     async def consume_oauth_state(
         self, *, state_hash: str, user_id: str, provider: str
     ) -> dict[str, Any] | None:
+        """Consume one live state exactly once for its owning user/provider."""
         async with self._pool.acquire() as conn, conn.transaction():
             locked = await conn.fetchval(
                 """
@@ -396,8 +435,8 @@ class PostgresSourceControlRepository(SourceControlRepository):
             )
         return dict(row) if row else None
 
-    @override
     async def mark_oauth_state_saved(self, *, state_hash: str, user_id: str, provider: str) -> None:
+        """Note that the connection this state authorized is stored."""
         async with self._pool.acquire() as conn:
             await conn.execute(
                 "UPDATE agent_oauth_states SET saved_at = clock_timestamp() "
@@ -407,8 +446,8 @@ class PostgresSourceControlRepository(SourceControlRepository):
                 provider,
             )
 
-    @override
     async def oauth_state_saved(self, *, state_hash: str, user_id: str, provider: str) -> bool:
+        """Whether the connection this user's state authorized is stored."""
         async with self._pool.acquire() as conn:
             saved = await conn.fetchval(
                 "SELECT saved_at IS NOT NULL FROM agent_oauth_states "
@@ -419,7 +458,6 @@ class PostgresSourceControlRepository(SourceControlRepository):
             )
         return bool(saved)
 
-    @override
     async def upsert_gitlab_connection(
         self,
         *,
@@ -432,6 +470,7 @@ class PostgresSourceControlRepository(SourceControlRepository):
         refresh_token_ciphertext: str,
         expires_at: Any,
     ) -> int:
+        """Store one GitLab.com identity per platform user."""
         # The generation moves, so a refresh in flight for the previous account loses its lease.
         async with self._acquire() as conn, conn.transaction():
             connection_id = await conn.fetchval(
@@ -464,8 +503,8 @@ class PostgresSourceControlRepository(SourceControlRepository):
             )
         return int(connection_id)
 
-    @override
     async def get_gitlab_connection(self, *, user_id: str) -> dict[str, Any] | None:
+        """Return the owning user's current GitLab connection, including encrypted tokens."""
         async with self._acquire() as conn:
             row = await conn.fetchrow(
                 """
@@ -478,7 +517,6 @@ class PostgresSourceControlRepository(SourceControlRepository):
             )
         return dict(row) if row else None
 
-    @override
     async def claim_gitlab_token_refresh(
         self,
         *,
@@ -487,6 +525,7 @@ class PostgresSourceControlRepository(SourceControlRepository):
         lease_seconds: int,
         margin_seconds: int,
     ) -> dict[str, Any] | None:
+        """Exclusively claim rotation of the current connection's expiring token."""
         async with self._acquire() as conn, conn.transaction():
             locked = await conn.fetchval(
                 "SELECT 1 FROM agent_gitlab_connections WHERE id = $1 AND user_id = $2 FOR UPDATE",
@@ -512,7 +551,6 @@ class PostgresSourceControlRepository(SourceControlRepository):
             )
         return dict(row) if row else None
 
-    @override
     async def update_gitlab_tokens(
         self,
         *,
@@ -523,6 +561,7 @@ class PostgresSourceControlRepository(SourceControlRepository):
         refresh_token_ciphertext: str,
         expires_at: Any,
     ) -> bool:
+        """Rotate only while this owner holds the generation and its live lease."""
         async with self._acquire() as conn, conn.transaction():
             locked = await conn.fetchval(
                 "SELECT 1 FROM agent_gitlab_connections WHERE id = $1 AND user_id = $2 FOR UPDATE",
@@ -552,13 +591,13 @@ class PostgresSourceControlRepository(SourceControlRepository):
             )
         return updated is not None
 
-    @override
     async def delete_gitlab_connection(
         self,
         *,
         user_id: str,
         connection_id: int,
     ) -> dict[str, Any] | None:
+        """Atomically take and delete the current connection when its id matches."""
         async with self._acquire() as conn, conn.transaction():
             connection = await conn.fetchrow(
                 """
