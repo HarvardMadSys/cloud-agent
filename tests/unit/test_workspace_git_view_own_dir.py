@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import shlex
 import shutil
+import subprocess
 from typing import TYPE_CHECKING
 
 import pytest
@@ -229,7 +230,8 @@ def test_a_git_lfs_file_is_compared_as_its_pointer(
     _git("config", "filter.lfs.required", "true", cwd=repo)
     (repo / ".gitattributes").write_text("*.bin filter=lfs diff=lfs merge=lfs -text\n")
     (repo / "b.bin").write_bytes(b"a" * 5000)
-    _git("add", ".", cwd=repo)
+    # ``_git`` has a PATH of its own.
+    subprocess.run(["git", "add", "."], cwd=repo, check=True, capture_output=True)
     _git("commit", "-q", "-m", "second", cwd=repo)
     if not stored_here:
         shutil.rmtree(repo / ".git" / "lfs")
