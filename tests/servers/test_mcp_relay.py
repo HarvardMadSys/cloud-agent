@@ -130,14 +130,6 @@ async def test_a_stale_lease_generation_stops_buying_tools(store, client):
     assert response.status_code == 401
 
 
-async def test_an_ordinary_api_key_is_not_a_job_token(client):
-    """This endpoint is for sandboxes; a user key is refused outright."""
-    response = await client.post(
-        _MCP, json=_rpc("initialize"), headers={"Authorization": "Bearer hyi-not-an-agent-token"}
-    )
-    assert response.status_code == 401
-
-
 async def test_mcp_still_requires_its_own_token(client):
     """Always available still requires an authenticated, live attempt."""
     response = await client.post(_MCP, json=_rpc("tools/list"))

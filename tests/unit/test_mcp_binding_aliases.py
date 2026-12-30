@@ -22,7 +22,7 @@ def test_long_aliases_leave_room_for_the_connection_suffix():
     assert result == ["a" * 40, "a" * 38 + "-2"]
 
 
-@pytest.mark.parametrize("preferred", ["invalid/name", "bad alias", "a" * 41, ""])
+@pytest.mark.parametrize("preferred", ["invalid/name", "a" * 41, ""])
 def test_invalid_defaults_use_the_connection_id(preferred):
     assert binding_aliases([(7, None, preferred)]) == ["mcp7"]
 

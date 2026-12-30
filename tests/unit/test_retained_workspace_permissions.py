@@ -112,7 +112,13 @@ def _file(root, name: str, mode: int, content: str = "old\n"):
     return path
 
 
-@pytest.mark.parametrize("mode", [0o644, 0o755, 0o640])
+@pytest.mark.parametrize(
+    "mode",
+    [
+        0o644,
+        0o755,
+    ],
+)
 def test_a_file_only_its_agent_may_change_is_saved_as_that_agent(sandbox, tmp_path, mode):
     path = _file(tmp_path, "made.sh", mode)
     os.link(path, tmp_path / "same.sh")

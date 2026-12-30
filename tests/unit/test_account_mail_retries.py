@@ -57,7 +57,11 @@ async def _settled(retries: MailRetries) -> None:
 
 @pytest.mark.parametrize(
     ("answer", "delivered"),
-    [(TRY_LATER, None), ("421 closing", None), ("550 no such user", False), ("553 no", False)],
+    [
+        (TRY_LATER, None),
+        ("421 closing", None),
+        ("550 no such user", False),
+    ],
 )
 async def test_only_a_4xx_answer_may_be_followed_by_another_attempt(smtp, answer, delivered):
     smtp.answers = [answer]

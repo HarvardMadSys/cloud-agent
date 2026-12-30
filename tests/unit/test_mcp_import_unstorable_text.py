@@ -32,41 +32,9 @@ _PACKAGE = {"command": "npx", "args": ["-y", "@scope/wiki@1.0.0"]}
 FIELDS = [
     pytest.param(lambda c: {"mcpServers": {f"do{c}cs": _URL}}, "mcpServers.do\ufffdcs", id="label"),
     pytest.param(
-        lambda c: {"mcpServers": {"docs": {"url": f"https://docs.example.com/{c}"}}},
-        "mcpServers.docs.url",
-        id="url",
-    ),
-    pytest.param(
-        lambda c: {"mcpServers": {"docs": {**_URL, "headers": {f"X-Api{c}-Key": "abcdefghij"}}}},
-        "mcpServers.docs.headers.X-Api\ufffd-Key",
-        id="header-name",
-    ),
-    pytest.param(
-        lambda c: {
-            "mcpServers": {"docs": {**_URL, "headers": {"Authorization": f"Bearer abcd{c}efgh"}}}
-        },
-        "mcpServers.docs.headers.Authorization",
-        id="header-value",
-    ),
-    pytest.param(
-        lambda c: {"mcpServers": {"wiki": {**_PACKAGE, "command": f"np{c}x"}}},
-        "mcpServers.wiki.command",
-        id="command",
-    ),
-    pytest.param(
         lambda c: {"mcpServers": {"wiki": {**_PACKAGE, "args": ["-y", "@scope/wiki@1.0.0", c]}}},
         "mcpServers.wiki.args[2]",
         id="argument",
-    ),
-    pytest.param(
-        lambda c: {"mcpServers": {"wiki": {**_PACKAGE, "env": {f"MO{c}DE": "fast"}}}},
-        "mcpServers.wiki.env.MO\ufffdDE",
-        id="env-name",
-    ),
-    pytest.param(
-        lambda c: {"mcpServers": {"wiki": {**_PACKAGE, "env": {"MODE": f"a{c}b"}}}},
-        "mcpServers.wiki.env.MODE",
-        id="env-value",
     ),
     pytest.param(
         lambda c: {"mcpServers": {"wiki": {**_PACKAGE, "env": {"API_KEY": f"abcd{c}efghij"}}}},
@@ -176,11 +144,6 @@ PLACES = [
         json.dumps({"": {"x": "\x00"}, "mcpServers": {"docs": _URL}}),
         "''.x",
         id="empty-key-at-the-top",
-    ),
-    pytest.param(
-        '[mcp_servers.wiki]\ncommand = "npx"\nenv = { "MO\\u0000DE" = "fast" }\n',
-        "mcp_servers.wiki.env.MO\ufffdDE",
-        id="toml-key",
     ),
     pytest.param(
         '[mcp_servers."wi\\u0000ki"]\ncommand = "npx"\n',

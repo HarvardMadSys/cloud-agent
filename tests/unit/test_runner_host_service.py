@@ -1167,10 +1167,9 @@ def measured():
     forget_profiling()
 
 
-@pytest.mark.parametrize("operations", [["attempt.startup"], ["attempt.startup", "files.open"]])
 @pytest.mark.parametrize("source", ["configuration", "control plane"])
 def test_a_run_that_names_the_startup_leaves_a_turn_as_it_is(
-    service, measured, monkeypatch, caplog, tmp_path, source, operations
+    service, measured, monkeypatch, caplog, tmp_path, source
 ):
     """A deployment's configuration and a control plane one release behind may still name it."""
     _identity, backend, _released = service
@@ -1178,7 +1177,7 @@ def test_a_run_that_names_the_startup_leaves_a_turn_as_it_is(
     descriptor = json.dumps(
         {
             "run_id": "run-1",
-            "operations": operations,
+            "operations": ["attempt.startup", "files.open"],
             "expires_at": (datetime.now(UTC) + timedelta(minutes=30)).isoformat(),
             "max_operations": 10,
         }

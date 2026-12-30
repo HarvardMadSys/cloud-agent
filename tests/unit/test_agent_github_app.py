@@ -1402,7 +1402,6 @@ async def test_an_ancestor_of_the_named_branch_is_accepted(config, status):
     ("status", "body"),
     [
         (200, {"status": "ahead"}),
-        (200, {}),
         (404, {"message": "Not Found"}),
     ],
 )

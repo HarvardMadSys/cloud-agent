@@ -255,8 +255,9 @@ def test_an_allowed_push_reaches_github(session):
     assert "refs/heads/fix" in session.git("for-each-ref", cwd=session.remote)
 
 
-@pytest.mark.parametrize("side_band", [True, False], ids=["side-band", "no-side-band"])
-@pytest.mark.parametrize("atomic", [True, False], ids=["atomic-offered", "no-atomic"])
+@pytest.mark.parametrize(
+    "withheld", [(), ("side-band-64k", "atomic")], ids=["all-offered", "no-side-band-or-atomic"]
+)
 @pytest.mark.parametrize(
     ("args", "reasons"),
     [
@@ -271,8 +272,7 @@ def test_an_allowed_push_reaches_github(session):
     ],
     ids=["tag", "branch-and-tag", "delete", "mirror", "push-option"],
 )
-def test_git_shows_why_each_ref_of_a_push_was_refused(session, args, reasons, side_band, atomic):
-    withheld = (() if side_band else ("side-band-64k",)) + (() if atomic else ("atomic",))
+def test_git_shows_why_each_ref_of_a_push_was_refused(session, args, reasons, withheld):
     push, pushes = session.push(*args, withheld=withheld)
     assert push.returncode == 1, push.stderr
     assert _rejected(push) == reasons

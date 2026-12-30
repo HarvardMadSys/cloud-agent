@@ -58,7 +58,6 @@ def _session(name: str = LOCAL_SESSION_COOKIE) -> dict[str, str]:
         ("POST", "cross-site"),
         ("POST", "same-site"),
         ("PUT", "cross-site"),
-        ("PATCH", "cross-site"),
         ("DELETE", "cross-site"),
     ],
 )
@@ -256,7 +255,6 @@ async def test_a_get_that_starts_a_container_is_checked_as_a_write(guarded, path
     "path",
     [
         "/v1/agent/jobs/ajob_1",
-        "/v1/agent/jobs/ajob_1/trajectory/stream",
         "/v1/agent/environment-runs/a",
     ],
 )

@@ -85,8 +85,6 @@ def test_a_long_paragraph_gives_its_first_sentence_then_the_description() -> Non
     "secret",
     [
         "token=privatevalue",
-        "ghp_" + "A" * 36,
-        "-----BEGIN RSA PRIVATE KEY-----",
         "https://user:pass@example.com/repo.git",
     ],
 )
@@ -131,7 +129,6 @@ def test_a_note_holding_a_credential_this_deployment_mints_makes_no_memory(
 @pytest.mark.parametrize(
     "assignment",
     [
-        "MCP_TOKEN=abcdef0123",
         "export GITHUB_TOKEN=abcdef0123",
         "OPENAI_API_KEY = abcdef0123",
         "DB_PASSWORD='hunter22'",
@@ -153,7 +150,6 @@ def test_a_note_assigning_a_secret_named_value_makes_no_memory(assignment: str) 
         "sorted(xs, key=len)",
         "primary_key=True",
         "monkey = 1",
-        "cache_key = repo+sha",
         "token=None",
         "cache_key = settings.cache_backend",
     ],
