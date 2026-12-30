@@ -1,4 +1,4 @@
-import { PHONE_LINE } from '@/components/features/admin/list/listFolds';
+import { PHONE_LINE, WHOLE_IN_NARROW } from '@/components/features/admin/list/listFolds';
 import { RowLine, RowName, type ListColumn } from '@/components/features/admin/list/ListTable';
 import { RowMenu } from '@/components/ui/RowMenu';
 import type { AdminSandbox } from '@/lib/api/adminSandboxes';
@@ -82,7 +82,7 @@ export function sandboxColumns({
           <RowName href={adminSandboxHref(row.sandbox.id)}>
             <TaskTitle title={row.sandbox.title} />
           </RowName>
-          <RowLine className="truncate">
+          <RowLine className={WHOLE_IN_NARROW}>
             <UntitledId title={row.sandbox.title} id={row.sandbox.origin_thread_id} />
             <span title={workplaceTitle(row.sandbox)}>
               {row.sandbox.repo ?? workplaceName(row.sandbox)}
@@ -103,10 +103,10 @@ export function sandboxColumns({
       key: 'owner',
       label: 'Owner',
       folds: 'phone',
-      width: 'w-[16%] list-narrow:w-[17%]',
+      width: 'w-[16%] list-narrow:w-[19%]',
       sorts: true,
       bones: ['w-24'],
-      cell: ({ sandbox }) => <AccountName id={sandbox.user_id} />,
+      cell: ({ sandbox }) => <AccountName id={sandbox.user_id} wraps />,
     },
     {
       key: 'host',
@@ -125,7 +125,7 @@ export function sandboxColumns({
       key: 'activity',
       label: 'State',
       folds: 'phone',
-      width: 'w-[8.5rem] list-narrow:w-[20%]',
+      width: 'w-[9.25rem] list-narrow:w-[20%]',
       sorts: true,
       bones: ['w-24'],
       cell: state,

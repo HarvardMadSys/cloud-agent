@@ -1,4 +1,4 @@
-import { PHONE_LINE } from '@/components/features/admin/list/listFolds';
+import { PHONE_LINE, WHOLE_IN_NARROW } from '@/components/features/admin/list/listFolds';
 import { RowLine, RowName, type ListColumn } from '@/components/features/admin/list/ListTable';
 import { RowMenu, type RowMenuItem } from '@/components/ui/RowMenu';
 import { conversationHref, type AdminConversationMatch } from '@/lib/api/adminConversations';
@@ -99,7 +99,7 @@ export function taskColumns(acts: RowActs): ListColumn<AdminConversationMatch>[]
           <RowName href={conversationHref(task.thread_id, context)}>
             <TaskTitle title={task.title} />
           </RowName>
-          <RowLine className="truncate">
+          <RowLine className={WHOLE_IN_NARROW}>
             <UntitledId title={task.title} id={task.thread_id} />
             <Workplace of={task} />
             {task.deleted_at ? ' · Deleted by user' : task.archived_at ? ' · Archived' : null}
@@ -114,15 +114,15 @@ export function taskColumns(acts: RowActs): ListColumn<AdminConversationMatch>[]
       key: 'user',
       label: 'User',
       folds: 'phone',
-      width: 'w-[18%]',
+      width: 'w-[18%] list-narrow:w-[20%]',
       bones: ['w-24'],
-      cell: (task) => <AccountName id={task.user_id} />,
+      cell: (task) => <AccountName id={task.user_id} wraps />,
     },
     {
       key: 'result',
       label: 'Result',
       folds: 'phone',
-      width: 'w-[14%] list-narrow:w-[16%]',
+      width: 'w-[14%] list-narrow:w-[15%]',
       cell: (task) => <TaskResult task={task} asked={context.state} />,
     },
     {
@@ -192,7 +192,7 @@ const TURN_CELLS: ListColumn<AdminRun>[] = [
         <RowName href={`/admin/runs/${encodeURIComponent(run.id)}`}>
           <TaskTitle title={run.title} />
         </RowName>
-        <RowLine className="truncate">
+        <RowLine className={WHOLE_IN_NARROW}>
           Turn {run.turn_no} · <UntitledId title={run.title} id={run.thread_id} />
           <Workplace of={run} />
         </RowLine>
@@ -206,9 +206,9 @@ const TURN_CELLS: ListColumn<AdminRun>[] = [
     key: 'user',
     label: 'User',
     folds: 'phone',
-    width: 'w-[15%]',
+    width: 'w-[15%] list-narrow:w-[20%]',
     bones: ['w-24'],
-    cell: (run) => <AccountName id={run.user_id} />,
+    cell: (run) => <AccountName id={run.user_id} wraps />,
   },
   {
     key: 'result',
@@ -221,7 +221,7 @@ const TURN_CELLS: ListColumn<AdminRun>[] = [
     key: 'agent',
     label: 'Agent',
     folds: 'phone',
-    width: 'w-[12%] list-narrow:w-[17%]',
+    width: 'w-[13%] list-narrow:w-[16%]',
     bones: ['w-20', 'w-16'],
     cell: (run) => <Agent runtime={run.runtime} model={run.model} />,
   },

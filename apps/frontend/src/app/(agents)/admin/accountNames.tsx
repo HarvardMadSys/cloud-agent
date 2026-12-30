@@ -299,6 +299,9 @@ function stateOf(
   return null;
 }
 
+/** Two are as high as a row's name and the line under it, so that no row grows as they arrive. */
+const TWO_LINES = 'leading-[1.1875rem] [overflow-wrap:anywhere]';
+
 /**
  * Where the two do not fit on one line, the second gives way first, and goes once only a few
  * letters fit. Stacked, it has the lines under the name, so that two people with one name differ.
@@ -308,11 +311,14 @@ function Words({
   label,
   alone,
   stacked,
+  fit,
 }: {
   shown: Shown;
   label?: string;
   alone: boolean;
   stacked: boolean;
+  /** The class of a name that is too long for its line. */
+  fit: string;
 }) {
   const secondary = label || alone ? null : shown.secondary;
   const idAlone = !label && shown.idOnly && !shown.secondary;
@@ -335,7 +341,7 @@ function Words({
   }
   return (
     <>
-      <span className={`max-w-full shrink-0 truncate ${idAlone ? 'font-mono' : ''}`}>
+      <span className={`max-w-full shrink-0 ${fit} ${idAlone ? 'font-mono' : ''}`}>
         {label ?? shown.primary}
       </span>
       {secondary && ' '}
@@ -367,6 +373,7 @@ export function AccountName({
   withState = true,
   withContact = true,
   stacked = false,
+  wraps = false,
   reach,
   className = '',
 }: {
@@ -385,6 +392,8 @@ export function AccountName({
   withContact?: boolean;
   /** The email or ID whole, on lines of its own: for a fact that is this account alone. */
   stacked?: boolean;
+  /** In a column of a list: a name too long for one line goes on to the next, and is not cut. */
+  wraps?: boolean;
   /** Classes that make the name and its initial larger to press, where the place has the room. */
   reach?: string;
   className?: string;
@@ -409,7 +418,15 @@ export function AccountName({
       same={account ? sameNameAs(account) : null}
       t={t}
       lang={lang}
-      name={<Words shown={shown} label={label} alone={!withContact} stacked={stacked} />}
+      name={
+        <Words
+          shown={shown}
+          label={label}
+          alone={!withContact}
+          stacked={stacked}
+          fit={wraps ? TWO_LINES : 'truncate'}
+        />
+      }
       nameClassName={account ? underlined : ''}
       stacked={stacked}
       reach={reach}
