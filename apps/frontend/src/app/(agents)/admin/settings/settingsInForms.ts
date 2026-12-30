@@ -15,6 +15,10 @@ const SETUP = 'server_setup.';
 export const hrefInForms = (subject: string, key: string) =>
   key.startsWith(SETUP) ? `${SERVER_SETUP}#${key}` : subjectHref(subject, key);
 
+/** Where a setting is, by its document and the key of its subject. */
+export const settingHref = (document: string, subject: string, key: string) =>
+  (IN_FORMS.has(document) ? hrefInForms : subjectHref)(subject, key);
+
 /** The one setting that has a form to itself, which a search finds by more words. */
 export const NEW_SERVER_KEY = hrefInForms('servers', 'ssh_connection_id');
 

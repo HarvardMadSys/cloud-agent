@@ -107,14 +107,24 @@ export function describeActor(
   return { label: 'Not signed in', title: raw, tone: 'quiet' };
 }
 
-/** An account by its name alone, with its ID under the pointer. The Audit log shows both. */
+/**
+ * An account by its name alone, and under the pointer that with how it signs in and its ID. `shown`
+ * is what the console calls the account (`useShownName`). Without it, it is what was recorded.
+ */
 export function describeActorByName(
   entry: AdminAuditActor,
   currentUserId: string | null | undefined,
-): AuditActor {
+  shown: string[] = [],
+): AuditActor & { /** The person who looks at it. */ own: boolean } {
   const actor = describeActor(entry, currentUserId);
-  const own = entry.actor_label;
-  return own && actor.label.startsWith(`${own} (`) && !entry.actor_deleted && !entry.actor_erased
-    ? { ...actor, label: own }
-    : actor;
+  const { actor_account_id: id, actor_type: type, actor_label: recorded } = entry;
+  const own = Boolean(id) && id === currentUserId && actor.label === 'You';
+  const names = shown.length === 0 && recorded ? [recorded] : shown;
+  if ((type !== 'admin' && type !== 'user') || !id || names.length === 0) return { ...actor, own };
+  const gone = since(entry.actor_deleted, entry.actor_erased);
+  return {
+    label: own ? 'You' : gone ? `${names[0]}, since ${gone}` : names[0],
+    title: `${names.join(', ')} (${id})`,
+    own,
+  };
 }

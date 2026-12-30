@@ -7,10 +7,10 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import type { AdminAuditLogEntry } from '@/lib/api/admin';
 import type { AdminOverview } from '@/lib/api/adminOverview';
 
-import { describeActorByName } from '../audit/actors';
+import { ActorInWords } from '../audit/ActorInWords';
 import { ComingName } from '../audit/ComingName';
 import { auditOutcome } from '../audit/describe';
-import { isNamedByIt, waitsForName } from '../audit/entryNames';
+import { isNamedByIt, waitsForName, waitsInWords } from '../audit/entryNames';
 import { timeTitle } from '../shared';
 import type { PartRead } from '../useAdminRead';
 import { OverviewPart } from './OverviewPart';
@@ -19,7 +19,6 @@ import { recentChange, type ChangeNames } from './recentChange';
 
 const ROW =
   'flex min-h-[3.8125rem] items-center justify-between gap-6 border-b border-border/60 py-2 text-sm leading-5';
-const TONE = { alert: 'font-medium text-status-error', quiet: '' };
 
 /** How many the server sends. */
 const ROWS = 6;
@@ -28,11 +27,9 @@ const ROWS = 6;
 export function RecentChanges({
   read,
   names,
-  userId,
 }: {
   read: PartRead<AdminOverview>;
   names: ChangeNames;
-  userId: string | null;
 }) {
   return (
     <OverviewPart
@@ -56,7 +53,7 @@ export function RecentChanges({
         ) : (
           <ul>
             {changes.map((entry) => (
-              <Change key={entry.id} entry={entry} names={names} userId={userId} />
+              <Change key={entry.id} entry={entry} names={names} />
             ))}
           </ul>
         )
@@ -65,18 +62,11 @@ export function RecentChanges({
   );
 }
 
-function Change({
-  entry,
-  names,
-  userId,
-}: {
-  entry: AdminAuditLogEntry;
-  names: ChangeNames;
-  userId: string | null;
-}) {
+function Change({ entry, names }: { entry: AdminAuditLogEntry; names: ChangeNames }) {
   const { text, detail } = recentChange(entry, names);
   const waits = waitsForName(entry, names.records);
-  const actor = describeActorByName(entry, userId);
+  /** One line, as its outline is. */
+  const oneLine = isNamedByIt(entry);
   const outcome = auditOutcome(entry);
   return (
     <li className={ROW}>
@@ -84,14 +74,19 @@ function Change({
         <Link
           href={auditEventHref(entry)}
           prefetch={false}
-          className="ui-focus-ring line-clamp-2 break-words rounded-sm text-foreground hover:underline"
+          title={oneLine && !waits ? text : undefined}
+          className={`ui-focus-ring rounded-sm text-foreground hover:underline ${oneLine ? 'block truncate' : 'line-clamp-2 break-words'}`}
         >
           {(outcome === 'refused' || outcome === 'failed') && (
             <span className="mr-1.5 font-medium text-status-error">
               {outcome === 'refused' ? 'Refused' : 'Failed'}
             </span>
           )}
-          <ComingName coming={waits && isNamedByIt(entry)} className="w-40">
+          <ComingName
+            coming={waitsInWords(text, entry, names.records)}
+            className="w-40"
+            keepsLines={!oneLine}
+          >
             {text}
           </ComingName>
         </Link>
@@ -107,9 +102,7 @@ function Change({
         )}
       </div>
       <div className="max-w-[45%] shrink-0 text-right text-xs leading-5 text-muted">
-        <p title={actor.title} className={`truncate ${actor.tone ? TONE[actor.tone] : ''}`}>
-          {actor.label}
-        </p>
+        <ActorInWords by={entry} room="w-24 sm:w-28" className="block truncate" />
         <time dateTime={entry.created_at} title={timeTitle(entry.created_at)} className="block">
           {dayTime(Date.parse(entry.created_at))}
         </time>
