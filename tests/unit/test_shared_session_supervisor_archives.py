@@ -1289,7 +1289,7 @@ def test_nothing_from_before_a_turn_is_spared_once_the_cli_has_ended(left: Comma
 
 def test_kata_observer_failure_keeps_the_source_and_reports_a_gap():
     class Manager(_Manager):
-        def finish_guest_observation(self, _spec, _cursor):
+        def finish_guest_observation(self, _spec, _cursor, **_options):
             return GuestObservation.unavailable("observer stopped")
 
     manager = Manager()

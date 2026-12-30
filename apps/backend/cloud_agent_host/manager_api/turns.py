@@ -171,11 +171,12 @@ class _TurnStream:
             for late in turn.metered_events():
                 yield _event_frame(late, recorder.observe(late), turn.saved_session_id)
             resources = recorder.report(telemetry)
+            # Without the answer: its messages went as events, and all of them in one line could
+            # be longer than the runner reads.
             yield _frame(
                 {
                     "kind": "result",
                     "status": result.status,
-                    "final_output": result.final_output,
                     "exit_code": result.exit_code,
                     "native_turn_settled": result.native_turn_settled,
                     "prompt_lost": result.prompt_lost,
