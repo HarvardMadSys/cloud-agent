@@ -126,7 +126,7 @@ def _image(folder: Path) -> None:
         ("linked", ".cloud-agent-artifacts/web-fix"),
         *(("separate", "web-fix"), ("separate", "api/web-fix")),
         *(("relative", "web-fix"), ("relative", "api/deep/web-fix")),
-        *(("pruned", "web-fix"), ("pruned", "api/web-fix")),
+        *(("pruned", place) for place in ("web-fix", "api/web-fix", "api/deep/web-fix")),
     ],
 )
 def test_another_checkout_of_a_closed_repository_is_closed_too(

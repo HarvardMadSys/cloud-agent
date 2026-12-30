@@ -507,12 +507,11 @@ def test_only_source_control_urls_their_flows_accept_can_be_saved():
 
 
 def _taken(key: str, values: list[str]) -> list[str]:
-    """The values that can be saved for a setting, and are saved as they are."""
+    """What is saved for a setting of the values that it does not refuse."""
     taken = []
     for value in values:
         with contextlib.suppress(settings.InvalidSetting):
-            if settings.encode_changes({key: value}) == {key: value}:
-                taken.append(value)
+            taken.append(settings.encode_changes({key: value})[key])
     return taken
 
 
