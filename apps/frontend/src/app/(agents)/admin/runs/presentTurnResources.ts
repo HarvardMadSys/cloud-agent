@@ -6,8 +6,8 @@
 //
 // - Null is not zero. A metric that was not measured renders as unavailable,
 //   never as a zero, and the two are never interchangeable.
-// - A partial additive quantity is a lower bound and reads ">="; a partial
-//   sampled peak is not additive at all and reads "observed" instead.
+// - A partial quantity is a lower bound: it is written plain, with notes that
+//   say what is missing. A partial sampled peak also reads "observed".
 // - A reason code never reaches the page. Each maps to exactly one sentence
 //   below, and an unrecognized one falls back to a single generic sentence, so
 //   a UID, a lease token, a kernel field name or an exception string cannot be
@@ -24,20 +24,10 @@ import type {
   TurnResourceReasonCode,
   TurnResourceState,
   TurnResourceSummaryApi,
-  TurnStorageIoResourcesApi,
 } from '@/lib/api/adminRuns';
 import { formatDuration, trim, formatBinaryBytes } from '@/lib/metricFormat';
 
 import { number } from '../shared';
-
-//: The display state of a turn's resource accounting. `unavailable` is a lack
-//: of measurement, which is a different statement from a measured zero.
-export type ResourceCompleteness =
-  | 'complete'
-  | 'partial'
-  | 'collecting'
-  | 'interrupted'
-  | 'unavailable';
 
 //: A value shown in the compact Runs list. `text` is the fix for "null must not
 //: read as zero"; `title` carries the sentences that do not fit in a cell.
@@ -48,7 +38,6 @@ interface ResourceCell {
 
 //: Measurement context for the detail panel's concise rows.
 interface ResourceReading {
-  value: string;
   /** How the number was measured, retained in the value's accessible description. */
   method: string | null;
   /** Why the number is short or missing, as fixed sentences. */
@@ -249,48 +238,6 @@ export function attemptCoverageNote(measured = 0, total = 0): string | null {
 }
 
 /**
- * The state of a turn's resource accounting, from the server's own state.
- *
- * Independence is the point: an I/O metric that no sandbox can produce must
- * not turn a complete CPU measurement into a partial one, and a complete CPU
- * measurement must not promote an unmeasured one. So the metrics are not
- * folded in here — `runStateLabel` decides what a finished window reads as.
- */
-function completenessOf(state: TurnResourceState | 'interrupted'): ResourceCompleteness {
-  if (state === 'collecting') return 'collecting';
-  if (state === 'interrupted') return 'interrupted';
-  return 'complete';
-}
-
-/**
- * The coarse state word for the Runs list.
- *
- * `final` is downgraded to `partial` as soon as any one metric is short or
- * missing: "Complete" is a claim about every metric, and it is never made from
- * a finished turn alone.
- */
-export function runStateLabel(summary: {
-  state: TurnResourceState | 'interrupted';
-  cpu: ResourceMetricBriefApi;
-  memory: ResourceMetricBriefApi;
-  storage_io: ResourceMetricBriefApi;
-}): ResourceCompleteness {
-  const state = completenessOf(summary.state);
-  if (state !== 'complete') return state;
-  const statuses = [summary.cpu.status, summary.memory.status, summary.storage_io.status];
-  return statuses.every((status) => status === 'available') ? 'complete' : 'partial';
-}
-
-/** The capitalized form of a completeness, for a table cell. */
-function completenessLabel(completeness: ResourceCompleteness): string {
-  if (completeness === 'complete') return 'Complete';
-  if (completeness === 'partial') return 'Partial';
-  if (completeness === 'collecting') return 'Collecting';
-  if (completeness === 'interrupted') return 'Interrupted';
-  return NOT_COLLECTED;
-}
-
-/**
  * The sentence an interrupted collection must always be read with.
  *
  * The window ended without a final report, so what is stored is a prefix of
@@ -314,6 +261,13 @@ export function collectingSentence(observedThroughMs: number | null): string {
   return `Collection is still running: data has reached ${reached}, and this is a snapshot, not the turn\u2019s total.`;
 }
 
+/** Final is `Complete` of the collection alone, not of each metric. */
+const STATE_LABELS: Record<TurnResourceState | 'interrupted', string> = {
+  final: 'Complete',
+  collecting: 'Collecting',
+  interrupted: 'Interrupted',
+};
+
 /**
  * The Runs-list state cell, which also carries how far collection actually got.
  *
@@ -329,15 +283,15 @@ function stateCell(summary: {
   attempts_measured?: number;
   attempts_total?: number;
 }): ResourceCell {
-  const completeness = completenessOf(summary.state);
   const titles: string[] = [];
-  if (completeness === 'interrupted') titles.push(interruptedSentence(summary.observed_through_ms));
-  else if (completeness === 'collecting') {
+  if (summary.state === 'interrupted')
+    titles.push(interruptedSentence(summary.observed_through_ms));
+  else if (summary.state === 'collecting') {
     titles.push(collectingSentence(summary.observed_through_ms));
   } else titles.push('Collection finished with the turn.');
   const coverage = attemptCoverageNote(summary.attempts_measured, summary.attempts_total);
   if (coverage) titles.push(coverage);
-  return { text: completenessLabel(completeness), title: titles.join(' ') };
+  return { text: STATE_LABELS[summary.state], title: titles.join(' ') };
 }
 
 /** The cell for a run whose attempts carry no summary at all. */
@@ -347,7 +301,6 @@ const NOT_COLLECTED_STATE: ResourceCell = {
 };
 
 export interface TurnResourceCells {
-  completeness: ResourceCompleteness;
   cpu: ResourceCell;
   memory: ResourceCell;
   state: ResourceCell;
@@ -364,14 +317,12 @@ export interface TurnResourceCells {
 export function runResourceCells(summary: RunResourceSummaryApi | null): TurnResourceCells {
   if (!summary) {
     return {
-      completeness: 'unavailable',
       cpu: { text: NOT_COLLECTED },
       memory: { text: NOT_COLLECTED },
       state: NOT_COLLECTED_STATE,
     };
   }
   return {
-    completeness: runStateLabel(summary),
     cpu: cpuCell(summary.cpu_usec, summary.cpu, summary.state),
     memory: memoryCell(summary.memory_peak_bytes, summary.memory, summary.state),
     state: stateCell(summary),
@@ -435,14 +386,6 @@ function memoryBasis(metric: TurnMemoryResourcesApi): string {
     : `${MEMORY_BASIS}.`;
 }
 
-/** Read/write byte counters, stated per direction because either can stand alone. */
-function ioValue(storage: TurnStorageIoResourcesApi): string | null {
-  const read = formatBinaryBytes(storage.read_bytes);
-  const write = formatBinaryBytes(storage.write_bytes);
-  if (read === null && write === null) return null;
-  return `${read ?? UNAVAILABLE} read / ${write ?? UNAVAILABLE} written`;
-}
-
 /** Average share of this sandbox's CPU quota, only for a complete execution. */
 export function averageCpuUsage(summary: TurnResourceSummaryApi): number | null {
   const { cpu, window } = summary;
@@ -468,7 +411,7 @@ export function averageCpuUsage(summary: TurnResourceSummaryApi): number | null 
   return Number.isFinite(percent) && percent <= 100 ? percent : null;
 }
 
-function cpuReading(summary: TurnResourceSummaryApi): ResourceReading {
+function cpuReading(summary: TurnResourceSummaryApi): ResourceReading & { value: string } {
   const percent = averageCpuUsage(summary);
   const notes = reasonSentences(summary.cpu.reason_codes);
   if (summary.state === 'interrupted')
@@ -492,17 +435,12 @@ function cpuReading(summary: TurnResourceSummaryApi): ResourceReading {
   };
 }
 
-function memoryReading(summary: TurnResourceSummaryApi): ResourceReading {
-  const notes = reasonSentences(summary.memory.reason_codes);
-  const shown =
-    summary.memory.status === 'unavailable' ? null : formatBinaryBytes(summary.memory.peak_bytes);
-  if (shown === null) {
-    return { value: UNAVAILABLE, method: memoryMethod(summary.memory.sample_interval_ms), notes };
-  }
+function memoryReading({ memory }: TurnResourceSummaryApi): ResourceReading {
+  const notes = reasonSentences(memory.reason_codes);
+  const measured = memory.status !== 'unavailable' && formatBinaryBytes(memory.peak_bytes) !== null;
   return {
-    value: [shown, 'sampled', ...(isPartial(summary.memory) ? ['observed'] : [])].join(' \u00b7 '),
-    method: memoryMethod(summary.memory.sample_interval_ms),
-    notes: [memoryBasis(summary.memory), ...notes],
+    method: memoryMethod(memory.sample_interval_ms),
+    notes: measured ? [memoryBasis(memory), ...notes] : notes,
   };
 }
 
@@ -514,25 +452,14 @@ function storageReading(summary: TurnResourceSummaryApi): ResourceReading {
     notes.push(collectingSentence(summary.window?.observed_through_ms));
   }
   notes.push(...metricNotes(summary.storage_io));
-  const shown = summary.storage_io.status === 'unavailable' ? null : ioValue(summary.storage_io);
-  if (shown === null) {
-    return { value: UNAVAILABLE, method: summary.storage_io.method, notes };
-  }
-  return {
-    value: shown,
-    method: summary.storage_io.method,
-    notes,
-  };
-}
-
-/** Turn-level measurement context, in the contract's order. */
-function turnSummaryReadings(summary: TurnResourceSummaryApi): ResourceReading[] {
-  return [cpuReading(summary), memoryReading(summary), storageReading(summary)];
+  return { method: summary.storage_io.method, notes };
 }
 
 /** Four scannable values for one execution; reasons stay attached to their metric. */
 export function turnSummaryRows(summary: TurnResourceSummaryApi): TurnSummaryRow[] {
-  const [cpu, memory, storage] = turnSummaryReadings(summary);
+  const cpu = cpuReading(summary);
+  const memory = memoryReading(summary);
+  const storage = storageReading(summary);
   const memoryValue =
     summary.memory.status === 'unavailable' ? null : formatBinaryBytes(summary.memory.peak_bytes);
   const memoryObserved = summary.memory.status === 'partial' || summary.state !== 'final';
