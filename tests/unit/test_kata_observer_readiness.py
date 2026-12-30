@@ -29,6 +29,7 @@ from cloud_agent_host.container.chat_sandbox_observation import (
     PROBE_ABANDONED_AFTER_S,
 )
 from cloud_agent_host.container.sandbox import KATA_RUNTIME, ContainerBackend, SandboxError
+from cloud_agent_host.container.sandbox_preflight import preflight
 from cloud_agent_host.observe.guest_observer import GUEST_OBSERVER_BINARY
 from cloud_agent_host.observe.tool_windows import ToolMark
 from cloud_agent_shared.egress import network_from_env
@@ -398,7 +399,7 @@ def test_backend_refuses_claim_readiness_when_observer_probe_fails(monkeypatch):
 
     monkeypatch.setattr(ChatSandboxManager, "probe_guest_observer", refuse)
     with pytest.raises(SandboxError, match="no real lifecycle events"):
-        backend.preflight()
+        preflight(backend)
     assert backend._kernel_probe["guest_kernel"] is None
 
 
