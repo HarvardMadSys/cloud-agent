@@ -8,7 +8,10 @@ import type { Connections } from './useConnections';
 const STATES: Record<string, [string, StatusTone]> = {
   verified: ['Checked', 'success'],
   rejected: ['Refused', 'error'],
+  needs_token: ['Token needed', 'error'],
 };
+/** The states that a check gave. */
+const CHECKED = new Set(['verified', 'rejected']);
 
 /** Whether an account or a key passed its last check, and why not. */
 export function ConnectionState({
@@ -29,7 +32,7 @@ export function ConnectionState({
         <StatusText tone={tone}>
           <span>
             {word}
-            {word === 'Not checked' || !connection.observed_at ? null : (
+            {!CHECKED.has(connection.status) || !connection.observed_at ? null : (
               <>
                 {' '}
                 <Time value={connection.observed_at}>{ago(connection.observed_at)}</Time>
