@@ -1,6 +1,6 @@
 import { type APIRequestContext, type Locator, type Page } from '@playwright/test';
 import { chooseLevel, stepRow, workLines, type Level } from './chatLevels';
-import { configure, emitRecords, streaming } from './fixture';
+import { configure, emitRecords, outlineGone, streaming } from './fixture';
 import { playbackRate, pressTwice, settled } from './motion';
 import { expect, test } from './network-change';
 import { at, attempt, call, setUp, tells, text, thinking, type Part } from './turns';
@@ -35,6 +35,7 @@ async function running(page: Page, request: APIRequestContext, spans: Part[] = s
   });
   await page.goto('/source');
   await expect(page.getByRole('status', { name: 'Agent status' })).toBeVisible();
+  await outlineGone(page);
   await streaming(request);
   await settled(page.locator('body'));
 }
