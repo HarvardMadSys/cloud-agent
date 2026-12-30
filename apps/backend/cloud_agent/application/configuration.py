@@ -6,21 +6,19 @@ from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 from cloud_agent import settings
-from cloud_agent.domain.compute_forms import stored_pool_value, stored_value
+from cloud_agent.domain.compute_forms import LEASE, stored_pool_value, stored_value
 from cloud_agent.domain.configuration import SettingRefusal
 from cloud_agent.domain.errors import Unavailable
 from cloud_agent.sandbox_archive.sandbox_archive_credentials import seal_archive_storage
 from cloud_agent.settings_pages import SETTINGS_PAGES
+from cloud_agent.settings_pages.lease import LEASE_SETTINGS
+from cloud_agent.settings_pages.server import SERVER_SETTINGS
 from cloud_agent_shared.host_settings import (
     HOST_SETTINGS_BY_KEY,
     HostSetting,
     validate_admin_change,
 )
 from cloud_agent_shared.sandbox_archive_settings import SandboxArchivePolicyError
-from cloud_agent_shared.shared_protocol import (
-    HOST_CONCURRENCY_MAX_SLOTS,
-    HOST_CONCURRENCY_MIN_SLOTS,
-)
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
@@ -35,13 +33,19 @@ PLACED: dict[tuple[DocumentName, str], Setting | HostSetting] = {
     for group in page.groups
     for setting in group.settings
 }
-#: One server has values of its own for what every server has, and its turns at once.
-_OF_ONE_SERVER = {*HOST_SETTINGS_BY_KEY, "slots"}
+#: The settings of the documents that are no Settings page.
+_ELSEWHERE: dict[DocumentName, Mapping[str, Setting | HostSetting]] = {
+    # One server has values of its own for what every server has.
+    "server": {**HOST_SETTINGS_BY_KEY, **SERVER_SETTINGS},
+    "lease": LEASE_SETTINGS,
+}
 
 
-def is_setting(document: DocumentName, key: str) -> bool:
-    """Whether this release has a setting of that key in the document."""
-    return key in _OF_ONE_SERVER if document == "server" else (document, key) in PLACED
+def setting_of(document: DocumentName, key: str) -> Setting | HostSetting | None:
+    """The setting of that key, or ``None`` when this release has none in the document."""
+    if document in _ELSEWHERE:
+        return _ELSEWHERE[document].get(key)
+    return PLACED.get((document, key))
 
 
 def checked_edits(edits: Iterable[Edit]) -> tuple[list[Edit], list[SettingRefusal]]:
@@ -59,16 +63,14 @@ def checked_edits(edits: Iterable[Edit]) -> tuple[list[Edit], list[SettingRefusa
             try:
                 values[key] = _stored(edit.document, key, value)
             except ValueError as exc:
-                refusals.append(SettingRefusal(edit.document, edit.host, key, str(exc)))
+                refusals.append(SettingRefusal(edit.document, edit.target, key, str(exc)))
         checked.append(replace(edit, changes=values))
     return checked, refusals
 
 
 def _stored(document: DocumentName, key: str, value: Any) -> Any:
     """One checked value as it is stored; ``None`` returns the setting to its default."""
-    if document == "server":
-        return _own_value(key, value)
-    setting = PLACED.get((document, key))
+    setting = setting_of(document, key)
     if setting is None:
         raise ValueError(f"There is no setting {key}.")
     if document == "application":
@@ -79,6 +81,8 @@ def _stored(document: DocumentName, key: str, value: Any) -> Any:
         if value is None or stored_value(key, value) is None:
             return None
         return stored_value(key, setting.validate(value))
+    if document == "lease":
+        return None if value is None else LEASE.stored(key, setting.validate(value))
     if document == "autoscaling":
         return None if value is None else stored_pool_value(key, setting.validate(value))
     # An empty text is the default, which is not stored.
@@ -90,21 +94,6 @@ def _stored(document: DocumentName, key: str, value: Any) -> Any:
         return seal_archive_storage({key: value})[key]
     except SandboxArchivePolicyError as exc:
         raise settings.SettingsEncryptionError(str(exc)) from exc
-
-
-def _own_value(key: str, value: Any) -> int | None:
-    """A value one server has for itself."""
-    if key != "slots":
-        return validate_admin_change({key: value})[key]
-    whole = isinstance(value, int) and not isinstance(value, bool)
-    if value is None or (
-        whole and HOST_CONCURRENCY_MIN_SLOTS <= value <= HOST_CONCURRENCY_MAX_SLOTS
-    ):
-        return value
-    raise ValueError(
-        f"Turns at once must be a whole number from {HOST_CONCURRENCY_MIN_SLOTS} through "
-        f"{HOST_CONCURRENCY_MAX_SLOTS}."
-    )
 
 
 def use_saved_settings(revision: int, encoded: Mapping[str, Any]) -> None:

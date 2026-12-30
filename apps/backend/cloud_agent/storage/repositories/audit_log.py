@@ -135,8 +135,8 @@ class PostgresAuditLogRepository:
                 f"l.target_type = {bind(target[0])} AND l.target_id = {bind(target[1])}"
             )
         if setting is not None:
-            document, host, key = setting
-            conditions += records_of_setting((document, host), key, bind)
+            document, which, key = setting
+            conditions += records_of_setting((document, which), key, bind)
         if action is not None:
             conditions.append(f"l.action = {bind(action)}")
         for column, value in ((_ACTOR_TEXT, actor), (_TARGET_TEXT, target_text), (_ANY_TEXT, text)):

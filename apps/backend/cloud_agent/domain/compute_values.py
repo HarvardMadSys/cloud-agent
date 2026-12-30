@@ -157,12 +157,14 @@ class RenewalPolicy(_ComputeValues):
             )
         if self.enabled and not self.reason:
             unfit["reason"] = "Enter the reason given to the provider."
+        if self.rotation_enabled and (not self.enabled or not self.node_types):
+            unfit["rotation_enabled"] = (
+                "Replacing the node needs Renew automatically and one node type or more."
+            )
+        if len(set(self.node_types)) != len(self.node_types):
+            unfit["node_types"] = "Name each node type once."
         if unfit:
             raise UnfitValues(unfit)
-        if self.rotation_enabled and (not self.enabled or not self.node_types):
-            raise ValueError("node replacement needs automatic renewal and candidate node types")
-        if len(set(self.node_types)) != len(self.node_types):
-            raise ValueError("candidate node types must be distinct")
         return self
 
 

@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from cloud_agent_host.runtime_downloads import _FETCH
+from cloud_agent_host.cli_versions.runtime_downloads import _FETCH
 
 if TYPE_CHECKING:
     from pathlib import Path

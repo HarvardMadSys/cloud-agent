@@ -6,7 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { listRepoBranches, type AgentConfigApi, type RepoBranchesApi } from '@/lib/api/agents';
 import { agentConfig } from '@/test/connectionConfig';
 import { deferred } from '@/test/deferred';
-import { useBranchChoice, useBranchList } from './useBranchChoice';
+import { namedProjectKey } from '@/lib/temporaryWorkspace';
+import { useBranchChoice } from './useBranchChoice';
 
 vi.mock('@/lib/api/agents', () => ({ listRepoBranches: vi.fn() }));
 
@@ -27,37 +28,47 @@ interface Props {
 
 function renderBranches(initial: Props, draft: Props['draft'] = null) {
   return renderHook(
-    (props: Props) => {
-      const choice = useBranchChoice(draft);
-      useBranchList(
-        choice,
-        props.repo,
-        props.temporary ?? false,
-        props.config === undefined ? CONNECTED : props.config,
-        props.draft === undefined ? draft : props.draft,
-      );
-      return choice;
-    },
+    (props: Props) =>
+      useBranchChoice({
+        repo: props.repo,
+        temporary: props.temporary ?? false,
+        config: props.config === undefined ? CONNECTED : props.config,
+        draft: props.draft === undefined ? draft : props.draft,
+      }),
     { initialProps: initial },
   );
 }
 
+/** What the picker shows as it is first drawn, before the list is asked for. */
+function firstDrawn(draft: Props['draft'] = null) {
+  const drawn: ReturnType<typeof useBranchChoice>[] = [];
+  vi.mocked(listRepoBranches).mockReturnValue(new Promise(() => {}));
+  renderHook(() => {
+    const choice = useBranchChoice({
+      repo: 'owner/a',
+      temporary: false,
+      config: CONNECTED,
+      draft,
+    });
+    drawn.push(choice);
+  });
+  return drawn[0];
+}
+
 describe('useBranchChoice', () => {
   it('starts from the draft’s branch, with no list read yet', () => {
-    const hook = renderHook(() => useBranchChoice({ repo: 'owner/a', branch: 'dev' }));
-    expect(hook.result.current).toMatchObject({
+    expect(firstDrawn({ repo: 'owner/a', branch: 'dev' })).toMatchObject({
       branches: [],
       branch: 'dev',
       branchOptionsRepo: null,
     });
-    expect(renderHook(() => useBranchChoice(null)).result.current.branch).toBe('');
+    expect(firstDrawn().branch).toBe('');
   });
-});
 
-describe('useBranchList', () => {
-  it('reads nothing without a repository, for a temporary workspace, or without GitHub', () => {
+  it('reads nothing without one repository, for a temporary workspace, or without GitHub', () => {
     renderBranches({ repo: '' }, { repo: 'owner/a', branch: 'dev' });
     renderBranches({ repo: 'owner/a', temporary: true });
+    renderBranches({ repo: namedProjectKey('proj_1') });
     renderBranches({ repo: 'owner/a', config: null });
     renderBranches({ repo: 'owner/a', config: { ...CONNECTED, github_connected: false } });
     expect(listRepoBranches).not.toHaveBeenCalled();
@@ -112,6 +123,27 @@ describe('useBranchList', () => {
     const fresh = renderBranches({ repo: 'owner/a' });
     await waitFor(() => expect(fresh.result.current.branchOptionsRepo).toBe('owner/a'));
     expect(fresh.result.current).toMatchObject({ branches: ['dev', 'main'], branch: 'dev' });
+  });
+
+  it('keeps a pick while the list is read again, and forgets it once another repository was chosen', async () => {
+    vi.mocked(listRepoBranches).mockResolvedValue({
+      default: 'dev',
+      branches: ['main', 'dev'],
+      truncated: false,
+    });
+    const hook = renderBranches({ repo: 'owner/a' });
+    await waitFor(() => expect(hook.result.current.branch).toBe('dev'));
+    act(() => hook.result.current.pickBranch('main'));
+    expect(hook.result.current).toMatchObject({ branch: 'main', savedBranch: 'main' });
+    hook.rerender({ repo: 'owner/a', config: null });
+    hook.rerender({ repo: 'owner/a' });
+    await waitFor(() => expect(hook.result.current.branch).toBe('main'));
+
+    hook.rerender({ repo: 'owner/b' });
+    await waitFor(() => expect(hook.result.current.branchOptionsRepo).toBe('owner/b'));
+    hook.rerender({ repo: 'owner/a' });
+    await waitFor(() => expect(hook.result.current.branchOptionsRepo).toBe('owner/a'));
+    expect(hook.result.current).toMatchObject({ branch: 'dev', savedBranch: '' });
   });
 
   it('says that the list was cut short only for the repository it was read for', async () => {

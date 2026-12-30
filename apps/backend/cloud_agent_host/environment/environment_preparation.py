@@ -15,9 +15,9 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from cloud_agent_host.atomic_file import atomic_replace_bytes
 from cloud_agent_host.container.sandbox import SandboxError
+from cloud_agent_host.environment.setup import run_setup
 from cloud_agent_host.host_credential import credential_path
 from cloud_agent_host.logging_utils import get_logger
-from cloud_agent_host.setup import run_setup
 from cloud_agent_shared.secret_redaction import SecretRedactor
 
 if TYPE_CHECKING:
@@ -27,10 +27,10 @@ if TYPE_CHECKING:
     from cloud_agent_host.container.chat_sandbox_models import ChatSandboxSpec
     from cloud_agent_host.container.retained_backend import RetainedChatBackend
     from cloud_agent_host.container.sandbox_markers import SandboxMarkers
-    from cloud_agent_host.setup import SetupResult
+    from cloud_agent_host.environment.setup import SetupResult
     from cloud_agent_shared.environment import BoundEnvironment
 
-logger = get_logger(__name__)
+logger = get_logger("cloud_agent_host.environment_preparation")
 
 # A running receipt is a recovery checkpoint, not a terminal stream; transitions and final
 # output are saved without delay.

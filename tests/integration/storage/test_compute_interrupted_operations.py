@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock
 
 import asyncpg
 import pytest
+from tests.support.audit import BY_ADMIN
 from tests.support.compute_resources import resource
 from tests.support.compute_workflow import rig, run_next
 from tests.support.db import db_config
@@ -212,6 +213,7 @@ async def test_a_server_only_observed_during_the_upgrade_keeps_its_machine(
                 policy=RenewalPolicy(**policy),
                 management_mode=mode,
             ),
+            **BY_ADMIN,
         )
 
     renewed = {"enabled": True, "reason": "keep", "extend_to_horizon_seconds": 86400}

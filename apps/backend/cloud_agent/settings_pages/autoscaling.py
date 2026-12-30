@@ -4,7 +4,12 @@ from __future__ import annotations
 
 from dataclasses import replace
 
-from cloud_agent.domain.compute_forms import POOL, POOL_GROUP, POOL_PARAMETERS
+from cloud_agent.domain.compute_forms import (
+    EXTENDS_FROM_THE_REQUEST,
+    POOL,
+    POOL_GROUP,
+    POOL_PARAMETERS,
+)
 from cloud_agent.setting_definition import Setting, SettingGroup, SettingsPage
 from cloud_agent.settings_pages.servers import PAGE as SERVERS
 from cloud_agent_shared.host_settings import Consequence
@@ -109,6 +114,7 @@ PAGE = SettingsPage(
                     "Extend by",
                     applies_to=None,
                     unit="seconds",
+                    description=EXTENDS_FROM_THE_REQUEST,
                 ),
                 POOL.setting(
                     "renewal_policy.move_out_before_seconds",
