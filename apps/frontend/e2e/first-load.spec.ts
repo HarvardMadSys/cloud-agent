@@ -22,8 +22,8 @@ for (const [name, page, limit] of [
   });
 }
 
-// `sendLayoutsOnce` in `next.config.js` gives the root layout, the shell and the admin layout a file
-// each for this. A layout that fails here needs one too.
+// `sendLayoutsOnce` in `next.config.js` gives the root layout, the shell and the admin layout a
+// file each for this. A layout that fails here needs one too.
 test('no page is sent a module twice with the layouts around it', () => {
   expect(sentTwice()).toEqual([]);
 });
