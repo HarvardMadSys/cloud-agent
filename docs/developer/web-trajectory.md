@@ -329,7 +329,7 @@ chips take a row of their own and scroll sideways.
 
 [`trajectory-reading.spec.ts`](../../apps/frontend/e2e/trajectory-reading.spec.ts)
 checks in a browser that the list follows, holds and keeps its place when a
-filter goes.
+filter goes or an agent is chosen.
 
 Outside text fields, dialogs, menus and the workspace, the Trajectory tab
 answers to single keys: `j` and `k` select the next and previous listed step,

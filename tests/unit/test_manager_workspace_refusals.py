@@ -469,8 +469,8 @@ DECLINED = {
         asks(DOWNLOAD_WORKSPACE),
         413,
         "too_large",
-        "The workspace, including its Git data, is larger than this server's 1024 MiB download "
-        "limit.",
+        "The workspace, including its Git data and the packages in .cloud-agent-tools, is larger "
+        "than this server's 1024 MiB download limit.",
         _too_large_to_download,
     ),
     # Queries that only another program sends.

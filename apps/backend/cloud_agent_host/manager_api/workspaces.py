@@ -353,7 +353,7 @@ class WorkspaceRoutes:
 
     @streams(DOWNLOAD_WORKSPACE)
     async def workspace_archive(self, workspace_id: str, start_seq: StartSeq) -> StreamingResponse:
-        """Send workspace files without Git metadata, or refuse the download whole.
+        """Send the user's own workspace files, or refuse the download whole.
 
         The archive is spooled before the first byte is sent, so a workspace over the limit is
         refused with 413 rather than arriving as a truncated file.
@@ -374,7 +374,8 @@ class WorkspaceRoutes:
             except ArchiveExportTooLarge as exc:
                 raise Refused(
                     TOO_LARGE,
-                    "The workspace, including its Git data, is larger than this server's "
+                    "The workspace, including its Git data and the packages in "
+                    ".cloud-agent-tools, is larger than this server's "
                     f"{limits.download_mib} MiB download limit.",
                 ) from exc
             return {}

@@ -1,8 +1,9 @@
-"""The pre-prompt capture reads the initial marker while it freezes the writers.
+"""The pre-prompt capture reads the initial marker while it freezes the writers, if it needs to.
 
 The read saves one exec's time only by running beside the freeze. What must still hold: nothing is
 captured before both have ended, a read that failed is treated as the capture failing, and a marker
-the read did not see is never written over.
+the read did not see is never written over. While archives are off, a container that the activation
+itself created, which can hold no marker, gets neither.
 """
 
 from __future__ import annotations
@@ -27,6 +28,7 @@ from tests.unit.test_shared_session_supervisor import _members, _spec
 
 from cloud_agent_host.archive.sandbox_archive_runtime import SandboxArchiveController
 from cloud_agent_host.sandbox_manager import create_app
+from cloud_agent_host.sandbox_manager_client import _group_identity
 from cloud_agent_host.supervisor.group_archive_policy import ControllerArchivePolicy
 from cloud_agent_shared.errors import SandboxError
 
@@ -321,3 +323,131 @@ async def test_the_routes_hand_the_marker_over(path: str) -> None:
 
     assert response.status_code == 200
     assert archive.markers == [_OTHER]
+
+
+async def _ask_route(
+    chat: _Chat, controller: SandboxArchiveController, policy: dict[str, Any], **fields: Any
+) -> Any:
+    """What the archive route answers for ``chat``, served by its real supervisor, at ``policy``."""
+    supervisor = SharedSupervisor(archive_policy=ControllerArchivePolicy(controller))
+    supervisor.capture_initial_archive = chat.supervisor.capture_initial_archive  # type: ignore[attr-defined]
+    app = create_app(
+        backend=ProcessBackend(acknowledged_unsafe=True),
+        token="sandbox-manager-secret",
+        shared_session_supervisor=supervisor,  # type: ignore[arg-type]
+        sandbox_archive_controller=controller,
+    )
+    async with AsyncClient(
+        transport=ASGITransport(app=app),
+        base_url="http://sandbox_manager",
+        headers={"X-Agent-Workspace-Token": "sandbox-manager-secret"},
+    ) as client:
+        applied = await client.post("/sandbox-archive-settings", json={"settings": policy})
+        assert applied.status_code == 200, applied.text
+        return await client.post(
+            "/shared-sandboxes/athr_source/archive-initial",
+            json={
+                **_group_identity(
+                    _spec(),
+                    members=_identity()["members"],  # type: ignore[arg-type]
+                    expected_container_id="container-shared",
+                ),
+                "token": chat.token,
+                "preparation_id": "ajob_initial",
+                "base_sha": "b" * 40,
+                **fields,
+            },
+        )
+
+
+def _off(revision: int) -> dict[str, Any]:
+    return {"enabled": False, "revision": revision}
+
+
+@pytest.mark.asyncio
+async def test_a_new_container_is_left_alone_while_archives_are_off() -> None:
+    guest = _Guest()
+    chat = _Chat(guest)
+    controller = SandboxArchiveController(guest, namespace="test")  # type: ignore[arg-type]
+    controller.start()
+    try:
+        response = await _ask_route(chat, controller, _off(1), new_container=True)
+        assert response.status_code == 200, response.text
+        assert response.json() == {"enabled": False, "stored": False}
+        assert guest.steps() == []
+        assert not chat.barrier_is_up
+
+        # It still answers only the activation that holds the chat, and waits for its workspace.
+        lost = await _ask_route(chat, controller, _off(1), new_container=True, token="another")
+        assert lost.status_code == 409
+        chat.supervisor._initial_archive.initial_archive_wait_s = 0.05
+        operation, _ = chat.supervisor.operation_opened("athr_peer")
+        busy = await _ask_route(chat, controller, _off(1), new_container=True)
+        assert busy.status_code == 409
+        chat.supervisor.operation_closed("athr_peer", operation)
+        assert guest.steps() == []
+        assert not chat.barrier_is_up
+    finally:
+        controller.close()
+
+
+@pytest.mark.asyncio
+async def test_archives_turned_on_meanwhile_capture_a_new_container(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    guest = _Guest()
+    chat = _Chat(guest)
+    controller = _controller(guest, monkeypatch, tmp_path)
+    try:
+        off = await _ask_route(chat, controller, _off(2), new_container=True)
+        assert off.json() == {"enabled": False, "stored": False}
+        assert guest.steps() == []
+        on = await _ask_route(chat, controller, {**_policy(), "revision": 3}, new_container=True)
+    finally:
+        controller.close()
+
+    assert on.json()["upload"] == "pending"
+    assert sorted(guest.steps()[:2]) == ["freeze", "read"]
+    assert guest.steps()[2:] == ["export", "write", "thaw"]
+
+
+@pytest.mark.asyncio
+async def test_a_container_from_before_still_has_its_marker_read_while_archives_are_off(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Its marker names an archive that counts even after the policy was turned off."""
+    guest = _Guest()
+    chat = _Chat(guest)
+    controller = _controller(guest, monkeypatch, tmp_path)
+    try:
+        await _ask_route(chat, controller, _policy(), new_container=True)
+        assert guest.initial_archive_marker is not None
+        guest.events.clear()
+        response = await _ask_route(chat, controller, _off(2))
+    finally:
+        controller.close()
+
+    assert response.status_code == 200, response.text
+    assert response.json()["enabled"] is True
+    assert sorted(guest.steps()[:2]) == ["freeze", "read"]
+    assert guest.steps()[-1] == "thaw"
+
+
+def test_a_policy_not_delivered_yet_is_not_taken_for_archives_turned_off() -> None:
+    guest = _Guest()
+    chat = _Chat(guest)
+    controller = SandboxArchiveController(guest, namespace="test")  # type: ignore[arg-type]
+    controller.start()
+    try:
+        with pytest.raises(SandboxError, match="has not been delivered"):
+            chat.supervisor.capture_initial_archive(
+                "athr_source",
+                chat.token,
+                capture=_stored_by(controller),
+                unneeded=controller.initial_off,
+            )
+    finally:
+        controller.close()
+
+    assert guest.steps() == []
+    assert not chat.barrier_is_up

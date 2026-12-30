@@ -18,12 +18,12 @@ from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api._sensitive_routes import SensitiveRoute, encodable_422
 from cloud_agent.api.deps import get_storage, require_store
 from cloud_agent.api.errors import error_detail
-from cloud_agent.application.models.operator_model_charges import Charge, report, write_charge
-from cloud_agent.application.prompt_rewrite import (
+from cloud_agent.application.messages.prompt_rewrite import (
     RewriteLimiter,
     RewriteUse,
     rewrite_prompt,
 )
+from cloud_agent.application.models.operator_model_charges import Charge, report, write_charge
 from cloud_agent.domain.operator_models import request_cost
 from cloud_agent.schemas.prompt_rewrite import (
     PromptRewritePrompt,

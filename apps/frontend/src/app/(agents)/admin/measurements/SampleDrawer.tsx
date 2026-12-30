@@ -70,8 +70,9 @@ export function SampleDrawer({
     >
       <div key={id} className="flex flex-col gap-5">
         <ReadNotice error={error} stale={stale} onRetry={retry} />
-        {data ? <PartialReasons of={data} /> : null}
         {sample ? <SampleFacts of={sample} onOpening={onOpening} /> : null}
+        {/* Under what the list knew, which is on screen before this is read. */}
+        {data ? <PartialReasons of={data} /> : null}
         {data ? <Breakdown of={data} /> : null}
         {loading && !data ? (
           <DrawerOutline rows={sample ? 4 : 8} label="Loading the sample…" />
