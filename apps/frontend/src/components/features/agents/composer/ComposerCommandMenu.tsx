@@ -3,7 +3,7 @@
 import { useEffect, useRef, type RefObject } from 'react';
 import { useComposerMenuLayout } from './useComposerMenuLayout';
 import { useT } from '@/components/providers';
-import type { OfferedCommand } from '../goal/useGoalCommand';
+import type { OfferedCommand } from './useGoalCommand';
 import { MENU_HEADING, MENU_ROW } from '@/components/ui/menuStyles';
 import { ExitGhost } from '@/lib/exitGhost';
 import { COMPOSER_MENU_DETAIL, COMPOSER_MENU_SURFACE } from './composerMenuStyles';
