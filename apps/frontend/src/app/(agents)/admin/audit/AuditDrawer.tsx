@@ -31,6 +31,9 @@ const CODE = 'font-mono text-[13px]';
 /** An account's name, 44px high under a finger. The entry gets longer by what it needs. */
 const REACH =
   '[@media(pointer:coarse)]:-mt-2.5 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:pt-2.5';
+/** The same for one on a line, in the middle of that height. */
+const LINE_REACH =
+  '[@media(pointer:coarse)]:-mt-2.5 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:items-center';
 
 /** The list held to this one. */
 function Only({ filters, children }: { filters: Partial<AuditFilters>; children: ReactNode }) {
@@ -49,7 +52,13 @@ function By({ entry }: { entry: AdminAuditLogEntry }) {
   const account = entry.actor_type === 'admin' || entry.actor_type === 'user';
   return (
     <>
-      <AuditActor actor={entry} currentUserId={null} lines stacked reach={REACH} />
+      <AuditActor
+        actor={entry}
+        currentUserId={null}
+        lines
+        stacked
+        reach={account ? REACH : LINE_REACH}
+      />
       {!account && entry.actor_id && entry.actor_id !== actor.label ? (
         <span className={`mt-0.5 block text-secondary ${CODE}`}>{entry.actor_id}</span>
       ) : null}

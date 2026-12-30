@@ -8,7 +8,14 @@ import type { AccountEntry, AccountIdentity } from '@/lib/api/accounts';
 import { lookupAccounts } from '@/lib/api/accountLookup';
 import { deferred } from '@/test/deferred';
 import { CLOSE_DELAY_MS, OPEN_DELAY_MS } from './AccountAnchor';
-import { AccountName, accountIdOf, rememberAccounts, sameNameKey } from './accountNames';
+import {
+  AccountName,
+  accountIdOf,
+  namesRead,
+  rememberAccounts,
+  resetAccountNames,
+  sameNameKey,
+} from './accountNames';
 
 function account(
   id: string,
@@ -227,6 +234,27 @@ describe('the identity element', () => {
     await act(async () => answer.resolve({ accounts: [unnamed] }));
     expect(await screen.findByRole('link', { name: 'ada@example.edu' })).toBeInTheDocument();
     expect(second()).toBe('Unnamed user');
+  });
+
+  it('says on the second line of a fact that there is no account, or that it was not read', async () => {
+    const gone = () => Promise.resolve({ accounts: [] });
+    const broken = () => Promise.reject(new Error('Bad gateway'));
+    for (const [lookup, words] of [
+      [gone, 'No such user'],
+      [broken, 'Could not be read'],
+    ] as const) {
+      resetAccountNames();
+      vi.mocked(lookupAccounts).mockImplementation(lookup);
+      const { unmount } = render(
+        <Facts>
+          <Fact label="Owner">
+            <AccountName id={ADA} stacked />
+          </Fact>
+        </Facts>,
+      );
+      expect(await screen.findByText(words)).toHaveClass('block');
+      unmount();
+    }
   });
 
   it('says Erased, not Closed, for an account erased since, from the record or the account', async () => {
@@ -557,5 +585,41 @@ describe('the same-name mark', () => {
     const card = screen.getByRole('group', { name: 'About Ada' });
     expect(within(card).getByRole('link', { name: 'other@example.org' })).toBeInTheDocument();
     expect(card).toHaveTextContent('and 3 more');
+  });
+});
+
+describe('a page that waits for the names in its facts', () => {
+  afterEach(() => vi.useRealTimers());
+  const ended = async (ids: (string | null)[]) => {
+    const end = vi.fn();
+    void namesRead(ids).then(end);
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    return end;
+  };
+
+  it('goes on once they are read, or could not be, and at once for what is known', async () => {
+    vi.useFakeTimers();
+    const answer = deferred<Awaited<ReturnType<typeof lookupAccounts>>>();
+    vi.mocked(lookupAccounts).mockReset().mockReturnValueOnce(answer.promise);
+    const first = await ended([`admin:${ADA}`, null]);
+    expect(first).not.toHaveBeenCalled();
+    await act(async () => answer.resolve({ accounts: [account(ADA)] }));
+    expect(first).toHaveBeenCalled();
+    expect(await ended([ADA])).toHaveBeenCalled();
+    expect(await ended([null])).toHaveBeenCalled();
+    expect(lookupAccounts).toHaveBeenCalledTimes(1);
+    vi.mocked(lookupAccounts).mockRejectedValueOnce(new Error('Bad gateway'));
+    expect(await ended(['01OTHER'])).toHaveBeenCalled();
+  });
+
+  it('goes on after a second without them, and does not wait for them again', async () => {
+    vi.useFakeTimers();
+    vi.mocked(lookupAccounts).mockReturnValue(new Promise(() => {}));
+    const end = await ended([ADA]);
+    await act(() => vi.advanceTimersByTimeAsync(990));
+    expect(end).not.toHaveBeenCalled();
+    await act(() => vi.advanceTimersByTimeAsync(10));
+    expect(end).toHaveBeenCalled();
+    expect(await ended([ADA])).toHaveBeenCalled();
   });
 });

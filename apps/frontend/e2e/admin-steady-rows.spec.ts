@@ -1,9 +1,16 @@
 // How Admin's Activity and Measurements fill: nothing on screen moves when an answer arrives, and a
 // long page of rows takes its full height with the first of them.
 import { type Page, type Route } from '@playwright/test';
-import { NOTHING_LOST } from './adminTabFixtures';
+import { account } from './adminPages';
+import { ADMIN_DETAILS, NOTHING_LOST, routeAdmin } from './adminTabFixtures';
 import { noUnknownCalls } from './fixture';
 import { expect, test } from './network-change';
+
+declare global {
+  interface Window {
+    factPlaces: string[];
+  }
+}
 
 const now = Date.UTC(2026, 11, 20, 12);
 const iso = (time: number) => new Date(time).toISOString();
@@ -436,3 +443,58 @@ test('Measurements keeps the last run, and says so, when the list of runs cannot
   await expect(page.getByText('The runs below are from the previous read.')).toBeVisible();
   await expect(sampleNames(page, 'File listing').first()).toBeVisible();
 });
+
+/** Each place that the facts with a person in them had, as they were drawn. */
+async function watchFacts(page: Page) {
+  await page.addInitScript(() => {
+    window.factPlaces = [];
+    const look = () => {
+      const person = document.querySelector('main dl [data-initial]');
+      const facts = [...(person?.closest('dl')?.querySelectorAll('dt') ?? [])];
+      const places = facts.map((fact) => Math.round(fact.getBoundingClientRect().top)).join(' ');
+      if (places && places !== window.factPlaces.at(-1)) window.factPlaces.push(places);
+      requestAnimationFrame(look);
+    };
+    look();
+  });
+}
+
+for (const width of [390, 1024])
+  for (const { name, path } of ADMIN_DETAILS.filter(({ name }) =>
+    ['Team', 'Session', 'Turn', 'Sandbox'].includes(name),
+  ))
+    test(`${name} at ${width} px has a long email and the state in place at once`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 900 });
+      let answer = () => {};
+      const held = new Promise<void>((resolve) => (answer = resolve));
+      await routeAdmin(page);
+      const email = 'firstname.lastname@college.harvard.example';
+      const asked = page.waitForRequest('**/api/v1/admin/accounts/lookup?*');
+      await page.route('**/api/v1/admin/accounts/lookup?*', async (route) => {
+        await held;
+        const ids = new URL(route.request().url()).searchParams.getAll('id');
+        const accounts = ids.map((id) => ({
+          ...account(0),
+          id,
+          email,
+          status: 'suspended',
+          identity: { ...account(0).identity, user_name: `Person ${id}`, email, label: email },
+        }));
+        await route.fulfill({ json: { accounts } });
+      });
+      // People is read ahead, and would bring the short address of the fixtures.
+      await page.route('**/api/v1/admin/accounts?*', (route) => route.abort());
+      await watchFacts(page);
+      await page.goto(path);
+      await asked;
+      const person = page.locator('main dl').filter({ has: page.locator('[data-initial]') });
+      await expect(person).toHaveCount(0);
+      answer();
+      await expect(person.first()).toContainText(email);
+      // The page of a team says beside its owner what a suspension means for it.
+      if (name !== 'Team') await expect(person.first()).toContainText('Suspended');
+      await page.waitForTimeout(300);
+      expect(await page.evaluate(() => window.factPlaces)).toHaveLength(1);
+    });
