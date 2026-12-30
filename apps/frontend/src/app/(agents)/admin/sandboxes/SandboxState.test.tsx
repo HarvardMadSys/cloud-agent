@@ -51,7 +51,7 @@ describe('the state of a sandbox', () => {
     });
     expect(screen.getByText('Incident: out of memory repeated')).toHaveAttribute(
       'title',
-      expect.stringMatching(/^Nov 5, 2026, 5:00:00\sAM EST\nNov 5, 2026, 10:00:00\sAM UTC$/),
+      expect.stringMatching(/^5 Nov 2026, 05:00:00 EST\n5 Nov 2026, 10:00:00 UTC$/),
     );
   });
 

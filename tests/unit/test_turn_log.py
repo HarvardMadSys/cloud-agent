@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from cloud_agent_host.stream_redaction import Row
+from cloud_agent_host.cli_events.stream_redaction import Row
 from cloud_agent_host.turn_log import TurnLog
 from cloud_agent_shared.event_payloads import (
     FLATTENING_NOTICE,

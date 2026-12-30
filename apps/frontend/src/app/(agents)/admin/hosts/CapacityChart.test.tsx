@@ -157,15 +157,15 @@ describe('CapacityChart', () => {
     // Focusing an unfocused chart lands on the newest point.
     act(() => slider.focus());
     expect(slider).toHaveAttribute('aria-valuenow', '5');
-    expect(slider).toHaveAttribute('aria-valuetext', '2026-09-11 12:05 UTC · CPU 60.0%');
+    expect(slider).toHaveAttribute('aria-valuetext', '11 Sep 2026, 12:05 UTC · CPU 60.0%');
 
     fireEvent.keyDown(slider, { key: 'ArrowLeft' });
     expect(slider).toHaveAttribute('aria-valuenow', '4');
-    expect(screen.getByText('2026-09-11 12:04 UTC · CPU 50.0%')).toBeInTheDocument();
+    expect(screen.getByText('11 Sep 2026, 12:04 UTC · CPU 50.0%')).toBeInTheDocument();
 
     fireEvent.keyDown(slider, { key: 'Home' });
     expect(slider).toHaveAttribute('aria-valuenow', '0');
-    expect(slider).toHaveAttribute('aria-valuetext', '2026-09-11 12:00 UTC · CPU 10.0%');
+    expect(slider).toHaveAttribute('aria-valuetext', '11 Sep 2026, 12:00 UTC · CPU 10.0%');
 
     // Past either end it stays on the axis rather than wrapping.
     fireEvent.keyDown(slider, { key: 'ArrowLeft' });
@@ -181,7 +181,7 @@ describe('CapacityChart', () => {
     act(() => slider.focus());
     expect(slider).toHaveAttribute(
       'aria-valuetext',
-      '2026-09-11 12:05 UTC · Memory 32.8% · 42 / 128 GiB',
+      '11 Sep 2026, 12:05 UTC · Memory 32.8% · 42 / 128 GiB',
     );
   });
 
@@ -191,16 +191,16 @@ describe('CapacityChart', () => {
     const bubble = (text: string): Element => screen.getByText(text);
 
     // Centred on the oldest point, half the bubble was outside the panel and
-    // the panel clipped it mid-word — it read "026-09-11 08:58 UTC".
+    // the panel clipped it mid-word — it read "1 Sep 2026, 08:58 UTC".
     fireEvent.keyDown(slider, { key: 'Home' });
-    expect(bubble('2026-09-11 12:00 UTC · CPU 10.0%').className).toContain('translate-x-0');
+    expect(bubble('11 Sep 2026, 12:00 UTC · CPU 10.0%').className).toContain('translate-x-0');
 
     fireEvent.keyDown(slider, { key: 'End' });
-    expect(bubble('2026-09-11 12:05 UTC · CPU 60.0%').className).toContain('-translate-x-full');
+    expect(bubble('11 Sep 2026, 12:05 UTC · CPU 60.0%').className).toContain('-translate-x-full');
 
     // Away from the ends it still points at its own minute.
     fireEvent.keyDown(slider, { key: 'ArrowLeft' });
     fireEvent.keyDown(slider, { key: 'ArrowLeft' });
-    expect(bubble('2026-09-11 12:03 UTC · CPU 40.0%').className).toContain('-translate-x-1/2');
+    expect(bubble('11 Sep 2026, 12:03 UTC · CPU 40.0%').className).toContain('-translate-x-1/2');
   });
 });

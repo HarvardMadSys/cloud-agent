@@ -122,14 +122,8 @@ _STORAGE_ERRORS: dict[ConflictCode, str] = {
         "deletes that copy. Read the move again, then cancel it and confirm the deletion."
     ),
     ConflictCode.DEPLOYMENT_PROFILE_RESERVED: "The deployment profile is reserved for autoscaling.",
-    ConflictCode.AUTOSCALING_PROFILE_IN_USE: (
-        "A selected deployment profile is already used by a manual resource."
-    ),
     ConflictCode.AUTOSCALING_PROFILE_UNAVAILABLE: (
         "No reserved deployment profile is available for another host."
-    ),
-    ConflictCode.AUTOSCALING_PROVIDER_IN_USE: (
-        "Release every autoscaled server before the pool grows with another provider."
     ),
     ConflictCode.AUTOSCALING_CONNECTION_UNVERIFIED: (
         "The autoscaling account and the SSH key every server signs in with must be verified."

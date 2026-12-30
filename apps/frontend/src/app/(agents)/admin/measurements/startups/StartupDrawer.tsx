@@ -3,7 +3,7 @@
 import { useMemo } from 'react';
 
 import { rowOpener } from '@/components/features/admin/list/listKeyboard';
-import { listTime } from '@/components/features/admin/list/listTime';
+import { listTime } from '@/components/features/admin/dates';
 import { Drawer } from '@/components/ui/Drawer';
 import { Fact, Facts } from '@/components/ui/Facts';
 import { Section } from '@/components/ui/Section';
@@ -16,7 +16,7 @@ import { isolationName } from '../../isolation';
 import { ReadNotice } from '../../ReadNotice';
 import { startup, startupStages } from '../../reads/startups';
 import { ServerName } from '../../serverName';
-import { Time, TimeWithUtc } from '../../shared';
+import { Time, TimeWithUtc } from '../../Time';
 import { useAdminRead } from '../../useAdminRead';
 import { DrawerOutline, RawRecord, To } from '../drawerParts';
 import { milliseconds } from '../present';
@@ -166,7 +166,7 @@ function StartupFacts({ of }: { of: AdminStartup }) {
         );
       })}
       <Fact label="Started">
-        <TimeWithUtc value={of.started_at} />
+        <TimeWithUtc value={of.started_at} seconds />
       </Fact>
     </Facts>
   );

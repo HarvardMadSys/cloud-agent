@@ -3,7 +3,7 @@
 import { useParams } from 'next/navigation';
 import { Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 
-import { clockTime } from '@/components/features/admin/list/listTime';
+import { clockTime } from '@/components/features/admin/dates';
 import { useAuth } from '@/components/providers';
 import { useSignedInAccount } from '@/components/providers/AuthProvider';
 import { BackLink } from '@/components/ui/BackLink';

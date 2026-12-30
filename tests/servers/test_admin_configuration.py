@@ -303,15 +303,16 @@ def test_every_refused_setting_is_named_with_its_message(client, monkeypatch) ->
     assert secret not in answer.text
 
 
+@pytest.mark.parametrize("place", [{"document": "servers"}, {"document": "server", "host": "a"}])
 @pytest.mark.parametrize(
     "changes", [{"agent_timeout_s": 59}, {"no_such_setting": 1}, {"terminal_max_sessions": True}]
 )
-def test_a_setting_of_every_server_outside_its_bounds_is_refused(client, changes) -> None:
-    servers = {"document": "servers", "reviewed_revision": 0, "changes": changes}
+def test_a_setting_of_the_servers_outside_its_bounds_is_refused(client, place, changes) -> None:
+    servers = {**place, "reviewed_revision": 0, "changes": changes}
     answer = client.put(URL, json={"documents": [servers]})
     assert answer.status_code == 422
     refused = answer.json()["detail"]["error"]["settings"]
-    assert [(one["document"], one["key"]) for one in refused] == [("servers", *changes)]
+    assert [(one["document"], one["key"]) for one in refused] == [(place["document"], *changes)]
 
 
 def test_a_conflict_says_the_value_who_and_when(client, repository) -> None:

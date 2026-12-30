@@ -237,7 +237,7 @@ describe('what was used of a connection', () => {
     expect(rowTexts(table)).toEqual([
       // A fraction of a cent is still what was recorded.
       [
-        '2026-11-12',
+        '12 Nov 2026',
         'ada@example.com',
         'house-fast',
         '42',
@@ -246,7 +246,7 @@ describe('what was used of a connection', () => {
         '9,000',
         '$1.2500',
       ],
-      ['2026-11-11', 'Unnamed user acct_bob', 'house-deep', '3', '1,500', '0', '20', '$0.0042'],
+      ['11 Nov 2026', 'Unnamed user acct_bob', 'house-deep', '3', '1,500', '0', '20', '$0.0042'],
     ]);
     expect(within(usage).queryByText(/More rows matched/)).not.toBeInTheDocument();
     expect(table).not.toHaveTextContent(/estimated/i);

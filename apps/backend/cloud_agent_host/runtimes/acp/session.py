@@ -19,6 +19,30 @@ import time
 from typing import TYPE_CHECKING, Any
 
 from cloud_agent_host.bounded_output import HeldOutput
+from cloud_agent_host.cli_events.error_pages import without_page
+from cloud_agent_host.cli_events.harness_event import LINE, HarnessEvent
+from cloud_agent_host.cli_events.normalized_event import (
+    ERROR,
+    LIFECYCLE,
+    MESSAGE,
+    RAW,
+    THINKING,
+    TOOL_RESULT,
+    TOOL_USE,
+    USAGE,
+    _payload_text,
+    cut_by_runner,
+    one_of,
+    sent_whole_chars,
+    session_title_payload,
+)
+from cloud_agent_host.cli_events.unreadable_fields import (
+    OPTIONAL_OBJECT,
+    OPTIONAL_TEXT,
+    require,
+    unreadable,
+    unreadable_text,
+)
 from cloud_agent_host.driver_errors import (
     AgentChoiceRefused,
     QuestionWriteRefused,
@@ -34,35 +58,11 @@ from cloud_agent_host.drivers import (
     LiveDriver,
     TurnInput,
 )
-from cloud_agent_host.error_pages import without_page
-from cloud_agent_host.harness_event import LINE, HarnessEvent
-from cloud_agent_host.normalized_event import (
-    ERROR,
-    LIFECYCLE,
-    MESSAGE,
-    RAW,
-    THINKING,
-    TOOL_RESULT,
-    TOOL_USE,
-    USAGE,
-    _payload_text,
-    cut_by_runner,
-    one_of,
-    sent_whole_chars,
-    session_title_payload,
-)
 from cloud_agent_host.runtimes.acp.adapter import AcpRuntime
 from cloud_agent_host.runtimes.acp.failures import AUTH_REQUIRED_CODE
 from cloud_agent_host.runtimes.acp.own_turns import GrokWork, OwnCalls, SharedOutput
 from cloud_agent_host.runtimes.acp.reports import exit_code
 from cloud_agent_host.subscription_sign_in import SubscriptionSignInRequired
-from cloud_agent_host.unreadable_fields import (
-    OPTIONAL_OBJECT,
-    OPTIONAL_TEXT,
-    require,
-    unreadable,
-    unreadable_text,
-)
 from cloud_agent_shared.event_payloads import bound_event_payload
 from cloud_agent_shared.secret_redaction import SecretRedactor
 

@@ -13,12 +13,12 @@ import asyncpg
 import pytest
 from tests.support.audit import BY_ADMIN
 from tests.support.compute_resources import SLOT_CAPACITY, autoscaling_slot_member, resource
+from tests.support.configuration import save_pool, save_settings
 from tests.support.db import wait_for_lock_wait
 from tests.support.host_pool import claim_job, create_job, enrol
 
 from cloud_agent.domain.audit import SENSITIVE_ACTIONS
 from cloud_agent.domain.configuration import ConfigurationChanged, Edit
-from cloud_agent.schemas.compute import CloudLabAutoscalingPolicy
 from cloud_agent.storage._sql.compute_admission import lock_compute_topology
 from cloud_agent.storage._sql.runner_policy import lock_runner_policy
 
@@ -164,9 +164,7 @@ async def test_no_change_is_lost_and_nobody_waits_for_ever(host_pool_db, host_po
         await hosts.set_active_runner_host(host=None, **BY_ADMIN)
         await hosts.set_host_slots_desired(host="cedar", slots=4, **BY_ADMIN)
         await hosts.set_host_slots_desired(host="cedar", slots=None, **BY_ADMIN)
-        await store.compute_resources.set_provider_defaults(
-            "cloudlab", {"project": f"p{random.randint(1, 9)}"}, **BY_ADMIN
-        )
+        await save_settings(store, "compute", {"cloudlab.project": f"p{random.randint(1, 9)}"})
 
     # A deadlock is an error of one of them.
     async with asyncio.timeout(120), asyncio.TaskGroup() as others:
@@ -213,19 +211,12 @@ async def test_the_pool_and_a_lease_are_saved_beside_claims(host_pool_db, host_p
     store = host_pool_store
     leased, _, _ = await resource(store, hosts, name="cedar")
     await autoscaling_slot_member(host_pool_db, store, hosts, name="pooled")
-    # Without a change of the whole form, every save there still reaches the pool's servers.
     first = (await store.compute_resources.get_cloudlab_autoscaling())["policy"]
-    policy = {key: first[key] for key in CloudLabAutoscalingPolicy.model_fields}
-    policy["enabled"] = False
 
     async def pool() -> None:
+        # Each save changes the policy, so it reaches the pool's servers as well.
         for number in range(20):
-            await store.compute_resources.update_cloudlab_autoscaling(
-                expected_revision=first["revision"] + number,
-                policy=policy,
-                profile_snapshots={name: {"id": name} for name in policy["deployment_profiles"]},
-                **BY_ADMIN,
-            )
+            await save_pool(store, {"enabled": False, "cooldown_seconds": 60 + number})
 
     async def lease() -> None:
         for number in range(40):

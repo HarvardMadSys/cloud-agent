@@ -24,11 +24,10 @@ describe('where the reader is in another time zone', () => {
 
   it('has when the first applied in both, and from when to when the failed turns count', () => {
     const [waiting, failed] = hints(2);
-    expect(waiting).toBe(
-      'The first applied Dec 18, 2026, 7:00:00 AM EST\nDec 18, 2026, 12:00:00 PM UTC',
-    );
+    expect(waiting).toBe('The first applied 18 Dec 2026, 07:00:00 EST\n18 Dec 2026, 12:00:00 UTC');
     expect(failed).toBe(
-      'Turns created from Dec 20, 2026, 7:00:00 AM EST to Dec 21, 2026, 7:00:00 AM EST',
+      'Turns created from 20 Dec 2026, 07:00:00 EST to 21 Dec 2026, 07:00:00 EST\n' +
+        '20 Dec 2026, 12:00:00 UTC to 21 Dec 2026, 12:00:00 UTC',
     );
     expect(hints(1)[0]).toMatch(/^Applied /);
     expect(hints(2, null)[0]).toBeUndefined();
@@ -39,6 +38,9 @@ describe('where the reader’s time is UTC', () => {
   inTimeZone('UTC');
 
   it('says it once', () => {
-    expect(hints(2)[0]).toBe('The first applied Dec 18, 2026, 12:00:00 PM UTC');
+    expect(hints(2)).toEqual([
+      'The first applied 18 Dec 2026, 12:00:00 UTC',
+      'Turns created from 20 Dec 2026, 12:00:00 UTC to 21 Dec 2026, 12:00:00 UTC',
+    ]);
   });
 });

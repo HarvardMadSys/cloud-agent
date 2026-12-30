@@ -101,12 +101,13 @@ describe('one announcement', () => {
   it('says its state, its times with their zone, who gets it and who wrote it', async () => {
     render(<AnnouncementPage />);
     expect(await screen.findByRole('heading', { name: 'Upgrade' })).toBeInTheDocument();
+    expect(document.title).toMatch(/^Announcement · Users · Admin/);
     expect(screen.getByText('Scheduled')).toBeInTheDocument();
     const facts = document.querySelector('dl')!;
-    expect(facts).toHaveTextContent(/Goes outDec 10, 2026, 7:00:00\sAM EST/);
+    expect(facts).toHaveTextContent(/Goes out10 Dec 2026, 07:00/);
     expect(facts).toHaveTextContent('ToApproved users, 4');
     expect(facts).toHaveTextContent(/By.*lead/);
-    expect(facts).toHaveTextContent(/WrittenDec 9, 2026, 7:00:00\sAM EST/);
+    expect(facts).toHaveTextContent(/Written9 Dec 2026, 07:00/);
   });
 
   it('names what became of it at each address, with the reason of a failure', async () => {

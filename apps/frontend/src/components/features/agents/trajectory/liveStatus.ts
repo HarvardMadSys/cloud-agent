@@ -143,11 +143,38 @@ function isWaitedFor({ name }: ToldSpan, doing: Doing | undefined, runtime: stri
   return doing !== undefined && name !== 'compaction_start';
 }
 
+/**
+ * Whether the agent's own request was refused and is tried again: the model has answered nothing
+ * since the latest notice, be it only with the summary of a compaction.
+ */
+function isRetrying(spans: readonly ToldSpan[]): boolean {
+  const last = spans.findLast(
+    (span) =>
+      span.agent === null &&
+      (isWork(span) || isEvent(span, 'api_retry') || isEvent(span, 'compaction_start')),
+  );
+  if (!last || !isEvent(last, 'api_retry')) return false;
+  return !spans.some(
+    (span) =>
+      isEvent(span, 'compaction_start') && span.state !== 'open' && overAt(span) > timeOf(last),
+  );
+}
+
 function doingNow(spans: readonly ToldSpan[], runtime: string): Doing | undefined {
   // An error ends whatever went on before it.
   const recent = spans.slice(spans.findLastIndex((span) => isEvent(span, 'error')) + 1);
   const call = recent.findLast(isRunning);
   if (call) return { note: 'Running tool call', since: callingSince(recent, call), call };
+  const waiting = waitingFor(spans, recent, runtime);
+  return waiting && isRetrying(recent) ? { ...waiting, note: 'Retrying the request' } : waiting;
+}
+
+/** What goes on while no call runs. `recent` are the spans since the last error. */
+function waitingFor(
+  spans: readonly ToldSpan[],
+  recent: readonly ToldSpan[],
+  runtime: string,
+): Doing | undefined {
   const last = recent.findLast((span) => isWork(span) || isEvent(span, 'compaction_start'));
   if (last?.state === 'open' && last.kind === 'event') {
     return { note: 'Summarizing the conversation', since: last.started_at };

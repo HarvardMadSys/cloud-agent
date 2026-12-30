@@ -9,6 +9,7 @@
 
 import type { ReactNode } from 'react';
 
+import { utcTime } from '@/components/features/admin/dates';
 import { StatusText } from '@/components/ui/StatusText';
 import { FormField } from '@/components/ui/FormField';
 import type { AgentHostCapacityHistory, CapacityRange } from '@/lib/api/admin';
@@ -21,7 +22,7 @@ import { Section, SECTION_HEADING } from '@/components/ui/Section';
 
 import { FINE_PRINT } from '../console';
 import CapacityChart, { ChartOutline } from './CapacityChart';
-import { CAPACITY_RANGES, formatUtcTimestamp, rangeLabel } from './capacity';
+import { CAPACITY_RANGES, rangeLabel } from './capacity';
 import { type SandboxSummary, reasonLabel } from './sandboxCapacity';
 
 /** The charts in the columns of the facts over them. */
@@ -228,7 +229,7 @@ export default function CapacityPanel({
                 </span>
                 <span className="ml-auto tabular-nums text-foreground">{line.counts}</span>
                 <span className="w-40 text-right tabular-nums text-muted">
-                  {line.sampledAt === null ? '' : formatUtcTimestamp(line.sampledAt)}
+                  {line.sampledAt === null ? '' : utcTime(line.sampledAt)}
                 </span>
                 {line.status !== 'available' && (
                   <StatusText tone="warning">{line.status}</StatusText>
