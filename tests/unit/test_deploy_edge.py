@@ -43,6 +43,7 @@ from pydantic import TypeAdapter
 from tests.support.storage import partial_storage
 
 from cloud_agent.api._admitted_bodies import AdmittedBodyRoute
+from cloud_agent.api._host_paths import HOST_PREFIX, served_path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 EDGE = REPO_ROOT / "deploy/control-plane/edge.nginx.conf"
@@ -596,6 +597,21 @@ def test_every_route_a_host_authenticates_is_under_a_host_only_prefix() -> None:
     assert outside == []
 
 
+def test_every_host_route_answers_under_the_one_prefix() -> None:
+    """Hosts change to it a release after the control plane takes it."""
+    former = [path for path, _route in _main_api_routes() if path.startswith(HOST_ONLY_PREFIXES)]
+    under_one = {
+        HOST_PREFIX + path.removeprefix(prefix): path
+        for path in former
+        for prefix in HOST_ONLY_PREFIXES
+        if path.startswith(prefix)
+    }
+    assert len(under_one) == len(set(former))
+    assert {path: served_path(path) for path in under_one} == under_one
+    # No route of anyone else's is there, since the edge refuses all of it.
+    assert [path for path, _route in _main_api_routes() if path.startswith(HOST_PREFIX)] == []
+
+
 def test_the_host_only_prefixes_hold_no_route_a_browser_calls() -> None:
     """The edge refuses the whole prefix, so a user route there would be unreachable."""
     routes = [
@@ -651,7 +667,9 @@ def test_the_edge_refuses_every_host_route_and_no_other() -> None:
     server = _block(_parse(EDGE.read_text()), "server")
     api_block = _block(server, "location", "/api/")
     refused = _refusals(api_block)
-    assert sorted(refused) == sorted("/api" + prefix for prefix in HOST_ONLY_PREFIXES)
+    assert sorted(refused) == sorted(
+        "/api" + prefix for prefix in (HOST_PREFIX, *HOST_ONLY_PREFIXES)
+    )
     host_paths = []
     for path, _route in _main_api_routes():
         concrete = "/api" + re.sub(r"\{[^}]+\}", "0f3c2a9e", path)
