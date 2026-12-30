@@ -63,7 +63,6 @@ export const accountAdminZhCN: Record<OwnKey, string> = {
   'adminAccounts.count.withdrawn': '已撤销',
   'adminAccounts.count.suspended': '已停用',
   'adminAccounts.count.deleted': '已关闭',
-  'adminAccounts.back': '返回用户列表',
   'adminAccounts.dismiss': '关闭',
   'adminAccounts.column.user': '用户',
   'adminAccounts.column.access': '使用权限',
@@ -247,20 +246,6 @@ export const accountAdminZhCN: Record<OwnKey, string> = {
   'adminAccounts.history.unrecoverable': '删除的登录记录无法恢复。',
   'adminAccounts.typed.prompt': '输入下方文字以确认',
   'adminAccounts.confirm.keep': '保留',
-
-  'adminAccounts.policy.domains': '注册域名白名单',
-  'adminAccounts.policy.domainsAbout':
-    '来自这些域名的已验证账号会被自动批准，其他账号等待审核。关闭邮箱验证期间接受的地址，只有在点击发到该地址的链接后才算数。',
-  'adminAccounts.policy.domainsEmpty': '名单为空，所以每个已验证的账号都会被自动批准。',
-  'adminAccounts.policy.manual':
-    '未生效：审批策略为“manual”（管理 → 设置 → 登录），每个账号都等待审核。',
-  'adminAccounts.policy.domainToAdd': '要添加的域名',
-  'adminAccounts.policy.domainExample': 'example.edu 或 *.example.edu',
-  'adminAccounts.policy.addDomain': '添加域名',
-  'adminAccounts.policy.remove': '移除',
-  'adminAccounts.policy.removeDomain': '移除 {domain}',
-  'adminAccounts.policy.records': '登录记录',
-  'adminAccounts.policy.recordsMoved': '在“安全”页面删除旧的登录记录',
 
   'adminAccounts.list.filter': '筛选',
   'adminAccounts.list.sortAndFilter': '排序和筛选',

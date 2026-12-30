@@ -395,11 +395,9 @@ async def _mint_credentials(
     )
     # Read-only, the runner's. The sandbox's own credentials come with its residency.
     try:
-        clone_token = await mint_clone_token(
-            store.attempt_commands, claim, app_credentials=app_credentials
-        )
+        clone_token = await mint_clone_token(store, claim, app_credentials=app_credentials)
         repository_clone_tokens = await mint_repository_clone_tokens(
-            store.attempt_commands, claim, app_credentials=app_credentials
+            store, claim, app_credentials=app_credentials
         )
     except InstallationRefused as exc:
         # An allowlisted repository's: a connected one is refused by the check before this.
