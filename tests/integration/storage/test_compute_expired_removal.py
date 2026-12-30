@@ -13,6 +13,7 @@ from tests.support.compute_resources import (
     resource,
 )
 from tests.support.compute_workflow import rig, run_next
+from tests.support.storage import partial_storage
 
 from cloud_agent.application.compute_reconcile import ComputeReconciler
 from cloud_agent.application.compute_resources import ComputeCommands
@@ -31,7 +32,9 @@ def _reconciler(store, hosts) -> ComputeReconciler:
         registry=ComputeProviderRegistry([]),
         secrets=ComputeSecretStore(repo, key="x" * 32),
     )
-    return ComputeReconciler(commands=commands, host_pool=hosts, bootstrap=SimpleNamespace())
+    return ComputeReconciler(
+        commands=commands, store=partial_storage(host_pool=hosts), bootstrap=SimpleNamespace()
+    )
 
 
 async def _member_state(db, allocation_id: str) -> str | None:

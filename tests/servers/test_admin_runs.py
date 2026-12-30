@@ -44,7 +44,7 @@ PATHS = [
 
 
 def _admin_run_row() -> dict:
-    """One run row in the shape ``AdminRunQueries.list_runs`` returns."""
+    """One run row in the shape ``Storage.admin_runs.list_runs`` returns."""
     return {
         "id": "ajob_other",
         "thread_id": "athr_other",
@@ -185,7 +185,7 @@ async def test_a_turn_says_what_it_waits_for(setup, monkeypatch):
         "earlier": {"id": "ajob_before", "turn_no": 1, "state": "running"},
     }
     assert begun.json()["wait"] is None
-    assert answered.await_args.args[0] is store.host_pool
+    assert answered.await_args.args[0] is store
     assert answered.await_args.kwargs == {"job_id": "ajob_other", "state": "queued"}
 
 

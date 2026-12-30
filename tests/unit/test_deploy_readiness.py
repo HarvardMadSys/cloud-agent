@@ -3,15 +3,19 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
+from tests.support.storage import partial_storage
 
 from cloud_agent.deployment.deploy_readiness import shared_live_readiness
 from cloud_agent_shared.shared_protocol import (
     SHARED_SANDBOX_CAPABILITY,
     shared_deployment_capability,
 )
+
+if TYPE_CHECKING:
+    from cloud_agent.storage.assembly import Storage
 
 DEPLOYMENT_SHA = "abc123"
 
@@ -32,6 +36,10 @@ class _Store:
         self,
     ) -> tuple[list[dict[str, Any]], str | None, dict[str, str], set[str]]:
         return self.rows, self.active_host, {}, self.retained_hosts
+
+
+def _storage(rows: list[dict[str, Any]], **pool: Any) -> Storage:
+    return partial_storage(host_pool=_Store(rows, **pool))
 
 
 def _host(now: datetime, **overrides: Any) -> dict[str, Any]:
@@ -62,7 +70,7 @@ async def test_ready_requires_a_post_start_heartbeat_and_authoritative_sandbox_m
         calls.append((host, url, force))
 
     verdict = await shared_live_readiness(
-        _Store([_host(started + timedelta(seconds=1))]),
+        _storage([_host(started + timedelta(seconds=1))]),
         not_before=started,
         expected_deployment_sha=DEPLOYMENT_SHA,
         sandbox_manager_probe=probe,
@@ -93,7 +101,7 @@ async def test_marker_change_during_sandbox_manager_probe_keeps_the_barrier_clos
             return rows, None, {}, set()
 
     verdict = await shared_live_readiness(
-        ChangingStore(),
+        partial_storage(host_pool=ChangingStore()),
         not_before=started,
         expected_deployment_sha=DEPLOYMENT_SHA,
         sandbox_manager_probe=lambda *_args, **_kwargs: _async_none(),
@@ -116,7 +124,7 @@ async def test_an_explicit_idle_draining_host_can_satisfy_the_deploy_barrier() -
         calls.append((host, url, force))
 
     verdict = await shared_live_readiness(
-        _Store(
+        _storage(
             [
                 _host(
                     started + timedelta(seconds=1),
@@ -140,7 +148,7 @@ async def test_explicit_draining_host_must_be_idle() -> None:
     started = datetime.now(UTC)
 
     verdict = await shared_live_readiness(
-        _Store(
+        _storage(
             [
                 _host(
                     started + timedelta(seconds=1),
@@ -163,7 +171,7 @@ async def test_explicit_draining_mode_never_accepts_a_different_host() -> None:
     started = datetime.now(UTC)
 
     verdict = await shared_live_readiness(
-        _Store(
+        _storage(
             [
                 _host(
                     started + timedelta(seconds=1),
@@ -191,7 +199,7 @@ async def test_a_pinned_host_and_a_different_idle_draining_host_both_pass() -> N
         calls.append((host, url, force))
 
     verdict = await shared_live_readiness(
-        _Store(
+        _storage(
             [
                 _host(started + timedelta(seconds=1), host="pinned-host"),
                 _host(
@@ -226,7 +234,7 @@ async def test_a_different_draining_host_does_not_excuse_an_unready_pin() -> Non
     pin["capabilities"] = [SHARED_SANDBOX_CAPABILITY]
 
     verdict = await shared_live_readiness(
-        _Store(
+        _storage(
             [
                 pin,
                 _host(
@@ -253,7 +261,7 @@ async def test_explicit_draining_host_must_not_transition_online() -> None:
     started = datetime.now(UTC)
 
     verdict = await shared_live_readiness(
-        _Store(
+        _storage(
             [
                 _host(
                     started + timedelta(seconds=1),
@@ -302,7 +310,7 @@ async def test_explicit_draining_host_is_rechecked_after_the_sandbox_manager_pro
             return rows, None, {}, set()
 
     verdict = await shared_live_readiness(
-        ChangingStore(),
+        partial_storage(host_pool=ChangingStore()),
         not_before=started,
         expected_deployment_sha=DEPLOYMENT_SHA,
         draining_host="runner-a",
@@ -324,7 +332,7 @@ async def test_a_stale_capability_row_cannot_release_the_deploy_barrier() -> Non
         probed = True
 
     verdict = await shared_live_readiness(
-        _Store([_host(started - timedelta(seconds=1))]),
+        _storage([_host(started - timedelta(seconds=1))]),
         not_before=started,
         expected_deployment_sha=DEPLOYMENT_SHA,
         sandbox_manager_probe=probe,
@@ -348,7 +356,7 @@ async def test_the_active_host_pin_cannot_be_bypassed_by_another_ready_host() ->
     ]
 
     verdict = await shared_live_readiness(
-        _Store(rows, active_host="pinned-host"),
+        _storage(rows, active_host="pinned-host"),
         not_before=started,
         expected_deployment_sha=DEPLOYMENT_SHA,
     )
@@ -375,7 +383,7 @@ async def test_an_online_retained_owner_is_probed_after_new_chat_placement_moves
         capabilities=[SHARED_SANDBOX_CAPABILITY],
     )
     verdict = await shared_live_readiness(
-        _Store(
+        _storage(
             [
                 _host(started + timedelta(seconds=1), host="new-placement"),
                 old_owner,
@@ -407,7 +415,7 @@ async def test_an_online_retained_owner_with_an_unreachable_sandbox_manager_bloc
         return "connection refused" if host == "old-owner" else None
 
     verdict = await shared_live_readiness(
-        _Store(
+        _storage(
             [
                 _host(started + timedelta(seconds=1), host="new-placement"),
                 _host(
@@ -459,7 +467,7 @@ async def test_every_unpinned_schedulable_host_must_finish_the_target_deploy() -
     ]
 
     verdict = await shared_live_readiness(
-        _Store(rows),
+        _storage(rows),
         not_before=started,
         expected_deployment_sha=DEPLOYMENT_SHA,
         sandbox_manager_probe=probe,
@@ -481,7 +489,7 @@ async def test_every_unpinned_target_sandbox_manager_must_answer() -> None:
         return "connection refused" if host == "runner-b" else None
 
     verdict = await shared_live_readiness(
-        _Store(
+        _storage(
             [
                 _host(started + timedelta(seconds=1), host="runner-a"),
                 _host(started + timedelta(seconds=1), host="runner-b"),
@@ -500,7 +508,7 @@ async def test_every_unpinned_target_sandbox_manager_must_answer() -> None:
 async def test_missing_target_commit_fails_closed() -> None:
     started = datetime.now(UTC)
     verdict = await shared_live_readiness(
-        _Store([_host(started + timedelta(seconds=1))]),
+        _storage([_host(started + timedelta(seconds=1))]),
         not_before=started,
         expected_deployment_sha="  ",
     )
@@ -529,7 +537,7 @@ async def test_incomplete_host_attestation_does_not_release_the_barrier(
 ) -> None:
     started = datetime.now(UTC)
     verdict = await shared_live_readiness(
-        _Store([_host(started + timedelta(seconds=1), **overrides)]),
+        _storage([_host(started + timedelta(seconds=1), **overrides)]),
         not_before=started,
         expected_deployment_sha=DEPLOYMENT_SHA,
     )
@@ -552,7 +560,7 @@ async def test_an_unpinned_managed_host_follows_the_control_plane_instead_of_blo
         calls.append((host, url, force))
 
     verdict = await shared_live_readiness(
-        _Store(
+        _storage(
             [
                 _host(
                     started + timedelta(seconds=1),
@@ -594,7 +602,7 @@ async def test_a_managed_retained_owner_must_still_answer_its_sandbox_manager() 
         return "connection refused" if host == "compute-managed" else None
 
     verdict = await shared_live_readiness(
-        _Store(
+        _storage(
             [
                 _host(started + timedelta(seconds=1), host="runner-host"),
                 _host(
@@ -626,7 +634,7 @@ async def test_a_pinned_managed_host_needs_a_draining_host_to_prove_the_target()
     )
 
     alone = await shared_live_readiness(
-        _Store([pinned], active_host="compute-managed"),
+        _storage([pinned], active_host="compute-managed"),
         not_before=started,
         expected_deployment_sha=DEPLOYMENT_SHA,
         sandbox_manager_probe=lambda *_args, **_kwargs: _async_none(),
@@ -636,7 +644,7 @@ async def test_a_pinned_managed_host_needs_a_draining_host_to_prove_the_target()
     assert "no draining host proves the target" in alone.detail
 
     with_runner = await shared_live_readiness(
-        _Store(
+        _storage(
             [
                 pinned,
                 _host(
@@ -663,7 +671,7 @@ async def test_an_unknown_pin_is_still_reported_as_unregistered() -> None:
     started = datetime.now(UTC)
 
     verdict = await shared_live_readiness(
-        _Store([_host(started + timedelta(seconds=1))], active_host="missing-host"),
+        _storage([_host(started + timedelta(seconds=1))], active_host="missing-host"),
         not_before=started,
         expected_deployment_sha=DEPLOYMENT_SHA,
         sandbox_manager_probe=lambda *_args, **_kwargs: _async_none(),

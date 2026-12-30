@@ -23,7 +23,6 @@ from cloud_agent_shared.log_context import bind
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
 
-    from cloud_agent.ports import HostPoolRepository
     from cloud_agent.storage.assembly import Storage
 
 logger = get_logger("cloud_agent.app")
@@ -40,7 +39,7 @@ RESIDENCY_CLEANUP_CONCURRENCY = 16
 RESIDENCY_CLEANUP_TIMEOUT_S = 5.0
 
 
-async def _reap_offline_hosts(store: HostPoolRepository, alerts: OfflineHostAlerts) -> None:
+async def _reap_offline_hosts(store: Storage, alerts: OfflineHostAlerts) -> None:
     """Move hosts that stopped heartbeating to ``offline``; finish pending removals."""
     from cloud_agent.sandbox_manager.sandbox_manager_routing import (
         retire_sandbox_manager_hosts,
@@ -48,7 +47,7 @@ async def _reap_offline_hosts(store: HostPoolRepository, alerts: OfflineHostAler
     )
 
     sweep_sandbox_manager_clients()
-    offline = await store.reap_offline_hosts(
+    offline = await store.host_pool.reap_offline_hosts(
         interval_seconds=HEARTBEAT_INTERVAL_S,
         missed_intervals=MISSED_HEARTBEATS_BEFORE_OFFLINE,
     )
@@ -59,7 +58,7 @@ async def _reap_offline_hosts(store: HostPoolRepository, alerts: OfflineHostAler
         )
     alerts.pass_ended(offline)
     # After the pass that ended the host's last attempt has given the slot back.
-    removed = await store.finish_host_removals()
+    removed = await store.host_pool.finish_host_removals()
     retire_sandbox_manager_hosts(removed)
     if removed:
         logger.info(
@@ -82,9 +81,7 @@ async def _reap_lapsed_residencies(store: Storage) -> None:
     )
 
 
-async def _cleanup_reaped_shared_residencies(
-    store: HostPoolRepository, actions: list[dict[str, Any]]
-) -> None:
+async def _cleanup_reaped_shared_residencies(store: Storage, actions: list[dict[str, Any]]) -> None:
     """Fence exact shared member processes orphaned by attempt expiry."""
     cleanups = [
         (action, cleanup) for action in actions if (cleanup := action.get("cleanup_residency"))
@@ -106,7 +103,7 @@ async def _cleanup_reaped_shared_residencies(
                 try:
                     async with asyncio.timeout(RESIDENCY_CLEANUP_TIMEOUT_S):
                         sandbox_manager = await sandbox_manager_for_job(
-                            store, str(action["job_id"])
+                            store.host_pool, str(action["job_id"])
                         )
                         if sandbox_manager is not None:
                             await sandbox_manager.shared_residency_lost(
@@ -129,9 +126,7 @@ async def _cleanup_reaped_shared_residencies(
     await asyncio.gather(*(cleanup_one(action, cleanup) for action, cleanup in cleanups))
 
 
-async def _cleanup_failed_session_fork(
-    store: HostPoolRepository, operation: dict[str, Any]
-) -> None:
+async def _cleanup_failed_session_fork(store: Storage, operation: dict[str, Any]) -> None:
     """Fence the member processes one failed Fork left behind.
 
     The store never returns this operation again. A sandbox manager that cannot be
@@ -140,7 +135,7 @@ async def _cleanup_failed_session_fork(
     from cloud_agent.sandbox_manager.sandbox_manager_routing import sandbox_manager_for_job
 
     try:
-        sandbox_manager = await sandbox_manager_for_job(store, operation["source_job_id"])
+        sandbox_manager = await sandbox_manager_for_job(store.host_pool, operation["source_job_id"])
     except Exception:
         logger.warning(
             "agent_session_fork_cleanup_sandbox_manager_unavailable",
@@ -170,11 +165,11 @@ async def _run_attempt_reaper(
     Each pass runs alone: one that fails or takes too long is logged and the ones after it still
     run.
     """
-    alerts = OfflineHostAlerts(store.host_pool)
+    alerts = OfflineHostAlerts(store)
     await run_every(
         interval_seconds,
         # Hosts first, or requeued work goes straight back to the host that lost it.
-        _reaper_pass("Host reaper pass", partial(_reap_offline_hosts, store.host_pool, alerts)),
+        _reaper_pass("Host reaper pass", partial(_reap_offline_hosts, store, alerts)),
         # Before attempts: a lapsed sandbox must lose its generation before
         # anything that might route back to it is requeued.
         _reaper_pass("Residency reaper pass", partial(_reap_lapsed_residencies, store)),
@@ -201,7 +196,7 @@ async def _reap_expired_attempts(store: Storage, max_attempts: int | None) -> No
     actions = await store.attempt_commands.reap_expired(
         max_attempts=max_attempts if max_attempts is not None else integer_setting("max_attempts")
     )
-    await _cleanup_reaped_shared_residencies(store.host_pool, actions)
+    await _cleanup_reaped_shared_residencies(store, actions)
     if actions:
         logger.info(
             "agent_attempts_reaped",
@@ -228,7 +223,7 @@ async def _reconcile_stalled_session_forks(store: Storage) -> None:
                     if await store.session_fork.finalize_session_fork(operation_id=operation_id):
                         recovered.append(operation_id)
                     continue
-                await _cleanup_failed_session_fork(store.host_pool, operation)
+                await _cleanup_failed_session_fork(store, operation)
             except Exception:
                 logger.warning(
                     "agent_session_fork_reconcile_failed",

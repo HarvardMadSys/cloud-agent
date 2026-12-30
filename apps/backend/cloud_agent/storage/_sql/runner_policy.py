@@ -56,7 +56,7 @@ def download_of(record: Mapping[str, Any]) -> dict[str, str]:
 def download_targets(policy: Mapping[str, Any] | None) -> list[dict[str, str]]:
     """What a heartbeat answer tells hosts to hold, from the policy's selection and updates.
 
-    See ``HostPoolRepository.runtime_download_targets`` for the rules.
+    See ``Storage.host_pool.runtime_download_targets`` for the rules.
     """
     selection = {} if policy is None else dict(load_json(policy["runtime_versions"]) or {})
     upgrades = {} if policy is None else dict(load_json(policy["runtime_upgrades"]) or {})

@@ -11,6 +11,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 from tests.support.log_ids import ids_now
+from tests.support.storage import partial_storage
 
 from cloud_agent.application import (
     compute_retirement,
@@ -57,7 +58,7 @@ def seen():
 async def test_reaped_attempts(seen: _Seen, monkeypatch) -> None:
     monkeypatch.setattr(sandbox_manager_routing, "sandbox_manager_for_job", seen.step())
     await attempts._cleanup_reaped_shared_residencies(
-        SimpleNamespace(),  # type: ignore[arg-type]
+        partial_storage(host_pool=SimpleNamespace()),
         [
             {
                 "job_id": f"ajob_{number}",
@@ -192,7 +193,9 @@ async def test_residencies_to_close(seen: _Seen) -> None:
     hosts: Any = SimpleNamespace(get_host=seen.step())
     released = {"host": "a", "thread_id": "athr_1", "generation": 1}
     stopping = {"host": "a", "thread_id": "athr_2", "attempt_id": 3}
-    await residency.close_released_residencies(hosts, [released], [stopping])
+    await residency.close_released_residencies(
+        partial_storage(host_pool=hosts), [released], [stopping]
+    )
     assert seen == [{"thread_id": "athr_2", "attempt_id": 3}, {"thread_id": "athr_1"}]
 
 

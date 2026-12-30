@@ -690,7 +690,7 @@ async def test_the_lifespan_hands_the_loops_the_provider_not_a_snapshot(
         assert app.state.services.compute_commands is compute_commands
         compute_builder.assert_called_once_with(
             repository=app.state.services.storage.compute_resources,
-            host_pool=app.state.services.storage.host_pool,
+            store=app.state.services.storage,
             http=app.state.services.http,
         )
         assert "compute" in started

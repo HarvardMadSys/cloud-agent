@@ -249,13 +249,11 @@ a new one.
 
 | Port of | The work that changes it | It can be removed when |
 |---|---|---|
-| `settings`, `compute_resources` | The administrator settings move into one saved configuration | Every administrator setting is saved there |
-| `host_pool` | Administrators are told why a turn waits | The reason is shown |
-| `local_accounts` | The administrator pages show more about an account and how it signs in | The pages show both |
+| `compute_resources`, `local_accounts` | The administrator settings move into one saved configuration | Every administrator setting is saved there |
 | `subscription_logins` | The remaining quota of a person's subscription is shown | The quota is shown |
-| `attempt_commands`, `conversation_queries`, `goal_wakeups`, `pending_messages` | The rules for starting a chat's next turn move to one place | They are in one place |
+| `conversation_queries`, `goal_wakeups`, `pending_messages` | The rules for starting a chat's next turn move to one place | They are in one place |
 | `metrics` | Every background queue reports how it stands | The queue figures are reported |
-| `admin_runs`, `admin_usage`, `attempt_summaries`, `command_executions`, `context_queries`, `execution_queries`, `file_activity_queries` | The readers of a run's events move to its spans | Nothing reads the events any more |
+| `attempt_commands`, `attempt_summaries`, `command_executions`, `context_queries`, `execution_queries`, `file_activity_queries` | A run's events give way to its spans | Nothing writes or reads the events any more |
 
 A test gives a route or a flow `partial_storage(teams=...)` from
 `tests/support/storage.py`, a `Storage` with only the capabilities it names.

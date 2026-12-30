@@ -16,6 +16,7 @@ from unittest.mock import AsyncMock
 from uuid import uuid4
 
 from tests.support.saved_settings import adopt_settings
+from tests.support.storage import partial_storage
 
 from cloud_agent.application.compute_reconcile import ComputeReconciler
 from cloud_agent.application.compute_resources import ComputeCommands
@@ -359,7 +360,9 @@ async def rig(store, hosts, monkeypatch):
             f"cloud_agent.application.{module}.sandbox_manager_for_host",
             lambda host: sandbox_manager,
         )
-    reconciler = ComputeReconciler(commands=commands, host_pool=hosts, bootstrap=nodes)
+    reconciler = ComputeReconciler(
+        commands=commands, store=partial_storage(host_pool=hosts), bootstrap=nodes
+    )
     request_id = str(uuid4())
     first = await repository.create_allocation_operation(
         request_id=request_id,

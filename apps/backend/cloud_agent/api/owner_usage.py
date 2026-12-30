@@ -15,8 +15,8 @@ from cloud_agent.api._sensitive_routes import never_cached
 from cloud_agent.api.deps import get_storage, require_store
 from cloud_agent.api.errors import error_detail
 from cloud_agent.domain.cursors import decode_cursor
+from cloud_agent.domain.usage_sums import UsageQueryUnavailable, UsageSelection
 from cloud_agent.logging_utils import get_logger
-from cloud_agent.ports.admin_queries import UsageQueryUnavailable, UsageSelection
 from cloud_agent.usage.admin_usage import (
     MAX_USAGE_RESPONSE_BYTES,
     bucket_days,

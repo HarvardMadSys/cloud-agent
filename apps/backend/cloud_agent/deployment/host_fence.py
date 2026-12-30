@@ -89,7 +89,7 @@ async def run(command: str, host: str | None, body: str, *, store: Storage) -> d
     """
     if command in ("drain", "undrain") and not host:
         raise FenceRefused(422, f"{command} needs the host to act on")
-    commands = HostCommands(store.host_pool)
+    commands = HostCommands(store)
     try:
         if command == "drain" and host:
             acquire = _body(AcquireHostDrainFenceRequest, body)
@@ -106,7 +106,7 @@ async def run(command: str, host: str | None, body: str, *, store: Storage) -> d
             await _record(store, drained=False, host=host)
     except HostCommandError as exc:
         raise FenceRefused(exc.status, str(exc), code=exc.code) from None
-    return (await pool_snapshot(store.host_pool)).model_dump(mode="json")
+    return (await pool_snapshot(store)).model_dump(mode="json")
 
 
 async def _connected(command: str, host: str | None, body: str) -> dict[str, Any]:
