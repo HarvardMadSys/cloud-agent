@@ -19,7 +19,7 @@ import { alreadyArrivedText } from '../composer/messageChoices';
 import { PendingMessageQueue } from '../composer/PendingMessageQueue';
 import { BackToBottom } from './TurnNavigator';
 import type { AgentJob } from '../types';
-import { useAgentJob } from '../useAgentJob';
+import { useAgentJob } from '@/components/features/agents/reading/useAgentJob';
 import { markConversationRead } from '../sidebar/useConversationReadState';
 import { useConversationScroll } from './useConversationScroll';
 import { usePendingMessages } from '../composer/usePendingMessages';

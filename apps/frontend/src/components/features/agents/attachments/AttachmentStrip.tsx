@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { formatFileSize } from '@/lib/metricFormat';
 import { useT } from '@/components/providers';
-import { useAddedFade } from '../conversation/useArrivals';
+import { useAddedFade } from '@/components/features/agents/useArrivals';
 import type { Translator } from '@/lib/i18n/translate';
 import { CloseIcon, FolderIcon } from '@/components/ui/icons';
 import type { AttachmentEntry } from './useAttachments';

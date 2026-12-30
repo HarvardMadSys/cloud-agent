@@ -86,7 +86,7 @@ vi.mock('@/lib/api/agents/readReceipts', () => {
 import { AgentsSidebar } from './AgentsSidebar';
 import { SkillDialog } from '../skills/SkillDialog';
 import { AgentReadProvider } from '../AgentReadProvider';
-import { useAgentJob } from '../useAgentJob';
+import { useAgentJob } from '@/components/features/agents/reading/useAgentJob';
 import { ArchivedTasksView } from './ArchivedTasksView';
 import { DEFAULT_PREFERENCES, sidebarPreferencesKey } from './sidebarPreferences';
 import { SIDEBAR_ACTIVITY_REFRESH_MS } from './sidebarRecordChanges';

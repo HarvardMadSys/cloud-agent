@@ -28,7 +28,7 @@ import {
   receiveThreadChange,
   resetAgentPush,
   setAgentPushLive,
-} from './agentPush';
+} from '@/components/features/agents/agentPush';
 import { useAgentJob } from './useAgentJob';
 
 // What a page learns of its turn between two reads of the conversation: its row read again, on a

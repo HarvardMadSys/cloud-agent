@@ -3,7 +3,7 @@ import { asked, endedTurn, hold, resetServer, runningTurn, serve, settle } from 
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { announceAgentSessionsChanged, onAgentSessionsChanged } from '@/lib/api/agentSessionEvents';
-import { useAgentJob } from './useAgentJob';
+import { useAgentJob } from '@/components/features/agents/reading/useAgentJob';
 
 const PROMPT = 'Please help me design the export function for SPRUCE_8462';
 const UNNAMED = {

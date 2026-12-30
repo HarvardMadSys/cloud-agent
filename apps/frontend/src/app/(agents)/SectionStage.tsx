@@ -4,7 +4,7 @@ import dynamic from 'next/dynamic';
 import { useEffect, useLayoutEffect, useTransition, type ReactNode } from 'react';
 import { usePathname, useRouter, useSelectedLayoutSegments } from 'next/navigation';
 import { useDocumentTitle } from '@/components/ui/DocumentTitle';
-import { useTaskPageAddress } from '@/components/features/agents/conversation/turnAddress';
+import { useTaskPageAddress } from '@/components/features/agents/turnAddress';
 import {
   provideSectionNavigation,
   settleSectionOpening,

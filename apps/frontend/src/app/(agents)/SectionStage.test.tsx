@@ -3,7 +3,7 @@ import '@testing-library/jest-dom/vitest';
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { Suspense, useState } from 'react';
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
-import { onTaskPage } from '@/components/features/agents/conversation/turnAddress';
+import { onTaskPage } from '@/components/features/agents/turnAddress';
 import { openSection } from '@/components/features/agents/sectionOpening';
 import { openTask, resetTaskOpenings } from '@/components/features/agents/taskOpening';
 import { DeferredAdminOutline } from './admin/DeferredAdminOutline';

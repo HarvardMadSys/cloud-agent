@@ -1,5 +1,5 @@
-import { isActiveConversationState, isActiveJobState } from '../conversationJob';
-import type { AgentGoal, AgentJob } from '../types';
+import { isActiveConversationState, isActiveJobState } from './conversationJob';
+import type { AgentGoal, AgentJob } from './types';
 
 /**
  * Whether anything in this conversation is still moving: a later turn can be queued behind the
