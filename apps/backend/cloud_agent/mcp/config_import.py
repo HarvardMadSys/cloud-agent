@@ -518,7 +518,8 @@ def _with_codex_keys(entry: Mapping[str, Any]) -> Mapping[str, Any]:
     """
     headers = dict(_codex_table(entry, "http_headers"))
     for header, variable in _codex_table(entry, "env_http_headers").items():
-        headers[header] = f"${{{_text(variable, 'env_http_headers')}}}"
+        name = _text(variable, "env_http_headers")
+        headers[header] = f"${{{name}}}" if name else ""
     if token := _first_string(entry, "bearer_token_env_var"):
         headers["Authorization"] = f"Bearer ${{{token}}}"
 
@@ -548,10 +549,19 @@ def _codex_table(entry: Mapping[str, Any], key: str) -> Mapping[str, Any]:
 
 def _text(value: Any, where: str) -> str:
     """A pasted value as text; ``str()`` refuses an integer of more than 4,300 digits."""
+    if value is None:
+        return ""
+    if isinstance(value, bool):
+        return "true" if value else "false"
     try:
-        return str(value)
+        text = str(value)
     except ValueError as exc:
         raise ImportError_(f"a number in {where} is too long to read") from exc
+    if isinstance(value, (Mapping, list)):
+        raise ImportError_(
+            f"a value in {where} is an object or a list; write it as text, in quotation marks"
+        )
+    return text
 
 
 def _first_string(entry: Mapping[str, Any], *keys: str) -> str | None:
@@ -594,7 +604,7 @@ def _headers(
             text = _resolve_value(
                 str(header_name), pasted, declared_inputs, warnings, kept_prefix=prefix
             )
-            if text is None:
+            if text is None or _lacks_secret(str(header_name), text, warnings, kept_prefix=prefix):
                 secrets.append(ImportSecret(name=str(header_name), target="header", value=None))
                 continue
             if _SECRET_NAME.search(str(header_name)) or _CREDENTIAL_VALUE.search(text):
@@ -609,7 +619,7 @@ def _headers(
     scheme = ""
     if secrets[0].value is None and isinstance(raw, Mapping):
         prefix, remainder = _split_scheme(header_name, _text(raw.get(header_name, ""), "headers"))
-        if _ENV_REFERENCE.fullmatch(remainder.strip()):
+        if not remainder.strip() or _ENV_REFERENCE.fullmatch(remainder.strip()):
             scheme = prefix
     elif secrets[0].value:
         scheme, remainder = _split_scheme(header_name, secrets[0].value)
@@ -642,6 +652,8 @@ def _env(
         pasted = _in_workspace(_text(value, "env"))
         text = _resolve_value(str(key), pasted, declared_inputs, warnings)
         if text is None or _is_key(str(key), text):
+            if text is not None and _lacks_secret(str(key), text, warnings):
+                text = None
             secrets.append(
                 ImportSecret(
                     name=str(key),
@@ -692,6 +704,25 @@ def _is_key(name: str, value: str) -> bool:
     return bool(_MAYBE_SECRET_NAME.search(name)) and not _FOLDER.match(value)
 
 
+def _lacks_secret(name: str, text: str, warnings: list[str], *, kept_prefix: str = "") -> bool:
+    """Whether a secret's name has no secret, as in a template: nothing, or only its scheme."""
+    pasted = text.strip()
+    if pasted and pasted.lower() not in _AUTH_SCHEMES:
+        return False
+    words = [word.lower() for word in _NAME_WORDS.findall(name)]
+    # ``KEYCLOAK_URL`` or ``MAX_TOKENS`` may be left empty: asking would hold up the whole paste.
+    if not pasted and not _COUNT_WORDS.isdisjoint(words):
+        return False
+    if not _SECRET_NAME.search("_".join(w for w in words if w not in _ORDINARY_WORDS)):
+        return False
+    if pasted and not kept_prefix:
+        # What the user enters is stored as the whole value, without this scheme.
+        warnings.append(
+            f"{name} has only {pasted!r}; enter the whole value of {name}, not only what follows"
+        )
+    return True
+
+
 def _asks_for_key(raw: str, declared_inputs: Mapping[str, Any]) -> bool:
     """Whether what the user is to enter for ``raw`` is a key by what the paste says of it."""
     names = [match[1] or match[2] or match[3] for match in _ENV_REFERENCE.finditer(raw)]
@@ -726,7 +757,7 @@ def _with_own_values(command: str, args: Iterable[str], env: Mapping[str, str]) 
 def _split_scheme(name: str, value: str) -> tuple[str, str]:
     """An ``Authorization`` header's scheme and credential; any other header's value whole."""
     prefix, _, remainder = value.partition(" ")
-    if name.lower() == "authorization" and remainder and prefix.lower() in _AUTH_SCHEMES:
+    if name.lower() == "authorization" and prefix.lower() in _AUTH_SCHEMES:
         return prefix, remainder
     return "", value
 

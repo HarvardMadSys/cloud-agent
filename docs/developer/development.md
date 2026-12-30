@@ -367,9 +367,11 @@ either directory or imports a module under `tests/` that does, and every test
 file below a `conftest.py` that does. The web unit tests are the files that
 import a changed module, directly or through other modules
 (`apps/frontend/scripts/affected-unit-tests.mjs`), and ESLint and Prettier
-check only the changed files their ignore files do not name. `Web builds` is
+check only the changed files their ignore files do not name. The few files
+outside `apps/frontend/` that its tests and scripts read (`READ_BY_WEB` in
+`scripts/ci_affected.py`) count as part of the web app. `Web builds` is
 skipped when the web app's changes are only unit tests, Markdown, the ESLint
-ratchets or the OpenAPI snapshot. It builds without VS Code, and skips the
+ratchets, the OpenAPI snapshot or the shared examples in `tests/fixtures/`. It builds without VS Code, and skips the
 browser tests that open it, unless the change is to VS Code's own files, the
 package manifest or lock, the build's configuration files and loaders, or the
 Content-Security-Policy. What those tests alone would catch therefore shows on

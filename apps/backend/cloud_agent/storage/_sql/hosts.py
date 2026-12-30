@@ -168,6 +168,19 @@ DELETED_GROUP_STATES_SQL = sql_list(*DELETED_GROUP_STATES)
 #: Group ``g`` has no deletion in progress or done, as the claim reads it.
 UNDELETED_GROUP_SQL = f"g.deletion_state NOT IN {DELETED_GROUP_STATES_SQL}"
 
+#: Whether only the host of group ``g`` can run its turns: no checkpoint of it can be restored
+#: elsewhere.
+TIED_TO_HOST_SQL = (
+    f"(g.state NOT IN {sql_list(GroupState.COLD, GroupState.RESTORING, GroupState.LOST)} "
+    f"AND {UNDELETED_GROUP_SQL})"
+)
+
+#: Whether a queued turn waits for the host of its chat, which was removed from the pool. No other
+#: turn waits for that host, so it says nothing about the pool.
+HOST_REMOVED_SQL = (
+    f"COALESCE({TIED_TO_HOST_SQL} AND {REMOVED_HOST_SQL.format(host='g.host')}, FALSE)"
+)
+
 
 def host_claim_ceiling(slots_total: int | None, slots_desired: int | None) -> int | None:
     """The concurrency a host may be asked for: the lower of its two numbers.

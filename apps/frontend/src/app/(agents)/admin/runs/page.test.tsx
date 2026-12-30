@@ -611,15 +611,27 @@ describe('admin run observation', () => {
     expect(screen.queryByRole('group', { name: 'Why it waits' })).not.toBeInTheDocument();
   });
 
-  it('says the owner\u2019s provider bills a turn on their connection, with no cost figure', async () => {
+  it.each([
+    ['personal', 'Billed by the owner’s provider'],
+    ['provided', 'Billed by this deployment’s provider'],
+  ] as const)(
+    'says who bills a turn on a %s connection, with no cost figure',
+    async (source, by) => {
+      vi.mocked(getAdminRun).mockResolvedValue(detail({ usage: { ...usage(), source } }));
+
+      render(<AdminRunPage />);
+      const tokens = within(await screen.findByRole('region', { name: 'Tokens' }));
+      expect(tokens.getByText('Cost').nextElementSibling).toHaveTextContent(by);
+    },
+  );
+
+  it('says nothing of the cost of a turn that named no connection', async () => {
     vi.mocked(getAdminRun).mockResolvedValue(detail({ usage: usage() }));
 
     render(<AdminRunPage />);
-    await screen.findByRole('region', { name: 'Tokens' });
-    const tokens = within(screen.getByRole('region', { name: 'Tokens' }));
-    expect(tokens.getByText('Cost').nextElementSibling).toHaveTextContent(
-      'Billed by the owner’s provider',
-    );
+    const tokens = within(await screen.findByRole('region', { name: 'Tokens' }));
+    expect(tokens.getByText('Input')).toBeInTheDocument();
+    expect(tokens.queryByText('Cost')).not.toBeInTheDocument();
   });
 
   it('removes retained metadata when a run refresh receives 403', async () => {
