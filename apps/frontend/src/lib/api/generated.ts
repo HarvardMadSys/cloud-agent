@@ -6787,6 +6787,8 @@ export interface ApiSchemas {
     repository_bases?: Record<string, unknown> | null;
     /** succeeded|failed|cancelled */
     state: string;
+    /** The number of the host's last upload of records, whether or not it arrived. */
+    uploads?: number | null;
   };
   /** Worker lease renewal. */
   WorkerHeartbeatRequest: {
