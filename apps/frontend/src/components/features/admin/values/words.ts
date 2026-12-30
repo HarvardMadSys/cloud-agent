@@ -141,6 +141,7 @@ export function hasConsequence(
       ? from === true && to !== null
       : !isEmpty(from) && !isEmpty(after);
   }
+  if (when === 'set') return field.kind === 'secret' ? to !== null : !isEmpty(after);
   return sameValue(when.to, after);
 }
 

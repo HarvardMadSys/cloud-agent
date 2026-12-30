@@ -87,8 +87,8 @@ export interface Consequence {
   text?: string;
   /** Names what the editor counts before the change can be saved (`counts` of `ValueEditing`). */
   count?: string;
-  /** `changed` is a value that was set becoming another one. */
-  when: 'lowered' | 'changed' | { to: SettingValue };
+  /** `changed` is a value that was set becoming another one, `set` any that is not empty. */
+  when: 'lowered' | 'changed' | 'set' | { to: SettingValue };
 }
 
 /** One setting, as its row, its info icon and its review need it. */
@@ -110,7 +110,8 @@ export interface SettingField extends ValueRef {
   description?: string;
   /** Its guide, as `page.md#section` under `docs/developer`. */
   guide?: string;
-  choices?: { value: string; label: string }[];
+  /** One that is `disabled` says in its label why it cannot be chosen. */
+  choices?: { value: string; label: string; disabled?: boolean }[];
   /** The unit a number is stored in (`lib/amounts.ts`). */
   unit?: string;
   integer?: boolean;

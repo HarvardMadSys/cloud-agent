@@ -152,6 +152,13 @@ describe('a change', () => {
     const key = { ...secret, consequence: { when: 'changed', text: 'Again.' } } as SettingField;
     expect(hasConsequence(key, change(true, 'new'), 'new')).toBe(true);
     expect(hasConsequence(key, change(false, 'new'), 'new')).toBe(false);
+    const address = field({ kind: 'text', consequence: { when: 'set', count: 'accounts' } });
+    expect(hasConsequence(address, change('', 'b'), 'b')).toBe(true);
+    expect(hasConsequence(address, change('a', 'b'), 'b')).toBe(true);
+    expect(hasConsequence(address, change('a', null), '')).toBe(false);
+    const added = { ...secret, consequence: { when: 'set', text: 'Used.' } } as SettingField;
+    expect(hasConsequence(added, change(false, 'new'), 'new')).toBe(true);
+    expect(hasConsequence(added, change(true, null), false)).toBe(false);
     expect(hasConsequence(field({}), change(8, 4), 4)).toBe(false);
   });
 });
