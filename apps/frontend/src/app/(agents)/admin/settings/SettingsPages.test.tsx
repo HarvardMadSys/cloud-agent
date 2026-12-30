@@ -263,6 +263,45 @@ describe('the settings pages', () => {
   });
 });
 
+describe('an address with a setting and not its subject', () => {
+  const list = () => screen.queryByRole('list', { name: 'Subjects' });
+
+  it('opens at the setting without the list of all subjects before it', async () => {
+    let answer = () => {};
+    const server = settingsServer();
+    await open('/admin/settings#alert_webhook_url', server);
+    expect(list()).toBeNull();
+    cleanup();
+    appQueryClient.clear();
+    read.mockImplementation(
+      () => new Promise((resolve) => (answer = () => resolve(server.read()))),
+    );
+    window.history.replaceState(null, '', '/admin/settings#alert_webhook_url');
+    render(<SettingsPages />);
+    expect(screen.getByText('Loading settings…')).toBeInTheDocument();
+    expect(list()).toBeNull();
+    await act(async () => answer());
+    expect(heading(/^Alerts and logs/)).toBeVisible();
+    expect(at()).toBe('/admin/settings/alerts#alert_webhook_url');
+    expect(list()).toBeNull();
+    // The way back is to the list.
+    fireEvent.click(screen.getByRole('link', { name: 'All settings' }));
+    expect(list()).toBeVisible();
+  });
+
+  it('shows all subjects where no setting has that name, or none can be read', async () => {
+    await open('/admin/settings#gone');
+    expect(list()).toBeVisible();
+    cleanup();
+    appQueryClient.clear();
+    read.mockRejectedValue(new Error('No answer'));
+    window.history.replaceState(null, '', '/admin/settings#alert_webhook_url');
+    render(<SettingsPages />);
+    expect(await screen.findByText(/Could not read the settings: No answer/)).toBeVisible();
+    expect(list()).toBeVisible();
+  });
+});
+
 describe('a stored value that cannot be used', () => {
   const secret = { document: 'application', key: 'accounts.smtp_password' };
 

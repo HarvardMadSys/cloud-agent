@@ -83,12 +83,12 @@ function useUser(accountId: string, from: string) {
   const mayWait = answered ? toDecide(answered) : filtersFromQuery(from).status === 'pending';
   const waiting = useWaiting(accountId, from, mayWait, onDenied);
   const account = answered ?? (missing ? null : waiting.listed);
-  return { account, missing, read, waiting, reload, refresh, denied, onDenied };
+  return { account, missing, read, mayWait, waiting, reload, refresh, denied, onDenied };
 }
 type User = ReturnType<typeof useUser>;
 
 function UserHead({
-  user: { account, missing, waiting, refresh },
+  user: { account, missing, mayWait, waiting, refresh },
   from,
   accountId,
   unsaved,
@@ -104,14 +104,20 @@ function UserHead({
   const t = useT();
   const { state, refreshUser } = useAuth();
   const { title, acted, keepFocus } = useFocusedTitle(accountId, account);
-  const back = <BackLink href={peopleHref(from)}>{t('adminAccounts.section')}</BackLink>;
+  const back = (
+    <div className="flex items-center justify-between gap-4">
+      <BackLink href={peopleHref(from)}>{t('adminAccounts.section')}</BackLink>
+      <WaitingSteps place={waiting.place} from={from} />
+    </div>
+  );
   if (!account)
     return (
       <PageHeader
         back={back}
         title={t(missing ? 'adminAccounts.missingTitle' : 'adminAccounts.column.user')}
+        // The buttons and the line have their place before it is read, so that nothing moves.
+        actions={!missing && mayWait && <span aria-hidden="true" className="ui-button w-full" />}
       >
-        {/* Its line is there before it is read, so that nothing moves for it. */}
         {!missing && <p className="mt-2 text-sm leading-5">&nbsp;</p>}
       </PageHeader>
     );
@@ -123,12 +129,11 @@ function UserHead({
       title={accountName(account) ?? t('adminAccounts.unnamed')}
       titleRef={title}
       mark={account.is_admin && <Badge>{t('adminAccounts.adminBadge')}</Badge>}
-      beside={!deciding && !waiting.place}
+      beside={!deciding}
       actions={
         <AccessActions
           account={account}
           own={own}
-          steps={<WaitingSteps place={waiting.place} from={from} />}
           onDone={() => {
             if (own) void refreshUser();
             // Suspended or closed, it does not wait for a decision any more either.

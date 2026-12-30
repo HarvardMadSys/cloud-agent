@@ -4,6 +4,7 @@
 import type { ReactNode } from 'react';
 import { useLocale, useT } from '@/components/providers/LocaleProvider';
 import { About } from '@/components/ui/About';
+import { Bone } from '@/components/ui/Bone';
 import { Fact, Facts } from '@/components/ui/Facts';
 import { Section } from '@/components/ui/Section';
 import { StatusText, type StatusTone } from '@/components/ui/StatusText';
@@ -88,10 +89,12 @@ export function onDomainList(domain: string, entries: SignupDomains['domains']):
 function Domain({ domain, onDenied }: { domain: string; onDenied: () => void }) {
   const t = useT();
   // Where the list cannot be read, or is empty, there is only the domain to say.
-  const entries = useAdminRead(useAdminView(signupDomains), 0, onDenied).data?.domains;
+  const { data, loading } = useAdminRead(useAdminView(signupDomains), 0, onDenied);
+  const entries = data?.domains;
   return (
     <>
       <span className="[overflow-wrap:anywhere]">{domain}</span>{' '}
+      {loading && !data ? <Bone className="inline-block h-2.5 w-28 align-middle" /> : null}
       {entries?.length ? (
         <span className="text-muted">
           {t(

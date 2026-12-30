@@ -1,4 +1,5 @@
 import type { Locator, Page } from '@playwright/test';
+import { step, watchShifts } from './adminPages';
 import { settled } from './motion';
 import { expect, test } from './network-change';
 
@@ -737,6 +738,41 @@ test.describe('on a phone', () => {
       expect(box.x + box.width).toBeLessThanOrEqual(390);
     }
   });
+
+  for (const [who, address, answers] of [
+    ['somebody who is in', '/admin/users/01LEAD', ['accounts/01LEAD']],
+    // The list of those who wait may answer after the account.
+    [
+      'somebody who waits',
+      '/admin/users/u001?from=status%3Dpending',
+      ['accounts/u001', 'accounts?*'],
+    ],
+  ] as const)
+    test(`the page of ${who} stays where it is as its reads answer`, async ({ page }) => {
+      await watchShifts(page);
+      await deciding(page, 3);
+      const release = new Map<string, () => void>();
+      for (const read of answers) {
+        const answered = new Promise<void>((resolve) => release.set(read, resolve));
+        await page.route(`**/api/v1/admin/${read}`, async (route) => {
+          await answered;
+          await route.fallback();
+        });
+      }
+      await page.goto(address);
+      await expect(page.getByRole('heading', { level: 1, name: 'User' })).toBeVisible();
+      for (const read of answers) {
+        await step(page, read);
+        release.get(read)!();
+        await expect(page.getByRole('region', { name: 'Connected credentials' })).toBeVisible();
+      }
+      if (answers.length > 1) await expect(page.getByText('1 of 3 waiting')).toBeVisible();
+      await step(page, 'end');
+      const head = await page.evaluate(() => window.layoutShifts);
+      expect(head.flatMap(({ after, moved }) => moved.map((one) => `${after}: ${one}`))).toEqual(
+        [],
+      );
+    });
 
   test('a long name leaves Change access beside it, whole', async ({ page }) => {
     await asAdministrator(page, []);

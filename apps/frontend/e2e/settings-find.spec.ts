@@ -1,6 +1,7 @@
 import { type Page } from '@playwright/test';
-import { heldAdministrator, readsOf, settings } from './adminPages';
+import { heldAdministrator, readsOf, settings, watchShifts } from './adminPages';
 import { noUnknownCalls } from './fixture';
+import { settled } from './motion';
 import { expect, test } from './network-change';
 import { SettingsServer } from './settingsServer';
 
@@ -73,3 +74,25 @@ test('a phone has the field on the page of all settings only', async ({ page }) 
   await expect(row(page, 'site.app_name').getByRole('textbox')).toBeFocused();
   await expect(field(page)).toBeHidden();
 });
+
+for (const width of [390, 1440])
+  test(`an address with a setting opens at it without moving the page, ${width} px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await watchShifts(page);
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    await page.route('**/api/admin/agent/configuration', async (route) => {
+      await held;
+      await route.fallback();
+    });
+    await page.goto('/admin/settings#alert_webhook_url');
+    await expect(page.locator('[data-outline]').first()).toBeVisible();
+    release();
+    const found = row(page, 'alert_webhook_url');
+    await expect(found.getByRole('button', { name: 'Add' })).toBeFocused();
+    await expect(found).toBeInViewport();
+    await settled(page.locator('body'));
+    expect(await page.evaluate(() => window.layoutShifts)).toEqual([]);
+  });
