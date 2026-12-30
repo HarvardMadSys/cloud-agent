@@ -401,7 +401,29 @@ def test_a_terminal_that_does_not_close_holds_up_no_stop(machine, monkeypatch, c
     assert ("workspace_terminals_left_open", 1) in events
 
 
-def test_the_next_manager_takes_every_checkpoint_a_shutdown_left(machine) -> None:
+@pytest.mark.parametrize("begun", [False, True], ids=["none-begun", "one-begun"])
+def test_the_next_manager_takes_every_checkpoint_a_shutdown_left(
+    machine, monkeypatch, begun: bool
+) -> None:
+    """A stop's checkpoint that waits for the upload before it, as the shutdown begins, has begun."""
+    reached, ends = threading.Event(), threading.Event()
+    capture = SandboxArchiveController._capture_checkpoint
+    leave = SandboxArchiveController.leave_checkpoints
+    take = SandboxArchiveController.take_checkpoint
+
+    def captured(*args: Any, **kwargs: Any) -> bool:
+        if kwargs.get("retry") is None:
+            reached.set()
+        return capture(*args, **kwargs)
+
+    def left(controller: SandboxArchiveController) -> None:
+        leave(controller)
+        ends.set()
+
+    def taken(*args: Any, **kwargs: Any) -> None:
+        assert begun or ends.wait(timeout=_WAIT_S)
+        take(*args, **kwargs)
+
     recovering = machine.groups("recovering-1", "recovering-2", "recovering-3")
     expired = machine.groups("expired-1", "expired-2")
     running = machine.groups("running-1", "running-2")
@@ -409,20 +431,25 @@ def test_the_next_manager_takes_every_checkpoint_a_shutdown_left(machine) -> Non
     machine.owing_checkpoints(*recovering)
     machine.storage.open.clear()
     machine.storage.uploading.clear()
+    monkeypatch.setattr(SandboxArchiveController, "_capture_checkpoint", staticmethod(captured))
+    monkeypatch.setattr(SandboxArchiveController, "leave_checkpoints", left)
+    monkeypatch.setattr(SandboxArchiveController, "take_checkpoint", taken)
     host = machine.started()
     # The first recovery is uploading its checkpoint, and the others wait behind it.
     assert machine.storage.uploading.wait(timeout=_WAIT_S)
     machine.queued_stops(host, *expired)
     machine.used(host, *running)
+    assert not begun or reached.wait(timeout=_WAIT_S)
 
     with _shutting_down(host):
         _wait_until(lambda: not machine.containers.running())
         machine.storage.open.set()
 
     # What had begun is finished.
-    assert machine.storage.checkpoints == {recovering[0].sandbox_id: 1}
-    machine.assert_left(host, *everything[1:])
-    assert machine.owed(host, recovering[0]) is None
+    finished = [recovering[0], *(expired[:1] if begun else [])]
+    assert machine.storage.checkpoints == Counter(spec.sandbox_id for spec in finished)
+    machine.assert_left(host, *(spec for spec in everything if spec not in finished))
+    assert [machine.owed(host, spec) for spec in finished] == [None] * len(finished)
 
     following = machine.taken_over()
 
