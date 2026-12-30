@@ -63,7 +63,7 @@ export function accountStatus(
     return { label: accountAdminEn['adminAccounts.filter.revoked'], tone: 'error' };
   }
   if (account.admission === 'pending') {
-    return { label: accountAdminEn['adminAccounts.filter.pending'], tone: 'info' };
+    return { label: accountAdminEn['adminAccounts.filter.pending'], tone: 'warning' };
   }
   if (account.admission === 'rejected') {
     return { label: accountAdminEn['adminAccounts.filter.rejected'], tone: 'error' };

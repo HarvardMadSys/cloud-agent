@@ -6,7 +6,7 @@
 
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
-import { read, sources } from '@/styles/colorTestSupport';
+import { read, sources } from '@/design/tests/colorTestSupport';
 import exceptions from './reads.json';
 
 const READS = /^(get|list|search)[A-Z]/;

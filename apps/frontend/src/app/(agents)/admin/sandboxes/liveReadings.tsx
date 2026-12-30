@@ -88,7 +88,7 @@ export function UsageCell({
   return (
     <>
       <span title={`${amount} of ${allowed}`} className="whitespace-nowrap">
-        {limit ? <Share share={value / limit} /> : amount}
+        {limit ? <Share share={value / limit} of={of} /> : amount}
       </span>
       <StaleSample observation={observation} />
     </>

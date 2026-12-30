@@ -128,15 +128,6 @@ const SERVER_PAGES: SettingsSearchItem[] = [
   },
 ];
 
-const ADMIN_TOKEN_FIELDS: StaticSearchField[] = [
-  {
-    key: 'list',
-    label: 'Admin tokens',
-    description: 'Create and revoke the named tokens automation calls the admin API with.',
-    keywords: ['admin token', 'API token', 'automation', 'ADMIN_TOKEN', 'recovery', 'revoke'],
-  },
-];
-
 const CLOUDLAB_FIELDS: StaticSearchField[] = [
   {
     key: 'project',
@@ -317,7 +308,14 @@ export function buildSettingsSearchItems({
     ...staticItems(COMPUTE_FIELDS, 'compute', 'Compute', 'compute'),
     ...SERVER_PAGES,
     ...staticItems(CLOUDLAB_FIELDS, 'cloudlab', 'Compute', 'compute'),
-    ...staticItems(ADMIN_TOKEN_FIELDS, 'admin-tokens', 'Admin tokens', 'admin-tokens'),
+    {
+      id: 'admin-tokens',
+      label: 'Admin tokens',
+      description: 'Create and revoke the named tokens automation calls the admin API with.',
+      section: 'Security',
+      href: '/admin/security#admin-tokens',
+      keywords: ['admin token', 'API token', 'automation', 'ADMIN_TOKEN', 'recovery', 'revoke'],
+    },
   ];
 }
 

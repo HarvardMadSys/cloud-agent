@@ -9,10 +9,11 @@ import { compactCount } from '@/lib/metricFormat';
 import { AccountName } from '../accountNames';
 import { EMPTY_VALUE } from '../console';
 import { dateTime, number } from '../shared';
+import type { PartRead } from '../useAdminRead';
 import { notFinal, reportedTokens } from '../usage/dashboard';
 import { LIST_ROW, OverviewPart } from './OverviewPart';
 import { USAGE_DAYS } from './present';
-import type { PartRead, UsageRead } from './useOverview';
+import type { UsageRead } from './useOverview';
 
 const ROWS = 5;
 

@@ -37,12 +37,18 @@ export const ROW_OPENER = 'data-row-opener';
 
 /**
  * What the drawer of a row gives the focus back to: the control that opens the row, by its key.
- * Where the list does not have that row it is the first one's, or the page's heading (`ListHead`).
+ * Where `list`, the `name` of its `ListTable`, does not have that row, it is the first one's, and
+ * without rows the `heading`: the page's (`ListHead`), or that of the list's own section.
  */
-export const rowOpener = (key: string): RefObject<HTMLElement> => ({
+export const rowOpener = (
+  key: string,
+  list: string,
+  heading = 'h1[tabindex]',
+): RefObject<HTMLElement> => ({
   get current() {
-    const own = `[data-row="${CSS.escape(key)}"] [${ROW_OPENER}]`;
-    for (const place of [own, `[data-row] [${ROW_OPENER}]`, 'h1[tabindex]']) {
+    const rows = `[data-list="${CSS.escape(list)}"] [data-row`;
+    const own = `${rows}="${CSS.escape(key)}"] [${ROW_OPENER}]`;
+    for (const place of [own, `${rows}] [${ROW_OPENER}]`, heading]) {
       const found = document.querySelector<HTMLElement>(place);
       if (found) return found;
     }

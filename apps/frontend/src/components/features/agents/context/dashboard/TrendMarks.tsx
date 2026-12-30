@@ -1,6 +1,7 @@
 'use client';
 
 import { formatTokens } from '@/lib/metricFormat';
+import { COMPACTION, DURATION, HATCH_FILL } from '@/design/colors/context';
 import { signedTokens } from '../contextPresent';
 import {
   axisTicks,
@@ -189,8 +190,15 @@ export function RunLabels({
 export function CompactionMark({ x, top, bottom }: { x: number; top: number; bottom: number }) {
   return (
     <g>
-      <line x1={x} x2={x} y1={top} y2={bottom} className="stroke-rose-400" strokeDasharray="3 3" />
-      <path d={`M${x - 4},0 L${x + 4},0 L${x},6 Z`} className="fill-rose-400" />
+      <line
+        x1={x}
+        x2={x}
+        y1={top}
+        y2={bottom}
+        className={COMPACTION.stroke}
+        strokeDasharray="3 3"
+      />
+      <path d={`M${x - 4},0 L${x + 4},0 L${x},6 Z`} className={COMPACTION.fill} />
     </g>
   );
 }
@@ -239,7 +247,7 @@ export function DurationLane({
             width={bar}
             height={tall}
             rx={Math.min(1.5, bar / 2)}
-            className="fill-slate-400 dark:fill-slate-500"
+            className={DURATION.fill}
           />
         );
       })}
@@ -269,7 +277,7 @@ export function UnitemizedGap({
           patternUnits="userSpaceOnUse"
           patternTransform="rotate(45)"
         >
-          <rect width={2} height={5} fill="rgb(148 163 184 / 0.6)" />
+          <rect width={2} height={5} className={HATCH_FILL} />
         </pattern>
       </defs>
       {gapRuns(columns, x, y).map((points) => (

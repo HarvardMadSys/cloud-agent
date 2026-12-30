@@ -22,7 +22,7 @@ import { useAdminRead } from '../useAdminRead';
 import { useCursorPages } from '../useCursorPages';
 import { useQueryFilters } from '../useQueryFilters';
 import { auditColumns } from './auditColumns';
-import { AuditDrawer, LinkedEntry } from './AuditDrawer';
+import { AUDIT_LIST, AuditDrawer, LinkedEntry } from './AuditDrawer';
 import { AuditHead } from './AuditExport';
 import { auditListFilters, withCategory } from './auditListFilters';
 import type { NamedSetting } from './changes';
@@ -151,7 +151,7 @@ export default function AdminAuditLogPage() {
           refreshing={list.reading}
         />
         <ListTable
-          name="admin:audit"
+          name={AUDIT_LIST}
           label="Audit log"
           what="entries"
           columns={columns}

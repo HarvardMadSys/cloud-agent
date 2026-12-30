@@ -1,4 +1,4 @@
-import type { AdminRun, AdminRunFilters } from './adminRuns';
+import type { AdminRun, AdminRunFilters, AdminTurnWait } from './adminRuns';
 import type { ApiSchemas } from './generated';
 import { getJson, withQuery } from './request';
 import type { Sent } from './sent';
@@ -11,8 +11,13 @@ export type AdminConversationsPage = Sent<ApiSchemas['AdminConversationList']>;
 type AdminConversationTurn = AdminRun &
   Pick<Sent<ApiSchemas['AdminConversationTurn']>, 'fork_source_job_id' | 'matches_filters'>;
 
-export type AdminConversationDetail = Omit<Sent<ApiSchemas['AdminConversationDetail']>, 'turns'> & {
+export type AdminConversationDetail = Omit<
+  Sent<ApiSchemas['AdminConversationDetail']>,
+  'turns' | 'wait'
+> & {
   turns: AdminConversationTurn[];
+  /** `null` when the newest turn does not wait; missing from a back end without it. */
+  wait?: AdminTurnWait | null;
 };
 
 export function conversationQuery(filters: AdminRunFilters): string {

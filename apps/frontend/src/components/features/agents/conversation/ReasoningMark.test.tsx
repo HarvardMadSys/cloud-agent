@@ -5,7 +5,7 @@ import { cleanup, render } from '@testing-library/react';
 import { type AtRule, type Rule } from 'postcss';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { STYLESHEET } from '@/styles/colorTestSupport';
+import { STYLESHEET } from '@/design/tests/colorTestSupport';
 import { LiveMark } from './LiveMark';
 import { ReasoningMark } from './ReasoningMark';
 

@@ -12,6 +12,7 @@ import {
   groupCapacityFacts,
   memoryCell,
 } from './capacity';
+import { isReporting } from './format';
 
 /** One measured share of a whole: its text, and the share when it was measured. */
 export interface LoadCell {
@@ -90,4 +91,12 @@ export function serverLoad(machines: AgentRunnerHost[][], elapsedMs = 0): Server
     },
     stale: facts.some((fact) => fact.stale),
   };
+}
+
+/** How many turns the servers that report in run at once; null when one has not said. */
+export function turnsAtOnce(hosts: AgentRunnerHost[]): number | null {
+  return hosts
+    .filter(isReporting)
+    .map((host) => concurrencyFacts(host).enforced)
+    .reduce((sum, limit) => (sum === null || limit === null ? null : sum + limit), 0);
 }

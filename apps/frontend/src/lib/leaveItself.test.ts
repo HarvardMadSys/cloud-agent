@@ -57,6 +57,19 @@ describe('leaveItself', () => {
     expect(element.outerHTML).toBe(before);
   });
 
+  it('gives an element back the size that it had of its own', () => {
+    const element = pane();
+    element.style.height = '668px';
+    const seen = drawnNow(element)!;
+    element.hidden = true;
+    const leaving = leaveItself(seen, { position: 'fixed' });
+    expect(element.style.height).toBe('200px');
+    leaving.end();
+    expect(element.style.height).toBe('668px');
+    expect(element.style.getPropertyPriority('height')).toBe('');
+    expect(element.style.position).toBe('');
+  });
+
   it('puts a removed element back without its ids, and takes it out again', () => {
     const element = pane();
     const row = element.parentElement!;

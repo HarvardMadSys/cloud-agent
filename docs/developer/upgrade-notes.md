@@ -1203,7 +1203,7 @@ run in Admin read the new tables. For a turn from before the update they stay em
 until the worker has come to it, and so they do for one that runs during the update
 until it has ended.
 
-`0204_record_notes_index` indexes the notes in `agent_records`, which a page of a
+`0205_record_notes_index` indexes the notes in `agent_records`, which a page of a
 conversation looks up by span. It changes no row. The index is built `CONCURRENTLY`:
 records go on being written, and the build waits for the transactions already
 running to finish. When it is interrupted, apply the revision again, which drops the
@@ -1278,6 +1278,17 @@ The release after this one can drop that module, `unserved_attempts`,
 `unserved_seconds` and `retry_after_seconds`. Before it is deployed, every host has
 to run this release. An older one would return a turn to the queue for as long as
 its sandbox manager is away, without an end.
+
+### Startups are read through indexes
+
+`0204_startup_indexes` adds an index on `agent_attempts` and two partial ones on
+`agent_spans`, by which the admin routes find the startups of a period and their
+stages. It changes no row. Every index is built `CONCURRENTLY`: writes go on, and
+each build waits for the transactions already running to finish. The two on
+`agent_spans` read that table, which can take minutes. When the revision is
+interrupted, apply it again, which drops an invalid index and builds it anew. The
+control plane being replaced serves on this revision, and the downgrade drops the
+three.
 
 ### Records stored by earlier builds
 

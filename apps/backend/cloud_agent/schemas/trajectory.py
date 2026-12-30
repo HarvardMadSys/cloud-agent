@@ -126,7 +126,7 @@ class AgentAttemptTrajectory(AgentTrajectoryAttemptTiming):
 
 
 class AdminAttemptTrajectory(AgentAttemptTrajectory):
-    """An attempt's tool calls and processes, and what the sandbox measured of them together."""
+    """An attempt with the spans asked for, and what the sandbox measured of its processes."""
 
     #: Null is "not measured here", never zero.
     member_window: TurnResourceSummary | None = None

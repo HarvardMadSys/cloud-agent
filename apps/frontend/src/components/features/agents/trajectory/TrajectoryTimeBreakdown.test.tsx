@@ -198,9 +198,9 @@ describe('TrajectoryTimeBreakdown', () => {
 
     const tools = term('Using tools').parentElement!;
     // A floor of no tool time is not a warning.
-    expect(within(tools).getByText('0ms')).not.toHaveClass('text-amber-600');
-    expect(within(tools).getByText('0ms').className).not.toMatch(/amber|violet/);
-    expect(tools.querySelector('dt span.bg-amber-400')).not.toBeNull();
+    expect(within(tools).getByText('0ms')).not.toHaveClass('text-status-warning');
+    expect(within(tools).getByText('0ms').className).not.toMatch(/warning|context|hue/);
+    expect(tools.querySelector('dt span.bg-context-tool-results')).not.toBeNull();
   });
 
   it('counts a running attempt up from its recorded start', () => {

@@ -101,6 +101,23 @@ from cloud_agent.source_control.entitlement import RepoAccessUnavailable
 from cloud_agent.workers.process_services import services_of
 from cloud_agent.workers.stop_notice import STOP_NOTICE, ProcessStopping
 from cloud_agent_shared import log_context
+from cloud_agent_shared.contract.call import NoFields
+from cloud_agent_shared.contract.manager_files import (
+    DOWNLOAD_WORKSPACE,
+    LIST_IMAGES,
+    OPEN_IMAGE,
+    OPEN_PATH,
+    READ_BASE_FILE,
+    READ_BYTES,
+    READ_GIT,
+    SAVE_FILE,
+    ArtifactImagesRequest,
+    FileWriteRequest,
+    GitFileRequest,
+    GitRequest,
+    WorkspaceFileRequest,
+    WorkspacePathRequest,
+)
 from cloud_agent_shared.subscriptions import subscription_runtime
 from cloud_agent_shared.workspace_browser import WorkspacePathError, normalize_workspace_path
 
@@ -373,21 +390,15 @@ async def get_agent_job_workspace_file(
                 if len(scope.candidates) > 1:
                     # A non-root path may be a directory or a file until the answer arrives.
                     measure.name_request("files.read")
-            options: dict[str, Any] = {
-                **workspace.repositories.closed_folders,
-                **({"editing": True} if editing else {}),
-            }
+            asked = WorkspacePathRequest.model_construct(
+                path=safe_path, editing=editing, closed=workspace.repositories.closed_folders
+            )
             frame = measure.begin_call(FILE_READ_STAGE) if measure is not None else None
             try:
                 body = await measured_call(
                     measure,
                     FILE_READ_STAGE,
-                    call=lambda profiling: workspace.host.files(
-                        workspace.id,
-                        safe_path,
-                        profiling=profiling,
-                        **options,
-                    ),
+                    call=lambda profiling: workspace.ask(OPEN_PATH, asked, profiling=profiling),
                     record=False,
                     call_id=frame,
                 )
@@ -444,7 +455,9 @@ async def download_agent_job_workspace(
     # Held until the archive is sent: until then it is a file on the disk the host's chats share.
     slot = DOWNLOAD_SLOTS.acquire(str(user["user_id"]))
     try:
-        stream = await workspace.host.workspace_archive(workspace.id)
+        stream = await workspace.host.open_stream(
+            DOWNLOAD_WORKSPACE, NoFields(), workspace_id=workspace.id
+        )
     except SandboxManagerError as exc:
         slot.release()
         raise host_failure(exc) from exc
@@ -491,6 +504,13 @@ def _image_response(body: dict[str, Any]) -> Response:
     )
 
 
+def _file_of(workspace: ChatWorkspace, path: str) -> WorkspaceFileRequest:
+    """The file at ``path``, with what is closed to the workspace's owner."""
+    return WorkspaceFileRequest.model_construct(
+        path=path, closed=workspace.repositories.closed_folders
+    )
+
+
 def _read_failure(exc: SandboxManagerError, workspace: ChatWorkspace) -> Refused | Unavailable:
     """What the owner is told of a read that the host refused, a closed repository's first."""
     workspace.repositories.require_led_open(exc)
@@ -517,9 +537,7 @@ async def get_agent_job_workspace_image(
     )
     workspace.repositories.require_open(safe_path)
     try:
-        body = await workspace.host.file_image(
-            workspace.id, safe_path, **workspace.repositories.closed_folders
-        )
+        body = await workspace.ask(OPEN_IMAGE, _file_of(workspace, safe_path))
     except SandboxManagerError as exc:
         raise _read_failure(exc, workspace) from exc
     return _image_response(body)
@@ -571,9 +589,7 @@ async def download_agent_job_workspace_file(
     )
     workspace.repositories.require_open(safe_path)
     try:
-        body = await workspace.host.file_bytes(
-            workspace.id, safe_path, **workspace.repositories.closed_folders
-        )
+        body = await workspace.ask(READ_BYTES, _file_of(workspace, safe_path))
     except SandboxManagerError as exc:
         raise _read_failure(exc, workspace) from exc
     return _file_response(body, safe_path)
@@ -594,8 +610,11 @@ async def list_agent_job_artifact_images(
         job, user, store=job_store, app_credentials=app_credentials
     )
     try:
-        body = await workspace.host.artifact_images(
-            workspace.id, since, **workspace.repositories.closed_folders
+        body = await workspace.ask(
+            LIST_IMAGES,
+            ArtifactImagesRequest.model_construct(
+                since=since, closed=workspace.repositories.closed_folders
+            ),
         )
     except SandboxManagerError as exc:
         raise _read_failure(exc, workspace) from exc
@@ -633,11 +652,10 @@ async def write_agent_job_workspace_file(
     try:
         return AgentWorkspaceResponse(
             **(
-                await workspace.host.write_file(
-                    workspace.id,
-                    safe_path,
-                    body.content,
-                    **workspace.repositories.closed_folders,
+                await workspace.ask(
+                    SAVE_FILE,
+                    FileWriteRequest.model_construct(content=body.content),
+                    in_query=_file_of(workspace, safe_path),
                 )
             )
         )
@@ -1199,21 +1217,16 @@ async def delete_agent_job_terminal(
     )
 
 
-def _mounts(workspace: ChatWorkspace) -> dict[str, Any]:
-    """What a Git request says of a project's repositories."""
-    mounts = workspace.repositories.git_mounts
-    return {"mounts": mounts} if mounts else {}
-
-
 async def _agent_job_git_workspace(
     *,
     job_id: str,
     user: dict[str, Any],
     store: _WorkspaceStorage | None,
     app_credentials: Any | None,
-    read: Callable[[ChatWorkspace, str | None], Awaitable[dict[str, Any]]],
+    metadata: bool = False,
+    changes_limit: int | None = None,
 ) -> dict[str, Any]:
-    """What ``read`` answers for the job's live workspace, or that there is none."""
+    """The Git view of the job's live workspace, or its ``metadata``, or that there is none."""
     job_store = require_store(store)
     job = await _owned_job(job_store.conversation_queries, job_id, user)
     repositories = await open_repositories(
@@ -1225,7 +1238,13 @@ async def _agent_job_git_workspace(
     except NoWorkspaceHost:
         return {"available": False}
     try:
-        return await read(workspace, job.get("base_sha"))
+        asked = GitRequest.model_construct(
+            metadata=metadata,
+            base_sha=job.get("base_sha") or None,
+            mounts=workspace.repositories.git_mounts,
+            changes_limit=changes_limit,
+        )
+        return await workspace.ask(READ_GIT, asked)
     except SandboxManagerError as exc:
         if workspace_missing(exc):
             return {"available": False}
@@ -1252,12 +1271,8 @@ async def get_agent_job_git_workspace_metadata(
         user=user,
         store=store,
         app_credentials=app_credentials,
-        read=lambda workspace, base_sha: workspace.host.git_metadata(
-            workspace.id,
-            base_sha=base_sha,
-            changes_limit=changes_limit,
-            **_mounts(workspace),
-        ),
+        metadata=True,
+        changes_limit=changes_limit,
     )
     return AgentGitWorkspaceMetadataResponse.model_validate(result)
 
@@ -1275,9 +1290,6 @@ async def get_agent_job_git_workspace(
         user=user,
         store=store,
         app_credentials=app_credentials,
-        read=lambda workspace, base_sha: workspace.host.git(
-            workspace.id, base_sha=base_sha, **_mounts(workspace)
-        ),
     )
     return AgentGitWorkspaceResponse.model_validate(result)
 
@@ -1302,9 +1314,12 @@ async def download_agent_job_base_file(
     )
     workspace.repositories.require_open(safe_path)
     try:
-        body = await workspace.host.git_file(
-            workspace.id, safe_path, job.get("base_sha"), **_mounts(workspace)
+        asked = GitFileRequest.model_construct(
+            path=safe_path,
+            base_sha=job.get("base_sha") or None,
+            mounts=workspace.repositories.git_mounts,
         )
+        body = await workspace.ask(READ_BASE_FILE, asked)
     except SandboxManagerError as exc:
         raise _read_failure(exc, workspace) from exc
     return _file_response(body, safe_path)

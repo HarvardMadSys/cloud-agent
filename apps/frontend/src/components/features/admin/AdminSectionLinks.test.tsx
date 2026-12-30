@@ -12,21 +12,22 @@ const labels = (element: HTMLElement) =>
 afterEach(cleanup);
 
 describe('AdminSectionLinks', () => {
-  it('lists the Overview, then what an administrator governs, named groups, and Settings last', () => {
+  it('lists the Overview and the users, then three named groups with Settings last', () => {
     render(<AdminSectionLinks current="settings" />);
     const nav = screen.getByRole('navigation', { name: 'Admin sections' });
     expect(nav).toHaveAttribute('lang', 'en');
     expect(labels(nav)).toEqual([
       'Overview',
       'Users',
-      'Usage',
-      'Audit log',
       'Servers',
       'Sandboxes',
       'Agents',
       'Models',
       'Activity',
+      'Usage',
       'Measurements',
+      'Security',
+      'Audit log',
       'Database',
       'Settings',
     ]);
@@ -36,12 +37,18 @@ describe('AdminSectionLinks', () => {
       'Agents',
       'Models',
     ]);
-    expect(labels(within(nav).getByRole('group', { name: 'Diagnostics' }))).toEqual([
+    expect(labels(within(nav).getByRole('group', { name: 'Monitoring' }))).toEqual([
       'Activity',
+      'Usage',
       'Measurements',
-      'Database',
     ]);
-    expect(within(nav).getAllByRole('group')).toHaveLength(2);
+    expect(labels(within(nav).getByRole('group', { name: 'Administration' }))).toEqual([
+      'Security',
+      'Audit log',
+      'Database',
+      'Settings',
+    ]);
+    expect(within(nav).getAllByRole('group')).toHaveLength(3);
     expect(within(nav).getByRole('link', { name: 'Settings' })).toHaveAttribute(
       'aria-current',
       'page',

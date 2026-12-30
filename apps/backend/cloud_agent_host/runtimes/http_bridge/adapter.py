@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+from cloud_agent_host.cli_connection import EMPTY_RUNTIME_MCP_CONFIG, ExactBaseUrl, RuntimeMCPConfig
 from cloud_agent_shared.runtime_catalog import KILO, OPENCODE
 
-from ..base import EMPTY_RUNTIME_MCP_CONFIG, AgentRuntime, ExactBaseUrl, RuntimeMCPConfig
+from ..base import AgentRuntime
 
 
 class HttpBridgeRuntime(AgentRuntime):
