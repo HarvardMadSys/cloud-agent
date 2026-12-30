@@ -25,15 +25,21 @@ function placeOf([subject, ...rest]: string[]): string {
 }
 
 /**
- * What finds the settings of `configuration`, as Find a setting does. One that does not apply with
- * the saved values gives the setting that has to be changed first.
+ * What finds the settings of `configuration`, as Find a setting does. One that does not apply gives
+ * the setting that has to be changed first. `onScreen` has the values with what is not saved, where
+ * the settings are on screen.
  */
-export function settingsIn(configuration: Configuration): (asked: string) => PaletteItem[] {
+export function settingsIn(
+  configuration: Configuration,
+  onScreen: ValueReader = () => undefined,
+): (asked: string) => PaletteItem[] {
   const catalogue = catalogueOf(configuration, NO_SERVERS);
   const byId = new Map(catalogue.published.map((field) => [idOf(field), field]));
-  const saved: ValueReader = (setting) => {
+  const valueOf: ValueReader = (setting) => {
     const field = byId.get(idOf(setting));
-    return field && savedIn(configuration, catalogue, NO_SERVERS, field).value;
+    return (
+      onScreen(setting) ?? (field && savedIn(configuration, catalogue, NO_SERVERS, field).value)
+    );
   };
   const itemOf = (hit: Found): PaletteItem => {
     if ('field' in hit) {
@@ -47,7 +53,7 @@ export function settingsIn(configuration: Configuration): (asked: string) => Pal
   };
   return (asked) =>
     findSettings(catalogue, asked, (field) =>
-      appliesIn(catalogue, field, saved) ? field : governorOf(catalogue, field, saved),
+      appliesIn(catalogue, field, valueOf) ? field : governorOf(catalogue, field, valueOf),
     )
       .filter((hit) => 'field' in hit || !isSettingsPage(hit.place.href))
       .slice(0, FOUND)

@@ -1,7 +1,8 @@
 'use client';
 
-import { StatusText } from '@/components/ui/StatusText';
+import Link from 'next/link';
 
+import { StatusText } from '@/components/ui/StatusText';
 import {
   actOnComputeOperation,
   type ComputeAllocation,
@@ -13,85 +14,117 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { Section } from '@/components/ui/Section';
 
 import { Notice } from '../console';
+import { serverHref } from '../serverName';
 import { buttonClass, operationTone, WARNING_TEXT } from './compute-ui';
 import { OperationTime } from './OperationBody';
-import { operationState, operationTitle } from './operationWords';
+import { isInProgress, operationState, operationTitle } from './operationWords';
 import { ServerFixes } from './ServerCheckNotice';
+import { creationAdvice, creationName, creationStatus, needsAttention } from './serverStatus';
 import type { ServerInventory } from './useServerInventory';
 
-// The server's newest setup, when it stopped on reasons a retry can get past.
-function stoppedSetup(
-  allocationId: string,
-  operations: ComputeOperation[],
-): ComputeOperation | null {
-  const [setup] = operations
-    .filter((operation) => operation.allocation_id === allocationId && operation.kind === 'acquire')
-    .sort((a, b) => b.created_at.localeCompare(a.created_at));
-  if (!setup || !['blocked', 'failed'].includes(setup.state)) return null;
-  return setup.allowed_actions.includes('retry') ? setup : null;
-}
-
-interface SetupProps {
-  allocation: ComputeAllocation;
-  onOperation: (operation: ComputeOperation) => void;
-  onShowOperation: (id: string) => void;
-}
-
-// A server whose setup stopped says why, with the retry, on its Overview: that
-// is where an administrator looks when a new server does not come up. The
-// operation's own dialog, under History, keeps the same retry.
+// A server whose creation stopped says why, with the retry, on its Overview: that is where an
+// administrator looks when a new server does not come up. The operation's own dialog, under
+// History, keeps the same retry. All of it comes with the server itself, so that nothing here
+// moves the facts below as the operations are read.
 export function SetupNeedsAttention({
-  operations,
-  ...props
-}: SetupProps & { operations: ComputeOperation[] }) {
-  const setup = stoppedSetup(props.allocation.id, operations);
-  // Keyed by the operation, so a retry still running or refused for one
-  // server never shows on the next server opened.
-  return setup ? <StoppedSetup key={setup.id} setup={setup} {...props} /> : null;
-}
-
-function StoppedSetup({
-  setup,
   allocation,
+  inventory: { operations, operationsRead },
   onOperation,
   onShowOperation,
-}: SetupProps & { setup: ComputeOperation }) {
+}: {
+  allocation: ComputeAllocation;
+  inventory: Pick<ServerInventory, 'operations' | 'operationsRead'>;
+  onOperation: (operation: ComputeOperation) => void;
+  onShowOperation: (id: string) => void;
+}) {
+  const { creation } = allocation;
+  const listed = operations.find(({ id }) => id === creation?.id);
+  // After a retry or a release the operations tell what goes on before the servers are read again.
+  const going = operations.some(
+    ({ allocation_id: id, kind, state }) =>
+      id === allocation.id && ['retire', 'discard'].includes(kind) && isInProgress(state),
+  );
+  if (!creation || going || !needsAttention(listed ?? creation)) return null;
+  // Keyed by the operation, so a retry still running or refused for one
+  // server never shows on the next server opened.
+  return (
+    <Stopped
+      key={creation.id}
+      allocation={allocation}
+      creation={creation}
+      onOperation={onOperation}
+      onShow={listed && (() => onShowOperation(listed.id))}
+      waiting={operationsRead === 'waiting'}
+    />
+  );
+}
+
+const LINK = 'ui-focus-ring rounded underline underline-offset-2';
+
+/** Why the creation of a server stopped, and what can be done about it. */
+function Stopped({
+  allocation,
+  creation,
+  onOperation,
+  onShow,
+  waiting,
+}: {
+  allocation: ComputeAllocation;
+  creation: NonNullable<ComputeAllocation['creation']>;
+  onOperation: (operation: ComputeOperation) => void;
+  /** Opens the operation, where that is read. */
+  onShow?: () => void;
+  /** The operations are not read so far. */
+  waiting: boolean;
+}) {
   const { busy, error, run } = useAction();
-  const { id } = setup;
-  const retry = async () => onOperation((await actOnComputeOperation(id, 'retry')).operation);
+  const again = async () =>
+    onOperation((await actOnComputeOperation(creation.id, 'retry')).operation);
+  const what = creationName(creation);
+  const { blocked_reasons: reasons, message } = creation;
+  const verb = busy ? 'Retrying' : 'Retry';
 
   return (
-    <Section title="Setup" label="Setup needs attention">
+    <Section title={what} label={`${what} needs attention`}>
       <div className="space-y-3 pt-2 text-sm leading-6 text-foreground">
         <p className={`${WARNING_TEXT} font-medium`}>
-          Setup stopped. Fix the server, then retry setup.
+          {`${creationStatus(creation)}. ${creationAdvice(allocation, creation)}`}
         </p>
-        {setup.blocked_reasons.length ? (
+        {reasons.length ? (
           <ServerFixes
-            reasons={setup.blocked_reasons}
+            reasons={reasons}
             user={allocation.nodes.find((node) => node.username)?.username ?? '<user>'}
             path={allocation.sandbox_storage_path ?? '<path>'}
             address={allocation.nodes.find((node) => node.address)?.address}
           />
         ) : (
-          <p>{setup.message}</p>
+          <p>{message}</p>
         )}
         <div className="flex flex-wrap items-center gap-3">
-          <button
-            type="button"
-            className={`${buttonClass} ui-button-held`}
-            aria-disabled={busy}
-            onClick={() => void run(retry)}
-          >
-            {busy ? 'Retrying setup…' : 'Retry setup'}
-          </button>
-          <button
-            type="button"
-            className="ui-focus-ring rounded underline underline-offset-2"
-            onClick={() => onShowOperation(id)}
-          >
-            Show the operation
-          </button>
+          {creation.can_retry && (
+            <button
+              type="button"
+              className={`${buttonClass} ui-button-held`}
+              aria-disabled={busy}
+              onClick={() => void run(again)}
+            >
+              {`${verb} ${what.toLowerCase()}${busy ? '…' : ''}`}
+            </button>
+          )}
+          {onShow || waiting ? (
+            <button
+              type="button"
+              className={`${LINK} ${onShow ? '' : 'invisible'}`}
+              disabled={!onShow}
+              onClick={onShow}
+            >
+              Show the operation
+            </button>
+          ) : (
+            <Link className={LINK} href={serverHref(allocation.id, 'history')}>
+              Show the operations
+            </Link>
+          )}
         </div>
         <Notice error className="my-3">
           {error}
