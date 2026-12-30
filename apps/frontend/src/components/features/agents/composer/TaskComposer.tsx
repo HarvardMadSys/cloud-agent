@@ -28,7 +28,7 @@ import { TaskRunSettings } from './RunSettings';
 import { ComposerOptionsButton, ComposerOptionsPanel, useComposerOptions } from './ComposerOptions';
 import { DeferredCreateRepositoryDialog } from './DeferredCreateRepositoryDialog';
 import { ComposerPlusMenu } from './ComposerPlusMenu';
-import { useContextCommandDialog } from '../context/ContextCommandDialog';
+import { useContextCommandDialog } from './ContextCommandDialog';
 import { useAttachments } from '../attachments/useAttachments';
 import { useFileDrop } from '../attachments/useFileDrop';
 import { takesGoals } from '../goal/takesGoals';

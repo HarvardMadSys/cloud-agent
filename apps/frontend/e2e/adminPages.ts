@@ -702,6 +702,7 @@ export const PAGES = {
     'hosts',
     'operations',
     'connections',
+    'autoScaling',
     'audit',
     'sandboxes',
     'week',

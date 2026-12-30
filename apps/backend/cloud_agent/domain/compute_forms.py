@@ -59,6 +59,8 @@ def nested(values: Mapping[str, Any]) -> dict[str, Any]:
 def _leaves(model: type[BaseModel], prefix: str = "") -> dict[str, FieldInfo]:
     found: dict[str, FieldInfo] = {}
     for name, field in model.model_fields.items():
+        if field.exclude:
+            continue
         inner = field.annotation
         if isinstance(inner, type) and issubclass(inner, BaseModel):
             found.update(_leaves(inner, f"{prefix}{name}."))

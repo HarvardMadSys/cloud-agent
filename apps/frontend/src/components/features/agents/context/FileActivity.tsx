@@ -208,13 +208,7 @@ function FileList({
             {moreError ? (
               <span className="text-[12px] text-secondary">{t('files.moreError')}</span>
             ) : null}
-            <ShowMore
-              look="button"
-              busy={loadingMore}
-              list={rows}
-              onClick={() => void loadMore()}
-              className="ui-button-compact"
-            >
+            <ShowMore look="compact" busy={loadingMore} list={rows} onClick={() => void loadMore()}>
               {t(loadingMore ? 'files.loadingMore' : moreError ? 'common.retry' : 'files.loadMore')}
             </ShowMore>
           </li>

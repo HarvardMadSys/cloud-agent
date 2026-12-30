@@ -144,7 +144,7 @@ class MemoryResources:
     async def compute_defaults_revision(self):
         return len(self.recorded)
 
-    async def save_setup_request(self, saved, *, actor_id, admin_ip):
+    async def save_setup_request(self, saved, *, reviewed_revision=None, actor_id, admin_ip):
         self.defaults["automatic_setup"] = saved
 
     async def sign_in_key(self):
