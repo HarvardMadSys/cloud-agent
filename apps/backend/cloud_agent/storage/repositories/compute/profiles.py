@@ -2,11 +2,10 @@
 
 from __future__ import annotations
 
-from typing import Any, override
+from typing import Any
 
 from cloud_agent.domain.compute_forms import SERVER_SETUP, SSH_KEY, flattened
 from cloud_agent.domain.configuration import Edit, SettingsRefused
-from cloud_agent.ports.compute_resources import ComputeResourceRepository
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
 from cloud_agent.storage._sql.compute_admission import lock_compute_entry
 from cloud_agent.storage._sql.compute_document import ComputeDocument, setup_values
@@ -26,11 +25,11 @@ _CONFLICTS: dict[str, ConflictCode] = {
 }
 
 
-class ProfilesMixin(ComputeRepositoryBase, ComputeResourceRepository):
+class ProfilesMixin(ComputeRepositoryBase):
     """Deployment profiles, their host releases, and provider defaults."""
 
-    @override
     async def list_deployment_profiles(self) -> list[dict[str, Any]]:
+        """List profile metadata without bundles, plaintext inputs or ciphertext."""
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
                 """SELECT id,label,configuration,source_sha256,revision,created_at,updated_at
@@ -38,8 +37,8 @@ class ProfilesMixin(ComputeRepositoryBase, ComputeResourceRepository):
             )
         return [_row(row) for row in rows]
 
-    @override
     async def get_deployment_profile(self, profile_id: str) -> dict[str, Any] | None:
+        """Read one trusted profile including its bundle and encrypted inputs."""
         async with self._pool.acquire() as conn:
             return _optional_row(
                 await conn.fetchrow(
@@ -47,7 +46,6 @@ class ProfilesMixin(ComputeRepositoryBase, ComputeResourceRepository):
                 )
             )
 
-    @override
     async def save_deployment_profile(
         self,
         *,
@@ -58,6 +56,7 @@ class ProfilesMixin(ComputeRepositoryBase, ComputeResourceRepository):
         source_sha256: str,
         secret_ciphertext: str,
     ) -> dict[str, Any]:
+        """Create one profile. A host release may later advance its commit and bundle."""
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(
                 """INSERT INTO agent_compute_deployment_profiles
@@ -75,10 +74,21 @@ class ProfilesMixin(ComputeRepositoryBase, ComputeResourceRepository):
             raise StorageConflict(ConflictCode.DEPLOYMENT_PROFILE_EXISTS)
         return _row(row)
 
-    @override
     async def remove_deployment_profile(
         self, *, profile_id: str, expected_revision: int
     ) -> dict[str, Any]:
+        """Delete a setup nothing uses or may still deploy from; return its metadata.
+
+        A server's snapshot names the stored setup rather than holding its
+        bundle, inputs and keys, so nothing deploys from a removed setup
+        again. A server keeps its setup until it has ended and no acquisition,
+        upgrade or rotation of it is in flight (the deploys
+        ``advance_host_release`` waits for). A setup the saved automatic
+        setup request is still preparing stays until that run activates it or
+        a new request replaces it. The fence is the one that admits a server
+        or an autoscaling reservation to a setup, so none can take it
+        meanwhile.
+        """
         async with self._pool.acquire() as conn, conn.transaction():
             await lock_compute_entry(conn, exclusive=True)
             row = await conn.fetchrow(
@@ -99,7 +109,6 @@ class ProfilesMixin(ComputeRepositoryBase, ComputeResourceRepository):
             )
         return profile
 
-    @override
     async def advance_host_release(
         self,
         *,
@@ -114,6 +123,13 @@ class ProfilesMixin(ComputeRepositoryBase, ComputeResourceRepository):
         generation: int,
         worker_id: str,
     ) -> None:
+        """Move one release's stored bundles and live snapshots onto a new commit.
+
+        Profiles and allocations that another deployment is already using stay
+        on their current bytes. Tunnel credentials and install directories stay.
+        An autoscaling route's snapshot moves with its stored profile, and the
+        calling allocation must end on the new revision.
+        """
         if previous_sha == deployment_sha and previous_digest == source_sha256:
             return
         async with self._pool.acquire() as conn, conn.transaction():
@@ -208,7 +224,6 @@ class ProfilesMixin(ComputeRepositoryBase, ComputeResourceRepository):
             if recorded is not True:
                 raise StorageConflict(ConflictCode.HOST_RELEASE_NOT_RECORDED)
 
-    @override
     async def activate_automatic_profiles(
         self,
         *,
@@ -216,6 +231,11 @@ class ProfilesMixin(ComputeRepositoryBase, ComputeResourceRepository):
         request_id: str,
         request_fingerprint: str,
     ) -> None:
+        """Atomically admit provisioned slots while keeping release inputs immutable.
+
+        The saved setup request is marked completed in the same transaction, when it is
+        the one these slots belong to.
+        """
         async with self._pool.acquire() as conn, conn.transaction():
             await lock_runner_policy(conn, exclusive=True)
             rows = await conn.fetch(
@@ -248,15 +268,19 @@ class ProfilesMixin(ComputeRepositoryBase, ComputeResourceRepository):
                 request_id,
             )
 
-    @override
     async def compute_defaults_revision(self) -> int:
+        """How often a saved compute default changed: a provider's form, the SSH key, Server setup.
+
+        A change whose record could not be written stands and is counted too.
+        Read it before the values: they may be newer than the revision, never older.
+        """
         async with self._pool.acquire() as conn:
             return await conn.fetchval(
                 "SELECT compute_defaults_revision FROM agent_runner_policy WHERE id"
             )
 
-    @override
     async def provider_defaults(self, provider_id: str) -> dict[str, Any]:
+        """Return the saved non-secret form defaults for one provider."""
         async with self._pool.acquire() as conn:
             stored = await conn.fetchval(
                 "SELECT compute_defaults FROM agent_runner_policy WHERE id"
@@ -265,24 +289,38 @@ class ProfilesMixin(ComputeRepositoryBase, ComputeResourceRepository):
         value = defaults.get(provider_id)
         return dict(value) if isinstance(value, dict) else {}
 
-    @override
     async def sign_in_key(self) -> str | None:
+        """The saved SSH key every server signs in with, if one is named."""
         async with self._pool.acquire() as conn:
             named = await conn.fetchval(
                 "SELECT compute_defaults ->> 'ssh_connection_id' FROM agent_runner_policy WHERE id"
             )
         return named or None
 
-    @override
     async def set_sign_in_key(self, connection_id: str, *, actor_id: str, admin_ip: str) -> int:
+        """Name the saved SSH key every server signs in with; return the defaults' revision.
+
+        A change raises the revision and is recorded in the same transaction.
+
+        A removal holds the runner policy shared while it checks that nothing
+        names the key, so it either finishes first and this refuses, or sees
+        the key named here and refuses itself. While autoscaling is on, only a
+        verified key is named: its next acquisition would refuse any other, and
+        the key it names cannot be edited, so checked, until autoscaling is
+        paused. A policy save holds the runner policy shared too, so it either
+        sees the key named here or saves first and is seen.
+        """
         return await self._save_defaults(
             {SSH_KEY: connection_id}, actor_id=actor_id, admin_ip=admin_ip
         )
 
-    @override
     async def set_provider_defaults(
         self, provider_id: str, defaults: dict[str, Any], *, actor_id: str, admin_ip: str
     ) -> int:
+        """Replace one provider's defaults without disturbing others; return their revision.
+
+        A change raises the revision and is recorded in the same transaction.
+        """
         values = flattened(defaults, f"{provider_id}.")
         return await self._save_defaults(values, actor_id=actor_id, admin_ip=admin_ip)
 
@@ -290,12 +328,14 @@ class ProfilesMixin(ComputeRepositoryBase, ComputeResourceRepository):
         async with self._pool.acquire() as conn, conn.transaction():
             return await _save(conn, Edit("compute", changes), actor_id=actor_id, admin_ip=admin_ip)
 
-    @override
     async def compare_setup_request(self, saved: dict[str, Any], *, reviewed_revision: int) -> None:
+        """Refuse a request that ``save_setup_request`` would refuse for a change by somebody else.
+
+        The run asks before it signs in to a machine. The save compares again.
+        """
         async with self._pool.acquire() as conn, conn.transaction():
             await compare(conn, ComputeDocument(_edit_of(saved, reviewed_revision)))
 
-    @override
     async def save_setup_request(
         self,
         saved: dict[str, Any],
@@ -304,6 +344,18 @@ class ProfilesMixin(ComputeRepositoryBase, ComputeResourceRepository):
         actor_id: str,
         admin_ip: str,
     ) -> None:
+        """Keep Server setup's request, under ``automatic_setup``, as the next run's defaults.
+
+        A changed input raises the defaults' revision and is recorded in the same transaction.
+        The id of the run and the commit it installs are no inputs. With ``reviewed_revision``
+        it raises ``ConfigurationChanged`` where somebody else changed an input since.
+
+        The request names the control-plane machine's SSH key, and is saved
+        only while that key exists. A removal holds the runner policy shared
+        (through ``lock_compute_entry``) while it checks that nothing names
+        the key, so it either finishes first and this refuses, or sees this
+        request. The key is read at the path the removal checks.
+        """
         edit = _edit_of(saved, reviewed_revision)
         async with self._pool.acquire() as conn, conn.transaction():
             if edit.changes:
