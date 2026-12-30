@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import functools
 import os
 import secrets
 import threading
@@ -321,15 +322,24 @@ def _mounted_file(setting: Setting) -> str | None:
 
 
 def has_mounted_secret(setting: Setting) -> bool:
-    """Whether the deployment mounts the secret, which is used while none is saved."""
+    """Whether the deployment mounts a secret that can be used, as it is while none is saved."""
     path = _mounted_file(setting)
     if path is None:
         return False
     try:
-        with open(path, "rb") as file:
-            return bool(file.read(4096).strip())
-    except OSError:
+        found = os.stat(path)
+        version = (found.st_ino, found.st_ctime_ns, found.st_size)
+        return _holds_secret(setting.key, path, version)
+    except (OSError, UnicodeDecodeError):
         return False
+
+
+@functools.lru_cache(maxsize=4)
+def _holds_secret(key: str, path: str, _version: tuple[int, ...]) -> bool:
+    """Checked once for each version of the file, since that takes up to a third of a second."""
+    check = SETTINGS_BY_KEY[key].mounted_check
+    with open(path, encoding="utf-8") as file:
+        return check is not None and check(file.read())
 
 
 def named_ssh_address() -> str:

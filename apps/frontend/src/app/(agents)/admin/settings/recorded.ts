@@ -57,22 +57,27 @@ export function recordedInWords(
   { document = field?.document, names }: { document?: string; names?: RecordNames } = {},
 ): string {
   if (!field) return value === null ? 'Not set' : String(value);
-  const given = recordedValue(field, value);
-  if (given !== null) {
-    const words = valueInWords(field, given);
+  // The value that the deployment has now was not saved, so it is not the one of a record.
+  const saved = { ...field, given: undefined };
+  const recorded = recordedValue(field, value);
+  if (recorded !== null) {
+    const words = valueInWords(saved, recorded);
     // One that is no choice now, of a setting that names something.
-    const isId = field.kind === 'choice' && words !== '' && words === given;
+    const isId = field.kind === 'choice' && words !== '' && words === recorded;
     return isId ? textValue(words, field.key, names) : words;
   }
   // Having none has words of its own, such as "Any server".
-  if (field.default === '') return valueInWords(field, '');
+  if (field.default === '') return valueInWords(saved, '');
   // The record does not say which value that was, and the default may have been another one then.
   return document === 'server' ? 'As every server' : 'Default';
 }
 
-/** A secret is not recorded, only whether there was one before and after. */
+/**
+ * A secret is not recorded, only whether one was saved before and after. The words are those of the
+ * audit log.
+ */
 export function secretInWords({ previous, value }: Pick<SettingChange, 'previous' | 'value'>) {
-  if (!value) return 'Removed';
+  if (!value) return 'Cleared';
   return previous ? 'Replaced' : 'Set';
 }
 

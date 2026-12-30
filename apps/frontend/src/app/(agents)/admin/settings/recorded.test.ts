@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
 import type { SettingField } from '@/components/features/admin/values/types';
+import type { SettingChange } from '@/lib/api/adminConfiguration';
 
 import { recordNames } from '../audit/recordNames';
-import { recordedInWords, recordedValue } from './recorded';
+import { changeInWords, recordedInWords, recordedValue } from './recorded';
 
 const field = (over: Partial<SettingField>): SettingField => ({
   document: 'application',
@@ -25,6 +26,20 @@ describe('a recorded value in words', () => {
     const unset = 'The number from its installation';
     expect(recordedInWords({ ...own, default: '', unset }, null)).toBe(unset);
     expect(recordedInWords(undefined, null)).toBe('Not set');
+  });
+
+  it('says what was saved, whatever the deployment has for it now', () => {
+    const given = { value: 'service-node.example.org', source: 'Set by the environment.' };
+    const address = field({ kind: 'text', default: '', given });
+    expect(recordedInWords(address, '')).toBe('Not set');
+    expect(recordedInWords(address, null)).toBe('Not set');
+    expect(recordedInWords(address, 'node.example.org')).toBe('node.example.org');
+    const file = { value: 'From a file', source: 'Set by the key file.' };
+    const key = field({ kind: 'secret', default: '', given: file });
+    const removed = { secret: true, previous: true, value: false } as SettingChange;
+    expect(changeInWords(key, removed)).toEqual(['Set', 'Cleared']);
+    const added = { ...removed, previous: false, value: true };
+    expect(changeInWords(key, added)).toEqual(['Not set', 'Set']);
   });
 
   it('names what a value is the ID of, and no other text that is the same', () => {

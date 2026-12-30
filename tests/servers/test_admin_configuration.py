@@ -9,6 +9,8 @@ from typing import TYPE_CHECKING, Any
 from unittest.mock import AsyncMock
 
 import pytest
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import ec, rsa
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from tests.support.services import use_services
@@ -34,9 +36,11 @@ from cloud_agent.domain.configuration import (
 )
 from cloud_agent.providers.compute.compute_registry import build_registry
 from cloud_agent.schemas.configuration import ConfigurationChangedAnswer, SettingsRefusedAnswer
+from cloud_agent.source_control.source_control_runtime import GitHubAppProvider
 from cloud_agent_shared.host_settings import HOST_SETTINGS_BY_KEY
 
 if TYPE_CHECKING:
+    from cryptography.hazmat.primitives.asymmetric.types import PrivateKeyTypes
     from pydantic import BaseModel
 
 URL = "/admin/agent/configuration"
@@ -483,10 +487,26 @@ def _state(client, document: str, key: str) -> dict[str, Any]:
     return _read(client)[document]["settings"][key]
 
 
-def test_a_mounted_key_says_where_it_is(client, repository, monkeypatch, tmp_path) -> None:
+def _pem(key: PrivateKeyTypes) -> str:
+    return key.private_bytes(
+        serialization.Encoding.PEM,
+        serialization.PrivateFormat.PKCS8,
+        serialization.NoEncryption(),
+    ).decode()
+
+
+@pytest.fixture(scope="module")
+def private_pem() -> str:
+    return _pem(rsa.generate_private_key(public_exponent=65537, key_size=2048))
+
+
+def test_a_mounted_key_says_where_it_is(
+    client, repository, monkeypatch, tmp_path, private_pem
+) -> None:
     """The control plane uses it while none is saved, so the setting is not one without a value."""
     file = tmp_path / "github-app.pem"
-    file.write_text("sentinel-key")
+    file.write_text(private_pem)
+    assert _loads(file)
     monkeypatch.setenv("AGENT_GITHUB_APP_PRIVATE_KEY_PATH", str(file))
     given = {
         "value": "From a file",
@@ -501,22 +521,63 @@ def test_a_mounted_key_says_where_it_is(client, repository, monkeypatch, tmp_pat
     assert _state(client, *key) == {"configured": True, "deployment": given}
     answer = client.get(URL).text
     assert str(file) not in answer
-    assert "sentinel-key" not in answer
+    assert private_pem.splitlines()[1] not in answer
 
 
-@pytest.mark.parametrize("held", [None, "", "\n", "a folder"])
-def test_a_file_without_a_key_is_none(client, repository, monkeypatch, tmp_path, held) -> None:
+def _loads(file) -> bool:
+    """Whether the control plane itself signs with the key in ``file``."""
+    env = {"AGENT_GITHUB_APP_ID": "7", "AGENT_GITHUB_APP_PRIVATE_KEY_PATH": str(file)}
+    return GitHubAppProvider(env).load_status == "ready"
+
+
+@pytest.mark.parametrize(
+    "held",
+    [
+        pytest.param(None, id="no file"),
+        pytest.param("folder", id="a folder"),
+        pytest.param(b"", id="empty"),
+        pytest.param(b"\n", id="blank"),
+        pytest.param(b"this is not a key", id="a text"),
+        pytest.param(b"-----BEGIN PRIVATE KEY-----\nMIIC\n-----END PRIVATE KEY-----", id="cut"),
+        pytest.param(b"\xff\xfe", id="no text"),
+        pytest.param(_pem(ec.generate_private_key(ec.SECP256R1())).encode(), id="not RSA"),
+    ],
+)
+def test_a_file_without_a_usable_key_is_none(
+    client, repository, monkeypatch, tmp_path, held
+) -> None:
+    """The setting has a key where the control plane can load it, and nowhere else."""
     file = tmp_path / "github-app.pem"
-    if held == "a folder":
+    if held == "folder":
         file.mkdir()
     elif held is not None:
-        file.write_text(held)
+        file.write_bytes(held)
+    assert not _loads(file)
     monkeypatch.setenv("AGENT_GITHUB_APP_PRIVATE_KEY_PATH", str(file))
     encoded = settings.encode_changes({"github_app_id": "7"})
     repository.current = ([CurrentDocument("application", 4, encoded)], [])
     assert _state(client, "application", "github_app_private_key") == {"configured": False}
-    [github] = [one for one in client.get(URL).json()["setup"]["groups"] if one["key"] == "github"]
-    assert "github_app_private_key" in [one["key"] for one in github["missing"]]
+    assert "github_app_private_key" in _missing_for_github(client)
+
+
+def test_a_file_is_checked_again_once_it_has_changed(
+    client, repository, monkeypatch, tmp_path, private_pem
+) -> None:
+    file = tmp_path / "github-app.pem"
+    monkeypatch.setenv("AGENT_GITHUB_APP_PRIVATE_KEY_PATH", str(file))
+    encoded = settings.encode_changes({"github_app_id": "7"})
+    repository.current = ([CurrentDocument("application", 4, encoded)], [])
+    # A key pasted into one line has its newlines escaped.
+    for held, has_key in [("", False), (private_pem.replace("\n", "\\n"), True), ("no key", False)]:
+        file.write_text(held)
+        assert _loads(file) is has_key
+        assert ("github_app_private_key" not in _missing_for_github(client)) is has_key
+
+
+def _missing_for_github(client) -> list[str]:
+    groups = client.get(URL).json()["setup"]["groups"]
+    [github] = [one for one in groups if one["key"] == "github"]
+    return [one["key"] for one in github["missing"]]
 
 
 def test_the_address_that_the_deployment_names_is_told(client, repository, monkeypatch) -> None:
