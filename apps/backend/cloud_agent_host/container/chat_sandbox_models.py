@@ -92,6 +92,9 @@ BROWSER_SERVICE_UID = 10002
 #: The sandbox MCP gateway's user; slot N's sandbox MCP servers run as MCP_RUNNER_UID_BASE + N.
 MCP_SERVICE_UID = 10003
 MCP_RUNNER_UID_BASE = 12001
+#: The runners' own directories, one per slot: ``agent-mcp-N`` owns it and only it can write there.
+#: Unlike the tmpfs mounts above, they are part of the image, so of the container's own layer.
+MCP_SLOTS_ROOT = "/run/agent-mcp-slots"
 
 #: A Kata guest's root-only tmpfs, on every Kata container: the guest observer keeps its journal
 #: there, and guest root's helpers take the locks there that no sandbox process may hold.

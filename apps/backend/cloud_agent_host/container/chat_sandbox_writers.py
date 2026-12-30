@@ -1,9 +1,14 @@
 """Stop a sandbox's shared-workspace writers for one capture, then resume exactly them.
 
 A workspace snapshot is consistent only if nothing writes to it meanwhile. Members, terminals and
-setup, and environment operations each run under their own UIDs, so the freeze stops the complete
-census of every such identity, as that identity, recording each process by PID and start time. The
-thaw resumes exactly those and reports a census that changed in between.
+setup, environment operations, and each slot's sandbox MCP servers run under their own UIDs, so the
+freeze stops the complete census of every such identity, as that identity, recording each process by
+PID and start time. The thaw resumes exactly those and reports a census that changed in between.
+
+Two services go on running, as neither writes to the workspace. The sandbox MCP gateway
+(``MCP_SERVICE_UID``) runs no server and writes only its own state. The browser
+(``BROWSER_SERVICE_UID``) stages downloads in its own directory, and a courier with its client's own
+UID, which the freeze stops, copies them from there.
 """
 
 from __future__ import annotations
@@ -17,6 +22,8 @@ from typing import TYPE_CHECKING, Any, TypedDict, TypeVar, Unpack
 
 from cloud_agent_host.container.chat_sandbox_models import (
     ACTIVATION_TMPFS,
+    MCP_RUNNER_UID_BASE,
+    MCP_SLOTS_ROOT,
     MEMBER_TMPFS_ROOT,
     MEMBER_UID_BASE,
     RetainedChatLost,
@@ -137,8 +144,18 @@ def side_by_side(calls: Sequence[Callable[[], Result]]) -> list[Result | BaseExc
     return [outcomes[index] for index in range(len(calls))]
 
 
+def _slotless_uids(spec: ChatSandboxSpec) -> list[int]:
+    """Every identity beside the sandbox user and the members that may write to the workspace.
+
+    A slot's MCP servers outlive its turns and its member, so they are found by what runs and not by
+    which slots the caller names.
+    """
+    runners = range(MCP_RUNNER_UID_BASE, MCP_RUNNER_UID_BASE + spec.resident_slot_capacity)
+    return [*ENVIRONMENT_UIDS, *ACTION_UIDS, *runners]
+
+
 def operation_writer_uids(manager: MemberExecMixin, spec: ChatSandboxSpec) -> list[int]:
-    """Enumerate active operation identities without reading their environments."""
+    """Enumerate active operation and MCP runner identities without reading their environments."""
     result = manager.exec_capture(
         spec, ["/bin/sh", "-c", _PROCESS_OWNERS], workdir="/", timeout_s=10
     )
@@ -149,7 +166,7 @@ def operation_writer_uids(manager: MemberExecMixin, spec: ChatSandboxSpec) -> li
     # The sandbox's own first process is always there: a list without it is not one.
     if result.returncode or manager.backend.uid not in owners:
         raise SandboxError("Environment writer census could not be verified")
-    return sorted(owners.intersection((*ENVIRONMENT_UIDS, *ACTION_UIDS)))
+    return sorted(owners.intersection(_slotless_uids(spec)))
 
 
 def _writer_uids(manager: MemberExecMixin, spec: ChatSandboxSpec, slot_ids: list[int]) -> list[int]:
@@ -193,7 +210,7 @@ def freeze(
     # costs another round, since it may have forked during the scan.
     # The host can lose a reply after its census stopped writers. Once it has stopped anything, the
     # census therefore gives up at its own deadline and resumes through its trap. Its receipt, in
-    # the identity's private tmpfs, names itself first and records each writer before stopping it,
+    # the identity's private directory, names itself first and records each writer before stopping it,
     # so recovery resumes exactly those. Recovery leaves a receipt itself for a census that had not
     # begun by then: that one finds its receipt taken, and ends before it stops anything.
     script = TASK_STATE_SCRIPT + (
@@ -395,7 +412,7 @@ def thaw(
             )
         return parse_frozen_processes(
             read.stdout,
-            allowed_uids={manager.backend.uid, *members, *ENVIRONMENT_UIDS, *ACTION_UIDS},
+            allowed_uids={manager.backend.uid, *members, *_slotless_uids(spec)},
         )
 
     # All only read, and all end before the exact census of the identity they run as.
@@ -449,14 +466,14 @@ def thaw(
 
 
 def _possible_operations(manager: MemberExecMixin, spec: ChatSandboxSpec) -> list[int]:
-    """The operation identities that may have stopped processes, listed once more.
+    """The operation and MCP runner identities that may have stopped processes, listed once more.
 
     Every one of them, an exec each, only when the list fails again.
     """
     try:
         return manager.operation_writer_uids(spec)
     except SandboxError:
-        return [*ENVIRONMENT_UIDS, *ACTION_UIDS]
+        return _slotless_uids(spec)
 
 
 def _exec_timeout_s(until: float | None) -> float:
@@ -506,15 +523,25 @@ def encode_frozen_processes(
 
 
 def receipt_path(manager: MemberExecMixin, spec: ChatSandboxSpec, uid: int, token: str) -> str:
-    """Name one identity's census receipt in the tmpfs only it can write."""
+    """Name one identity's census receipt in the directory only it can write.
+
+    The identity itself could forge its receipt, wherever that is. That gains it nothing: only the
+    freeze's scripts read a receipt, as that same identity and without any capability, and they
+    signal only processes it owns, which it can signal anyway.
+
+    An MCP runner's directory is in the container's own layer, so a receipt there outlasts a restart
+    in the middle of a freeze. No later freeze reads it, as each has a new token.
+    """
     if uid == manager.backend.uid:
         directory = ACTIVATION_TMPFS
     elif uid in (*ENVIRONMENT_UIDS, *ACTION_UIDS):
         directory = f"/run/agent-environments/{uid}"
     elif 0 <= uid - MEMBER_UID_BASE < spec.resident_slot_capacity:
         directory = f"{MEMBER_TMPFS_ROOT}/{uid - MEMBER_UID_BASE}"
+    elif 0 <= uid - MCP_RUNNER_UID_BASE < spec.resident_slot_capacity:
+        directory = f"{MCP_SLOTS_ROOT}/{uid - MCP_RUNNER_UID_BASE}"
     else:
-        raise ValueError("snapshot writer identity has no private tmpfs")
+        raise ValueError("snapshot writer identity has no private directory")
     return f"{directory}/snapshot-{token}.receipt"
 
 
