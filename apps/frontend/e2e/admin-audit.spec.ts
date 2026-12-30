@@ -1,5 +1,6 @@
 import { type Locator, type Page } from '@playwright/test';
 import { configurationOf } from '../src/test/settings';
+import { account } from './adminPages';
 import { hintRoom } from './hintRoom';
 import { settled } from './motion';
 import { expect, test } from './network-change';
@@ -422,6 +423,32 @@ test.describe('at the width an administrator reads it', () => {
     await expect(
       page.getByRole('dialog', { name: 'Added the cloud account or SSH key conn-old (removed)' }),
     ).toBeVisible();
+  });
+
+  test('nothing in an entry moves as the email of a person arrives', async ({ page }) => {
+    await asAdministrator(page, []);
+    let answer = () => {};
+    const held = new Promise<void>((resolve) => (answer = resolve));
+    await page.route('**/api/v1/admin/accounts/lookup?*', async (route) => {
+      await held;
+      const lead = { ...account(0), id: '01LEAD', email: 'lead@example.test' };
+      return route.fulfill({ json: { accounts: [lead] } });
+    });
+    await page.goto('/admin/audit');
+    await page.locator('[data-row="1"]').getByRole('button').first().click();
+    const drawer = page.getByRole('dialog');
+    await settled(drawer);
+    const facts = () =>
+      drawer
+        .locator('dt')
+        .evaluateAll((all) => all.map((fact) => Math.round(fact.getBoundingClientRect().top)));
+    const by = drawer.locator('dd').filter({ has: page.locator('[data-initial]') });
+    await expect(by.locator('.ui-bone')).toBeVisible();
+    const before = await facts();
+    answer();
+    await expect(by.locator('.ui-bone')).toHaveCount(0);
+    await expect(by).toContainText('Researcher 0 lead@example.test');
+    expect(await facts()).toEqual(before);
   });
 
   test('the controls are as tall as fields and buttons are in the rest of the app', async ({
