@@ -33,7 +33,7 @@ import {
  */
 const BESIDE = {
   row: 'grid-cols-[minmax(0,1fr)_auto] max-[899px]:gap-x-3',
-  control: 'items-end max-[899px]:self-start max-[899px]:max-w-[212px]',
+  control: 'items-end max-[899px]:max-w-[212px] max-[899px]:self-start',
   controls: 'justify-end',
   refusal: 'max-w-[220px] max-[899px]:max-w-[196px] xl:max-w-[320px]',
 };
@@ -89,7 +89,9 @@ function LineWithLink({
 }) {
   return (
     <>
-      <span className={`${over ? IN_ONE_LINE : IN_FULL} ${tone}`}>{children}</span>{' '}
+      <span className={`${over ? IN_ONE_LINE : IN_FULL} ${tone}`}>{children}</span>
+      {/* The dot stays with the words where the line wraps. */}
+      {over ? ' ' : '\u00a0'}
       <span aria-hidden="true">·</span>{' '}
       <button
         type="button"

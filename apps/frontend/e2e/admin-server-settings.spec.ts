@@ -197,7 +197,9 @@ for (const width of [1440, 1024])
     await expect(field).toBeVisible();
     const { width: before } = (await name.boundingBox())!;
     await field.fill('30');
-    await expect(row.getByRole('alert')).toContainText('and that not shorter than');
+    await expect(row.getByRole('alert')).toHaveText(
+      'Must be shorter than Extend by, which is 4 hours.',
+    );
     expect((await name.boundingBox())!.width).toBe(before);
     await expect(row).toContainText('Was 2 hours');
     await expect(row.getByRole('button', { name: /^Undo/ })).toBeVisible();
