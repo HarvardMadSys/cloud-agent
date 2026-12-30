@@ -36,6 +36,12 @@ import threading
 import time
 from typing import TYPE_CHECKING, Any
 
+from cloud_agent_host.cli_versions.runtime_probe import (
+    ContainerBounds,
+    ProbeResult,
+    probe_runtime,
+    sandbox_bounds,
+)
 from cloud_agent_host.container.runtime_images import (
     NAMESPACE_LABEL,
     RUNTIME_LABEL,
@@ -52,12 +58,6 @@ from cloud_agent_host.container.runtime_images import (
 )
 from cloud_agent_host.container.sandbox import runtime_bin_dir
 from cloud_agent_host.local_settings import host_setting
-from cloud_agent_host.runtime_probe import (
-    ContainerBounds,
-    ProbeResult,
-    probe_runtime,
-    sandbox_bounds,
-)
 from cloud_agent_shared.runtime_catalog import downloadable_runtimes, runtime_release
 from cloud_agent_shared.runtime_downloads import (
     DOWNLOAD_ERROR_MAX_CHARS,
@@ -75,7 +75,7 @@ if TYPE_CHECKING:
 
     from cloud_agent_host.container.runtime_images import RuntimeImage
 
-logger = logging.getLogger(__name__)
+logger = logging.getLogger("cloud_agent_host.runtime_downloads")
 
 #: The Docker network the fetch step runs on.
 ENV_RUNTIME_DOWNLOAD_NETWORK = "AGENT_RUNTIME_DOWNLOAD_NETWORK"

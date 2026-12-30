@@ -2,20 +2,18 @@
 import '@testing-library/jest-dom/vitest';
 
 import { act, cleanup, render, screen } from '@testing-library/react';
+import { memo, useContext } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { AgentJobApi } from '@/lib/api/agents';
-import type { AttemptLog } from '@/lib/api/agents/spans';
-import { NO_TRAJECTORY, withRead } from '@/lib/trajectory/trajectory';
+import type { AttemptLog, Trajectory } from '@/lib/api/agents/spans';
+import { NO_TRAJECTORY, withRead, withRecords } from '@/lib/trajectory/trajectory';
 import { jobRow } from '@/test/agentJobs';
 import { attemptLog, call, happened, ownerMessage, text } from '@/test/trajectories';
+import { SteerSteps, useSteerStep } from '../steerStep';
+import { ConversationAttempts } from '../trajectory/conversationAttempts';
 import { TrajectoryTimeBreakdown } from '../trajectory/TrajectoryTimeBreakdown';
-import { createStepsReader } from '../trajectory/trajectorySteps';
-import {
-  ConversationMetricsProvider,
-  useConversationMetrics,
-  useSteerStep,
-} from './conversationMetrics';
+import { ConversationMetricsProvider, useConversationMetrics } from './conversationMetrics';
 
 afterEach(() => {
   cleanup();
@@ -54,11 +52,7 @@ describe('ConversationMetricsProvider', () => {
 
   /** The line and the trajectory's time breakdown of the turns `jobs`. */
   const page = (jobs: AgentJobApi[], attempts: AttemptLog[]) => (
-    <ConversationMetricsProvider
-      jobs={jobs}
-      trajectory={withRead(NO_TRAJECTORY, attempts)}
-      getSteps={() => []}
-    >
+    <ConversationMetricsProvider jobs={jobs} trajectory={withRead(NO_TRAJECTORY, attempts)}>
       <Line />
       <TrajectoryTimeBreakdown />
     </ConversationMetricsProvider>
@@ -161,26 +155,56 @@ describe('ConversationMetricsProvider', () => {
   });
 });
 
-describe('useSteerStep', () => {
-  function Steers() {
-    const steps = [useSteerStep('1:1'), useSteerStep('1:3'), useSteerStep('1:9')];
-    return <p>{[...steps, useSteerStep(undefined)].map(String).join(' ')}</p>;
+describe('a record of a running turn', () => {
+  const running = [jobRow({ id: 'ajob_1', state: 'running' })];
+  const LOG = attemptLog([CALL, ownerMessage('Also lint'), text('Done')], { status: 'running' });
+  const drawn = { conversation: 0, steer: 0, attempts: 0, metrics: 0 };
+
+  function Steer() {
+    // Its number, and the context that holds it.
+    const same = useContext(SteerSteps) !== null;
+    drawn.steer += 1;
+    return <p>{`${same} ${useSteerStep('1:2')}`}</p>;
   }
-
-  it('knows no step outside a conversation page', () => {
-    render(<Steers />);
-    expect(screen.getByText('null null null null')).toBeInTheDocument();
+  const Conversation = memo(() => {
+    drawn.conversation += 1;
+    return <Steer />;
   });
+  Conversation.displayName = 'Conversation';
+  function Attempts() {
+    useContext(ConversationAttempts);
+    drawn.attempts += 1;
+    return null;
+  }
+  function Metrics() {
+    drawn.metrics += 1;
+    return <p>{`${useConversationMetrics()?.toolCalls} calls`}</p>;
+  }
+  const inside = (
+    <>
+      <Conversation />
+      <Attempts />
+      <Metrics />
+    </>
+  );
+  const page = (trajectory: Trajectory) => (
+    <ConversationMetricsProvider jobs={running} trajectory={trajectory}>
+      {inside}
+    </ConversationMetricsProvider>
+  );
 
-  it('gives the step that a message sent into a turn arrived during', () => {
-    // The turn has no prompt here, so its one call is step 2, after the first message.
-    const log = attemptLog([ownerMessage('Wait'), CALL, ownerMessage('Also lint')]);
-    const steps = createStepsReader()(withRead(NO_TRAJECTORY, [log]), []);
-    render(
-      <ConversationMetricsProvider jobs={[]} trajectory={NO_TRAJECTORY} getSteps={() => steps}>
-        <Steers />
-      </ConversationMetricsProvider>,
-    );
-    expect(screen.getByText('null 2 null null')).toBeInTheDocument();
+  it('changes no context, so only what shows another figure is drawn', () => {
+    let trajectory = withRead(NO_TRAJECTORY, [LOG]);
+    const { rerender } = render(page(trajectory));
+    expect(screen.getByText('true 2')).toBeInTheDocument();
+    expect(screen.getByText('1 calls')).toBeInTheDocument();
+    const before = { ...drawn };
+
+    const record = { attempt_id: 1, no: 4, seq: 4, record: 'open' } as const;
+    trajectory = withRecords(trajectory, 'ajob_1', [{ ...record, kind: 'tool', name: 'Bash' }]);
+    rerender(page(trajectory));
+
+    expect(screen.getByText('2 calls')).toBeInTheDocument();
+    expect(drawn).toEqual({ ...before, metrics: before.metrics + 1 });
   });
 });

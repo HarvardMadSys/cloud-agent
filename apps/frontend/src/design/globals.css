@@ -58,7 +58,7 @@
 /* A task's header: its two rows, and what gives way as it narrows. */
 @import './styles/task-header.css';
 
-/* The current tab in the system's own colours. */
+/* What must still be seen in the system's own colours: marks, and the current tab. */
 @import './styles/forced-colors.css';
 
 /* The workspace beside a task: Changes and the pane's tabs. */

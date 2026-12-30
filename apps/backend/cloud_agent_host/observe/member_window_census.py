@@ -8,16 +8,19 @@ supervisor keeps the lock, the member lookup and the turn boundary.
 from __future__ import annotations
 
 import logging
+import threading
 import time
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any
 
+from cloud_agent_host.observe import guest_observer
 from cloud_agent_host.observe.member_resources import (
     CheckpointSchedule,
     MemberWindowHandle,
     MemberWindowSampler,
     WindowAccumulator,
     reduce_window,
+    samples_through_closing,
 )
 
 if TYPE_CHECKING:
@@ -25,8 +28,15 @@ if TYPE_CHECKING:
 
     from cloud_agent_host.observe.guest_observer import GuestObservation, GuestObserverCursor
 
+    #: Reads the journal from a cursor's offset: the bytes, and the offset they end at.
+    JournalRead = Callable[[Any, GuestObserverCursor], tuple[bytes, int]]
+
 #: The supervisor's logger, so these records keep the name operators filter on.
 logger = logging.getLogger("cloud_agent_host.shared_session_supervisor")
+
+#: How long a turn's end may go on starting journal reads. What is unread after it is left out, and
+#: the report says so.
+JOURNAL_TAIL_BUDGET_S = 5.0
 
 
 @dataclass(eq=False)
@@ -57,6 +67,9 @@ class MemberWindow:
     #: Whether a checkpoint is being built, on any thread. One at a time: two would both read from
     #: ``journal_offset``, and the slower could replace the newer ``pending_checkpoint``.
     checkpoint_running: bool = False
+    #: Held while a slice is folded, and by the turn's end while it reads the tail. Never by a
+    #: checkpoint that reads: the turn's end does not wait for a guest that does not answer one.
+    journal_lock: threading.Lock = field(default_factory=threading.Lock)
 
     @classmethod
     def opened(
@@ -89,9 +102,14 @@ class MemberWindow:
     def census_due(self, now: float) -> int | None:
         """The number of the census due at ``now``, or None when none is.
 
-        A window whose opening census never landed has no baseline and is never censused again.
+        A window whose opening census never landed has no baseline and is never censused again, and
+        nothing follows the closing census.
         """
-        if not self.handle.baseline_taken or now < self.next_census_mono:
+        if (
+            not self.handle.baseline_taken
+            or self.closing_census is not None
+            or now < self.next_census_mono
+        ):
             return None
         self.next_census_mono = now + self.sampler.interval_s
         self.census_seq += 1
@@ -104,23 +122,31 @@ class MemberWindow:
 
     def consume_journal(
         self,
-        read: Callable[[Any, GuestObserverCursor], tuple[bytes, int]],
+        read: JournalRead,
         spec: Any,
         cursor: GuestObserverCursor,
     ) -> int:
         """Fold this window's unread journal into its accumulator; return how many cycles it held.
 
         A read that raises leaves the offset, so the next call reads the same bytes. A slice that
-        was read but cannot be folded is skipped, logged and counted as a gap.
+        was read but cannot be folded is skipped, logged and counted as a gap. One whose turn ended
+        during the read is dropped: from then on only :meth:`read_tail` moves the offset, and it
+        reads those bytes itself.
         """
-        scoped = replace(cursor, offset=self.journal_offset)
-        payload, new_offset = read(spec, scoped)
+        payload, end = read(spec, replace(cursor, offset=self.journal_offset))
+        with self.journal_lock:
+            if self.closing_census is not None:
+                return 0
+            return self._fold(payload, end)
+
+    def _fold(self, payload: bytes, end: int) -> int:
+        """Fold the unread slice that ends at offset ``end``; the caller holds ``journal_lock``."""
         # A read can catch the observer mid-write. The offset stops at the last complete line, so
         # the partial tail is read again once the writer has finished it.
         complete = payload.rfind(b"\n") + 1
-        self.journal_offset = new_offset - (len(payload) - complete)
+        self.journal_offset = end - (len(payload) - complete)
         try:
-            return self.accumulator.consume(payload[:complete])
+            return self.accumulator.consume(payload[:complete], closing_census=self.closing_census)
         except Exception:
             logger.warning(
                 "member window journal slice skipped for %s",
@@ -133,9 +159,72 @@ class MemberWindow:
             )
             return 0
 
+    def read_tail(self, read: JournalRead, spec: Any, observation: GuestObservation) -> None:
+        """Fold what no checkpoint read, if ``observation`` does not hold the turn's whole slice.
+
+        Called between the drain's flush and the cursor's release, which lets the journal rotate.
+        Whatever cannot be read in time stays out, and :meth:`freeze` reports a prefix. Never
+        raises.
+        """
+        if observation.slice_whole or not self.handle.baseline_taken:
+            return
+        try:
+            with self.journal_lock:
+                self._fold_tail(read, spec, observation)
+        except Exception:
+            if self.accumulator.closed_guest_mono_ns is not None:
+                # The report reaches the turn's end, so only this says that exits may be missing.
+                self.accumulator.note_gap()
+            logger.warning(
+                "member window journal tail not read for %s",
+                self.handle.measurement_id,
+                extra={
+                    "event": "shared_member_window_tail_unread",
+                    "measurement_id": self.handle.measurement_id,
+                },
+                exc_info=True,
+            )
+
+    def _fold_tail(self, read: JournalRead, spec: Any, observation: GuestObservation) -> None:
+        """Fold the drained slice's unread part, then the journal after it.
+
+        Up to where the drain found its end, so that a cut slice counts what a whole one would. After
+        a failed drain that is not known, and the journal is read as far as it goes.
+        """
+        deadline = time.monotonic() + JOURNAL_TAIL_BUDGET_S
+        cursor, drained = self.handle.cursor, observation.journal_payload
+        consumed = self.journal_offset - cursor.offset
+        if consumed < len(drained):
+            self._fold(drained[consumed:], cursor.offset + len(drained))
+        journal_end = observation.journal_end
+        # Asked before the deadline: a last read that was slow is complete all the same.
+        while journal_end is None or self.journal_offset < journal_end:
+            if time.monotonic() >= deadline:
+                raise TimeoutError("the journal's end was not reached in time")
+            before = self.journal_offset
+            payload, _ = read(spec, replace(cursor, offset=before))
+            if journal_end is not None:
+                payload = payload[: journal_end - before]
+            self._fold(payload, before + len(payload))
+            # Without a known end, one short read after the closing census is enough: siblings may
+            # go on writing.
+            if self.journal_offset == before or (
+                journal_end is None
+                and self.accumulator.closed_guest_mono_ns is not None
+                and len(payload) < guest_observer.MAX_OBSERVATION_BYTES
+            ):
+                return
+
     def checkpoint_seq(self) -> int | None:
-        """The report sequence of a checkpoint due now, or None when none is."""
-        if not self.handle.baseline_taken or not self.checkpoints.due():
+        """The report sequence of a checkpoint due now, or None when none is.
+
+        None is once the turn's work has ended: the final report follows.
+        """
+        if (
+            not self.handle.baseline_taken
+            or self.closing_census is not None
+            or not self.checkpoints.due()
+        ):
             return None
         self.checkpoints.mark_sent()
         self.report_seq += 1
@@ -151,19 +240,21 @@ class MemberWindow:
         snapshot["cpu"]["capacity_cores"] = self.handle.cpu_capacity_cores
         return snapshot
 
-    def _ended_after_ms(self, observation: GuestObservation) -> int:
+    def _ended_after_ms(self, closed_ns: int | None) -> int:
         """How long the turn's window was: up to its closing census, on the guest's clock.
 
         The host's clock has already run past that census, so it only measures a window without one.
         """
-        for sample in reversed(observation.window_samples):
-            if sample.sample_seq == self.closing_census:
-                opened_ns = self.handle.cursor.guest_mono_ns
-                return max(0, (sample.guest_mono_ns - opened_ns) // 1_000_000)
-        return self.duration_ms()
+        if closed_ns is None:
+            return self.duration_ms()
+        return max(0, (closed_ns - self.handle.cursor.guest_mono_ns) // 1_000_000)
 
     def freeze(self, observation: GuestObservation, sequence: int) -> dict[str, Any] | None:
         """Close the window and reduce it into the reported snapshot, or None if it was not measured.
+
+        A whole slice is reduced alone. Any other may cover less than the last checkpoint, or more,
+        so the report is what the checkpoints folded and :meth:`read_tail` after them, which begins
+        with the slice itself.
 
         Never raises: observation must not fail the user's work.
         """
@@ -177,19 +268,34 @@ class MemberWindow:
         close_scan_ms = max(0, int((time.monotonic() - close_started) * 1000))
         cursor = self.handle.cursor
         try:
-            snapshot = reduce_window(
-                uid=self.handle.uid,
-                measurement_id=self.handle.measurement_id,
-                boot_id=cursor.guest_boot_id,
-                samples=observation.window_samples,
-                journal_payload=observation.journal_payload,
-                opened_guest_mono_ns=cursor.guest_mono_ns,
-                lost_events=observation.lost_events,
-                duration_ms=self._ended_after_ms(observation),
-                report_seq=sequence,
-                open_scan_ms=self.handle.open_scan_ms,
-                close_scan_ms=close_scan_ms,
-            )
+            if observation.slice_whole:
+                samples, closed_ns = samples_through_closing(
+                    observation.window_samples, self.closing_census
+                )
+                snapshot = reduce_window(
+                    uid=self.handle.uid,
+                    measurement_id=self.handle.measurement_id,
+                    boot_id=cursor.guest_boot_id,
+                    samples=samples,
+                    journal_payload=observation.journal_payload,
+                    opened_guest_mono_ns=cursor.guest_mono_ns,
+                    lost_events=observation.lost_events,
+                    duration_ms=self._ended_after_ms(closed_ns),
+                    report_seq=sequence,
+                    open_scan_ms=self.handle.open_scan_ms,
+                    close_scan_ms=close_scan_ms,
+                )
+            else:
+                snapshot = self.accumulator.final(
+                    # Only a drain that succeeded counted what was lost.
+                    lost_events=(
+                        None if observation.journal_end is None else observation.lost_events
+                    ),
+                    duration_ms=self._ended_after_ms(self.accumulator.closed_guest_mono_ns),
+                    report_seq=sequence,
+                    open_scan_ms=self.handle.open_scan_ms,
+                    close_scan_ms=close_scan_ms,
+                )
             snapshot["cpu"]["capacity_cores"] = self.handle.cpu_capacity_cores
             return snapshot
         except Exception:

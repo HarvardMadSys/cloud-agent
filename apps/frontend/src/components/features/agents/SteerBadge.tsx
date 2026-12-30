@@ -2,7 +2,6 @@
 
 import { useT } from '@/components/providers';
 import { STEER_CHIP } from '@/design/colors/trajectory';
-import type { TrajectoryStep } from './trajectorySteps';
 
 /**
  * The mark of a message the owner sent into a running turn: the agent's step it arrived during, or
@@ -15,7 +14,7 @@ export function SteerBadge({
   shrinks = false,
   inChat = false,
 }: {
-  steer: TrajectoryStep['steer'];
+  steer: { duringStep: number | null } | undefined;
   shrinks?: boolean;
   inChat?: boolean;
 }) {

@@ -50,7 +50,7 @@ if TYPE_CHECKING:
     from cloud_agent_host.container.chat_sandbox_models import SandboxListing, UnreadableSandbox
     from cloud_agent_host.drivers import DialectRuntime
     from cloud_agent_host.member_manifest import SharedMemberManifest
-    from cloud_agent_host.resident_transport import (
+    from cloud_agent_host.resident.resident_transport import (
         ResidentTransport,
     )
     from cloud_agent_host.supervisor.group_lifecycle_controller import GroupLifecycleController

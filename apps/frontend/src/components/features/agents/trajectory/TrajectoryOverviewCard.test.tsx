@@ -42,11 +42,7 @@ function View({ spans = BUILD, jobs = [JOB] }: { spans?: typeof BUILD; jobs?: Ag
     attemptLog(spans, { duration_ms: 106_000, tool_time_ms: 16_000, tool_timing_exact: true }),
   ];
   return (
-    <ConversationMetricsProvider
-      jobs={jobs}
-      trajectory={withRead(NO_TRAJECTORY, attempts)}
-      getSteps={() => []}
-    >
+    <ConversationMetricsProvider jobs={jobs} trajectory={withRead(NO_TRAJECTORY, attempts)}>
       <Harness attempts={attempts} rows={[]} jobs={jobs} />
     </ConversationMetricsProvider>
   );
