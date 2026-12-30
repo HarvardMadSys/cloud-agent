@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { SettingField, SettingValue } from '@/components/features/admin/values/types';
-import { configurationOf, SETTING_IDS } from '@/test/settings';
+import { configurationOf, SERVER_SETTINGS, SETTING_IDS } from '@/test/settings';
 
 import {
   appliesIn,
@@ -9,6 +9,8 @@ import {
   governorOf,
   savedIn,
   secretsToEnterAgain,
+  toField,
+  valueFrom,
   type ServerChoices,
 } from './catalogue';
 
@@ -123,5 +125,29 @@ it('reads a value with the revision of its document and the servers it has reach
   expect(savedIn(configuration, catalogue, SERVERS, field)).toMatchObject({
     revision: 9,
     rollout: { using: 1, notYet: ['cedar'] },
+  });
+});
+
+describe('a setting of one server', () => {
+  const definitionOf = (wanted: string) =>
+    [...SERVER_SETTINGS.server, ...SERVER_SETTINGS.lease]
+      .flatMap(({ settings }) => settings)
+      .find(({ key }) => key === wanted)!;
+
+  it('says what it is without a value, for which there is no default', () => {
+    const slots = definitionOf('slots');
+    expect(toField(slots, ['Server elm'])).toMatchObject({
+      path: ['Server elm'],
+      default: '',
+      unset: 'The number from its installation',
+    });
+    expect(valueFrom(slots, null)).toBe('');
+    expect(valueFrom(slots, 6)).toBe(6);
+  });
+
+  it('keeps the order of a list where it matters, and what follows from a choice', () => {
+    expect(toField(definitionOf('node_types'), []).ordered).toBe(true);
+    const { choices } = toField(definitionOf('management_mode'), []);
+    expect(choices?.map(({ consequence }) => Boolean(consequence))).toEqual([true, true]);
   });
 });
