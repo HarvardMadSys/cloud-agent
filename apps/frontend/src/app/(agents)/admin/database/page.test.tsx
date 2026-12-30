@@ -43,7 +43,8 @@ import type { Configuration } from '@/lib/api/adminConfiguration';
 import { appQueryClient } from '@/lib/query/appQueryClient';
 import { openAbout } from '../aboutTestFixtures';
 import { expectReady, expectWaiting, press } from '@/test/heldRequest';
-import { ADMIN_UNANSWERED_CHANGE_MS, adminSettingsQuery, forgetAdminReads } from '../adminReads';
+import { ADMIN_UNANSWERED_CHANGE_MS } from '../adminKept';
+import { adminSettingsQuery, forgetAdminReads } from '../adminReads';
 import AdminDatabasePage from './page';
 
 const load = vi.mocked(getDatabaseTools);

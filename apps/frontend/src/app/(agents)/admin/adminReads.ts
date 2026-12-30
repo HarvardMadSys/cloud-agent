@@ -4,18 +4,16 @@ import { CancelledError, queryOptions, useQuery, type QueryClient } from '@tanst
 import { useEffect } from 'react';
 
 import { useSignedInAccount } from '@/components/providers/AuthProvider';
-import {
-  getConfiguration,
-  type Configuration,
-  type SetupState,
-} from '@/lib/api/adminConfiguration';
+import type { Configuration, SetupState } from '@/lib/api/adminConfiguration';
 import { getAdminQueueStatus, type AdminQueueStatus } from '@/lib/api/queueStatus';
 import { isUnanswered } from '@/lib/api/serverReach';
 import { appQueryClient } from '@/lib/query/appQueryClient';
 import { APIError } from '@/lib/utils/errors';
 import { pollWhileVisible } from '@/lib/visiblePolling';
 
+import { ADMIN_UNANSWERED_CHANGE_MS } from './adminKept';
 import type { NamedSetting } from './audit/changes';
+import { configuration } from './reads/settings';
 import { accessDenied } from './shared';
 
 // The two answers that every admin page shows something of: the deployment's settings, for the
@@ -32,8 +30,6 @@ export const ADMIN_SETTINGS_REFRESH_MS = 5 * 60_000;
 export const ADMIN_QUEUE_REFRESH_MS = 60_000;
 /** Longer than the API client may wait before it repeats a read that was refused for its rate. */
 export const ADMIN_READ_LIMIT_MS = 60_000;
-/** How long the server is given to finish a change whose answer will not come. */
-export const ADMIN_UNANSWERED_CHANGE_MS = 5_000;
 
 type Account = string | undefined;
 
@@ -91,9 +87,10 @@ function sharedRead<T>(
   });
 }
 
+/** Sent as the settings pages send theirs, so that one request answers both. */
 export function adminSettingsQuery(account: Account) {
-  return sharedRead(account, 'settings', ADMIN_SETTINGS_REFRESH_MS, (signal) =>
-    getConfiguration(signal),
+  return sharedRead(account, 'settings', ADMIN_SETTINGS_REFRESH_MS, () =>
+    configuration.read(account),
   );
 }
 

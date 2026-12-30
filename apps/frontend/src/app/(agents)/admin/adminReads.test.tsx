@@ -11,12 +11,12 @@ import { appQueryClient } from '@/lib/query/appQueryClient';
 import { APIError } from '@/lib/utils/errors';
 import { deferred } from '@/test/deferred';
 
+import { ADMIN_UNANSWERED_CHANGE_MS } from './adminKept';
 import { AdminNavigation } from './AdminNavigation';
 import {
   ADMIN_QUEUE_REFRESH_MS,
   ADMIN_READ_LIMIT_MS,
   ADMIN_SETTINGS_REFRESH_MS,
-  ADMIN_UNANSWERED_CHANGE_MS,
   adminSettingsQuery,
   readAdminSettings,
   settingsChanged,
@@ -24,6 +24,7 @@ import {
   useSettingsRevision,
 } from './adminReads';
 import AdminLayout from './layout';
+import { configuration } from './reads/settings';
 
 const ADMIN = { allowed: true, permissions: ['agent.use', 'agent.admin'] };
 const auth = vi.hoisted(() => ({ user: { id: 'admin-a', agent_access: {} as unknown } }));
@@ -128,6 +129,18 @@ describe('the reads every admin page shares', () => {
     expect(readSettings).toHaveBeenCalledOnce();
   });
 
+  it('sends one request for the settings with the pages that open with them', async () => {
+    const answer = deferred<Configuration>();
+    readSettings.mockReturnValue(answer.promise);
+    const page = configuration.read('admin-a');
+    render(admin(activity));
+    answer.resolve(settings('Compute'));
+    expect(await setupNotice()).toHaveTextContent('Compute');
+    await expect(page).resolves.toEqual(settings('Compute'));
+    await configuration.preload('admin-a');
+    expect(readSettings).toHaveBeenCalledOnce();
+  });
+
   it("reads again in the background, so another administrator's change shows", async () => {
     vi.useFakeTimers();
     render(admin(activity));
@@ -199,7 +212,8 @@ describe('the reads every admin page shares', () => {
     };
     rerender(admin(activity));
     expect(screen.getByRole('heading', { name: 'Admin access required' })).toBeVisible();
-    expect(appQueryClient.getQueryCache().getAll()).toEqual([]);
+    const left = appQueryClient.getQueryCache().getAll();
+    expect(left.filter(({ state }) => state.data !== undefined)).toEqual([]);
   });
 
   it("never shows one account the other's answer", async () => {

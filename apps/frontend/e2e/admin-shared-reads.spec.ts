@@ -94,8 +94,8 @@ test('five admin pages share one settings read and one queue read', async ({ pag
     await expect(setupNotice(page)).toBeVisible();
     await expect(queueNotice(page)).toBeVisible();
   }
-  // The second one reads ahead for the Settings page.
-  await expect.poll(() => [...reads].sort()).toEqual(['queue', 'settings', 'settings']);
+  // The one for the notices is what the Settings page opens with, too.
+  await expect.poll(() => [...reads].sort()).toEqual(['queue', 'settings']);
 });
 
 test('a save in the settings is read again for the notices of every page', async ({ page }) => {
