@@ -39,6 +39,9 @@ def _private_host(host: str) -> bool:
 
 _NODE_TYPES = "Use names such as c6525-25g, separated by commas."
 _CHAMELEON_NAME = "Use the name as Chameleon shows it."
+#: What the forms of both clouds called these before.
+_FIRST_LEASE = "Initial duration (hours)"
+_PREFERRED = "Preferred node types (top to bottom)"
 
 PAGE = SettingsPage(
     key="servers",
@@ -112,10 +115,13 @@ PAGE = SettingsPage(
                     consequence=Consequence(count="cloudlab_accounts", when="set"),
                 ),
                 CLOUDLAB.setting("project", "Project"),
-                CLOUDLAB.setting("duration", "Lease length", unit="hours", costs=True),
+                CLOUDLAB.setting(
+                    "duration", "Lease length", former_label=_FIRST_LEASE, unit="hours", costs=True
+                ),
                 CLOUDLAB.setting(
                     "node_types",
                     "Node types, in order",
+                    former_label=_PREFERRED,
                     description=(
                         "A new server takes the first type with a free node. Empty leaves the "
                         "type to the template."
@@ -137,6 +143,7 @@ PAGE = SettingsPage(
                 CLOUDLAB.setting(
                     "node_type_binding",
                     "Node type parameter",
+                    former_label="Node type profile parameter",
                     description=(
                         "The template's parameter that selects the hardware, usually phystype."
                     ),
@@ -153,6 +160,7 @@ PAGE = SettingsPage(
                 CHAMELEON.setting(
                     "duration",
                     "Lease length",
+                    former_label=_FIRST_LEASE,
                     unit="hours",
                     description="Chameleon extends a lease only within 48 hours of its end.",
                     costs=True,
@@ -160,6 +168,7 @@ PAGE = SettingsPage(
                 CHAMELEON.setting(
                     "node_types",
                     "Node types, in order",
+                    former_label=_PREFERRED,
                     description=(
                         "A lease takes the first type with a node free for its whole length. "
                         "Empty takes any type."

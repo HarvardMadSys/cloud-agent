@@ -43,6 +43,8 @@ PAGE = SettingsPage(
                 POOL.setting(
                     "enabled",
                     "Auto-scaling",
+                    former_label="Enable CloudLab auto-scaling",
+                    search_words="Chameleon",
                     applies_to=None,
                     description=(
                         "Adds and removes cloud servers with demand. It never touches servers you "
@@ -59,13 +61,32 @@ PAGE = SettingsPage(
                     costs=True,
                 ),
                 POOL.setting(
-                    "connection_id", "Account", applies_to=None, refers_to="account", costs=True
+                    "connection_id",
+                    "Account",
+                    former_label="Verified CloudLab account",
+                    search_words="Chameleon",
+                    applies_to=None,
+                    refers_to="account",
+                    costs=True,
                 ),
-                POOL.setting("min_hosts", "Fewest servers", applies_to=None, costs=True),
-                POOL.setting("max_hosts", "Most servers", applies_to=None, costs=True),
+                POOL.setting(
+                    "min_hosts",
+                    "Fewest servers",
+                    former_label="Minimum hosts",
+                    applies_to=None,
+                    costs=True,
+                ),
+                POOL.setting(
+                    "max_hosts",
+                    "Most servers",
+                    former_label="Maximum hosts",
+                    applies_to=None,
+                    costs=True,
+                ),
                 POOL.setting(
                     "scale_down_enabled",
                     "Remove idle servers",
+                    former_label="Allow guarded scale-down",
                     applies_to=None,
                     description="Only idle servers the pool added are removed.",
                     costs=True,
@@ -78,6 +99,7 @@ PAGE = SettingsPage(
                 POOL.setting(
                     "scale_up_sustain_seconds",
                     "Add a server after waiting",
+                    former_label="Scale-up sustain (seconds)",
                     applies_to=None,
                     unit="seconds",
                     description="Turns must have waited this long before a server is added.",
@@ -85,11 +107,16 @@ PAGE = SettingsPage(
                 POOL.setting(
                     "scale_down_idle_seconds",
                     "Remove a server after idle",
+                    former_label="Scale-down idle (seconds)",
                     applies_to=None,
                     unit="seconds",
                 ),
                 POOL.setting(
-                    "cooldown_seconds", "Wait between decisions", applies_to=None, unit="seconds"
+                    "cooldown_seconds",
+                    "Wait between decisions",
+                    former_label="Decision cooldown (seconds)",
+                    applies_to=None,
+                    unit="seconds",
                 ),
             ),
         ),
@@ -99,6 +126,7 @@ PAGE = SettingsPage(
                 POOL.setting(
                     "renewal_policy.enabled",
                     "Renew automatically",
+                    former_label="Request renewal automatically",
                     applies_to=None,
                     description=(
                         "A server the pool added is not moved to a new node when its renewal is "
@@ -106,16 +134,23 @@ PAGE = SettingsPage(
                     ),
                     costs=True,
                 ),
-                POOL.setting("renewal_policy.reason", "Reason given", applies_to=None),
+                POOL.setting(
+                    "renewal_policy.reason",
+                    "Reason given",
+                    former_label="Renewal reason",
+                    applies_to=None,
+                ),
                 POOL.setting(
                     "renewal_policy.renew_before_seconds",
                     "Ask before the end",
+                    former_label="Request before expiry (minutes)",
                     applies_to=None,
                     unit="seconds",
                 ),
                 POOL.setting(
                     "renewal_policy.extend_to_horizon_seconds",
                     "Extend by",
+                    former_label="Extend ahead of now (minutes)",
                     applies_to=None,
                     unit="seconds",
                     description=EXTENDS_FROM_THE_REQUEST,
@@ -124,6 +159,7 @@ PAGE = SettingsPage(
                 POOL.setting(
                     "renewal_policy.move_out_before_seconds",
                     "Move sandboxes before the end",
+                    former_label="Move sandboxes to other servers before expiry (minutes)",
                     applies_to=None,
                     unit="seconds",
                     zero="Never",
@@ -131,12 +167,14 @@ PAGE = SettingsPage(
                 POOL.setting(
                     "renewal_policy.stop_new_groups_before_seconds",
                     "Refuse sandboxes before the end",
+                    former_label="Stop new sandboxes before expiry (minutes)",
                     applies_to=None,
                     unit="seconds",
                 ),
                 POOL.setting(
                     "renewal_policy.stop_claims_before_seconds",
                     "Refuse turns before the end",
+                    former_label="Stop all new turns before expiry (minutes)",
                     applies_to=None,
                     unit="seconds",
                 ),
@@ -180,6 +218,7 @@ PAGE = SettingsPage(
                 Setting(
                     POOL_PARAMETERS,
                     "Parameters",
+                    former_label="Profile parameters (JSON object)",
                     document="autoscaling",
                     default="{}",
                     description="A JSON object with a value for each parameter of the template.",
@@ -197,6 +236,7 @@ PAGE = SettingsPage(
                 POOL.setting(
                     "deployment_profiles",
                     "Server setups",
+                    former_label="Deployment profiles",
                     refers_to="server-setup",
                     description="Each server running at once needs its own.",
                 ),

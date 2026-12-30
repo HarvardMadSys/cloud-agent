@@ -26,6 +26,23 @@ describe('Find a setting', () => {
     }
   });
 
+  it.each([
+    ['Preferred node types', 'cloudlab.node_types'],
+    ['Preferred node types', 'chameleon.node_types'],
+    ['Node type profile parameter', 'cloudlab.node_type_binding'],
+    ['Minimum hosts', 'min_hosts'],
+    ['Maximum hosts', 'max_hosts'],
+    ['Verified CloudLab account', 'connection_id'],
+    ['Verified Chameleon account', 'connection_id'],
+    ['Allow guarded scale-down', 'scale_down_enabled'],
+    ['Enable CloudLab auto-scaling', 'enabled'],
+    ['Enable Chameleon auto-scaling', 'enabled'],
+    ['Initial duration', 'cloudlab.duration'],
+    ['Deployment profiles', 'deployment_profiles'],
+  ])('finds what the old forms of servers and auto-scaling called %s', (asked, key) => {
+    expect(keys(asked)).toContain(key);
+  });
+
   it('says the former name only where the search named that', () => {
     const { label, former, key } = catalogue.fields.find(
       (field) => field.key === 'turns.max_running_per_user',
