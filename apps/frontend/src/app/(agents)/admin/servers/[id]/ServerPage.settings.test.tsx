@@ -71,7 +71,7 @@ describe('the settings of one server', () => {
     const own = within(section('Only on this server')!);
     expect(own.getAllByRole('textbox')).toHaveLength(1);
     expect(own.getByLabelText('Memory')).toHaveValue('16');
-    expect(own.getByText('Every server: 8 GB')).toBeVisible();
+    expect(own.getByText('Every server: 8 GiB')).toBeVisible();
 
     const same = within(section('Same as every server')!);
     expect(same.getByRole('link', { name: 'Change for every server' })).toHaveAttribute(
@@ -282,7 +282,7 @@ describe('what a server uses', () => {
     expect(screen.getByText('Not in use yet: Memory. The server is offline.')).toBeVisible();
     unfold(/^Size$/);
     fireEvent.click(within(row('Memory')).getByRole('button', { name: /^About/ }));
-    expect((await screen.findByText('In use now')).nextSibling).toHaveTextContent('4 GB');
+    expect((await screen.findByText('In use now')).nextSibling).toHaveTextContent('4 GiB');
   });
 
   it('is not the saved number of turns while it reports none', async () => {

@@ -15,25 +15,25 @@ from cloud_agent.accounts.mail import mail_address
 
 if TYPE_CHECKING:
     from cloud_agent.accounts.mail import AccountMail
-    from cloud_agent.ports.accounts import LocalAccountRepository
+    from cloud_agent.storage.assembly import Storage
 
 
-def while_due(accounts: LocalAccountRepository, mail: AccountMail, account_id: str) -> AccountMail:
+def while_due(store: Storage, mail: AccountMail, account_id: str) -> AccountMail:
     """``mail``, which is about ``account_id``, sent only while that account calls for it."""
-    return replace(mail, due=partial(_is_due, accounts, mail, account_id))
+    return replace(mail, due=partial(_is_due, store, mail, account_id))
 
 
-async def _is_due(accounts: LocalAccountRepository, mail: AccountMail, account_id: str) -> bool:
-    account = await accounts.get_account(account_id)
+async def _is_due(store: Storage, mail: AccountMail, account_id: str) -> bool:
+    account = await store.local_accounts.get_account(account_id)
     if account is None or account.erased_at is not None:
         return False
     deleted = account.status == "deleted"
     its_address = account.email is not None and mail_address(account.email) == mail.to
     match mail.kind:
         case "verify_email" | "reset_password" | "account_exists":
-            return not deleted and its_address and await _link_works(accounts, mail, account_id)
+            return not deleted and its_address and await _link_works(store, mail, account_id)
         case "bind_email":  # To an address the account does not have yet.
-            return not deleted and await _link_works(accounts, mail, account_id)
+            return not deleted and await _link_works(store, mail, account_id)
         case "approved" | "rejected":
             return not deleted and its_address and account.admission_status == mail.kind
         case "new_application":  # To an administrator.
@@ -48,7 +48,7 @@ async def _is_due(accounts: LocalAccountRepository, mail: AccountMail, account_i
             assert_never(mail.kind)
 
 
-async def _link_works(accounts: LocalAccountRepository, mail: AccountMail, account_id: str) -> bool:
+async def _link_works(store: Storage, mail: AccountMail, account_id: str) -> bool:
     token = mail.link.partition("#token=")[2]
-    opened = await accounts.open_email_token(token_hash=tokens.email_token_hash(token))
+    opened = await store.local_accounts.open_email_token(token_hash=tokens.email_token_hash(token))
     return opened is not None and opened[1] == account_id

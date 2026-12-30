@@ -11,7 +11,7 @@ import pytest
 from cloud_agent.accounts import config, passwords, tokens
 from cloud_agent.accounts.mail import AccountMail, SmtpAccountMailer, render
 from cloud_agent.application.accounts import SignedIn
-from cloud_agent.ports.accounts import PasswordLogin
+from cloud_agent.domain.account_records import PasswordLogin
 
 pytestmark = pytest.mark.asyncio
 

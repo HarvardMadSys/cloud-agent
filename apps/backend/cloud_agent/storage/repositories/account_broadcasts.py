@@ -9,10 +9,9 @@ message in flight when a claim changes hands is mailed twice.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, override
+from typing import TYPE_CHECKING, Any
 
 from cloud_agent.domain.metrics import BackgroundQueue
-from cloud_agent.ports.accounts import AccountBroadcasts
 from cloud_agent.storage._sql.local_accounts import write_audit
 from cloud_agent.storage._sql.queue_figures import queue_figures_sql
 
@@ -88,20 +87,20 @@ CROSS JOIN LATERAL (
 """
 
 
-class BroadcastsMixin(AccountBroadcasts):
+class BroadcastsMixin:
     """Administrator mail; mixed into the local-account repository."""
 
     _pool: asyncpg.Pool
 
-    @override
     async def broadcast_audience(self, *, statuses: list[str], admissions: list[str]) -> int:
+        """How many accounts a broadcast to these states would reach now."""
         async with self._pool.acquire() as conn:
             return int(
                 await conn.fetchval(f"SELECT count(*) {_AUDIENCE_SQL}", statuses, admissions)
             )
 
-    @override
     async def broadcast_audience_counts(self) -> list[dict[str, Any]]:
+        """How many it would reach for each ``status`` and ``admission`` that has any."""
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
                 f"""
@@ -113,7 +112,6 @@ class BroadcastsMixin(AccountBroadcasts):
             )
         return [dict(row) for row in rows]
 
-    @override
     async def create_broadcast(
         self,
         *,
@@ -129,6 +127,10 @@ class BroadcastsMixin(AccountBroadcasts):
         admin_ip: str,
         request_key: str | None = None,
     ) -> int | None:
+        """Create a scheduled broadcast with its recipients fixed now; how many.
+
+        ``None``, with nothing created, when a broadcast has this ``request_key``.
+        """
         async with self._pool.acquire() as conn, conn.transaction():
             # With the same key in an open transaction this waits for that one to end.
             created = await conn.fetchval(
@@ -178,8 +180,8 @@ class BroadcastsMixin(AccountBroadcasts):
             )
             return count
 
-    @override
     async def broadcast_of_request(self, request_key: str) -> tuple[dict[str, Any], str] | None:
+        """The broadcast created with this key and its plain text; ``None`` if there is none."""
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(
                 f"SELECT {_ROW}, b.body_text FROM agent_local_broadcasts b {_OUTCOMES_SQL} "
@@ -191,8 +193,8 @@ class BroadcastsMixin(AccountBroadcasts):
         found = dict(row)
         return found, str(found.pop("body_text"))
 
-    @override
     async def list_broadcasts(self, *, limit: int, offset: int) -> tuple[list[dict[str, Any]], int]:
+        """Broadcasts, newest first, and how many there are."""
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
                 f"SELECT {_ROW} FROM agent_local_broadcasts b {_OUTCOMES_SQL} "
@@ -203,10 +205,13 @@ class BroadcastsMixin(AccountBroadcasts):
             total = await conn.fetchval("SELECT count(*) FROM agent_local_broadcasts")
         return [dict(row) for row in rows], int(total)
 
-    @override
     async def broadcast_detail(
         self, *, broadcast_id: str, limit: int, offset: int
     ) -> tuple[dict[str, Any], list[dict[str, Any]], int] | None:
+        """One broadcast with its body, a page of its recipients and their total.
+
+        Those it failed for come first. ``None`` if the broadcast is unknown.
+        """
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(
                 f"SELECT {_ROW}, b.body_html, b.body_text "
@@ -229,10 +234,14 @@ class BroadcastsMixin(AccountBroadcasts):
             )
         return dict(row), [dict(r) for r in recipients], int(total)
 
-    @override
     async def cancel_broadcast(
         self, *, broadcast_id: str, actor_id: str, admin_ip: str
     ) -> str | None:
+        """Cancel a scheduled broadcast; its status after, or ``None`` if unknown.
+
+        Only a broadcast still waiting to be sent can be cancelled; the status
+        returned says what it is otherwise.
+        """
         async with self._pool.acquire() as conn, conn.transaction():
             status = await conn.fetchval(
                 "SELECT status FROM agent_local_broadcasts WHERE id = $1 FOR UPDATE", broadcast_id
@@ -252,8 +261,8 @@ class BroadcastsMixin(AccountBroadcasts):
             )
             return "cancelled"
 
-    @override
     async def claim_due_broadcast(self) -> dict[str, Any] | None:
+        """Claim one broadcast that is due, or whose sender stopped; ``None`` if none."""
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(
                 f"""
@@ -271,10 +280,10 @@ class BroadcastsMixin(AccountBroadcasts):
             )
         return dict(row) if row is not None else None
 
-    @override
     async def pending_broadcast_recipients(
         self, *, broadcast_id: str, limit: int
     ) -> list[dict[str, Any]]:
+        """The next recipients still pending, with whether each may still be mailed."""
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
                 """
@@ -293,12 +302,11 @@ class BroadcastsMixin(AccountBroadcasts):
             )
         return [dict(row) for row in rows]
 
-    @override
     async def hold_broadcast_claim(self, *, broadcast_id: str, claim_token: str) -> bool:
+        """Refresh the claim if it is still this sender's; ``False`` once another took it."""
         async with self._pool.acquire() as conn:
             return bool(await conn.fetchval(_HOLD_SQL, broadcast_id, claim_token))
 
-    @override
     async def record_broadcast_results(
         self,
         *,
@@ -306,6 +314,11 @@ class BroadcastsMixin(AccountBroadcasts):
         claim_token: str,
         outcomes: list[tuple[str, str, str | None]],
     ) -> bool:
+        """Record each handled recipient's ``(account_id, status, error)`` while the claim is this sender's.
+
+        The claim is refreshed as it records; ``False`` (nothing recorded) once
+        another sender took it over.
+        """
         async with self._pool.acquire() as conn, conn.transaction():
             if not await conn.fetchval(_HOLD_SQL, broadcast_id, claim_token):
                 return False
@@ -324,8 +337,12 @@ class BroadcastsMixin(AccountBroadcasts):
             )
             return True
 
-    @override
     async def finish_broadcast(self, *, broadcast_id: str, claim_token: str) -> str | None:
+        """Close a fully handled broadcast; its final status, or ``None`` if the claim was lost.
+
+        The status is ``failed`` if nothing was sent and something failed. When
+        the claim is no longer this sender's, its new holder closes it.
+        """
         async with self._pool.acquire() as conn:
             status = await conn.fetchval(
                 f"""

@@ -1415,7 +1415,9 @@ def test_a_client_is_refused_when_its_chromium_stopped_as_its_start_ended(fake_p
 
     async def scenario():
         async with _running(fake_paths) as (_daemon, url):
-            _waited, reason = await asyncio.wait_for(_refused(url), 5)
+            # As above: unanswered, a client waits until this timeout, and a start may take its time.
+            timeout = 2 * browser.READY_TIMEOUT_S
+            _waited, reason = await asyncio.wait_for(_refused(url), timeout)
             assert "Chromium stopped before this client was connected" in reason
 
     asyncio.run(scenario())
