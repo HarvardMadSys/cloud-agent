@@ -260,7 +260,6 @@ describe('retained sandboxes', () => {
       'docker_timeout',
       'namespace_unset',
       'inventory_not_reported',
-      'source_stale',
     ]);
     expect(summary.stale).toBe(true);
     expect(summary.explanation).toContain('runner-d');
@@ -309,7 +308,8 @@ describe('one physical server', () => {
 
     expect(summary.text).toBe('2 observed · Partial');
     expect(summary.partial).toBe(true);
-    expect(summary.reasons).toContain('source_stale');
+    // Said once: the explanation names the source.
+    expect(summary.reasons).toEqual([]);
     expect(summary.explanation).toContain('runner-old');
 
     // Both sources are still listed, each with the time it belongs to.

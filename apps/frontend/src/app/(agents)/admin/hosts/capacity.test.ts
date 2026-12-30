@@ -544,7 +544,7 @@ describe('one physical server', () => {
     const covered = groupCapacityFacts([fresh, sameBoot]);
     expect(covered.sandboxes.text).toBe('2 running · 0 stopped');
     expect(covered.sandboxes.partial).toBe(false);
-    expect(covered.sandboxes.reasons).not.toContain('source_stale');
+    expect(covered.sandboxes.reasons).toEqual([]);
     expect(covered.stale).toBe(false);
     // Both are still listed, so the panel can show which replica is behind.
     expect(covered.sandboxes.perSource.map((line) => line.host)).toEqual(['fresh', 'same-boot']);

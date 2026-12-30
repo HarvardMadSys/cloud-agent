@@ -23,19 +23,7 @@ import { DETAIL_LINK } from '../../console';
 import { LoadMore } from '../../CursorList';
 import { ago, Time, TimeWithUtc } from '../../shared';
 import { useQueryFilters } from '../../useQueryFilters';
-
-function eventLabel(value: string): string {
-  const label = value.trim().replace(/[._-]+/g, ' ');
-  return label ? label[0].toUpperCase() + label.slice(1) : 'Lifecycle event';
-}
-
-const stateLabel = (value: string | null | undefined) =>
-  value ? value.replaceAll('_', ' ') : 'unknown';
-
-/** `idle → stopped`, or null for an event that changed no state. */
-function changeOf({ from_state: from, to_state: to }: AdminSandboxHistoryEvent): string | null {
-  return from || to ? `${stateLabel(from)} → ${stateLabel(to)}` : null;
-}
+import { changeOf, containerRemovals, eventLabel } from './historyWords';
 
 function detailValue(value: unknown): string {
   if (value === null) return 'null';
@@ -72,7 +60,11 @@ const queryFromOpened = ({ event }: Opened) =>
 const openEvent = ({ event }: Opened) => event;
 const eventKey = (event: AdminSandboxHistoryEvent) => String(event.id);
 
-function eventColumns(onOpen: (key: string) => void): ListColumn<AdminSandboxHistoryEvent>[] {
+function eventColumns(
+  onOpen: (key: string) => void,
+  /** The events at which a deletion took the container away. */
+  removals: ReadonlySet<number>,
+): ListColumn<AdminSandboxHistoryEvent>[] {
   return [
     {
       key: 'what',
@@ -80,7 +72,7 @@ function eventColumns(onOpen: (key: string) => void): ListColumn<AdminSandboxHis
       cell: (event) => (
         <>
           <RowName onOpen={() => onOpen(eventKey(event))}>{eventLabel(event.event_type)}</RowName>
-          <RowLine>{changeOf(event) ?? `Event #${event.id}`}</RowLine>
+          <RowLine>{changeOf(event, removals.has(event.id)) ?? `Event #${event.id}`}</RowLine>
         </>
       ),
     },
@@ -105,8 +97,14 @@ function eventColumns(onOpen: (key: string) => void): ListColumn<AdminSandboxHis
   ];
 }
 
-function EventFacts({ event }: { event: AdminSandboxHistoryEvent }) {
-  const change = changeOf(event);
+interface Shown {
+  event: AdminSandboxHistoryEvent;
+  /** A deletion took the container away at it. */
+  removed: boolean;
+}
+
+function EventFacts({ event, removed }: Shown) {
+  const change = changeOf(event, removed);
   const details = Object.entries(event.details ?? {});
   const facts: [string, ReactNode][] = [
     ['When', <TimeWithUtc key="when" value={event.created_at} />],
@@ -115,7 +113,7 @@ function EventFacts({ event }: { event: AdminSandboxHistoryEvent }) {
     ['Source', event.source],
     ...(event.actor_id ? ([['Actor', event.actor_id]] as [string, ReactNode][]) : []),
     ['Generation', event.generation],
-    ['Event', `#${event.id}`],
+    ['Event', `#${event.id}, ${event.event_type}`],
   ];
   return (
     <>
@@ -146,7 +144,7 @@ function EventFacts({ event }: { event: AdminSandboxHistoryEvent }) {
 
 const LIST = 'admin:sandbox:history';
 
-function EventDrawer({ event, onClose }: { event: AdminSandboxHistoryEvent; onClose: () => void }) {
+function EventDrawer({ event, removed, onClose }: Shown & { onClose: () => void }) {
   const opener = useMemo(() => rowOpener(eventKey(event), LIST), [event]);
   return (
     <Drawer
@@ -156,7 +154,7 @@ function EventDrawer({ event, onClose }: { event: AdminSandboxHistoryEvent; onCl
       returnFocus={opener}
       lang="en"
     >
-      <EventFacts key={event.id} event={event} />
+      <EventFacts key={event.id} {...{ event, removed }} />
     </Drawer>
   );
 }
@@ -215,7 +213,11 @@ export function HistorySection({
 }) {
   const [opened, setOpened] = useQueryFilters(openedFromQuery, queryFromOpened, openEvent);
   const rows = useMemo(() => [...events].reverse(), [events]);
-  const columns = useMemo(() => eventColumns((event) => setOpened({ event })), [setOpened]);
+  const removals = useMemo(() => containerRemovals(events), [events]);
+  const columns = useMemo(
+    () => eventColumns((event) => setOpened({ event }), removals),
+    [setOpened, removals],
+  );
   const shown = rows.find((event) => eventKey(event) === opened.event);
   return (
     <HistoryFrame sandboxId={sandboxId} observedAt={observedAt}>
@@ -234,7 +236,13 @@ export function HistorySection({
           more={<LoadMore list={list} what="events" className="pt-3" />}
         />
       </ListArea>
-      {shown ? <EventDrawer event={shown} onClose={() => setOpened({ event: null })} /> : null}
+      {shown ? (
+        <EventDrawer
+          event={shown}
+          removed={removals.has(shown.id)}
+          onClose={() => setOpened({ event: null })}
+        />
+      ) : null}
     </HistoryFrame>
   );
 }

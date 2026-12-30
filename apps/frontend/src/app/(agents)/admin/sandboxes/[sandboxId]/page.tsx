@@ -23,6 +23,7 @@ import { ReadNotice } from '../../ReadNotice';
 import { sandboxDetail } from '../../reads/sandboxes';
 import { useServerNames } from '../../serverNames';
 import { AdminRequired, Time } from '../../shared';
+import { UNTITLED } from '../../taskTitle';
 import { useAdminRead } from '../../useAdminRead';
 import { useReadPoll } from '../../useReadPoll';
 import { silentFor } from '../liveReadings';
@@ -210,6 +211,7 @@ function Sections({
         members={history.members}
         now={detail?.members ?? null}
         totalCount={history.member_history_count}
+        deleted={observation.sandbox.deletion_state === 'deleted'}
         truncated={history.member_history_truncated}
       />
       {attempts.length > 0 ? <DeletionAttempts attempts={attempts} /> : null}
@@ -253,7 +255,7 @@ function SandboxView({ sandboxId }: { sandboxId: string }) {
     <AdminPage section="sandboxes">
       <PageHeader
         back={<BackLink href="/admin/sandboxes">Sandboxes</BackLink>}
-        title={sandbox ? (sandbox.title ?? sandbox.id) : 'Sandbox'}
+        title={sandbox ? (sandbox.title ?? UNTITLED) : 'Sandbox'}
         actions={
           <HeadActions
             sandbox={sandbox}

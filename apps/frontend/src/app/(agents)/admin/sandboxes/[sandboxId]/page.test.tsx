@@ -254,6 +254,14 @@ describe('the page of a sandbox', () => {
     expect(fact('Stops when idle')).toHaveTextContent('No time set');
   });
 
+  it('says its ID once where its first task has no title', async () => {
+    serve({ title: null });
+    await open();
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(/^Untitled$/);
+    expect(screen.getAllByText('sandbox/one', { exact: true })).toHaveLength(1);
+    expect(fact('First task')).toHaveTextContent('Untitled thread-sandbox/one');
+  });
+
   it('shows what it uses of its limits, with every reading behind a fold', async () => {
     serve({
       state: 'running',
@@ -416,18 +424,18 @@ describe('its history', () => {
     expect(events()).toEqual(['Sandbox stopped', 'Sandbox created']);
     const table = within(screen.getByRole('region', { name: 'History' })).getByRole('table');
     expect(table).toHaveTextContent('running → stopped');
-    expect(table).toHaveTextContent('unknown → provisioning');
+    expect(table).not.toHaveTextContent('unknown');
     fireEvent.click(screen.getByRole('button', { name: 'Sandbox created' }));
     const drawer = await screen.findByRole('dialog', { name: 'Sandbox created' });
     expect(window.location.search).toBe('?event=1');
     for (const [label, value] of [
       ['When', 'Oct 10, 2026, 5:00:00 AM EDT'],
       ['When', 'Oct 10, 2026, 9:00:00 AM UTC'],
-      ['State', 'unknown → provisioning'],
+      ['State', 'provisioning'],
       ['Source', 'admin'],
       ['Actor', 'admin:owner-two'],
       ['Generation', '4'],
-      ['Event', '#1'],
+      ['Event', '#1, sandbox.created'],
       ['Image digest', 'sha256:abc'],
     ])
       expect(
@@ -435,6 +443,47 @@ describe('its history', () => {
       ).toHaveTextContent(value);
     fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
     await waitFor(() => expect(window.location.search).toBe(''));
+  });
+
+  it('says in the console’s words what a deletion and the list did', async () => {
+    const step = (id: number, type: string, from_state: string | null, to_state: string | null) =>
+      event(id, type, `2026-10-10T09:0${id}:00Z`, { from_state, to_state });
+    serve(DELETED, {
+      events: [
+        step(8, 'inventory_visibility_changed', 'visible', 'archived'),
+        step(7, 'state_changed', 'stopped', 'lost'),
+        step(6, 'deletion_state_changed', 'pending', 'deleted'),
+        step(5, 'state_changed', 'stopped', 'lost'),
+        step(4, 'deletion_state_changed', 'none', 'pending'),
+        step(3, 'admin_delete_requested', null, null),
+        step(2, 'state_changed', 'running', 'stopped'),
+        step(1, 'some_new_event', 'cold', 'running'),
+      ],
+    });
+    await open();
+    const rows = within(
+      within(screen.getByRole('region', { name: 'History' })).getByRole('table'),
+    ).getAllByRole('row');
+    const said = rows.slice(1).map((row) => row.textContent);
+    expect(events()).toEqual([
+      'List entry changed',
+      'State changed',
+      'Deletion changed',
+      'State changed',
+      'Deletion changed',
+      'Deletion requested',
+      'State changed',
+      'Some new event',
+    ]);
+    expect(said[0]).toContain('on the list → removed');
+    // Lost after the deletion was over is not of its making.
+    expect(said[1]).toContain('stopped → lost');
+    expect(said[2]).toContain('pending → deleted');
+    expect(said[3]).toContain('stopped → container removed');
+    expect(said[4]).toContain('not requested → pending');
+    expect(said[7]).toContain('checkpoint only → running');
+    fireEvent.click(screen.getByRole('button', { name: 'List entry changed' }));
+    expect(await screen.findByRole('dialog')).toHaveTextContent('#8, inventory_visibility_changed');
   });
 
   it('is found by its old address, and links to the audit log of the sandbox', async () => {
@@ -624,6 +673,16 @@ describe('its deletion', () => {
     await open();
     expect(screen.getByText(/^Sandbox deleted without an S3 archive\./)).toBeInTheDocument();
     expect(screen.queryByText(/S3 archive:/)).not.toBeInTheDocument();
+  });
+
+  it('keeps nothing of its tasks, whatever was last recorded of them', async () => {
+    const task = { ...MEMBER, context_status: 'live', native_state: 'ready' };
+    serve(DELETED, { members: [task], detail: { members: [task] } });
+    await open();
+    const tasks = screen.getByRole('region', { name: 'Tasks' });
+    expect(tasks).not.toHaveTextContent(/Kept|Can be resumed|In use/);
+    // Its context and its session, in the columns and in the line of a narrow screen.
+    expect(within(tasks).getAllByText('Deleted')).toHaveLength(4);
   });
 
   it('is not read again while the page is hidden', async () => {

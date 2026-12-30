@@ -31,7 +31,6 @@ const REASON_LABELS: Record<string, string> = {
   docker_timeout: 'The Docker container listing timed out',
   duplicate_sandbox_id: 'One sandbox id was seen on two containers',
   sources_not_summed: 'Two sources cannot be proven to describe the same Docker host',
-  source_stale: 'An expired observation is excluded from the current count',
   inventory_not_reported: 'At least one enrollment on this server reported no inventory',
 };
 
@@ -270,9 +269,8 @@ export function summarizeSandboxes(
   if (reports.length === 0) return notMeasured(perSource);
 
   const { contributing, unscoped } = newestPerNamespace(fresh);
-  const reasons = collectReasons(reports, unscoped, unreported, stale);
+  const reasons = collectReasons(reports, unscoped, unreported);
   const missing = uncoveredStale(stale, contributing);
-  if (missing.length > 0) reasons.add('source_stale');
   const server: ServerReports = {
     perSource,
     unreported,
@@ -381,7 +379,6 @@ function collectReasons(
   reports: InventoryReport[],
   unscoped: InventoryReport[],
   unreported: number,
-  stale: InventoryReport[],
 ): Set<string> {
   const reasons = new Set<string>();
   for (const report of reports) {
@@ -390,7 +387,6 @@ function collectReasons(
   }
   if (unscoped.length > 0) reasons.add('namespace_unset');
   if (unreported > 0) reasons.add('inventory_not_reported');
-  if (stale.length > 0) reasons.add('source_stale');
   return reasons;
 }
 

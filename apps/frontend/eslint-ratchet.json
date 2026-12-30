@@ -48,6 +48,7 @@
     },
     {
       "files": [
+        "src/app/(agents)/admin/hosts/CapacityPanel.tsx",
         "src/app/(agents)/admin/hosts/ComputeResourcePanel.tsx",
         "src/app/(agents)/admin/sandboxes/\\[sandboxId\\]/page.tsx",
         "src/components/features/agents/AgentNotifications.tsx",
@@ -69,7 +70,7 @@
       "rules": { "complexity": ["error", 23] }
     },
     {
-      "files": ["src/app/(agents)/admin/hosts/CapacityPanel.tsx", "src/lib/api/agentChanges.ts"],
+      "files": ["src/lib/api/agentChanges.ts"],
       "rules": { "complexity": ["error", 25] }
     },
     {

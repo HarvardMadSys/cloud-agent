@@ -14,6 +14,7 @@ import {
 
 import { useAdminView } from '../adminKept';
 import { Notice } from '../console';
+import { poolHosts } from '../hosts/hostState';
 import { runnerPool } from '../reads/servers';
 import { INPUT } from '../shared';
 import { useAdminRead } from '../useAdminRead';
@@ -31,7 +32,7 @@ const GROUPS: { group: MeasurementOperationGroup; label: string }[] = [
 /** The servers a run can be limited to: read when the dialog is opened, not with every poll. */
 function useServerChoices(onDenied: () => void) {
   const { data, error } = useAdminRead(useAdminView(runnerPool), 0, onDenied);
-  const servers = (data?.pool.hosts ?? []).filter(
+  const servers = (data ? poolHosts(data.pool) : []).filter(
     (item) => item.enrolled && ['online', 'draining'].includes(item.status),
   );
   return { servers, serversError: error };

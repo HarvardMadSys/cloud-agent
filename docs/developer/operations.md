@@ -4256,7 +4256,7 @@ and says how long it has been silent. The menu of a server
 pauses it or puts it back to work, sends new sandboxes to it, releases it or removes it, as
 its own page does. The
 **New sandbox location** selector over the list picks where a chat with no sandbox is
-created; the default, **Automatic**, lets whichever host polls first take it.
+created; the default, **Any server**, lets whichever host polls first take it.
 Once a group exists, only its owning host can claim its turns. Runners pull work,
 so placement is enforced when a runner claims a job:
 
