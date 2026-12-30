@@ -2,11 +2,10 @@
 
 from __future__ import annotations
 
-from typing import Any, override
+from typing import Any
 from uuid import uuid4
 
 from cloud_agent.domain.audited_changes import audited_changes
-from cloud_agent.ports.compute_resources import ComputeResourceRepository
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
 from cloud_agent.storage._sql.admin_audit import insert_audit_row
 from cloud_agent.storage._sql.compute_admission import lock_compute_entry
@@ -18,10 +17,9 @@ from cloud_agent.storage.repositories.compute._common import ComputeRepositoryBa
 _MODE = "management_mode"
 
 
-class RotationMixin(ComputeRepositoryBase, ComputeResourceRepository):
+class RotationMixin(ComputeRepositoryBase):
     """Rotation candidates, their release, and slot rebinding."""
 
-    @override
     async def create_rotation_candidate(
         self,
         *,
@@ -34,6 +32,12 @@ class RotationMixin(ComputeRepositoryBase, ComputeResourceRepository):
         generation: int,
         worker_id: str,
     ) -> dict[str, Any]:
+        """Persist a replacement node's allocation and its staging acquisition together.
+
+        Only the rotation of a live allocation whose node runs the named Host
+        may create one. The replacement carries the Host identity it will take
+        over and never shares a deployment profile with a live allocation.
+        """
         async with self._pool.acquire() as conn, conn.transaction():
             await lock_compute_entry(conn, exclusive=True)
             await self._fence(conn, operation_id, generation, worker_id, source_allocation_id)
@@ -89,7 +93,6 @@ class RotationMixin(ComputeRepositoryBase, ComputeResourceRepository):
                 requested_by="compute-rotation",
             )
 
-    @override
     async def abandon_candidate(
         self,
         *,
@@ -101,6 +104,15 @@ class RotationMixin(ComputeRepositoryBase, ComputeResourceRepository):
         worker_id: str,
         refused_acquisition_id: str | None = None,
     ) -> dict[str, Any] | None:
+        """Stop a replacement node's pending work and queue its release.
+
+        Returns the release operation, or None while the candidate's own work is
+        executing or its outcome is unknown and it cannot be stopped safely.
+        Naming ``refused_acquisition_id`` stops it only while that acquisition,
+        locked and read in the same transaction, still shows a capacity refusal
+        that created nothing. The move's ``last_copy``, if it names this node, is
+        dropped with it.
+        """
         async with self._pool.acquire() as conn, conn.transaction():
             await lock_compute_entry(conn, exclusive=True)
             await self._fence(conn, operation_id, generation, worker_id)
@@ -141,10 +153,15 @@ class RotationMixin(ComputeRepositoryBase, ComputeResourceRepository):
             )
             return discard
 
-    @override
     async def commit_candidate_release(
         self, *, allocation_id: str, operation_id: str, generation: int, worker_id: str
     ) -> dict[str, Any]:
+        """Commit the release of a replacement node that never took its Host over.
+
+        It holds only a copy of a Host that still runs elsewhere, so release
+        needs no retained-state inventory — but only while no Host is bound to
+        its nodes. Once a Host is bound, the normal guarded retirement applies.
+        """
         async with self._pool.acquire() as conn, conn.transaction():
             await lock_compute_entry(conn, exclusive=True)
             await self._fence(conn, operation_id, generation, worker_id, allocation_id)
@@ -188,7 +205,6 @@ class RotationMixin(ComputeRepositoryBase, ComputeResourceRepository):
             )
             return {"release_committed": True, "blocked_reasons": []}
 
-    @override
     async def set_rotation_hold(
         self,
         *,
@@ -200,6 +216,11 @@ class RotationMixin(ComputeRepositoryBase, ComputeResourceRepository):
         generation: int,
         worker_id: str,
     ) -> None:
+        """Pause, or with no scope resume, claims on a Host while it changes machine.
+
+        Keyed by the Host name: the hold moves with the Host between allocations.
+        Resuming also ends every enrollment token issued for the Host so far.
+        """
         async with self._pool.acquire() as conn, conn.transaction():
             await lock_compute_entry(conn, exclusive=True)
             await self._fence(conn, operation_id, generation, worker_id)
@@ -225,7 +246,7 @@ class RotationMixin(ComputeRepositoryBase, ComputeResourceRepository):
             )
 
     @staticmethod
-    async def _take_lease_settings(conn: Any, source: Any, target: Any) -> None:
+    async def _take_lease_settings(conn: Any, host: str, source: Any, target: Any) -> None:
         """Give the node that gets the Host the lease settings of the one that had it.
 
         An administrator may have changed them since the replacement was requested.
@@ -237,10 +258,11 @@ class RotationMixin(ComputeRepositoryBase, ComputeResourceRepository):
         if not changes:
             return
         mode = settings.pop(_MODE)
-        await conn.execute(
+        revision = await conn.fetchval(
             """UPDATE agent_compute_allocations
-            SET policy=$2::jsonb,management_mode=$3,revision=revision+1,updated_at=NOW()
-            WHERE id=$1""",
+            SET policy=$2::jsonb,management_mode=$3,policy_revision=policy_revision+1,
+                revision=revision+1,updated_at=NOW()
+            WHERE id=$1 RETURNING policy_revision""",
             target["id"],
             _json(settings),
             mode,
@@ -250,10 +272,14 @@ class RotationMixin(ComputeRepositoryBase, ComputeResourceRepository):
             action="agent.compute.allocation.policy",
             actor_id="service:compute-rotation",
             admin_ip="local",
-            details={"allocation_id": target["id"], "changes": changes},
+            details={
+                "allocation_id": target["id"],
+                "host": host,
+                "revision": revision,
+                "changes": changes,
+            },
         )
 
-    @override
     async def rebind_slot_host(
         self,
         *,
@@ -264,6 +290,14 @@ class RotationMixin(ComputeRepositoryBase, ComputeResourceRepository):
         generation: int,
         worker_id: str,
     ) -> None:
+        """Hand a Host name from one node to the node that now holds its state.
+
+        The one deliberate exception to "a Host name never changes node": the
+        caller copied the Host's complete container state to the target and
+        keeps claims paused. Only a rotation's own successor (or, to roll back,
+        its predecessor) may take the name. The previous node's lease, identity
+        and bootstrap holds stop applying; the rotation hold follows the Host.
+        """
         async with self._pool.acquire() as conn, conn.transaction():
             await lock_compute_entry(conn, exclusive=True)
             await self._fence(conn, operation_id, generation, worker_id)
@@ -309,7 +343,7 @@ class RotationMixin(ComputeRepositoryBase, ComputeResourceRepository):
             await conn.execute(
                 "UPDATE agent_runner_hosts SET compute_node_id=$2 WHERE host=$1", host, to_node_id
             )
-            await self._take_lease_settings(conn, source, target)
+            await self._take_lease_settings(conn, host, source, target)
             back = source["predecessor_id"] == target["id"]
             await conn.execute(
                 """UPDATE agent_compute_operations

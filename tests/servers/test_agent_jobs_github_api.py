@@ -48,6 +48,8 @@ pytestmark = pytest.mark.asyncio
 class _FakeGitHubApp:
     """Stands in for the App: a user token maps to installations, which cover repos."""
 
+    api_address = "https://api.github.com"
+
     def __init__(
         self,
         installations,
@@ -261,6 +263,7 @@ def _store_with_grants(store: FakeStorage) -> FakeStorage:
         github_user_id,
         login,
         installations,
+        connected_to,
         access_token_ciphertext=None,
         access_expires_at=None,
         refresh_token_ciphertext=None,
@@ -276,6 +279,7 @@ def _store_with_grants(store: FakeStorage) -> FakeStorage:
             "refresh_token_ciphertext": refresh_token_ciphertext,
             "refresh_expires_at": refresh_expires_at,
             "refresh_generation": refresh_generation,
+            "connected_to": connected_to,
         }
         store.grants[user_id] = {
             item["installation_id"]: item.get("account_login") for item in installations
@@ -703,6 +707,54 @@ async def test_a_token_github_refuses_is_forgotten_and_the_user_connects_again(
     assert config.json()["repos"] == []
 
 
+@pytest.mark.parametrize("repositories", [{77: ["acme/service"]}, {}])
+async def test_after_a_change_of_the_address_the_user_connects_again(
+    store: FakeStorage, monkeypatch, repositories
+):
+    """No request goes out with the token, and it is good again at the address it is for."""
+    from cloud_agent.source_control.github_user_token import ADDRESS_CHANGED
+
+    monkeypatch.delenv("AGENT_REPO_ALLOWLIST", raising=False)
+    monkeypatch.setenv("AGENT_GITHUB_APP_INSTALL_URL", _INSTALL_URL)
+    app_creds = _FakeGitHubApp(
+        installations=[{"installation_id": number} for number in repositories],
+        repos_by_installation=repositories,
+    )
+    grants_store = _store_with_grants(store)
+    app = _connectable_app(grants_store, app_creds)
+
+    async def seen(client: AsyncClient) -> tuple[Any, ...]:
+        app_creds.listed_with.clear()
+        config = (await client.get("/v1/agent/config")).json()
+        [github, _gitlab] = (await client.get("/v1/agent/integrations")).json()["providers"]
+        assert github["connected"] and github["connect_url"]
+        reason = (github["error_code"], github["reconnect_reason"])
+        return config["github_connected"], reason, config["repos"], set(app_creds.listed_with)
+
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        connect = {"code": "abc123", "state": "test-state-value-123456"}
+        await client.post("/v1/agent/integrations/github/connect", json=connect)
+        assert grants_store.github_accounts[_OWNER]["connected_to"] == app_creds.api_address
+        before = await seen(client)
+        former, app_creds.api_address = app_creds.api_address, "https://github.example.org/api/v3"
+        moved = await seen(client)
+        task = {"repo": "acme/service", "task_prompt": "fix it", "model": "m"}
+        refused = await client.post("/v1/agent/jobs", json=on_connection(task))
+        app_creds.api_address = former
+        assert await seen(client) == before
+        app_creds.api_address = "https://github.example.org/api/v3"
+        removed = await client.delete("/v1/agent/integrations/github")
+
+    assert before[:2] == (True, (None, None))
+    assert moved == (False, ("reconnect", "address_changed"), [], set())
+    assert refused.status_code == 403
+    if repositories:
+        assert ADDRESS_CHANGED in refused.text
+    assert removed.status_code == 200 and grants_store.github_accounts == {}
+    assert app_creds.revoked == []
+
+
 async def test_disconnecting_github_forgets_the_token_and_withdraws_the_authorization(
     store: FakeStorage, monkeypatch
 ):
@@ -1054,6 +1106,7 @@ async def test_an_unloaded_github_app_is_temporarily_unavailable_until_its_key_l
         github_user_id=583231,
         login="octocat",
         installations=[{"installation_id": 77, "account_login": "acme"}],
+        connected_to=minter.api_address,
         access_token_ciphertext=minter.cipher.encrypt("user-token-for-earlier"),
     )
     app = _app_with_unloaded_github(grants_store, key, clock, minter)

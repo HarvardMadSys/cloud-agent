@@ -25,7 +25,7 @@ import { BackLink } from '@/components/ui/BackLink';
 import { readAdminSettings, settingsChanged } from '../../adminReads';
 import { AdminPage } from '../../AdminPage';
 import { DETAIL_COLUMN } from '../../console';
-import { FieldRow, SETTING_LABEL, SETTING_ROW } from '../settingRows';
+import { SETTING_LABEL, SETTING_ROW } from '../settingRows';
 import { subjectHref } from '../subjects';
 
 /** GitHub refuses a longer App name. */
@@ -62,8 +62,9 @@ function CreateForm() {
     const controller = new AbortController();
     // Read again, not taken as another page read them: they say whether an App is replaced.
     readAdminSettings(appQueryClient, account, controller.signal)
-      .then((snapshot) => {
-        const text = (key: string) => String(snapshot.values[key] ?? '').trim();
+      .then(({ documents }) => {
+        const saved = documents.application?.settings;
+        const text = (key: string) => String(saved?.[key]?.value ?? '').trim();
         const next = {
           appId: text('github_app_id'),
           installUrl: text('github_app_install_url'),
@@ -187,17 +188,17 @@ function CreateForm() {
               </label>
             </div>
           </fieldset>
-          <FieldRow
+          <FormField
+            layout="setting"
             label="Any GitHub account can install it"
             about="Users need this to install the App on their own accounts. Without it, the App works only on its owner’s repositories."
           >
             <input
               type="checkbox"
-              aria-label="Any GitHub account can install it"
               checked={isPublic}
               onChange={(event) => setIsPublic(event.target.checked)}
             />
-          </FieldRow>
+          </FormField>
         </div>
         {error && (
           <ErrorText role="alert" className="mt-2 text-sm">

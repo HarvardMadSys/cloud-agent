@@ -8,7 +8,7 @@ import httpx
 import pytest
 from tests.unit.test_compute_providers import CONFIG, EXPERIMENT, intent, provider
 
-from cloud_agent.application.compute_release import (
+from cloud_agent.application.compute.compute_release import (
     acknowledged_release,
     recorded_evidence,
     recorded_receipt,

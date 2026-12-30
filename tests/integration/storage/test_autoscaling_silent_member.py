@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import pytest
 from tests.support.compute_resources import autoscaling_slot_member, fence, operation
+from tests.support.storage import partial_storage
 
-from cloud_agent.application.compute_autoscale import CloudLabAutoscaler
+from cloud_agent.application.compute.compute_autoscale import CloudLabAutoscaler
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
@@ -61,7 +62,8 @@ async def test_a_dead_only_server_is_replaced_after_its_grace(host_pool_db, host
     allocation_id = await _pool_with_a_dead_host(host_pool_db, host_pool_store, hosts)
     repo = host_pool_store.compute_resources
     controller = CloudLabAutoscaler(
-        repository=repo, store=host_pool_store, expected_deployment_sha=""
+        store=partial_storage(compute_resources=repo, host_pool=host_pool_store.host_pool),
+        expected_deployment_sha="",
     )
 
     await controller.reconcile()
@@ -94,7 +96,8 @@ async def test_a_server_whose_release_update_runs_is_not_replaced(
     )
     assert await repo.claim_operation(worker_id="worker")
     controller = CloudLabAutoscaler(
-        repository=repo, store=host_pool_store, expected_deployment_sha=""
+        store=partial_storage(compute_resources=repo, host_pool=host_pool_store.host_pool),
+        expected_deployment_sha="",
     )
 
     await controller.reconcile()
@@ -131,7 +134,8 @@ async def test_a_later_inspection_does_not_hide_an_unfinished_release(
     assert await repo.finish_operation(**fence(inspection), state="succeeded", step="observed")
 
     await CloudLabAutoscaler(
-        repository=repo, store=host_pool_store, expected_deployment_sha=""
+        store=partial_storage(compute_resources=repo, host_pool=host_pool_store.host_pool),
+        expected_deployment_sha="",
     ).reconcile()
 
     assert await _grown(host_pool_store, allocation_id) == []

@@ -1,10 +1,13 @@
 import type { Page, Route } from '@playwright/test';
+import { configurationOf } from '../src/test/settings';
+import { holdParts } from './buildParts';
 import {
   answerTo,
+  expectStill,
   heldAdministrator,
   PAGES,
   readsOf,
-  settings,
+  needingSetup,
   step,
   watchShifts,
   type AdminPath,
@@ -73,9 +76,7 @@ async function expectSteady(page: Page) {
     .locator('#agents-workspace')
     .evaluate((main) => main.scrollWidth - main.clientWidth);
   expect(beyond, 'how far the page scrolls sideways').toBe(0);
-  const shifts = await page.evaluate(() => window.layoutShifts);
-  const total = shifts.reduce((sum, { value }) => sum + value, 0);
-  expect(total, JSON.stringify(shifts, null, 1)).toBeLessThan(0.01);
+  await expectStill(page);
 }
 
 for (const [name, viewport] of [
@@ -97,8 +98,8 @@ for (const [name, viewport] of [
       });
 
       test(`${path} is not pushed down by the console's notices`, async ({ page }) => {
-        const order = [...PAGES[path], 'settings', 'queue'] as Read[];
-        const replies = { queue: ALARM, settings: settings(true) };
+        const order = [...PAGES[path], 'configuration', 'queue'] as Read[];
+        const replies = { queue: ALARM, configuration: needingSetup() };
         await openInTurn(page, path, order, 'few', replies);
         if (path === '/admin') {
           // It has a line for each in the place of a notice.
@@ -114,14 +115,58 @@ for (const [name, viewport] of [
       });
     }
 
-    for (const subject of ['sandboxes', 'servers', 'security'])
+    for (const subject of ['sandboxes', 'security'])
       test(`the ${subject} settings stay where they are as each read answers`, async ({ page }) => {
         const order = readsOf('/admin/settings/general').reverse();
         await openInTurn(page, `/admin/settings/${subject}`, order, 'few');
         await expectSteady(page);
       });
+
+    for (const [subject, shown] of [
+      ['servers', 'New servers'],
+      ['auto-scaling', 'Pool'],
+    ] as const)
+      test(`the ${subject} settings stay where they are as their code comes last`, async ({
+        page,
+      }) => {
+        const parts = await holdParts(page, ['ComputeGroups']);
+        const address = `/admin/settings/${subject}` as const;
+        await openInTurn(page, address, readsOf(address), 'few');
+        const group = page.getByRole('heading', { name: shown, exact: true });
+        await expect(group).toHaveCount(0);
+        parts.release();
+        await expect(group).toBeVisible();
+        await expectSteady(page);
+      });
+
+    test('the listed sign-up domains arrive without moving what is around them', async ({
+      page,
+    }) => {
+      const listed = Array.from({ length: 30 }, (_, at) => `department-${at}.example.edu`);
+      const configuration = configurationOf({
+        'application/accounts.approval_policy': { value: 'domains' },
+        'application/accounts.signup_domains': { value: listed.join(', ') },
+      });
+      const order = readsOf('/admin/settings/general').reverse();
+      await openInTurn(page, '/admin/settings/sign-in', order, 'few', { configuration });
+      await expect(page.getByText('department-29.example.edu')).toBeAttached();
+      expect(await page.evaluate(() => window.layoutShifts)).toEqual([]);
+    });
   });
 }
+
+test('settings whose code cannot be read say so, and are there after Retry', async ({ page }) => {
+  const parts = await holdParts(page, ['ComputeGroups']);
+  parts.refuse(true);
+  await openInTurn(page, '/admin/settings/servers', readsOf('/admin/settings/servers'), 'few');
+  const alert = page.getByRole('alert').filter({ hasText: 'could not be loaded' });
+  await expect(alert).toBeVisible();
+  parts.refuse(false);
+  parts.release();
+  await page.getByRole('button', { name: 'Retry' }).click();
+  await expect(page.getByRole('heading', { name: 'New servers' })).toBeVisible();
+  await expect(alert).toHaveCount(0);
+});
 
 const usersViews = (page: Page) => page.getByRole('group', { name: 'Show' });
 
@@ -267,7 +312,7 @@ test.describe('a list that is read again', () => {
 
 test('notices known from one page are at the foot of the next as it opens', async ({ page }) => {
   await page.setViewportSize(DESKTOP);
-  const replies = { queue: ALARM, settings: settings(true) };
+  const replies = { queue: ALARM, configuration: needingSetup() };
   await openInTurn(page, '/admin/users', readsOf('/admin/users'), 'few', replies);
   const setup = page.getByText('Administrator setup required: Account mail links.');
   const place = async () => [await turnsNotStarting(page).boundingBox(), await setup.boundingBox()];
@@ -387,7 +432,7 @@ test.describe("a page opened from the console's links", () => {
 
 test('the bar of unsaved settings stands above the notices', async ({ page }) => {
   await page.setViewportSize(PHONE);
-  const replies = { queue: ALARM, settings: settings(true) };
+  const replies = { queue: ALARM, configuration: needingSetup() };
   const address = '/admin/settings/general';
   await openInTurn(page, address, readsOf(address), 'few', replies);
   await page.locator('[data-setting]').getByRole('textbox').first().fill('changed');
@@ -403,7 +448,7 @@ test('the bar of unsaved settings stands above the notices', async ({ page }) =>
 
 test('a control that takes the focus is scrolled out from under the notices', async ({ page }) => {
   await page.setViewportSize(PHONE);
-  const replies = { queue: ALARM, settings: settings(true) };
+  const replies = { queue: ALARM, configuration: needingSetup() };
   await openInTurn(page, '/admin/users', readsOf('/admin/users'), 'many', replies);
   await page.getByRole('button', { name: 'Refresh', exact: true }).focus();
   const covered: string[] = [];
@@ -426,7 +471,7 @@ test('a control that takes the focus is scrolled out from under the notices', as
 
 test('the end of a page is clear of the notices once it is scrolled to', async ({ page }) => {
   await page.setViewportSize(PHONE);
-  const replies = { queue: ALARM, settings: settings(true) };
+  const replies = { queue: ALARM, configuration: needingSetup() };
   await openInTurn(page, '/admin/users', readsOf('/admin/users'), 'many', replies);
   const last = page.getByRole('button', { name: 'Show more accounts' });
   const scrolled = await page.locator('#agents-workspace').evaluate((main) => {

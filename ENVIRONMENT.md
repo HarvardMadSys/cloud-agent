@@ -349,7 +349,7 @@ secrets are encrypted and never shown again. See
 | `AGENT_LOCAL_SESSION_SECRET` | Required: at least 32 random bytes; the `keys` service generates it on a new installation. Keys the hashes of session cookies, emailed tokens, named admin tokens and abuse counters. Rotating it ends every session, outstanding link and named admin token; **Admin → Security** then shows each token as ended. |
 | `AGENT_LOCAL_SIGNUP_ENABLED` | Defaults to on. `false` closes public sign-up, by email and by phone; existing accounts still sign in. Signing up never grants Agent use. |
 | `AGENT_LOCAL_SIGNUP_REQUIRE_EMAIL_VERIFICATION` | Defaults to `true`. `false` treats a new email account as verified at sign-up and sends it no link, so sign-up works without SMTP. Such an address is accepted, not proven: it matches neither the signup domain list nor `AGENT_LOCAL_ADMIN_EMAILS` until a link sent to it is followed. Accounts created while it was on still verify. |
-| `AGENT_LOCAL_SIGNUP_APPROVAL` | `manual` (default): every account waits for an administrator. `domains`: a verified account whose proven email domain is on the signup domain list (Admin → Users → Sign-up policy) is approved at once; with an empty list, every verified account is. |
+| `AGENT_LOCAL_SIGNUP_APPROVAL` | `manual` (default): every account waits for an administrator. `domains`: a verified account whose proven email domain is on the list **Domains that need no approval** (Admin → Settings → Sign-in) is approved at once; with an empty list, every verified account is. |
 | `AGENT_LOCAL_SIGNUP_ADMIN_NOTIFY` / `AGENT_LOCAL_SIGNUP_NOTIFY_EMAILS` | Mail administrators when an application starts waiting for approval, sent at sign-up or later from the waiting list (default on). Recipients are the comma-separated list, or every local administrator with a verified email when it is empty. |
 | `AGENT_LOCAL_TERMS_URL` | Optional link to the Terms of Service the sign-up forms ask every new account to accept. Acceptance is required either way. |
 | `AGENT_LOCAL_SMS_ENABLED` / `AGENT_LOCAL_SMS_PROVIDER` | Phone sign-up, sign-in and binding with a code sent by text message. Off (`false` / `none`) by default; on needs a configured provider (`tencent`). |
@@ -479,10 +479,11 @@ minute. The MCP tunnel is a host setting
 
 The host settings in the table below are set from the admin pages, not in each
 host's `.env`. **Admin → Settings → Sandboxes** sets a value for every server
-(`PUT /admin/agent/host-settings`), with the terminal, workspace and storage
-limits and **Move a turn after silence of** under Advanced, and a server's
-settings under **Servers** set one for that server alone
-(`PUT /admin/agent/runner-hosts/<host>/settings`).
+(document `servers` of `PUT /admin/agent/configuration`), with the terminal,
+workspace and storage limits and **Move a turn after silence of** under Advanced,
+and a server's settings under **Servers** set one for that server alone
+(`PUT /admin/agent/runner-hosts/<host>/settings`). The
+[operations guide](docs/developer/operations.md#sandbox-settings) shows a request.
 A host uses, highest first:
 
 1. the value set for that server;
@@ -502,8 +503,8 @@ created with; Fork members share them. The sandbox manager applies terminal
 limits from its next sweep. The page shows a value as *applying* until the host
 confirms it.
 
-CPU is entered in vCPU and stored in millicores (1 vCPU = 1000); memory and disk
-take MiB or GiB.
+CPU is entered in cores and stored in millicores (1 core = 1000); memory and disk
+take MiB, GiB or TiB.
 
 A positive disk limit sets Docker's `--storage-opt size=<MiB>M` on the writable
 layer: the workspace, caches and installed files, not the image or memory-backed

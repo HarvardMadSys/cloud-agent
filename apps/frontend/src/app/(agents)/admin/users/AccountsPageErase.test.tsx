@@ -21,8 +21,8 @@ vi.mock('@/components/providers/AuthProvider', () => ({
   useAuth: () => auth,
   useSignedInAccount: () => auth.state.user.id,
 }));
-vi.mock('@/lib/api/adminSettings', () => ({
-  getAgentAdminSettings: async () => ({ setup: { required: false, groups: [] } }),
+vi.mock('@/lib/api/adminConfiguration', () => ({
+  getConfiguration: async () => ({ setup: { required: false, groups: [] } }),
 }));
 vi.mock('@/lib/api/accounts', () => ({ updateAccount: vi.fn(), listAccounts: vi.fn() }));
 vi.mock('@/lib/api/adminUsage', () => ({
@@ -37,7 +37,6 @@ vi.mock('@/lib/api/accountAdmin', () => ({
   getAccount: vi.fn(),
   listAccountCredentials: vi.fn(async () => ({ credentials: [] })),
   eraseAccount: vi.fn(),
-  saveAccountNotes: vi.fn(),
   listLoginEvents: vi.fn(),
   purgeLoginEvents: vi.fn(),
   listOwnedTeams: vi.fn(),
@@ -107,7 +106,7 @@ describe("erasing from the account's page", () => {
     render(<AccountPage />);
     await screen.findByRole('heading', { level: 1, name: 'Unnamed user' });
     expect(screen.getAllByText('gone@example.edu')).not.toHaveLength(0);
-    expect(screen.getByLabelText(/^Administrator note/)).toBeVisible();
+    expect(screen.getByRole('textbox', { name: 'Note for administrators' })).toBeVisible();
     ask('Erase permanently');
     fireEvent.change(screen.getByLabelText('Type the account id to confirm'), {
       target: { value: deleted.id },
@@ -122,7 +121,7 @@ describe("erasing from the account's page", () => {
     // Nothing more can be done to it, and the page says so.
     expect(await screen.findByText(/^This account was erased/)).toBeInTheDocument();
     // Nothing can be set for it any more.
-    expect(screen.queryByLabelText(/^Administrator note/)).toBeNull();
+    expect(screen.queryByRole('textbox', { name: 'Note for administrators' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Change access' })).toBeNull();
     expect(screen.getByRole('heading', { level: 1 })).toHaveFocus();
     expect(result).toHaveTextContent('1 sandbox archive remains');

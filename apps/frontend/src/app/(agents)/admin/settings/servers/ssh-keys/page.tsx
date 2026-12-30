@@ -22,7 +22,7 @@ import { ConnectionDialog, CreateKeyDialog } from '../ConnectionDialog';
 import { ConnectionState } from '../ConnectionState';
 import { NO_USES, usesLine } from '../connectionUses';
 import { NoSecretStore } from '../NoSecretStore';
-import { RemoveConnection } from '../RemoveConnection';
+import { RemoveConnection, UsedBy } from '../RemoveConnection';
 import { ServerSettingsPage } from '../ServerSettingsPage';
 import { useConnections, type Connections } from '../useConnections';
 import { KeyDrawer } from './KeyDrawer';
@@ -36,6 +36,7 @@ type Open =
 
 const ABOUT = (
   <>
+    <p>New servers and Server setup use the one that is chosen in Settings › Servers.</p>
     <p>
       A machine accepts a key once its public half is in the SSH user’s ~/.ssh/authorized_keys. A
       new CloudLab or Chameleon server gets it when it is made.
@@ -187,7 +188,9 @@ export default function SshKeysPage() {
           empty={<p>No SSH keys yet.</p>}
         />
       </div>
-      {sshKey && <KeyDrawer sshKey={sshKey} uses={uses?.[sshKey.id]} onClose={close} />}
+      {sshKey && (
+        <KeyDrawer sshKey={sshKey} usedBy={<UsedBy uses={uses?.[sshKey.id]} />} onClose={close} />
+      )}
       {open === 'create' && (
         <CreateKeyDialog
           names={keys?.map(({ name }) => name) ?? []}

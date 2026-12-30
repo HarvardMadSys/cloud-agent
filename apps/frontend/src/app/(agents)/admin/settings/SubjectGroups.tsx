@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { Fragment, useCallback, useEffect, useState, type ReactNode } from 'react';
 
 import { SettingRow } from '@/components/features/admin/values/SettingRow';
 import { SettingRowsOutline } from '@/components/features/admin/values/SettingRowsOutline';
@@ -19,68 +19,87 @@ export const GROUP = 'mt-9 first:mt-0';
 /** The rows begin at the rule under a group's name. */
 export const AT_RULE = '-mt-2';
 
-/** The id of a setting's control. */
-const controlId = ({ key }: Pick<SettingField, 'key'>) => `setting-${key}`;
+/** The id of a setting's control. Auto-scaling has some of the settings of new servers again. */
+const controlId = ({ document, key }: Pick<SettingField, 'document' | 'key'>) =>
+  `setting-${document === 'autoscaling' ? `${document}.` : ''}${key}`;
 
 interface RowsProps {
   fields: SettingField[];
-  settings: ConfigurationState;
+  settings: Pick<ConfigurationState, 'editor' | 'savedOf'>;
   /** The keys of the settings something waits for. */
-  missing: ReadonlySet<string>;
-  /** The subject's address in the console. Setup has none to give. */
+  missing?: ReadonlySet<string>;
+  /** The address of their page in the console. Setup has none to give. */
   address?: string;
+  /** What stands under the row of a setting, by its key. */
+  under?: Record<string, ReactNode>;
   /** For rows away from their page: the address of each, and the name it was found by. */
   placeOf?: (field: SettingField) => { href: string; former?: string };
 }
 
-export function Rows({ fields, settings, missing, address, placeOf }: RowsProps) {
+export function Rows({ fields, settings, missing, address, under, placeOf }: RowsProps) {
   const { editor, savedOf } = settings;
   const history = useRowHistory();
   return fields.map((field) => {
-    const { value, problem, ownOn, rollout } = savedOf(field);
+    const saved = savedOf(field);
     const place = placeOf?.(field);
     const link = place ? `${window.location.origin}${place.href}` : `${address}#${field.key}`;
     return (
-      <SettingRow
-        key={idOf(field)}
-        field={field}
-        value={value}
-        problem={problem}
-        ownOn={ownOn}
-        rollout={rollout}
-        draft={editor.draftOf(field)}
-        refusal={editor.refusalAt(field)}
-        secret={editor.secretFor(field)}
-        onShow={editor.show}
-        missing={missing.has(field.key) && !value}
-        id={controlId(field)}
-        link={place || address ? link : undefined}
-        href={place?.href}
-        former={place?.former}
-        onChange={editor.edit}
-        onUndo={editor.undo}
-        onHistory={history?.open}
-        lastChange={history?.lastChange}
-      />
+      <Fragment key={idOf(field)}>
+        <SettingRow
+          field={field}
+          value={saved.value}
+          everyServer={saved.everyServer}
+          own={saved.own}
+          inUse={saved.inUse}
+          followsDefault={saved.followsDefault}
+          problem={saved.problem}
+          ownOn={saved.ownOn}
+          rollout={saved.rollout}
+          draft={editor.draftOf(field)}
+          refusal={editor.refusalAt(field)}
+          needs={editor.needsAt(field)}
+          secret={editor.secretFor(field)}
+          onShow={editor.show}
+          missing={missing?.has(field.key) && !saved.value}
+          id={controlId(field)}
+          link={place || address ? link : undefined}
+          href={place?.href}
+          former={place?.former}
+          onChange={editor.edit}
+          onUndo={editor.undo}
+          onHistory={history?.open}
+          lastChange={history?.lastChange}
+          onKeep={editor.keepHere}
+        />
+        {under?.[field.key]}
+      </Fragment>
     );
   });
 }
 
 /**
- * A group most deployments keep at its defaults: one line that opens it. It stays open while
- * something in it is unsaved, refused or cannot be used.
+ * A group most deployments keep at its defaults, or most servers as every server has it: one line
+ * that opens it. It stays open while something in it is unsaved, refused or cannot be used.
  */
-function FoldedGroup({
+export function FoldedGroup({
   title,
+  note,
   open,
   onOpenChange,
   ...rows
-}: RowsProps & { title: string; open: boolean; onOpenChange: (open: boolean) => void }) {
+}: RowsProps & {
+  title: string;
+  /** What its line says of the rows; without it, how many are changed. */
+  note?: ReactNode;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
   const { editor, savedOf } = rows.settings;
   const held = rows.fields.some(
     (field) =>
       editor.draftOf(field) !== undefined ||
       editor.refusalAt(field) !== undefined ||
+      editor.needsAt(field) !== undefined ||
       savedOf(field).problem !== undefined,
   );
   const changed = rows.fields.filter((field) => isChanged(field, savedOf(field))).length;
@@ -95,7 +114,7 @@ function FoldedGroup({
         <>
           <span>{title}</span>
           <span className="ml-auto text-xs font-normal text-muted">
-            {changed ? `${changed} changed` : 'All at default'}
+            {note ?? (changed ? `${changed} changed` : 'All at default')}
           </span>
         </>
       }
@@ -115,8 +134,8 @@ function markFound(control: HTMLElement) {
   );
 }
 
-/** The folded groups that are open, and the row that the administrator is brought to. */
-function useReveal(subject: Subject, { wanted, found }: ConfigurationState) {
+/** The folded groups that are open, by their titles. */
+export function useUnfolded() {
   const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(new Set());
   const unfold = useCallback((title: string, open: boolean) => {
     setUnfolded((titles) => {
@@ -126,6 +145,15 @@ function useReveal(subject: Subject, { wanted, found }: ConfigurationState) {
       return next;
     });
   }, []);
+  return { unfolded, unfold };
+}
+
+/** Brings the administrator to the row of the setting that is `wanted`, once it is drawn. */
+export function useReveal(
+  subject: Pick<Subject, 'groups' | 'advanced'>,
+  { wanted, found }: Pick<ConfigurationState, 'wanted' | 'found'>,
+  { unfolded, unfold }: ReturnType<typeof useUnfolded>,
+) {
   useEffect(() => {
     if (!wanted) return;
     const holds = (group: SettingGroup) => group.fields.some((one) => idOf(one) === idOf(wanted));
@@ -143,13 +171,12 @@ function useReveal(subject: Subject, { wanted, found }: ConfigurationState) {
     markFound(control);
     found();
   }, [wanted, found, subject, unfolded, unfold]);
-  return { unfolded, unfold };
 }
 
-/** What stands beside or over the rows of a group, and what its (i) opens, by its title. */
+/** What stands beside, over or among the rows of a group, and what its (i) opens, by its title. */
 export type GroupParts = Record<
   string,
-  { actions?: ReactNode; before?: ReactNode; about?: ReactNode }
+  { actions?: ReactNode; before?: ReactNode; about?: ReactNode } & Pick<RowsProps, 'under'>
 >;
 
 /** The settings of one subject that apply now, group by group. */
@@ -162,14 +189,18 @@ export function SubjectGroups({
 }: {
   subject: Subject;
   parts?: GroupParts;
-} & Omit<RowsProps, 'fields'>) {
-  const { unfolded, unfold } = useReveal(subject, settings);
-  const applying = new Set(settings.editor.fields.map(idOf));
+  settings: ConfigurationState;
+} & Omit<RowsProps, 'fields' | 'settings'>) {
+  const folds = useUnfolded();
+  const { unfolded, unfold } = folds;
+  useReveal(subject, settings, folds);
+  // As they are with what is entered elsewhere, such as the choices of an account.
+  const applying = new Map(settings.editor.fields.map((field) => [idOf(field), field]));
   const shownIn = (groups: SettingGroup[]) =>
     groups
       .map(({ title, fields }) => ({
         title,
-        fields: fields.filter((one) => applying.has(idOf(one))),
+        fields: fields.flatMap((one) => applying.get(idOf(one)) ?? []),
       }))
       .filter(({ fields }) => fields.length);
   const shared = { settings, missing, address };
@@ -187,7 +218,7 @@ export function SubjectGroups({
         >
           <div className={AT_RULE}>
             {parts[title]?.before}
-            <Rows {...shared} fields={fields} />
+            <Rows {...shared} fields={fields} under={parts[title]?.under} />
           </div>
         </Section>
       ))}

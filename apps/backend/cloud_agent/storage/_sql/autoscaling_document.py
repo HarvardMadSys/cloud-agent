@@ -6,7 +6,7 @@ import json
 from typing import TYPE_CHECKING, Any, ClassVar, override
 
 from cloud_agent.domain.audited_changes import audited_changes
-from cloud_agent.domain.compute import pool_checks
+from cloud_agent.domain.compute import CONNECTION_NEEDS_TOKEN, pool_checks
 from cloud_agent.domain.compute_forms import (
     CHAMELEON,
     CLOUDLAB,
@@ -20,6 +20,7 @@ from cloud_agent.domain.compute_values import CloudLabAutoscalingPolicy
 from cloud_agent.domain.configuration import Edit, PoolMoved, SettingRefusal
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
 from cloud_agent.settings_pages import settings_of
+from cloud_agent.storage._sql.compute_accounts import CLOUDLAB_ADDRESS, present_status
 from cloud_agent.storage._sql.compute_document import ComputeDocument
 from cloud_agent.storage._sql.configuration import Document
 from cloud_agent.storage._sql.rows import load_json
@@ -173,7 +174,7 @@ class AutoscalingDocument(Document):
             PoolMoved: The policy, or what new servers start from, was saved after the
                 preparation read it.
         """
-        beside = self.beside.get("compute")
+        beside = self.beside.get(("compute", None))
         if isinstance(beside, ComputeDocument):
             # It is held before this one, and not written yet.
             self._compute = beside
@@ -242,19 +243,21 @@ class AutoscalingDocument(Document):
             message = "Remove every server of the pool before it uses another provider."
             refusals.append(self.refusal("provider_id", message, "provider_in_use"))
         account = policy.get("connection_id")
-        if (
-            self._checks_account
-            and account is not None
-            and not await self._is_verified(conn, account, provider)
-        ):
-            message = "Check this account first."
-            refusals.append(self.refusal("connection_id", message, "connection_unverified"))
+        if self._checks_account and account is not None:
+            status = await self._status(conn, account, provider)
+            if status != "verified":
+                message = "Check this account first."
+                if status == CONNECTION_NEEDS_TOKEN:
+                    message = (
+                        "Enter the token of this account again first: the API address changed."
+                    )
+                refusals.append(self.refusal("connection_id", message, "connection_unverified"))
         for setup in sorted(self._needed_setups):
             refusals += await self._unfit_setup(conn, setup)
         return refusals
 
     async def _pinned(self, conn: Any) -> bool:
-        servers = self.beside.get("servers")
+        servers = self.beside.get(("servers", None))
         if servers is not None:
             return bool(servers.after.get("active_host"))
         return bool(await conn.fetchval("SELECT active_host FROM agent_runner_policy WHERE id"))
@@ -266,7 +269,7 @@ class AutoscalingDocument(Document):
             # The save names another key, and what is wrong with it is said there.
             return []
         key = compute.current(SSH_KEY)
-        if key and await self._is_verified(conn, key, "existing_ssh"):
+        if key and await self._status(conn, key, "existing_ssh") == "verified":
             return []
         message = "Check this SSH key first." if key else "Choose the SSH key of new servers."
         return [
@@ -279,17 +282,18 @@ class AutoscalingDocument(Document):
             )
         ]
 
-    @staticmethod
-    async def _is_verified(conn: Any, connection: str, provider: str) -> bool:
-        return bool(
-            await conn.fetchval(
-                """SELECT 1 FROM agent_compute_connections
-                   WHERE id=$1 AND provider_id=$2 AND status='verified'
-                   FOR SHARE""",
-                connection,
-                provider,
-            )
+    async def _status(self, conn: Any, connection: str, provider: str) -> str | None:
+        account = await conn.fetchrow(
+            """SELECT status, entered_for FROM agent_compute_connections
+               WHERE id=$1 AND provider_id=$2 FOR SHARE""",
+            connection,
+            provider,
         )
+        if account is None:
+            return None
+        application = self.beside.get(("application", None))
+        address = application.after.get(CLOUDLAB_ADDRESS, "") if application else None
+        return present_status(provider, *account, address=address)
 
     async def _unfit_setup(self, conn: Any, setup: str) -> list[SettingRefusal]:
         assert self.edit.pool is not None
@@ -376,7 +380,8 @@ class AutoscalingDocument(Document):
         """Give each server of the pool the renewal policy, and let decisions start anew."""
         await conn.execute(
             """UPDATE agent_compute_allocations a
-               SET policy=$1::jsonb,revision=a.revision+1,updated_at=NOW()
+               SET policy=$1::jsonb,policy_revision=a.policy_revision+1,
+                   revision=a.revision+1,updated_at=NOW()
                FROM agent_cloudlab_autoscaling_members m
                WHERE m.allocation_id=a.id
                  AND m.state<>'released'

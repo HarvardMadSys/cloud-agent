@@ -14,9 +14,11 @@ from tests.support.local_accounts import (
     PASSWORD,
     make_account,
 )
+from tests.support.saved_settings import adopt_settings, save_settings
 from tests.support.services import use_services
 from tests.support.teams import join, new_team
 
+from cloud_agent import settings
 from cloud_agent.accounts import config, tokens
 from cloud_agent.api import _owner_auth, auth, auth_phone
 from cloud_agent.application import phone_accounts
@@ -113,7 +115,7 @@ async def _admin(http: AsyncClient, app, account_id: str, action: str, **extra: 
 
 async def test_a_login_name_account_signs_in_without_any_email(env):
     account_id = await create_account(
-        env.state.services.storage.local_accounts,
+        env.state.services.storage,
         email=None,
         login_name="ops",
         password=PASSWORD,
@@ -651,7 +653,10 @@ async def _sign_up(http: AsyncClient, email: str, **extra: Any) -> Any:
 
 
 async def test_the_domain_policy_approves_verified_accounts_from_listed_domains(env, monkeypatch):
+    adopt_settings(monkeypatch, {})
+    monkeypatch.setenv("AGENT_SETTINGS_ENCRYPTION_KEY", "settings-root-key-for-domain-tests-001")
     monkeypatch.setenv("AGENT_LOCAL_SIGNUP_APPROVAL", "domains")
+    await settings.initialize_settings(env.state.services.storage.settings)
     mailer = env.state.services.account_mailer
     async with _client(env) as http:
         listed = await http.post(
@@ -673,9 +678,10 @@ async def test_the_domain_policy_approves_verified_accounts_from_listed_domains(
 
 
 async def test_the_domain_policy_leaves_withdrawn_access_to_an_administrator(env, monkeypatch):
-    monkeypatch.setenv("AGENT_LOCAL_SIGNUP_APPROVAL", "domains")
     storage, email = env.state.services.storage, "member@lab.edu"
+    by_domain = {**settings.initial_settings(), "accounts.approval_policy": "domains"}
     account_id = await make_account(storage, email, admission="approved")
+    await save_settings(storage, monkeypatch, by_domain)
     async with _client(env) as http:
         assert (await _admin(http, env, account_id, "revoke")).status_code == 200
         await enforce_ended_access(storage)
@@ -1034,7 +1040,7 @@ async def test_administrator_mail_previews_tests_and_sends_to_its_audience(env):
         assert tested.status_code == 200 and mailer.last("broadcast").to == "sender@example.edu"
         created = await http.post("/v1/admin/account-mail", json=message, headers=_ADMIN)
         assert created.status_code == 201 and created.json()["recipient_count"] == 2
-        assert await send_due_broadcasts(storage.local_accounts, mailer) == 1
+        assert await send_due_broadcasts(storage, mailer) == 1
         delivered = {mail.to for mail in mailer.sent if mail.kind == "broadcast"}
         assert delivered == {"reader@example.edu", "sender@example.edu"}
         detail = await http.get(f"/v1/admin/account-mail/{created.json()['id']}", headers=_ADMIN)

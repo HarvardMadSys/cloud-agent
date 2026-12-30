@@ -17,7 +17,13 @@ export interface SettingWords {
   formerly: (name: string) => string;
   key: string;
   default: string;
+  /** Under a name, while the value is the default that another setting has. */
+  followsDefault: (whose: string) => string;
+  /** Such a default behind the (i). */
+  defaultOf: (value: string, whose: string) => string;
   changed: string;
+  /** What a server still uses in place of the value. */
+  inUseNow: string;
   ownValueOn: string;
   inUseOn: string;
   useDefault: string;
@@ -69,7 +75,8 @@ export interface ValueWords {
     /** The two ways back to it, in that line and behind the (i). */
     useHereToo: string;
     use: string;
-    /** Makes it this one's own value. */
+    /** Makes it this one's own value: in that line, where it is none at all, and behind the (i). */
+    keep: string;
     keepHere: string;
   };
 
@@ -108,10 +115,13 @@ export interface ValueWords {
   noLongerApplies: string;
 
   saved: (count: number) => string;
-  cannotGoBack: (names: string) => string;
-  undoLeavesOut: (names: string) => string;
+  /** After a save, with what `saved` says of it. */
+  cannotGoBack: (saved: string, names: string) => string;
+  undoLeavesOut: (saved: string, names: string) => string;
   changedBack: string;
   notChangedBack: (why: string) => string;
+  /** Of an Undo whose answer was lost, with what is known of it. */
+  undoLost: (why: string) => string;
   changedAgain: (names: string) => string;
 
   settings: SettingWords;
@@ -136,6 +146,7 @@ export const ENGLISH_VALUE_WORDS: ValueWords = {
     is: (value) => `Every server: ${value}`,
     useHereToo: 'Use here too',
     use: 'Use the value for every server',
+    keep: 'Keep here',
     keepHere: 'Keep this value here',
   },
 
@@ -172,10 +183,11 @@ export const ENGLISH_VALUE_WORDS: ValueWords = {
   noLongerApplies: 'It does not apply any more.',
 
   saved: (count) => `${countOf(count, 'setting')} saved`,
-  cannotGoBack: (names) => `${names} cannot be changed back.`,
-  undoLeavesOut: (names) => `Undo leaves out ${names}.`,
+  cannotGoBack: (saved, names) => `${saved}. ${names} cannot be changed back.`,
+  undoLeavesOut: (saved, names) => `${saved}. Undo leaves out ${names}.`,
   changedBack: 'Changed back',
   notChangedBack: (why) => `Not changed back. ${why}`,
+  undoLost: (why) => `Undo: ${why}`,
   changedAgain: (names) => `${names} changed again since.`,
 
   settings: {
@@ -186,7 +198,10 @@ export const ENGLISH_VALUE_WORDS: ValueWords = {
     formerly: (name) => ` · was ${name}`,
     key: 'Key',
     default: 'Default',
+    followsDefault: (whose) => `Default of ${whose}`,
+    defaultOf: (value, whose) => `${value}, as ${whose}`,
     changed: 'Changed',
+    inUseNow: 'In use now',
     ownValueOn: 'Own value on',
     inUseOn: 'In use on',
     useDefault: 'Use default',

@@ -33,44 +33,36 @@ const skipBuildChecks = process.env.CLOUD_AGENT_BUILD_SKIP_CHECKS === '1';
 // build says that the page could not be displayed.
 const withoutVsCode = process.env.CLOUD_AGENT_BUILD_WITHOUT_VSCODE === '1';
 
+const ROOT = 'app/layout';
 const SHELL = 'app/(agents)/layout';
+const ADMIN = 'app/(agents)/admin/layout';
 
 /**
- * Sends what the shell around every page under `(agents)` is made of once, in a file of its own.
- * Next.js stops splitting a layout that is in many files already, and then sends a module the
- * layout shares with a page in both.
+ * Sends what a layout is made of once, in a file of its own that every page in it loads. Next.js
+ * stops splitting a layout that is in many files already, and then sends a module the layout
+ * shares with a page in both. What `without` names keeps its modules: the layouts around this one
+ * have files of their own.
  */
-function sendShellOnce(config) {
-  const { splitChunks } = config.optimization;
-  splitChunks.cacheGroups.shell = {
-    name: 'shell',
+function sendLayoutOnce(config, name, layout, without) {
+  config.optimization.splitChunks.cacheGroups[name] = {
+    name,
     enforce: true,
     // Below React and the large libraries, which Next.js gives files of their own.
     priority: 20,
-    chunks: (chunk) => Boolean(chunk.name?.startsWith('app/(agents)/')),
+    chunks: (chunk) => Boolean(chunk.name?.startsWith(layout.slice(0, -'layout'.length))),
     test: (module, { chunkGraph }) => {
       const names = Array.from(chunkGraph.getModuleChunksIterable(module), ({ name }) => name);
-      return names.includes(SHELL) && !names.includes('app/layout');
+      return names.includes(layout) && !without.some((other) => names.includes(other));
     },
   };
 }
 
-/**
- * Sends what the root layout is made of once, too. Every page loads it, and the pages need
- * different parts of it, which Next.js would send again with each. The screen for a layout that
- * failed shows when this file does not load, so what both need stays out of it.
- */
-function sendRootOnce(config) {
-  config.optimization.splitChunks.cacheGroups.root = {
-    name: 'root',
-    enforce: true,
-    priority: 20,
-    chunks: (chunk) => Boolean(chunk.name?.startsWith('app/')),
-    test: (module, { chunkGraph }) => {
-      const names = Array.from(chunkGraph.getModuleChunksIterable(module), ({ name }) => name);
-      return names.includes('app/layout') && !names.includes('app/global-error');
-    },
-  };
+function sendLayoutsOnce(config) {
+  // The screen for a layout that failed shows when this file does not load, so what both need
+  // stays out of it.
+  sendLayoutOnce(config, 'root', ROOT, ['app/global-error']);
+  sendLayoutOnce(config, 'shell', SHELL, [ROOT]);
+  sendLayoutOnce(config, 'admin', ADMIN, [ROOT, SHELL]);
 }
 
 /**
@@ -229,10 +221,12 @@ const nextConfig = {
     leaveOutNodeParts(config, webpack);
     if (isServer || withoutVsCode) leaveOutVsCode(config, webpack);
     if (!dev && !isServer) {
-      sendShellOnce(config);
-      sendRootOnce(config);
+      sendLayoutsOnce(config);
       sendVsCodeAsOne(config);
       sendExtensionHostWhole(config);
+      // Next.js names a file that some page loads first with a `-`, and any other with a `.`. The
+      // list of the files that load later is on every page, and had a line for each of the first.
+      config.output.chunkFilename = config.output.filename;
     }
     config.module.rules.push(AGENT_API_RULE);
     config.module.rules.push(SVG_NAMES_RULE);

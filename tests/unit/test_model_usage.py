@@ -68,7 +68,7 @@ def test_a_chat_stream_names_its_usage_on_the_last_chunk(step) -> None:
 
     # Reasoning is part of the completion count here: the total says so.
     assert reader.usage() == TokenUsage(prompt=1200, cache_read=1000, output=300)
-    assert reader.complete
+    assert not reader.billed(0)[1]
     # An answer read to its end is billed what it named.
     assert reader.produced_tokens > 0
     assert reader.billed(1) == (TokenUsage(prompt=1200, cache_read=1000, output=300), False)
@@ -85,7 +85,7 @@ def test_a_plain_chat_answer_names_its_usage_on_the_body() -> None:
     reader = _read(CHAT, body, content_type=_JSON, step=11)
 
     assert reader.usage() == TokenUsage(prompt=40, output=5)
-    assert reader.complete
+    assert not reader.billed(0)[1]
 
 
 def test_a_gateway_that_names_cache_and_reasoning_beside_the_counts_is_read_too() -> None:
@@ -146,7 +146,7 @@ def test_a_responses_stream_names_its_usage_on_the_event_that_ends_it(ending) ->
     reader = _read(RESPONSES, stream, content_type=_EVENTS, step=13)
 
     assert reader.usage() == TokenUsage(prompt=5000, cache_read=4000, output=800)
-    assert reader.complete
+    assert not reader.billed(0)[1]
 
 
 # -- Messages ------------------------------------------------------------------
@@ -179,7 +179,7 @@ def test_a_messages_stream_names_its_input_first_and_its_output_last(ending) -> 
 
     # Its input count leaves the cached tokens out; a price list counts them in.
     assert reader.usage() == TokenUsage(prompt=9530, cache_read=9000, cache_write=500, output=420)
-    assert reader.complete
+    assert not reader.billed(0)[1]
 
 
 def test_a_plain_messages_answer_names_its_usage_on_the_body() -> None:
@@ -190,7 +190,7 @@ def test_a_plain_messages_answer_names_its_usage_on_the_body() -> None:
     reader = _read(MESSAGES, body, content_type=_JSON)
 
     assert reader.usage() == TokenUsage(prompt=12, output=7)
-    assert reader.complete
+    assert not reader.billed(0)[1]
 
 
 # -- answers that end early, or name nothing ----------------------------------
@@ -215,7 +215,7 @@ def test_an_answer_that_names_no_usage_has_none(api, body, content_type) -> None
     reader = _read(api, body, content_type=content_type)
 
     assert reader.usage() is None
-    assert not reader.complete
+    assert reader.billed(0)[1]
 
 
 _OVERLOADED = {"type": "overloaded_error", "message": "Overloaded"}
@@ -360,7 +360,7 @@ def test_a_line_too_long_to_keep_is_let_go_by_and_the_next_one_is_read(monkeypat
 
     # The long line was not held, so what it said is not known; the short one is.
     assert reader.usage() == TokenUsage(prompt=9)
-    assert reader.complete
+    assert not reader.billed(0)[1]
 
 
 def test_a_plain_answer_too_large_to_keep_is_not_read(monkeypatch) -> None:
@@ -372,7 +372,7 @@ def test_a_plain_answer_too_large_to_keep_is_not_read(monkeypatch) -> None:
     reader = _read(CHAT, body, content_type=_JSON, step=16)
 
     assert reader.usage() is None
-    assert not reader.complete
+    assert reader.billed(0)[1]
 
 
 def test_usage_text_inside_an_answer_is_not_mistaken_for_the_record() -> None:
@@ -392,7 +392,7 @@ def test_usage_text_inside_an_answer_is_not_mistaken_for_the_record() -> None:
 def test_reading_never_fails_the_answer_it_reads(monkeypatch) -> None:
     deep = b"[" * 100_000 + b"]" * 100_000
     reader = _read(CHAT, deep, content_type=_JSON)
-    assert reader.usage() is None and not reader.complete
+    assert reader.usage() is None and reader.billed(0)[1]
     nested = b"data: " + b'{"usage":' * 50_000 + b"1" + b"}" * 50_000 + b"\n\n"
     reader = _read(CHAT, nested, content_type=_EVENTS)
     assert reader.usage() is None
@@ -406,7 +406,7 @@ def test_reading_never_fails_the_answer_it_reads(monkeypatch) -> None:
     monkeypatch.setattr(UsageReader, "_line", broken)
     reader.feed(_CHAT_STREAM)
     reader.feed(_CHAT_STREAM)
-    assert reader.usage() is None and not reader.complete
+    assert reader.usage() is None and reader.billed(0)[1]
 
 
 # -- estimates ----------------------------------------------------------------
@@ -521,7 +521,7 @@ def test_a_cut_off_messages_stream_keeps_its_named_input_and_counts_what_it_prod
 
     # Cut short, it has named its input but is not complete.
     assert reader.usage() == TokenUsage(prompt=9530, cache_read=9000, cache_write=500, output=1)
-    assert not reader.complete
+    assert reader.billed(0)[1]
     # Its input as named; its output the more of the named 1 and the 4 + 36 + 40 bytes produced.
     assert reader.billed(999) == (
         TokenUsage(prompt=9530, cache_read=9000, cache_write=500, output=20),

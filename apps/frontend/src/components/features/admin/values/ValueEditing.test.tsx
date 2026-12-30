@@ -14,6 +14,7 @@ import toast from 'react-hot-toast';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { ToastProvider } from '@/components/providers/ToastProvider';
+import { UI_DURATION_EXIT_MS } from '@/lib/motion';
 import { deferred } from '@/test/deferred';
 
 import { openReview, saveBar, saveIn } from './editingTestHelpers';
@@ -45,7 +46,9 @@ const editor = (props: Partial<Parameters<typeof Editor>[0]> = {}) => {
 const type = (name: string, value: string) =>
   fireEvent.change(screen.getByRole('textbox', { name }), { target: { value } });
 
-afterEach(() => {
+afterEach(async () => {
+  // A message that is leaving is taken away by its id, which one of the next test may have.
+  await waitFor(() => expect(document.querySelector('[data-state="leaving"]')).toBeNull());
   act(() => toast.remove());
   cleanup();
 });
@@ -111,6 +114,19 @@ describe('unsaved changes', () => {
     expect(server.sent[0].changes).toEqual([
       { document: 'settings', key: 'password', from: true, to: 'mine', revision: 1 },
     ]);
+  });
+
+  it('do not come back after Discard where they were saved meanwhile', async () => {
+    editor();
+    type('Running turns', '12');
+    fireEvent.click(within(saveBar()).getByRole('button', { name: 'Discard' }));
+    fireEvent.click(screen.getByText('Somebody else saves'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+    expect(screen.getByRole('textbox', { name: 'Running turns' })).toHaveValue('12');
+    expect(saveBar()).toHaveAttribute('inert');
+    // What I enter next, I enter over theirs.
+    type('Running turns', '9');
+    expect(await openReview()).toHaveTextContent('From12to9');
   });
 
   it('are not offered back once their editor is gone', async () => {
@@ -257,6 +273,24 @@ describe('the review', () => {
     cleanup();
     editor({ fields: [key], initial: { signing: false } });
     expect(await enter('Add Server signing key')).not.toHaveTextContent('Running turns end');
+  });
+
+  it('says of a change what it does together with the others', async () => {
+    const provider = field('provider', 'text', {
+      label: 'Provider',
+      warn: () => 'Said under the row.',
+      warnInReview: (valueOf) =>
+        valueOf({ document: 'settings', key: 'on' }) ? 'The old settings do not carry over.' : null,
+    });
+    const on = field('on', 'boolean', { label: 'Pool' });
+    render(<Editor fields={[provider, on]} initial={{ on: true }} server={saver()} />);
+    fireEvent.change(document.getElementById('control-provider')!, { target: { value: 'b' } });
+    const dialog = await openReview();
+    expect(dialog).toHaveTextContent('The old settings do not carry over.');
+    expect(dialog).not.toHaveTextContent('Said under the row.');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close review' }));
+    fireEvent.click(document.getElementById('control-on')!);
+    expect(await openReview()).toHaveTextContent('Said under the row.');
   });
 
   it('leaves one out, and closes with the last', async () => {
@@ -680,6 +714,41 @@ describe('Undo after a save', () => {
     expect(screen.getByRole('textbox', { name: 'Running turns' })).toHaveValue('4');
   });
 
+  it('is offered for the last save alone', async () => {
+    editor();
+    for (const turns of ['8', '9']) {
+      type('Running turns', turns);
+      const dialog = await openReview();
+      saveIn(dialog);
+      await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    }
+    fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+    await screen.findByText('Changed back');
+    expect(screen.getByRole('textbox', { name: 'Running turns' })).toHaveValue('8');
+  });
+
+  it('says that it is done where the answer comes as the message with Undo goes', async () => {
+    const server = editor();
+    type('Running turns', '8');
+    saveIn(await openReview());
+    await screen.findByText('1 setting saved');
+    const answer = deferred<SaveOutcome>();
+    server.save.mockReturnValueOnce(answer.promise);
+    vi.useFakeTimers();
+    try {
+      fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+      await act(async () => {
+        answer.resolve({ saved: [{ document: 'settings', revision: 3 }] });
+        await vi.advanceTimersByTimeAsync(0);
+        // Before the page has drawn the answer.
+        vi.advanceTimersByTime(UI_DURATION_EXIT_MS);
+      });
+      expect(screen.getByText('Changed back')).toBeVisible();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('is not offered where a secret was replaced, not even for the rest', async () => {
     const server = editor();
     type('Mail server', 'mail.example.org');
@@ -862,9 +931,9 @@ describe('the settings of one server', () => {
     ['its own value', 9, 9],
     ['the default', undefined, null],
   ])('without one for every server go back to %s', async (_, own, before) => {
-    const lease = { ...FIELDS[0], document: 'lease', host: 'elm' };
+    const lease = { ...FIELDS[0], document: 'lease', allocation: 'elm-1' };
     const revision = 2;
-    const saved = [{ document: 'lease', host: 'elm', revision }];
+    const saved = [{ document: 'lease', allocation: 'elm-1', revision }];
     const saves = saver([{ saved }, { saved }]);
     editor({ fields: [lease], initial: { turns: own }, server: saves });
     type('Running turns', '12');

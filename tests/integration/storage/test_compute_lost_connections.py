@@ -8,7 +8,7 @@ import pytest
 from tests.support.compute_workflow import rig, run_next
 from tests.support.storage import partial_storage
 
-from cloud_agent.application.compute_autoscale import CloudLabAutoscaler
+from cloud_agent.application.compute.compute_autoscale import CloudLabAutoscaler
 from cloud_agent.ports.external.compute_provider import ProviderError, ProviderReceipt
 from cloud_agent.ports.external.host_bootstrap import BootstrapResult
 from cloud_agent.schemas.compute import RetireComputeRequest
@@ -23,7 +23,7 @@ def alerts(monkeypatch) -> list[tuple[str, str]]:
     async def deliver(event, details):
         sent.append((event, details["reason"]))
 
-    monkeypatch.setattr("cloud_agent.application.compute_steps.deliver_event", deliver)
+    monkeypatch.setattr("cloud_agent.application.compute.compute_steps.deliver_event", deliver)
     return sent
 
 
@@ -68,7 +68,7 @@ async def _in_the_pool(r, db) -> None:
 
 async def _pool_blocker(r, hosts) -> str | None:
     autoscaler = CloudLabAutoscaler(
-        repository=r.repo, store=partial_storage(host_pool=hosts), expected_deployment_sha=""
+        store=partial_storage(compute_resources=r.repo, host_pool=hosts), expected_deployment_sha=""
     )
     await autoscaler.reconcile()
     return (await r.repo.get_cloudlab_autoscaling())["runtime"]["blocker_code"]
@@ -183,7 +183,7 @@ async def test_an_update_is_repeated_after_a_lost_connection_and_alerts_when_it_
     await advertise(old)
     release = SimpleNamespace(sha=new, digest="d" * 64, bundle=b"bundle", path="/release")
     monkeypatch.setattr(
-        "cloud_agent.application.compute_reconcile.load_control_plane_host_release",
+        "cloud_agent.application.compute.compute_reconcile.load_control_plane_host_release",
         lambda *_: release,
     )
     calls = 0
@@ -216,7 +216,7 @@ async def test_the_next_release_reaches_a_host_that_an_unfinished_update_left_of
     assert (await run_next(r))["state"] == "succeeded"
     release = SimpleNamespace(sha="c" * 40, digest="d" * 64, bundle=b"bundle", path="/release")
     monkeypatch.setattr(
-        "cloud_agent.application.compute_reconcile.load_control_plane_host_release",
+        "cloud_agent.application.compute.compute_reconcile.load_control_plane_host_release",
         lambda *_: release,
     )
 

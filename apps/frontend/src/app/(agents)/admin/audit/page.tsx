@@ -6,6 +6,7 @@ import { ListArea, ListStale } from '@/components/features/admin/list/ListHead';
 import { ListTable } from '@/components/features/admin/list/ListTable';
 import { ListToolbar } from '@/components/features/admin/list/ListToolbar';
 import { useAuth } from '@/components/providers';
+import { useSignedInAccount } from '@/components/providers/AuthProvider';
 import { Callout } from '@/components/ui/Callout';
 import type { AdminAuditLogEntry, AdminAuditLogResponse, SettingPlace } from '@/lib/api/admin';
 import { listAdminAuditLog } from '@/lib/api/admin';
@@ -13,17 +14,23 @@ import type { ServerName } from '@/lib/api/serverNames';
 
 import { useAdminView } from '../adminKept';
 import { AdminPage } from '../AdminPage';
+import { refreshSettings } from '../adminReads';
 import { LoadMore } from '../CursorList';
 import { ReadNotice } from '../ReadNotice';
 import { auditLog } from '../reads/audit';
-import { useServerNames } from '../serverNames';
+import { useServers } from '../serverNames';
 import { AdminRequired, Time } from '../shared';
 import { useCursorPages } from '../useCursorPages';
 import { useQueryFilters } from '../useQueryFilters';
 import { auditColumns } from './auditColumns';
 import { AUDIT_LIST, AuditDrawer, LinkedEntry } from './AuditDrawer';
 import { AuditHead } from './AuditExport';
-import { auditListFilters, useLinkedAccount, withCategory } from './auditListFilters';
+import {
+  auditListFilters,
+  useLinkedAccount,
+  useLinkedObject,
+  withCategory,
+} from './auditListFilters';
 import type { NamedSetting } from './changes';
 import {
   auditFiltersFromQuery,
@@ -54,16 +61,19 @@ const merge = (previous: AuditPage, next: AuditPage): AuditPage => ({
 
 const NO_ENTRIES: AdminAuditLogEntry[] = [];
 
-/** "Memory", or "Memory on cedar" for one server's own value. Its key where it has no name. */
+/** "Memory", or "Memory on cedar" for one of a server. Its key where it has no name. */
 function settingName(
-  { document, key, host }: SettingPlace,
+  { document, key, host, allocation_id: allocation }: SettingPlace,
   definitions: NamedSetting[],
   servers: ReadonlyMap<string, ServerName>,
 ): string {
-  // One server's own value is of a setting that every server has.
-  const among = document === 'server' ? 'servers' : document;
-  const named = definitions.find((one) => one.document === among && one.key === key);
-  return `${named?.label ?? key}${host ? ` on ${servers.get(host)?.name ?? host}` : ''}`;
+  const among = (where: string) =>
+    definitions.find((one) => one.document === where && one.key === key);
+  // One server's own value may be of a setting that every server has.
+  const named = among(document) ?? (document === 'server' ? among('servers') : undefined);
+  const ofLease = [...servers.values()].find((one) => one.allocationId === allocation);
+  const server = (host ? servers.get(host) : ofLease)?.name ?? host ?? allocation;
+  return `${named?.label ?? key}${server ? ` on ${server}` : ''}`;
 }
 
 const openEntry = ({ entry }: AuditFilters) => (entry === null ? null : String(entry));
@@ -108,12 +118,17 @@ export default function AdminAuditLogPage() {
     () => (linked ? [...(entries ?? NO_ENTRIES), linked] : (entries ?? NO_ENTRIES)),
     [entries, linked],
   );
+  const signedIn = useSignedInAccount();
   const [refreshes, setRefreshes] = useState(0);
-  const servers = useServerNames(refreshes);
+  const servers = useServers(refreshes);
   const records = useRecordNames(servers, shown, refreshes);
   const { names, definitions } = records;
+  const object = useLinkedObject(filters, list, {
+    records: names,
+    servers: servers.now,
+  });
   const setting = {
-    name: filters.setting && settingName(filters.setting, definitions, servers),
+    name: filters.setting && settingName(filters.setting, definitions, servers.names),
     pending: names.readingSettings,
   };
   // Of the whole log, so they stay while other filters are read.
@@ -171,10 +186,11 @@ export default function AdminAuditLogPage() {
             current: views.find((view) => view.value === filters.category)?.value ?? 'all',
             onChange: (view) => change(withCategory(filters, view === 'all' ? null : view)),
           }}
-          filters={auditListFilters(filters, { account, setting }, change)}
+          filters={auditListFilters(filters, { account, object, setting }, change)}
           onClearFilters={clear}
           onRefresh={() => {
             list.reload();
+            refreshSettings(signedIn);
             setRefreshes((count) => count + 1);
           }}
           refreshing={list.reading}
@@ -208,6 +224,7 @@ export default function AdminAuditLogPage() {
           listed={entries?.find((entry) => entry.id === filters.entry)}
           definitions={definitions}
           names={names}
+          servers={servers.now}
           onRead={setLinked}
           onDenied={onDenied}
           onClose={() => change({ entry: null })}

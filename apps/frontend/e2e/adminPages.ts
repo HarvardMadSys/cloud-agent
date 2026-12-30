@@ -1,8 +1,9 @@
 // The reads behind Admin's tables, answered with none, a few or many rows, and held until a spec
 // lets each one go; and the layout shifts that follow.
-import type { Page } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 import { capacity, GIB, host } from '../src/app/(agents)/admin/hosts/capacityTestFixtures';
 import type { AgentHostCapacityHistory } from '../src/lib/api/admin';
+import type { Configuration } from '../src/lib/api/adminConfiguration';
 import { autoscalingMember, autoscalingPool } from '../src/test/autoscaling';
 import { ADA, configurationOf } from '../src/test/settings';
 
@@ -251,13 +252,17 @@ const servers = (size: Size) => ({
     nodes: [{ id: `node-${index}`, name: `node-${index}`, hosts: [hostId(index)] }],
     management_mode: 'observe',
     policy: leasePolicy,
+    policy_revision: 1,
     rotation: { enabled: false, decide_at: null, replace_after: null, last: null },
+    creation: null,
   })),
   hosts: rows(size, 1, 8, (index) => ({
     host: hostId(index),
     compute_node_id: `node-${index}`,
     allocation_id: `alloc-${index}`,
     retained_groups: index,
+    running_sandboxes: Math.ceil(index / 2),
+    stopped_sandboxes: Math.floor(index / 2),
     ...hostState(index),
   })),
   active_host: null,
@@ -439,6 +444,25 @@ const modelUsage = () => ({
   truncated: false,
 });
 
+const setups = (size: Size) => ({
+  setups: rows(size, 1, 6, (index) => ({
+    id: `setup-${index}`,
+    label: `Server ${index}`,
+    ready: true,
+    pending: false,
+    automatic: true,
+    servers: [],
+  })),
+});
+
+const setupStatus = () => ({
+  available: true,
+  blocked_reasons: [],
+  deployment_sha: 'c'.repeat(40),
+  revision: 1,
+  values_changed: false,
+});
+
 const operations = (size: Size) => ({
   operations: rows(size, 1, 20, (index) => ({
     id: `op-${index}`,
@@ -551,49 +575,24 @@ const tables = (size: Size) => ({
   })),
 });
 
-/** Registry categories by the section that shows them, in the registry's order. */
-const CATEGORIES = [
-  ['Appearance', 6],
-  ['Sign-in', 2],
-  ['Accounts', 24],
-  ['Attachments', 5],
-  ['Model sign-in', 7],
-  ['Bring your own subscription', 5],
-  ['Source control', 9],
-  ['Operations', 13],
-  ['Execution', 3],
-  ['Compute', 4],
-  ['Agent versions', 1],
-] as const;
-
-const MAIL_SETUP = {
-  key: 'sign_in',
-  label: 'Account mail links',
+/** Of a deployment that has no web address yet. */
+export const MAIL_NEEDED: NonNullable<Configuration['setup']> = {
   required: true,
-  needs_setup: true,
-  missing: [{ key: 'web_base_url', label: 'Web address' }],
+  groups: [
+    {
+      key: 'sign_in',
+      label: 'Account mail links',
+      required: true,
+      configured: false,
+      needs_setup: true,
+      missing: [{ key: 'web_base_url', label: 'Web address' }],
+    },
+  ],
+  bootstrap_missing: [],
 };
 
-export const settings = (required = false) => {
-  const definitions = CATEGORIES.flatMap(([category, count]) =>
-    Array.from({ length: count }, (_, index) => ({
-      key: `${category.toLowerCase().replaceAll(' ', '_')}.setting_${index}`,
-      label: `${category} setting ${index}`,
-      description: 'What the setting changes, in one sentence that may take a second line.',
-      category,
-      kind: 'string',
-      default: '',
-      secret: false,
-    })),
-  );
-  return {
-    revision: 1,
-    definitions,
-    values: Object.fromEntries(definitions.map(({ key }) => [key, ''])),
-    secret_configured: {},
-    setup: { required, groups: required ? [MAIL_SETUP] : [], bootstrap_missing: [] },
-  };
-};
+/** The settings of that deployment. */
+export const needingSetup = () => configurationOf({}, {}, MAIL_NEEDED);
 
 const adminTokens = (size: Size) => ({
   tokens: rows(size, 2, 9, (index) => ({
@@ -655,11 +654,15 @@ const ADMIN = '**/api/admin/agent';
 
 /** Every read of the console, by the name a spec holds it under. */
 const READS = {
-  settings: [`${ADMIN}/settings`, () => settings()],
   queue: [`${ADMIN}/queue-status`, () => ({ alarm: '', queue: {} })],
   accounts: ['**/api/v1/admin/accounts?*', accounts],
   administrators: ['**/api/v1/admin/accounts?*admin=true*', administrators],
   listed: ['**/api/v1/admin/accounts/listed-administrators', listedAdministrators],
+  /** Whom the search of the console finds. */
+  found: [
+    '**/api/v1/admin/accounts/lookup?q=*',
+    (size: Size) => ({ accounts: accounts(size).accounts.slice(0, 6) }),
+  ],
   overview: [`${ADMIN}/overview`, overview],
   week: [`${ADMIN}/usage?*`, week],
   audit: [`${ADMIN}/audit-log*`, auditLog],
@@ -672,6 +675,8 @@ const READS = {
   modelUsage: [`${ADMIN}/operator-model-connections/*/usage?*`, modelUsage],
   providers: [`${ADMIN}/compute-providers`, () => providers],
   connections: [`${ADMIN}/compute-connections`, () => ({ connections: [] })],
+  setups: [`${ADMIN}/compute-deployment-profiles`, setups],
+  setupStatus: [`${ADMIN}/compute-automatic-setup`, setupStatus],
   operations: [`${ADMIN}/compute-operations`, operations],
   autoScaling: [`${ADMIN}/compute-autoscaling/cloudlab`, autoScaling],
   sandboxes: [`${ADMIN}/sandboxes?*`, sandboxes],
@@ -733,11 +738,32 @@ export const PAGES = {
   '/admin/database': ['tables', 'pgAdmin', 'backup'],
   '/admin/settings': ['hosts', 'servers', 'configuration', 'recentSaves', 'autoScaling'],
   '/admin/settings/general': ['hosts', 'servers', 'configuration'],
+  '/admin/settings/servers': [
+    'hosts',
+    'servers',
+    'configuration',
+    'providers',
+    'connections',
+    'setups',
+    'setupStatus',
+    'audit',
+  ],
+  '/admin/settings/auto-scaling': [
+    'hosts',
+    'servers',
+    'configuration',
+    'providers',
+    'connections',
+    'setups',
+    'autoScaling',
+  ],
 } satisfies Record<string, Read[]>;
 
 export type AdminPath = keyof typeof PAGES;
 
-export const readsOf = (path: AdminPath): Read[] => ['queue', 'settings', ...PAGES[path]];
+export const readsOf = (path: AdminPath): Read[] => [
+  ...new Set<Read>(['queue', 'configuration', ...PAGES[path]]),
+];
 
 /**
  * Signs in an administrator whose every read waits for `answer`. `replies` replace what a read
@@ -823,6 +849,13 @@ export async function watchShifts(page: Page) {
         });
     }).observe({ type: 'layout-shift', buffered: true });
   });
+}
+
+/** Nothing has moved since then, with what did in the message. */
+export async function expectStill(page: Page) {
+  const shifts = await page.evaluate(() => window.layoutShifts);
+  const total = shifts.reduce((sum, { value }) => sum + value, 0);
+  expect(total, JSON.stringify(shifts, null, 1)).toBeLessThan(0.01);
 }
 
 /** Names the step the shifts after it are filed under, once what came before is painted. */

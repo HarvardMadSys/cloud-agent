@@ -17,11 +17,12 @@ from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from tests.support.saved_settings import adopt_settings
 from tests.support.services import use_services
+from tests.support.storage import partial_storage
 
 from cloud_agent.api import admin_compute
-from cloud_agent.application import compute_resources
-from cloud_agent.application.cloudlab_inventory import CloudLabInventoryUnavailable
-from cloud_agent.application.compute_resources import ComputeCommands
+from cloud_agent.application.compute import compute_resources
+from cloud_agent.application.compute.cloudlab_inventory import CloudLabInventoryUnavailable
+from cloud_agent.application.compute.compute_resources import ComputeCommands
 from cloud_agent.domain.cloudlab import DEFAULT_CLOUDLAB_NODE_TYPES
 from cloud_agent.domain.compute import ComputeRefusal
 from cloud_agent.domain.compute_values import (
@@ -173,6 +174,8 @@ class MemoryResources:
         old = self.connections.get(connection_id)
         if old and expected != old["revision"]:
             raise StorageConflict(ConflictCode.REVISION_CONFLICT)
+        if kwargs.get("status") is None:
+            kwargs["status"] = old["status"] if old else "unverified"
         row = {"id": connection_id, **kwargs, "revision": old["revision"] + 1 if old else 1}
         # As the table's default: the time the row was first saved.
         row["created_at"] = old.get("created_at") if old else datetime.now(UTC)
@@ -260,7 +263,7 @@ class MemoryResources:
         return await self.create_operation(allocation_id=allocation_id, **kwargs)
 
     async def update_policy(
-        self, *, allocation_id, expected_revision, policy, management_mode=None
+        self, *, allocation_id, expected_revision, policy, management_mode=None, **_who
     ):
         row = self.allocations[allocation_id]
         if expected_revision != row["revision"]:
@@ -405,7 +408,7 @@ async def compute_api(monkeypatch):
         )
     )
     commands = ComputeCommands(
-        repository=repo,
+        store=partial_storage(compute_resources=repo),
         registry=registry,
         secrets=ComputeSecretStore(repo, key="test-compute-key-material" * 2),
         cloudlab_inventory=cast("Any", cloudlab_inventory),

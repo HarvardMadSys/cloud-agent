@@ -21,7 +21,7 @@ from tests.unit.test_shared_session_supervisor import (
 
 from cloud_agent_host.container.chat_sandbox import ChatSandboxStatus
 from cloud_agent_host.container.sandbox import SandboxError
-from cloud_agent_host.environment_preparation import prepared_in
+from cloud_agent_host.environment.environment_preparation import prepared_in
 from cloud_agent_host.supervisor import group_history
 from cloud_agent_shared.environment import BoundEnvironment
 

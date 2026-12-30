@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import TYPE_CHECKING, Any, NoReturn
 
 from cloud_agent.domain.errors import Unavailable
@@ -10,16 +11,18 @@ from cloud_agent.source_control.github_app import AppNotInstalled, InstallationR
 
 if TYPE_CHECKING:
     from cloud_agent.domain.execution import ClaimRow
-    from cloud_agent.ports import AttemptCommands
+    from cloud_agent.storage.assembly import Storage
 
 logger = get_logger("cloud_agent.api.routes")
 
 # An installation token inherits every permission the App has unless asked for less.
 _CLONE_SCOPE = {"contents": "read"}
+#: Tokens one claim asks GitHub for at once.
+_MINT_CONCURRENCY = 5
 
 
 async def mint_clone_token(
-    attempt_commands: AttemptCommands,
+    store: Storage,
     claim: ClaimRow,
     *,
     app_credentials: Any | None,
@@ -48,11 +51,11 @@ async def mint_clone_token(
     except InstallationRefused:
         raise
     except Exception as exc:
-        await _hand_back(attempt_commands, claim, exc)
+        await _hand_back(store, claim, exc)
 
 
 async def mint_repository_clone_tokens(
-    attempt_commands: AttemptCommands,
+    store: Storage,
     claim: ClaimRow,
     *,
     app_credentials: Any | None,
@@ -66,29 +69,44 @@ async def mint_repository_clone_tokens(
         return {}
     if app_credentials is None:
         return {str(entry["repo"]): None for entry in entries}
-    tokens: dict[str, str | None] = {}
-    for entry in entries:
-        repo = str(entry["repo"])
-        try:
-            tokens[repo] = await app_credentials.token_for(repo, permissions=_CLONE_SCOPE)
-        except AppNotInstalled:
-            logger.info(
-                "agent_job_clone_token_unavailable",
-                extra={"event": "agent_job_clone_token_unavailable", "job_id": claim["id"]},
-            )
-            tokens[repo] = None
-        except InstallationRefused:
-            raise
-        except Exception as exc:
-            await _hand_back(attempt_commands, claim, exc)
-    return tokens
+    slots = asyncio.Semaphore(_MINT_CONCURRENCY)
+    failures: list[Exception] = []
+
+    async def mint(repo: str) -> str | None:
+        async with slots:
+            if failures:
+                return None
+            try:
+                return await app_credentials.token_for(repo, permissions=_CLONE_SCOPE)
+            except AppNotInstalled:
+                logger.info(
+                    "agent_job_clone_token_unavailable",
+                    extra={"event": "agent_job_clone_token_unavailable", "job_id": claim["id"]},
+                )
+            except Exception as exc:
+                # Kept, not raised: Python 3.12's group loses the caller's deadline if that passes
+                # while the group cancels its other tasks for a failure.
+                failures.append(exc)
+            return None
+
+    async with asyncio.TaskGroup() as group:
+        mints = {
+            repo: group.create_task(mint(repo))
+            for repo in (str(entry["repo"]) for entry in entries)
+        }
+    # Settled once, after every mint has ended. A refusal comes first: a retry would only
+    # meet it again.
+    for failure in failures:
+        if isinstance(failure, InstallationRefused):
+            raise failure
+    if failures:
+        await _hand_back(store, claim, failures[0])
+    return {repo: task.result() for repo, task in mints.items()}
 
 
-async def _hand_back(
-    attempt_commands: AttemptCommands, claim: ClaimRow, exc: Exception
-) -> NoReturn:
+async def _hand_back(store: Storage, claim: ClaimRow, exc: Exception) -> NoReturn:
     """Return the claim to the queue: a GitHub outage must spend no attempt."""
-    await attempt_commands.release_claim(
+    await store.attempt_commands.release_claim(
         job_id=claim["id"],
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],

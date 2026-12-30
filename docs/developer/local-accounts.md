@@ -35,6 +35,13 @@ within the first 50. Once one is decided, the next one opens, unless a note, the
 suspension message or the limit has been changed and not saved: leaving the page
 then asks first.
 
+The limit on running turns, the note for administrators and the suspension
+message are changed where they stand, as [a setting is](operations.md#editing-settings):
+**Review** lists what was changed, **Save** saves all of it in one request, and
+**Undo** puts it back. A change that somebody else made to the account meanwhile
+does not hold up the save, unless it is of the same value: the review then asks
+which one to keep.
+
 If the answer to an action is lost, or does not come within 30 seconds, the
 account is read again and the question says what it is now. The action may have
 been done all the same. Once the page has been left, a message says how the
@@ -94,9 +101,12 @@ page has read, so no page reads every account.
 ## How a request is admitted
 
 Every protected owner or administration request, and `/v1/session/me`, reads
-the account's current state from this database through the account directory
-(`cloud_agent/accounts/directory.py`). Nothing is cached, no other service is
-asked, and no account ID leaves the service.
+the account's current state from this database: an owner request with its
+session, any other through the account directory
+(`cloud_agent/accounts/directory.py`). A request whose large body is read after
+its first check reads the session and the account again once the body is in.
+Nothing is cached between requests, no other service is asked, and no account ID
+leaves the service.
 
 | Permission | Granted when | Allows |
 | --- | --- | --- |
@@ -304,7 +314,7 @@ accounts.
 Everything else is under **Sign-in** and **Email and SMS** in **Admin → Settings**, imported once from
 its variable ([ENVIRONMENT.md](../../ENVIRONMENT.md)): public sign-up and
 email verification, the approval policy (`manual`, or `domains` with the
-signup domain list), administrator notices and email addresses, the Terms of
+**Domains that need no approval**), administrator notices and email addresses, the Terms of
 Service, the session lifetime, the sign-in and sign-up limits, the email
 transport (SMTP or Tencent SES), phone sign-in with Tencent
 SMS, and Turnstile. Secrets are encrypted and never shown again. While
@@ -576,9 +586,17 @@ With the `domains` policy, an account whose proven email domain is on the
 list (exactly, or under a `*.` entry) is approved, audited as
 `signup-policy`, as soon as it is verified. With an empty list every verified
 account is approved, phone accounts included; otherwise a phone account, which
-has no domain, waits for review. The policy never approves an account that was
-rejected or whose access was withdrawn: when it applies again, it waits for an
-administrator.
+has no domain, waits for review. The list is the setting **Domains that need no
+approval** (`accounts.signup_domains`), which **Settings → Sign-in** shows while
+the policy is `domains`. An entry is a domain such as `example.edu`, or
+`*.example.edu` for its subdomains without the domain itself; it is saved in lower
+case, and an international one in its `xn--` form. A change of the list or of the
+policy counts for every account that is verified after it was saved, as one of
+**Approve sign-ups from this provider automatically** does. While the saved settings
+cannot be read, no account is verified, and an emailed link or code still works
+afterwards. The audit record of a change names the domains it added and removed. The
+policy never approves an account that was rejected or whose access was withdrawn:
+when it applies again, it waits for an administrator.
 
 The administrator flag grants nothing on its own, and granting it never
 approves an account. Suspension revokes the account's sessions, clears the
@@ -750,13 +768,14 @@ repeating a password or token.
 | `GET /v1/admin/accounts` | Search (`q`) and filter (`status`, `account_status`, `team`, `admin`, `sort`), with counts per state and per pair of states (`admission:revoked,status:active`). Each account has its teams and `last_active_at`; `admin_by_setting` says that its proven email is in `accounts.admin_emails`; an application waiting for review also has `same_name`, the number of other accounts with its name and the first three of them |
 | `GET /v1/admin/accounts/listed-administrators` | The accounts at an address of `accounts.admin_emails` that are no administrators yet, and `without_account`, how many of its addresses no account has |
 | `GET /v1/admin/accounts/{id}` | One account as the list shows it, for its page; 404 `not_found` for an id no account has |
+| `GET /v1/admin/accounts/lookup` | Accounts without what the list adds (teams, last activity, counts): those behind up to 200 `id`s, in the order asked, or the newest `limit` (20 at most) that `q` finds in the list. Exactly one of `id` and `q`, else 422 `invalid_lookup` |
 | `PATCH /v1/admin/accounts/{id}` | `approve`, `reject`, `revoke`, `suspend`, `restore`, `grant_admin`, `revoke_admin`, `delete` (**Close account** in the console) or `resume` (**Reopen account**), at `expected_version`. Approval and rejection are mailed |
 | `PATCH /v1/admin/accounts/{id}/values` | What administrators set for one account, saved together or not at all at `expected_version`. `running_turns` is its own [limit on running turns](operations.md#running-turns-per-user): `{mode: "default"}` follows the setting, `{mode: "unlimited"}` sets no limit, and `{mode: "limited", limit}` sets a number. Each account read answers it with the setting as `default_limit` (`null` for no limit). `admin_note` is never shown to the account; `suspension_message` is shown at sign-in. A value left out stays as it is. `null` clears a value, and so does an empty text; without its own limit the account follows the setting. A value that is as it was is not recorded, and where nothing differs the version stays. An erased account takes none (409). `note`, of at most 300 characters, says why in the audit log |
 | `PATCH /v1/admin/accounts/{id}/running-turns`, `PATCH /{id}/notes` | The same for the limit alone (`{mode, limit?}`) and for the two texts, without `note` |
 | `GET /v1/admin/accounts/{id}/login-events`, `POST /{id}/erase`, `GET /{id}/teams`, `POST /{id}/teams/{team}/transfer` | Sign-in history, erasure, and the teams a closed account owns |
 | `GET /v1/admin/accounts/{id}/impact`, `GET /v1/admin/accounts/provider-links?issuer=`, `GET /v1/admin/accounts/github-tokens` | What withdrawing access, suspending, closing or erasing the account would reach, counted now ([below](#what-an-action-reaches)); the accounts linked at an issuer, which the review of an Issuer change counts; how many users have a GitHub token saved, which the review of a new GitHub API address counts. All only read |
 | `GET /v1/admin/accounts/{id}/credentials` | [What the account has connected](#what-an-account-has-connected), read-only and without any secret; 404 `not_found` for an id no account has |
-| `GET`/`POST /v1/admin/accounts/signup-domains`, `DELETE /v1/admin/accounts/signup-domains/{domain}` | The signup domain list |
+| `GET`/`POST /v1/admin/accounts/signup-domains`, `DELETE /v1/admin/accounts/signup-domains/{domain}` | The domains that need no approval, as the page before the setting asks for them. They write the setting, and go in a later release |
 | `GET /v1/admin/accounts/login-events?before=`, `DELETE /v1/admin/accounts/login-events` | How many sign-in events are older than a moment, and when the oldest of all was; deleting them. The deletion takes exactly one of `before`, `older_than_days`, which counts back from now, and `account_id`, for all of one account; 400 `invalid_purge` otherwise, and for a `before` within the last day |
 | `/v1/admin/account-mail` | [Mail to accounts](#mail-to-accounts): `POST /preview`, `POST /test`, `GET /audience`, create (`request_key?`, 409 `request_key_reused`), list, detail and cancel |
 | `GET`/`POST /admin/agent/admin-tokens`, `POST /admin/agent/admin-tokens/{id}/revoke` | [Admin tokens](#admin-tokens): list, create (`{name, purpose, scope, expires_in_days?, owner_account_id?}`, 201 with the `secret`, 409 `admin_token_name_taken` or `admin_token_owner_not_admin`) and revoke; 500 `admin_token_audit_failed` changes nothing. An administrator's session or `ADMIN_TOKEN` only |

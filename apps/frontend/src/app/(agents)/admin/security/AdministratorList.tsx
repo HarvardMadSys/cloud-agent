@@ -11,7 +11,7 @@ import type { AccountEntry } from '@/lib/api/accounts';
 import { ListedAccountName } from '../accountNames';
 import { adminUserHref } from '../adminLinks';
 import { DETAIL_LINK, LINK_REACH } from '../console';
-import { settingHref } from '../overview/security';
+import { settingHref } from '../settings/subjects';
 import { ReadNotice } from '../ReadNotice';
 import type { Administrators, Grants } from '../reads/security';
 import { countOf, Time } from '../shared';

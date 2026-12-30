@@ -12,12 +12,14 @@ from typing import Any
 import asyncpg
 import pytest
 from tests.support.audit import BY_ADMIN
-from tests.support.compute_resources import SLOT_CAPACITY, autoscaling_slot_member
+from tests.support.compute_resources import SLOT_CAPACITY, autoscaling_slot_member, resource
 from tests.support.db import wait_for_lock_wait
 from tests.support.host_pool import claim_job, create_job, enrol
 
 from cloud_agent.domain.audit import SENSITIVE_ACTIONS
 from cloud_agent.domain.configuration import ConfigurationChanged, Edit
+from cloud_agent.schemas.compute import CloudLabAutoscalingPolicy
+from cloud_agent.storage._sql.compute_admission import lock_compute_topology
 from cloud_agent.storage._sql.runner_policy import lock_runner_policy
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
@@ -31,15 +33,17 @@ _PLACE_OF = {
     "agent.runner_host.set_active": ("servers", None),
     "agent.sandbox_archive_settings.set": ("sandbox-archive", None),
     "agent.compute.cloudlab_defaults.set": ("compute", None),
+    "agent.compute.allocation.policy": ("lease", "cedar"),
 }
 
-#: The setting everybody edits in each document, with the server, and the values it can have.
+#: The setting everybody edits in each document, with the server (of the lease too), and the values it can have.
 _PLACES = {
     ("application", None): "accounts.signup_per_hour",
     ("servers", None): "sandbox_memory_mib",
     ("sandbox-archive", None): "max_archive_bytes",
     ("compute", None): "cloudlab.duration",
     ("server", "cedar"): "agent_timeout_s",
+    ("lease", "cedar"): "stop_claims_before_seconds",
     ("server", "birch"): "slots",
     # Autoscaling sets this one's turns at once meanwhile.
     ("server", "pooled"): "agent_timeout_s",
@@ -47,6 +51,7 @@ _PLACES = {
 _RANGES = {
     "accounts.signup_per_hour": (1, 1000),
     "slots": (2, 128),
+    "stop_claims_before_seconds": (0, 1800),
     "cloudlab.duration": (1, 168),
     "max_archive_bytes": (8 * 1024**2, 4 * 1024**3),
 }
@@ -60,6 +65,10 @@ _SEEN_SQL = {
     "compute": "SELECT compute_defaults_revision AS revision, "
     "COALESCE(compute_defaults #>> string_to_array($1, '.'), '4') AS value "
     "FROM agent_runner_policy",
+    "lease": "SELECT a.policy_revision AS revision, "
+    "COALESCE(a.policy ->> $1, '300') AS value FROM agent_compute_allocations a "
+    "JOIN agent_compute_nodes n ON n.allocation_id = a.id "
+    "JOIN agent_runner_hosts h ON h.compute_node_id = n.id WHERE h.host = $2",
     "server": "SELECT settings_revision AS revision, CASE $1 WHEN 'slots' THEN slots_desired::text "
     "ELSE settings_desired ->> $1 END AS value FROM agent_runner_hosts WHERE host = $2",
 }
@@ -74,9 +83,9 @@ async def _seen(db, place) -> tuple[int, int | None]:
 
 async def test_no_change_is_lost_and_nobody_waits_for_ever(host_pool_db, host_pool_store, hosts):
     db, store = host_pool_db, host_pool_store
+    leased, _, _ = await resource(store, hosts, name="cedar")
     allocation, sampled_at = await autoscaling_slot_member(db, store, hosts, name="pooled")
-    for name in ("cedar", "birch"):
-        await enrol(store, name, hosts, slots_total=4)
+    await enrol(store, "birch", hosts, slots_total=4)
     await store.settings.seed_settings({"accounts.signup_per_hour": 1})
     first = {place: await _seen(db, place) for place in _PLACES}
     done = asyncio.Event()
@@ -96,7 +105,12 @@ async def test_no_change_is_lost_and_nobody_waits_for_ever(host_pool_db, host_po
                     for place in chosen
                 }
                 edits = [
-                    Edit(place[0], {_PLACES[place]: wanted[place]}, place[1], seen[place][0])
+                    Edit(
+                        place[0],
+                        {_PLACES[place]: wanted[place]},
+                        leased if place[0] == "lease" else place[1],
+                        seen[place][0],
+                    )
                     for place in chosen
                 ]
                 try:
@@ -108,7 +122,7 @@ async def test_no_change_is_lost_and_nobody_waits_for_ever(host_pool_db, host_po
                     continue
                 break
             for one in saved:
-                place = (one.document, one.host)
+                place = (one.document, "cedar" if one.document == "lease" else one.target)
                 saves[place, one.revision].append((who, seen[place][1], wanted[place]))
 
     async def repeat(action) -> None:
@@ -194,6 +208,66 @@ async def test_no_change_is_lost_and_nobody_waits_for_ever(host_pool_db, host_po
     assert written > _EDITORS * _SAVES
 
 
+async def test_the_pool_and_a_lease_are_saved_beside_claims(host_pool_db, host_pool_store, hosts):
+    """Both save rows of the same table, one with the policy lock to itself."""
+    store = host_pool_store
+    leased, _, _ = await resource(store, hosts, name="cedar")
+    await autoscaling_slot_member(host_pool_db, store, hosts, name="pooled")
+    # Without a change of the whole form, every save there still reaches the pool's servers.
+    first = (await store.compute_resources.get_cloudlab_autoscaling())["policy"]
+    policy = {key: first[key] for key in CloudLabAutoscalingPolicy.model_fields}
+    policy["enabled"] = False
+
+    async def pool() -> None:
+        for number in range(20):
+            await store.compute_resources.update_cloudlab_autoscaling(
+                expected_revision=first["revision"] + number,
+                policy=policy,
+                profile_snapshots={name: {"id": name} for name in policy["deployment_profiles"]},
+                **BY_ADMIN,
+            )
+
+    async def lease() -> None:
+        for number in range(40):
+            edits = [
+                Edit("server", {"agent_timeout_s": 600 + number}, "cedar"),
+                Edit("lease", {"stop_claims_before_seconds": number}, leased),
+            ]
+            await store.configuration.save(edits, **BY_ADMIN)
+
+    async def turns() -> None:
+        for _ in range(40):
+            await create_job(store)
+            await hosts.record_host_heartbeat(host="cedar")
+            await claim_job(store, worker_id="w", lease_ttl_seconds=60, host="cedar")
+
+    async with asyncio.timeout(60), asyncio.TaskGroup() as group:
+        for action in (pool, lease, turns):
+            group.create_task(action())
+
+    saved = (await store.compute_resources.get_cloudlab_autoscaling())["policy"]
+    assert saved["revision"] == first["revision"] + 20
+    assert (await _seen(host_pool_db, ("lease", "cedar")))[1] == 39
+
+
+async def test_a_look_at_the_pool_and_a_save_take_the_policy_before_the_fence(
+    host_pool_db, host_pool_store, hosts
+):
+    """The look holds the policy row and then waits for the fence, which a lease has to itself."""
+    store = host_pool_store
+    leased, _, _ = await resource(store, hosts, name="cedar")
+    async with host_pool_db.acquire() as look, look.transaction():
+        await look.fetchrow("SELECT 1 FROM agent_runner_policy WHERE id FOR SHARE")
+        edits = [
+            Edit("servers", {"sandbox_memory_mib": 1024}),
+            Edit("lease", {"stop_claims_before_seconds": 60}, leased),
+        ]
+        save = asyncio.create_task(store.configuration.save(edits, **BY_ADMIN))
+        await wait_for_lock_wait(host_pool_db, "agent_runner_policy")
+        await asyncio.wait_for(lock_compute_topology(look), timeout=5)
+    assert len(await asyncio.wait_for(save, 10)) == 2
+
+
 async def test_a_directory_scan_keeps_no_claim_waiting_behind_a_save(
     host_pool_db, host_pool_store, hosts
 ):
@@ -232,7 +306,7 @@ async def test_servers_are_locked_by_name_whatever_the_request_says(
         )
         await wait_for_lock_wait(host_pool_db, "agent_runner_hosts")
         await other.fetchrow(hold, "cedar")
-    assert [one.host for one in await asyncio.wait_for(save, 10)] == ["cedar", "birch"]
+    assert [one.target for one in await asyncio.wait_for(save, 10)] == ["cedar", "birch"]
 
 
 @pytest.mark.parametrize(

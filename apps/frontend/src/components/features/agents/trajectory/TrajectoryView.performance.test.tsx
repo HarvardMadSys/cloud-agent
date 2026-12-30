@@ -13,8 +13,8 @@ import { createStepsReader } from './trajectorySteps';
 
 // The rows an update draws again, counted where every row says who sent it.
 const drawn = vi.hoisted(() => ({ rows: 0 }));
-vi.mock('./SteerBadge', async (importOriginal) => {
-  const original = await importOriginal<typeof import('./SteerBadge')>();
+vi.mock('../SteerBadge', async (importOriginal) => {
+  const original = await importOriginal<typeof import('../SteerBadge')>();
   return {
     ...original,
     SteerBadge: (props: Parameters<typeof original.SteerBadge>[0]) => {

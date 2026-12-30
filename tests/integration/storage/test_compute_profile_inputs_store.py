@@ -11,8 +11,9 @@ import tarfile
 import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from tests.support.storage import partial_storage
 
-from cloud_agent.application.compute_resources import ComputeCommands
+from cloud_agent.application.compute.compute_resources import ComputeCommands
 from cloud_agent.providers.compute.compute_registry import ComputeProviderRegistry
 from cloud_agent.providers.compute.compute_secrets import (
     ComputeSecretResolver,
@@ -49,7 +50,7 @@ async def test_created_profile_reads_back_byte_identical_inputs(host_pool_store)
     repo = host_pool_store.compute_resources
     secrets = ComputeSecretStore(repo, key="x" * 32)
     commands = ComputeCommands(
-        repository=repo,
+        store=partial_storage(compute_resources=repo),
         registry=ComputeProviderRegistry([]),
         secrets=secrets,
     )

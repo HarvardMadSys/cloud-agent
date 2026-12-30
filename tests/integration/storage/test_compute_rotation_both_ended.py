@@ -9,8 +9,8 @@ from tests.integration.storage.test_compute_rotation_cancel import move as move
 from tests.support.compute_rotation import rotation_of, successor_of
 from tests.support.sandbox_deletions import request_delete, worker_fence
 
-from cloud_agent.application import compute_rotation, compute_steps
-from cloud_agent.application.compute_clock import now
+from cloud_agent.application.compute import compute_rotation, compute_steps
+from cloud_agent.application.compute.compute_clock import now
 from cloud_agent.domain.compute import RECLAIMED_QUIET_SECONDS
 from cloud_agent.ports.external.compute_provider import ProviderError
 

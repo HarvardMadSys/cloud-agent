@@ -29,9 +29,9 @@ from tests.support.saved_settings import adopt_settings
 from tests.support.ssh_keys import host_key, private_key
 from tests.support.storage import partial_storage
 
-from cloud_agent.application.compute_autoscale import CloudLabAutoscaler
-from cloud_agent.application.compute_reconcile import ComputeReconciler
-from cloud_agent.application.compute_resources import ComputeCommands
+from cloud_agent.application.compute.compute_autoscale import CloudLabAutoscaler
+from cloud_agent.application.compute.compute_reconcile import ComputeReconciler
+from cloud_agent.application.compute.compute_resources import ComputeCommands
 from cloud_agent.domain.host_pool import hash_secret
 from cloud_agent.ports.external.compute_provider import ProviderError
 from cloud_agent.ports.external.host_bootstrap import (
@@ -48,6 +48,7 @@ from cloud_agent.providers.compute.compute_secrets import ComputeSecretStore
 from cloud_agent.storage.assembly import Storage
 from cloud_agent.workers.compute_resources import SHORT_KINDS, ComputeResourceWorker
 
+_PORTAL = "https://portal.example.org/v1"
 GIB = 1024**3
 RUN = contextvars.ContextVar("compute_world_run", default=None)
 
@@ -457,12 +458,13 @@ class World:
             monkeypatch,
             {
                 "compute.registration_url": "https://control.example.org/register",
-                "compute.cloudlab_api_url": "https://portal.example.org/v1",
+                "compute.cloudlab_api_url": _PORTAL,
             },
         )
+        await self.store.settings.seed_settings({"compute.cloudlab_api_url": _PORTAL})
         secrets = ComputeSecretStore(repo, key="x" * 32)
         self.provider = CloudLabProvider(
-            api_url=lambda: "https://portal.example.org/v1",
+            api_url=lambda: _PORTAL,
             resolver=secrets,
             client=httpx.AsyncClient(transport=httpx.MockTransport(self.portal.respond)),
         )
@@ -487,7 +489,9 @@ class World:
                 status="verified",
             )
         await repo.set_sign_in_key("key", **BY_ADMIN)
-        self.commands = ComputeCommands(repository=repo, registry=self.registry, secrets=secrets)
+        self.commands = ComputeCommands(
+            store=partial_storage(compute_resources=repo), registry=self.registry, secrets=secrets
+        )
         routes = [f"slot-{i}" for i in range(policy["max_hosts"])]
         profiles = {
             name: DeploymentProfile(
@@ -505,7 +509,8 @@ class World:
         manager.health = AsyncMock(side_effect=self._manager_health)
         for module in ("compute_reconcile", "compute_retirement", "compute_rotation"):
             monkeypatch.setattr(
-                f"cloud_agent.application.{module}.sandbox_manager_for_host", lambda host: manager
+                f"cloud_agent.application.compute.{module}.sandbox_manager_for_host",
+                lambda host: manager,
             )
 
         async def alert(event, details=None, **more):
@@ -577,11 +582,12 @@ class World:
             task.cancel()
         self.runs.clear()
         reconciler = ComputeReconciler(
-            commands=self.commands, store=partial_storage(host_pool=self.hosts), bootstrap=self
+            commands=self.commands,
+            store=partial_storage(compute_resources=self.repo, host_pool=self.hosts),
+            bootstrap=self,
         )
         self.autoscaler = CloudLabAutoscaler(
-            repository=self.repo,
-            store=partial_storage(host_pool=self.hosts),
+            store=partial_storage(compute_resources=self.repo, host_pool=self.hosts),
             expected_deployment_sha="",
             alert=self.alert,
         )

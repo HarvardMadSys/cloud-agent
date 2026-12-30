@@ -37,7 +37,11 @@ SettingUnit = Literal[
 
 
 class InvalidSetting(ValueError):
-    """A value one setting refuses, named by ``key``; nothing names the value."""
+    """A value one setting refuses, named by ``key``.
+
+    The message says nothing of the value, but for what a setting's own ``saved_as`` names, which
+    no secret has.
+    """
 
     def __init__(self, key: str, message: str) -> None:
         super().__init__(message)
@@ -75,15 +79,20 @@ class Setting:
     #: The name the admin pages showed before, which their search still finds.
     former_label: str = ""
     #: The settings that are stored, given a revision and saved together with this one.
-    document: Literal["application", "servers", "sandbox-archive", "compute", "autoscaling"] = (
-        "application"
-    )
+    document: Literal[
+        "application", "servers", "server", "sandbox-archive", "compute", "autoscaling", "lease"
+    ] = "application"
     #: What else the search of the admin pages finds it by: words of its guide that its
     #: description leaves out.
     search_words: str = ""
     default: SettingValue
     #: The document whose setting of the same key is the default instead, as it is at the time.
     default_from: Literal["compute"] | None = None
+    #: What no value means, in words, where it is no value the service knows. ``default`` then only
+    #: says the kind.
+    unset: str = ""
+    #: What empty means, in words, where the default is something else.
+    empty: str = ""
     minimum: float | None = None
     maximum: float | None = None
     #: The environment variable a first start imports the value from.
@@ -102,12 +111,23 @@ class Setting:
     applies_to: AppliesTo | None = None
     #: What follows from a change, said before it is saved.
     consequence: Consequence | None = None
+    #: What cloud servers cost, or how many there are, follows from it. A list of what somebody else
+    #: changed never folds it away.
+    costs: bool = False
+    #: The same of each choice, where more than one has something to say.
+    on_choice: Mapping[str, str] = field(default_factory=dict)
     #: What a text names, where it is not free: the page offers what there is.
     refers_to: Literal["server", "ssh-key", "account", "server-setup"] | None = None
     #: A text of entries separated by commas.
     comma_separated: bool = False
     #: Of such a text: the first entry is tried first.
     ordered: bool = False
+    #: What each of the entries is: the page then says at once which one is not.
+    entries: Literal["domain"] | None = None
+    #: What an empty text means where the administrator should be warned of it.
+    when_empty: str = ""
+    #: Where its changes are recorded that its history has no record of, in a sentence.
+    recorded_elsewhere: str = ""
     #: A text of several lines.
     multiline: bool = False
     secret: bool = False
@@ -123,9 +143,12 @@ class Setting:
     check: Callable[[str], bool] | None = None
     #: What a valid value looks like, added to the message that refuses one.
     hint: str = ""
+    #: The setting's own rule where one value can be written in several ways: the text to save, or a
+    #: ``ValueError`` that says what to change.
+    saved_as: Callable[[str], str] | None = None
     #: Keep a saved value this registry now refuses instead of using the default: for where or how
-    #: credentials or account mail are sent, the default is a way the administrator never chose.
-    #: Its reader refuses the kept value, so nothing is sent until it is replaced.
+    #: credentials or account mail are sent, and for who needs no approval, the default is a way
+    #: the administrator never chose. Its reader takes nothing from what is refused.
     keep_refused_saved_value: bool = False
     #: For a secret: the settings that say where it is sent. An update that changes one must replace
     #: or clear the secret as well, so it never goes where it was not entered for.
@@ -133,6 +156,8 @@ class Setting:
     #: For a secret: the environment variable with the path of a file that the deployment mounts. The
     #: secret in it is used while none is saved, where the deployment itself has it sent.
     mounted_env: str | None = None
+    #: Whether the text of that file is such a secret, as its reader loads it.
+    mounted_check: Callable[[str], bool] | None = None
 
     @property
     def full_name(self) -> str:
@@ -151,7 +176,7 @@ class Setting:
         return "number" if isinstance(self.default, float) else "string"
 
     def validate(self, value: Any, *, saved: bool = False) -> SettingValue:
-        """Return a checked value, raising a message that contains no supplied data.
+        """Return a checked value as it is saved, or raise :class:`InvalidSetting`.
 
         ``saved`` marks a value already stored or imported from the environment.
         """
@@ -190,10 +215,7 @@ class Setting:
                 hint = f": use at most {self.length_limit:,} characters"
             elif self.kind == "string" and isinstance(value, str) and _UNSTORABLE.search(value):
                 hint = ": it has a character that cannot be saved; enter it again"
-            refusal = (
-                RefusedSettingKept if saved and self.keep_refused_saved_value else InvalidSetting
-            )
-            raise refusal(self.key, f"Invalid value for {self.full_name}{hint}")
+            raise self._refused(hint, saved=saved)
         # Its own error: a saved key shorter than its minimum is still the key everything was signed
         # or encrypted with.
         if isinstance(value, str) and value and len(value.encode()) < self.minimum_bytes:
@@ -201,7 +223,17 @@ class Setting:
                 self.key,
                 f"Invalid value for {self.full_name}: use at least {self.minimum_bytes} bytes",
             )
-        return value
+        if self.saved_as is None:
+            return value
+        try:
+            return self.saved_as(str(value))
+        except ValueError as exc:
+            raise self._refused(f". {exc}", saved=saved) from None
+
+    def _refused(self, hint: str, *, saved: bool) -> InvalidSetting:
+        kept = saved and self.keep_refused_saved_value
+        refusal = RefusedSettingKept if kept else InvalidSetting
+        return refusal(self.key, f"Invalid value for {self.full_name}{hint}")
 
     def _saved_choice(self, value: str) -> str:
         """The choice a saved text stands for, or the text itself.

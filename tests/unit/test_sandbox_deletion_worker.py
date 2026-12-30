@@ -734,6 +734,7 @@ async def test_the_last_attempt_asks_no_absent_host_to_drop_its_archive(
     monkeypatch, status, answered
 ):
     """An abort it never got would still be the first thing a resumed request asks for."""
+    monkeypatch.setattr(worker, "RETRY_PAUSES_SECONDS", (0, 0, 0))
     store, sandbox_manager, archives, _events = setup(
         monkeypatch, attempt=DELETION_RETRY_MAX_ATTEMPTS
     )

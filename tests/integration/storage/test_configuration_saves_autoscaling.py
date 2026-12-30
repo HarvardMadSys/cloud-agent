@@ -19,8 +19,8 @@ from cloud_agent import settings
 from cloud_agent.api import admin_compute, admin_configuration
 from cloud_agent.api.deps import verify_admin_access
 from cloud_agent.api.errors import install_domain_errors
-from cloud_agent.application.autoscaling_save import with_prepared_pool
-from cloud_agent.application.compute_resources import ComputeCommands
+from cloud_agent.application.compute.autoscaling_save import with_prepared_pool
+from cloud_agent.application.compute.compute_resources import ComputeCommands
 from cloud_agent.domain.configuration import Edit
 from cloud_agent.ports.external.host_bootstrap import DeploymentProfile
 from cloud_agent.providers.compute.compute_registry import build_registry
@@ -51,6 +51,7 @@ _FROM_THE_DEFAULTS = {
     "max_hosts": 1,
     "deployment_profiles": "route-a",
 }
+_ADDRESS = "https://portal.example"
 _CLOUDLAB_DEFAULTS = {
     "cloudlab.project": "newproj",
     "cloudlab.duration": 8,
@@ -65,6 +66,10 @@ async def _admin(host_pool_db, host_pool_store, hosts, monkeypatch):
     monkeypatch.setenv("AGENT_SETTINGS_ENCRYPTION_KEY", "settings-root-key-for-pool-tests-00001")
     store = host_pool_store
     await enrol(store, "cedar", hosts, slots_total=2)
+    revision, encoded = await store.settings.seed_settings(
+        settings.encode_changes({"compute.cloudlab_api_url": _ADDRESS})
+    )
+    settings.apply_settings(revision, encoded)
     for name, provider, status in (
         ("key-a", "existing_ssh", "verified"),
         ("key-b", "existing_ssh", "unverified"),
@@ -83,13 +88,9 @@ async def _admin(host_pool_db, host_pool_store, hosts, monkeypatch):
     await host_pool_db.execute(
         """UPDATE agent_runner_policy SET compute_defaults='{"ssh_connection_id": "key-a"}'"""
     )
-    revision, encoded = await store.settings.seed_settings(
-        settings.encode_changes({"compute.cloudlab_api_url": "https://portal.example"})
-    )
-    settings.apply_settings(revision, encoded)
     secrets = ComputeSecretStore(store.compute_resources, key="compute-key-for-pool-tests" * 2)
     commands = ComputeCommands(
-        repository=store.compute_resources,
+        store=store,
         registry=build_registry(resolver=secrets, transport=SimpleNamespace()),
         secrets=secrets,
     )
@@ -318,6 +319,21 @@ async def test_defaults_saved_during_the_preparation_are_compared_as_well(admin)
     ]
     assert (await admin.save(autoscaling=(0, _FROM_THE_DEFAULTS))).status_code == 200
     assert (await _configuration(admin))["project"] == "theirs"
+
+
+async def test_the_pool_is_not_turned_on_with_a_token_for_another_address(admin):
+    moved = {"compute.cloudlab_api_url": "https://other.example"}
+    await admin.save(application=(1, moved))
+    refused = await admin.refused(autoscaling=(0, _POOL))
+    assert set(refused) == {"connection_id"}
+    assert refused["connection_id"].startswith("Enter the token of this account again first")
+    # The way back in the same save counts, and so does a change of the address.
+    back = {"compute.cloudlab_api_url": _ADDRESS}
+    saved = await admin.save(application=(2, back), autoscaling=(0, _POOL))
+    assert saved.status_code == 200
+    await admin.save(autoscaling=(1, {"enabled": False}))
+    refused = await admin.refused(application=(3, moved), autoscaling=(2, {"enabled": True}))
+    assert set(refused) == {"connection_id"}
 
 
 async def test_pausing_asks_nothing_of_the_account(admin):
@@ -1102,6 +1118,7 @@ async def test_the_default_that_is_shown_is_the_one_that_is_used(admin, provider
     shown = {key: one["default"] for key, one in declared.items() if one.get("default_from")}
     assert defaults[provider].items() <= shown.items()
     assert {key: values[key]["value"] for key in shown} == shown
+    assert {key for key, one in values.items() if one.get("follows_default")} >= shown.keys()
 
     account = {"cloudlab": "lab", "chameleon": "chi"}[provider]
     pool = {**_FROM_THE_DEFAULTS, "provider_id": provider, "connection_id": account}
@@ -1110,6 +1127,11 @@ async def test_the_default_that_is_shown_is_the_one_that_is_used(admin, provider
     assert answer.status_code == 200, answer.text
     used = await admin.shown()
     assert {key: used[key] for key in shown} == shown
+    values = (await admin.client.get(_URL)).json()["documents"]["autoscaling"]["settings"]
+    # An empty default is not stored.
+    assert {key for key in shown if values[key].get("follows_default")} == {
+        key for key, value in shown.items() if value == ""
+    }
 
     # What was reviewed stays, and null takes the default of the time.
     changes = {f"{provider}.duration": 24, f"{provider}.ssh_username": "other"}

@@ -4,11 +4,20 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { Toaster } from 'react-hot-toast';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
-import { chooseOption } from '@/components/ui/__tests__/select';
-import { nodeAddress } from '@/test/compute';
+import { getComputeServers } from '@/lib/api/compute';
+import { nodeAddress, serverHost } from '@/test/compute';
 import { answerConfirmations } from '@/test/dialogs';
 
-import { answerPool, capacity, host, managed, mocked, pool, resetCalls } from '../poolTestFixtures';
+import {
+  answerPool,
+  capacity,
+  host,
+  managed,
+  mocked,
+  pool,
+  resetCalls,
+  snapshot,
+} from '../poolTestFixtures';
 import { chooseAction, openServer, serverShown } from './serverPageTestFixtures';
 
 const router = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn() }));
@@ -16,10 +25,11 @@ vi.mock('next/navigation', () => ({ useRouter: () => router }));
 vi.mock('@/components/providers', () => ({
   useAuth: () => ({ state: { user: { id: 'admin' } } }),
 }));
-vi.mock('@/lib/api/adminSettings', () => ({
-  getAgentAdminSettings: async () => ({ setup: { required: false, groups: [] } }),
-}));
 vi.mock('@/lib/api/admin', { spy: true });
+vi.mock('@/lib/api/adminConfiguration', async (original) => ({
+  ...(await original<typeof import('@/lib/api/adminConfiguration')>()),
+  getConfiguration: async () => (await import('@/test/settings')).configurationOf(),
+}));
 vi.mock('@/lib/api/compute', { spy: true });
 
 beforeEach(resetCalls);
@@ -260,28 +270,36 @@ describe('what a server runs and how full it is', () => {
     ).toHaveStyle({ width: `${100 * (335 / 985)}%` });
   });
 
-  it('asks a host for a number of turns and shows it as applying until the host confirms', async () => {
-    answerPool(pool([host({ slots_total: 4, slots_used: 1 })]));
-    mocked.slots.mockResolvedValue(
-      pool([host({ slots_total: 4, slots_used: 1, slots_desired: 6 })]),
+  it('counts the sandboxes as the Sandboxes page does, beside the containers it reports', async () => {
+    const own = host({ capacity: capacity() });
+    answerPool(pool([own]));
+    vi.mocked(getComputeServers).mockResolvedValue(
+      snapshot({
+        hosts: [
+          // Three never started, so that no page lists them.
+          serverHost(own.host, 'online', {
+            last_heartbeat_at: own.last_heartbeat_at,
+            retained_groups: 8,
+            running_sandboxes: 1,
+            stopped_sandboxes: 4,
+          }),
+        ],
+      }),
     );
-    const { showTab } = openServer('runner-a', 'settings');
+    openServer();
+    await serverShown();
+    const fact = (name: string) =>
+      within(screen.getByLabelText('Work')).getByText(name).nextElementSibling;
+    expect(fact('Sandboxes')).toHaveTextContent(/^1 running · 4 stopped$/);
+    expect(fact('Containers')).toHaveTextContent(/^3 running · 7 stopped$/);
+  });
 
-    const input = await screen.findByLabelText('Turns at once for runner-a');
-    // Pre-filled with what the host runs, so Apply without typing asks for
-    // what is already true rather than for a surprise.
-    expect(input).toHaveValue(4);
-    fireEvent.change(input, { target: { value: '6' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+  it('shows a number of turns that was asked for as applying until the host confirms', async () => {
+    answerPool(pool([host({ slots_total: 4, slots_used: 1, slots_desired: 6 })]));
+    openServer();
 
-    await waitFor(() => expect(mocked.slots).toHaveBeenCalledWith('runner-a', 6));
-    // The host's own number still bounds the ceiling until it confirms, and
-    // the page says the saved one is on its way rather than in force.
-    expect(await screen.findByText('1 / 4 in use · 3 free · applying 6')).toBeInTheDocument();
-    // That is the whole confirmation: no banner restates it.
-    expect(screen.queryByRole('status')).not.toBeInTheDocument();
-    showTab('overview');
-    expect(screen.getByText('1 / 4 in use')).toBeVisible();
+    // The host's own number still bounds the ceiling until it confirms.
+    expect(await screen.findByText('1 / 4 in use')).toBeVisible();
     expect(screen.getByText('3 free · applying 6')).toBeVisible();
     // The mechanics (heartbeats, when raising applies) stay on hover, not
     // on the page.
@@ -290,45 +308,6 @@ describe('what a server runs and how full it is', () => {
       'title',
       expect.stringContaining('next heartbeat'),
     );
-  });
-
-  const twoNodes = () =>
-    answerPool(pool([host(), host({ host: 'runner-b' })]), [
-      managed({
-        nodes: ['runner-a', 'runner-b'].map((id) => ({
-          ...nodeAddress,
-          id,
-          name: id,
-          hosts: [id],
-        })),
-      }),
-    ]);
-
-  it('opens on the node whose host the address names', async () => {
-    twoNodes();
-    openServer('runner-b', 'settings');
-    await serverShown('CloudLab experiment');
-    expect(
-      screen.getByRole('spinbutton', { name: 'Turns at once for runner-b' }),
-    ).toBeInTheDocument();
-  });
-
-  it('keeps a number typed for one node while another is shown', async () => {
-    twoNodes();
-    openServer('resource-a', 'settings');
-    await serverShown('CloudLab experiment');
-    const node = () =>
-      screen
-        .getAllByRole('combobox', { name: 'Node' })
-        .find((item) => !item.closest('[hidden]')) as HTMLElement;
-    const turns = (name: string) =>
-      screen.getByRole('spinbutton', { name: `Turns at once for ${name}` });
-    fireEvent.change(turns('runner-a'), { target: { value: '9' } });
-    chooseOption(node(), 'runner-b');
-    expect(turns('runner-b')).toHaveValue(4);
-    expect(screen.queryByRole('spinbutton', { name: /for runner-a/ })).not.toBeInTheDocument();
-    chooseOption(node(), 'runner-a');
-    expect(turns('runner-a')).toHaveValue(9);
   });
 
   it.each(['overview', 'settings'] as const)(
@@ -342,51 +321,13 @@ describe('what a server runs and how full it is', () => {
     },
   );
 
-  it('keeps autoscaler-managed slot capacity visible without a manual editor', async () => {
-    answerPool(pool([host({ slots_total: 4, slots_used: 1 })]), [
-      managed({
-        name: 'Autoscaled CloudLab',
-        blocked_reasons: [
-          {
-            code: 'autoscaling_managed',
-            message: 'Lifecycle is managed by CloudLab autoscaling.',
-          },
-        ],
-      }),
-    ]);
-    openServer('resource-a', 'settings');
-
-    const explanation = await screen.findByText('Set by auto-scaling');
-    expect(screen.getByText('1 / 4 in use · 3 free')).toBeVisible();
-    expect(explanation).toBeVisible();
-    expect(screen.queryByLabelText('Turns at once for runner-a')).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Apply' })).not.toBeInTheDocument();
-    expect(mocked.slots).not.toHaveBeenCalled();
-  });
-
-  it('refuses a number outside the protocol bounds without asking the control plane', async () => {
-    openServer('runner-a', 'settings');
-
-    const input = await screen.findByLabelText('Turns at once for runner-a');
-    fireEvent.change(input, { target: { value: '1' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
-    fireEvent.change(input, { target: { value: '129' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
-
-    expect(mocked.slots).not.toHaveBeenCalled();
-  });
-
   it('counts turns finishing above a limit that came down', async () => {
     answerPool(pool([host({ slots_total: 5, slots_used: 5, slots_desired: 2 })]));
-    const { showTab } = openServer();
+    openServer();
 
     await serverShown();
     expect(screen.getByText('5 / 2 in use')).toBeInTheDocument();
     expect(screen.getByText('0 free · applying 2 · 3 finishing')).toBeInTheDocument();
-    // No reset: the saved number is simply the number the host is asked for.
-    showTab('settings');
-    expect(screen.getByLabelText('Turns at once for runner-a')).toHaveValue(2);
-    expect(screen.queryByRole('button', { name: 'Host default' })).not.toBeInTheDocument();
   });
 
   it.each([

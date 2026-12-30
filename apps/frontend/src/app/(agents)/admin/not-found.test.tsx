@@ -11,8 +11,8 @@ import { loadDictionary } from '@/lib/i18n/translate';
 import AdminMissingPage from './[...missing]/page';
 import AdminNotFound from './not-found';
 
-vi.mock('@/lib/api/adminSettings', () => ({
-  getAgentAdminSettings: () => new Promise(() => {}),
+vi.mock('@/lib/api/adminConfiguration', () => ({
+  getConfiguration: () => new Promise(() => {}),
 }));
 
 beforeAll(async () => {

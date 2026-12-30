@@ -486,7 +486,7 @@
         "type": "object"
       },
       "AccountLookupResponse": {
-        "description": "The accounts that exist among the ids asked for, so a page can name them.",
+        "description": "The accounts that exist among the ids asked for, or that a search found.",
         "properties": {
           "accounts": {
             "items": {
@@ -13959,6 +13959,18 @@
       "ChangedSetting": {
         "description": "A setting of the save that somebody else changed since the review.\n\nA secret is one as well when somebody changed where it is sent. A save that leaves auto-scaling\non has one when somebody changed any other setting of auto-scaling.",
         "properties": {
+          "allocation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The allocation, for the document lease.",
+            "title": "Allocation Id"
+          },
           "also_changed": {
             "anyOf": [
               {
@@ -14032,7 +14044,8 @@
               "server",
               "sandbox-archive",
               "compute",
-              "autoscaling"
+              "autoscaling",
+              "lease"
             ],
             "title": "Document",
             "type": "string"
@@ -14046,7 +14059,7 @@
                 "type": "null"
               }
             ],
-            "description": "The server, for the document server.",
+            "description": "The server, for the document server. In a history also that of a lease, where the record names one.",
             "title": "Host"
           },
           "key": {
@@ -15224,6 +15237,16 @@
             ],
             "title": "Created At"
           },
+          "creation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ComputeCreation"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "desired_state": {
             "enum": [
               "present",
@@ -15301,6 +15324,11 @@
           },
           "policy": {
             "$ref": "#/components/schemas/RenewalPolicy"
+          },
+          "policy_revision": {
+            "description": "Of the document lease: it counts the changes of policy and mode alone.",
+            "title": "Policy Revision",
+            "type": "integer"
           },
           "predecessor_id": {
             "anyOf": [
@@ -15384,7 +15412,9 @@
           "created_at",
           "predecessor_id",
           "rotation",
+          "creation",
           "revision",
+          "policy_revision",
           "management_mode",
           "desired_state",
           "allowed_actions",
@@ -15822,6 +15852,62 @@
           "connection"
         ],
         "title": "ComputeConnectionResponse",
+        "type": "object"
+      },
+      "ComputeCreation": {
+        "description": "The operation that adds a server, until it succeeds or the server's release is asked for.",
+        "properties": {
+          "blocked_reasons": {
+            "items": {
+              "$ref": "#/components/schemas/ComputeBlockedReason"
+            },
+            "title": "Blocked Reasons",
+            "type": "array"
+          },
+          "can_retry": {
+            "title": "Can Retry",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "acquire",
+              "import"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "pending",
+              "running",
+              "waiting",
+              "blocked",
+              "succeeded",
+              "failed",
+              "unknown",
+              "cancelled"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "state",
+          "message",
+          "blocked_reasons",
+          "can_retry"
+        ],
+        "title": "ComputeCreation",
         "type": "object"
       },
       "ComputeDeploymentProfileResponse": {
@@ -16693,7 +16779,7 @@
         "type": "object"
       },
       "ComputeServerHost": {
-        "description": "A runner Host, and whether it takes new work.",
+        "description": "A runner Host, and whether it takes new work.\n\n``running_sandboxes`` and ``stopped_sandboxes`` count what the Sandboxes page lists under each.\n``retained_groups`` counts every sandbox that a release has to settle, also one that never\nstarted.",
         "properties": {
           "allocation_id": {
             "anyOf": [
@@ -16764,6 +16850,10 @@
             "title": "Retained Groups",
             "type": "integer"
           },
+          "running_sandboxes": {
+            "title": "Running Sandboxes",
+            "type": "integer"
+          },
           "sandbox_manager_url": {
             "anyOf": [
               {
@@ -16804,6 +16894,10 @@
           "status": {
             "title": "Status",
             "type": "string"
+          },
+          "stopped_sandboxes": {
+            "title": "Stopped Sandboxes",
+            "type": "integer"
           }
         },
         "required": [
@@ -16820,6 +16914,8 @@
           "physical_host",
           "sandbox_manager_url",
           "retained_groups",
+          "running_sandboxes",
+          "stopped_sandboxes",
           "allows_new_groups",
           "allows_claims"
         ],
@@ -17001,7 +17097,7 @@
             "additionalProperties": {
               "$ref": "#/components/schemas/DocumentState"
             },
-            "description": "All but server: one server's values are in the answer of the pool.",
+            "description": "All but server and lease: one server's values are in the answer of its pool, and those of its lease in the answer of the compute servers.",
             "propertyNames": {
               "enum": [
                 "application",
@@ -17009,11 +17105,20 @@
                 "server",
                 "sandbox-archive",
                 "compute",
-                "autoscaling"
+                "autoscaling",
+                "lease"
               ]
             },
             "title": "Documents",
             "type": "object"
+          },
+          "lease": {
+            "description": "What the document lease has, for the page of its server.",
+            "items": {
+              "$ref": "#/components/schemas/SettingGroupView"
+            },
+            "title": "Lease",
+            "type": "array"
           },
           "pages": {
             "items": {
@@ -17022,12 +17127,22 @@
             "title": "Pages",
             "type": "array"
           },
+          "server": {
+            "description": "What the document server has besides a value of its own for each setting of every server, for the page of the server.",
+            "items": {
+              "$ref": "#/components/schemas/SettingGroupView"
+            },
+            "title": "Server",
+            "type": "array"
+          },
           "setup": {
             "$ref": "#/components/schemas/SetupState"
           }
         },
         "required": [
           "pages",
+          "server",
+          "lease",
           "documents",
           "setup"
         ],
@@ -19196,6 +19311,27 @@
         "title": "DeleteArchiveObject",
         "type": "object"
       },
+      "DeploymentValue": {
+        "description": "What the deployment itself has for a setting, outside of the saved settings.",
+        "properties": {
+          "source": {
+            "description": "Where it is set, and how to use another one.",
+            "title": "Source",
+            "type": "string"
+          },
+          "value": {
+            "description": "The value, or of a secret where it is.",
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "source"
+        ],
+        "title": "DeploymentValue",
+        "type": "object"
+      },
       "DiscoverModelsRequest": {
         "additionalProperties": false,
         "description": "Where to list model ids, with which key: the form's, before anything is saved.\n\nExactly one of ``api_key`` and ``connection_id``, whose stored key is used only for its own\nBase URL.",
@@ -19328,8 +19464,23 @@
         "additionalProperties": false,
         "description": "What a save changes in one document.",
         "properties": {
+          "allocation_id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "pattern": "^[^\\x00]*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The allocation, for the document lease and no other. It may have no server.",
+            "title": "Allocation Id"
+          },
           "changes": {
-            "description": "The new value of each changed setting. null returns one to its default, or on one server to the value for every server.",
+            "description": "The new value of each changed setting. null returns one to its default, or on one server to the value for every server, and its turns at once to what unset says.",
             "maxProperties": 1000,
             "minProperties": 1,
             "patternProperties": {
@@ -19381,7 +19532,8 @@
               "server",
               "sandbox-archive",
               "compute",
-              "autoscaling"
+              "autoscaling",
+              "lease"
             ],
             "title": "Document",
             "type": "string"
@@ -21704,7 +21856,7 @@
         "type": "object"
       },
       "GitHubTokensResponse": {
-        "description": "The users whose saved GitHub token goes to the GitHub API address of the settings.",
+        "description": "The users with a saved GitHub token, who connect again after a new GitHub API address.",
         "properties": {
           "users": {
             "title": "Users",
@@ -29875,7 +30027,7 @@
                 "type": "null"
               }
             ],
-            "description": "null is the default, on one server the value for every server, or a value that was not recorded, as final says.",
+            "description": "null is no value: the default, or on one server the value for every server and for its turns at once what unset of their definition says. It is also a value that was not recorded, as final says.",
             "title": "Previous"
           },
           "previous_cut": {
@@ -30005,6 +30157,18 @@
       "RefusedSetting": {
         "description": "A setting whose value cannot be saved, or the other half of a pair that does not fit.",
         "properties": {
+          "allocation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The allocation, for the document lease.",
+            "title": "Allocation Id"
+          },
           "document": {
             "enum": [
               "application",
@@ -30012,7 +30176,8 @@
               "server",
               "sandbox-archive",
               "compute",
-              "autoscaling"
+              "autoscaling",
+              "lease"
             ],
             "title": "Document",
             "type": "string"
@@ -30026,7 +30191,7 @@
                 "type": "null"
               }
             ],
-            "description": "The server, for the document server.",
+            "description": "The server, for the document server. In a history also that of a lease, where the record names one.",
             "title": "Host"
           },
           "key": {
@@ -30066,7 +30231,8 @@
               "server",
               "sandbox-archive",
               "compute",
-              "autoscaling"
+              "autoscaling",
+              "lease"
             ],
             "title": "Document",
             "type": "string"
@@ -31335,88 +31501,6 @@
         "title": "SameNameAccounts",
         "type": "object"
       },
-      "SandboxArchiveSettingsResponse": {
-        "description": "The revisioned archive policy stored for every sandbox host; the secret is write-only.",
-        "properties": {
-          "aws_access_key_id": {
-            "default": "",
-            "title": "Aws Access Key Id",
-            "type": "string"
-          },
-          "aws_secret_access_key_configured": {
-            "default": false,
-            "title": "Aws Secret Access Key Configured",
-            "type": "boolean"
-          },
-          "checkpoints_enabled": {
-            "default": false,
-            "description": "Whether clean stops also store a restorable checkpoint; needs archives enabled.",
-            "title": "Checkpoints Enabled",
-            "type": "boolean"
-          },
-          "enabled": {
-            "default": false,
-            "title": "Enabled",
-            "type": "boolean"
-          },
-          "expected_bucket_owner": {
-            "default": "",
-            "title": "Expected Bucket Owner",
-            "type": "string"
-          },
-          "kms_key_arn": {
-            "default": "",
-            "title": "Kms Key Arn",
-            "type": "string"
-          },
-          "max_archive_bytes": {
-            "default": 2147483648,
-            "title": "Max Archive Bytes",
-            "type": "integer"
-          },
-          "multipart_part_bytes": {
-            "default": 8388608,
-            "title": "Multipart Part Bytes",
-            "type": "integer"
-          },
-          "multipart_threshold_bytes": {
-            "default": 8388608,
-            "title": "Multipart Threshold Bytes",
-            "type": "integer"
-          },
-          "region": {
-            "default": "",
-            "title": "Region",
-            "type": "string"
-          },
-          "revision": {
-            "default": 0,
-            "minimum": 0.0,
-            "title": "Revision",
-            "type": "integer"
-          },
-          "s3_uri": {
-            "default": "s3://freeinference/cloud-agent/sandbox",
-            "description": "Where archives go: s3://<bucket>/cloud-agent/sandbox. Only the bucket is a setting.",
-            "title": "S3 Uri",
-            "type": "string"
-          },
-          "updated_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Updated At"
-          }
-        },
-        "title": "SandboxArchiveSettingsResponse",
-        "type": "object"
-      },
       "SandboxCheckpointBeat": {
         "description": "The latest restorable checkpoint a host stored for one retained group.",
         "properties": {
@@ -32179,6 +32263,18 @@
       "SavedDocumentView": {
         "description": "A document after a save.",
         "properties": {
+          "allocation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The allocation, for the document lease.",
+            "title": "Allocation Id"
+          },
           "changes": {
             "description": "What the save changed. A setting that already was what the save makes it is not among them: there is nothing to take back.",
             "items": {
@@ -32194,7 +32290,8 @@
               "server",
               "sandbox-archive",
               "compute",
-              "autoscaling"
+              "autoscaling",
+              "lease"
             ],
             "title": "Document",
             "type": "string"
@@ -32208,7 +32305,7 @@
                 "type": "null"
               }
             ],
-            "description": "The server, for the document server.",
+            "description": "The server, for the document server. In a history also that of a lease, where the record names one.",
             "title": "Host"
           },
           "revision": {
@@ -32617,7 +32714,7 @@
         "type": "object"
       },
       "SetHostSettingsRequest": {
-        "description": "Set or clear runtime settings, for every server or for one.",
+        "description": "Set or clear runtime settings for one server.",
         "properties": {
           "settings": {
             "additionalProperties": {
@@ -32694,99 +32791,6 @@
         "title": "SetRuntimeVersionRequest",
         "type": "object"
       },
-      "SetSandboxArchiveSettingsRequest": {
-        "additionalProperties": false,
-        "description": "Replace the whole archive policy if the displayed revision is current.",
-        "properties": {
-          "aws_access_key_id": {
-            "default": "",
-            "maxLength": 128,
-            "title": "Aws Access Key Id",
-            "type": "string"
-          },
-          "aws_secret_access_key": {
-            "default": "",
-            "maxLength": 256,
-            "title": "Aws Secret Access Key",
-            "type": "string"
-          },
-          "checkpoints_enabled": {
-            "default": true,
-            "description": "Clear to skip checkpoints while archives stay enabled.",
-            "title": "Checkpoints Enabled",
-            "type": "boolean"
-          },
-          "enabled": {
-            "title": "Enabled",
-            "type": "boolean"
-          },
-          "expected_bucket_owner": {
-            "default": "",
-            "maxLength": 12,
-            "title": "Expected Bucket Owner",
-            "type": "string"
-          },
-          "kms_key_arn": {
-            "default": "",
-            "maxLength": 2048,
-            "title": "Kms Key Arn",
-            "type": "string"
-          },
-          "max_archive_bytes": {
-            "default": 2147483648,
-            "maximum": 4294967296.0,
-            "minimum": 1.0,
-            "title": "Max Archive Bytes",
-            "type": "integer"
-          },
-          "multipart_part_bytes": {
-            "default": 8388608,
-            "maximum": 67108864.0,
-            "minimum": 5242880.0,
-            "title": "Multipart Part Bytes",
-            "type": "integer"
-          },
-          "multipart_threshold_bytes": {
-            "default": 8388608,
-            "maximum": 67108864.0,
-            "minimum": 1.0,
-            "title": "Multipart Threshold Bytes",
-            "type": "integer"
-          },
-          "region": {
-            "default": "",
-            "maxLength": 128,
-            "title": "Region",
-            "type": "string"
-          },
-          "revision": {
-            "description": "Revision returned by the last GET.",
-            "maximum": 9.223372036854776e+18,
-            "minimum": 0.0,
-            "title": "Revision",
-            "type": "integer"
-          },
-          "s3_uri": {
-            "anyOf": [
-              {
-                "maxLength": 128,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "s3://<bucket>/cloud-agent/sandbox; omitted keeps it. The bucket is set once: a change is refused (409, archive_bucket_locked) while it holds anything still read.",
-            "title": "S3 Uri"
-          }
-        },
-        "required": [
-          "enabled",
-          "revision"
-        ],
-        "title": "SetSandboxArchiveSettingsRequest",
-        "type": "object"
-      },
       "SetTeamMemberRoleRequest": {
         "additionalProperties": false,
         "description": "An owner may grant or revoke admin at the team's read revision.",
@@ -32816,6 +32820,18 @@
       "SettingChange": {
         "description": "A value that one setting got, and who gave it, from the audit trail.",
         "properties": {
+          "allocation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The allocation, for the document lease.",
+            "title": "Allocation Id"
+          },
           "at": {
             "anyOf": [
               {
@@ -32845,10 +32861,23 @@
               "server",
               "sandbox-archive",
               "compute",
-              "autoscaling"
+              "autoscaling",
+              "lease"
             ],
             "title": "Document",
             "type": "string"
+          },
+          "elsewhere": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Of a value without a record: where changes of this setting are recorded that its history does not have.",
+            "title": "Elsewhere"
           },
           "final": {
             "anyOf": [
@@ -32871,7 +32900,7 @@
                 "type": "null"
               }
             ],
-            "description": "The server, for the document server.",
+            "description": "The server, for the document server. In a history also that of a lease, where the record names one.",
             "title": "Host"
           },
           "id": {
@@ -32942,7 +32971,7 @@
                 "type": "null"
               }
             ],
-            "description": "null is the default, on one server the value for every server, or a value that was not recorded, as final says.",
+            "description": "null is no value: the default, or on one server the value for every server and for its turns at once what unset of their definition says. It is also a value that was not recorded, as final says.",
             "title": "Previous"
           },
           "previous_cut": {
@@ -33030,6 +33059,18 @@
       "SettingChoice": {
         "description": "One text a setting takes, and its name on the admin pages.",
         "properties": {
+          "consequence": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What follows from choosing it, said before it is saved.",
+            "title": "Consequence"
+          },
           "label": {
             "title": "Label",
             "type": "string"
@@ -33063,7 +33104,7 @@
                 "type": "null"
               }
             ],
-            "description": "What the page counts to say how much a change affects: the accounts it unlinks, or the saved credentials that go to the new address.",
+            "description": "What the page counts to say how much a change affects: the accounts it unlinks, or the CloudLab accounts that need their token again and the users who connect GitHub again, unless they did so for the new address before.",
             "title": "Count"
           },
           "text": {
@@ -33176,6 +33217,19 @@
               }
             ]
           },
+          "costs": {
+            "anyOf": [
+              {
+                "const": true,
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What cloud servers cost, or how many there are, follows from it: a list of what somebody else changed never folds it away.",
+            "title": "Costs"
+          },
           "default": {
             "anyOf": [
               {
@@ -33189,9 +33243,12 @@
               },
               {
                 "type": "boolean"
+              },
+              {
+                "type": "null"
               }
             ],
-            "description": "What it is now, where default_from has a value.",
+            "description": "What it is now, where default_from has a value. Absent where unset says what no value means.",
             "title": "Default"
           },
           "default_from": {
@@ -33223,12 +33280,39 @@
             "enum": [
               "application",
               "servers",
+              "server",
               "sandbox-archive",
               "compute",
-              "autoscaling"
+              "autoscaling",
+              "lease"
             ],
             "title": "Document",
             "type": "string"
+          },
+          "empty": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What an empty text means where the default is another one, such as \"Any type\".",
+            "title": "Empty"
+          },
+          "entries": {
+            "anyOf": [
+              {
+                "const": "domain",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What each of the entries is; `*.` before a domain means its subdomains.",
+            "title": "Entries"
           },
           "former_label": {
             "anyOf": [
@@ -33413,6 +33497,30 @@
             "description": "The unit an amount is stored in; a plain count has none.",
             "title": "Unit"
           },
+          "unset": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What no value means where the service does not know the value, such as the number from the installation of a server.",
+            "title": "Unset"
+          },
+          "when_empty": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What an empty text means, where that needs a warning.",
+            "title": "When Empty"
+          },
           "zero": {
             "anyOf": [
               {
@@ -33430,8 +33538,7 @@
           "document",
           "key",
           "label",
-          "kind",
-          "default"
+          "kind"
         ],
         "title": "SettingDefinition",
         "type": "object"
@@ -33542,6 +33649,29 @@
             ],
             "description": "Of a secret, whether it is set.",
             "title": "Configured"
+          },
+          "deployment": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DeploymentValue"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What is used while nothing is saved, where that is not value."
+          },
+          "follows_default": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Of a setting with default_from: it has no value of its own, so value is the default of now and changes with it.",
+            "title": "Follows Default"
           },
           "problem": {
             "anyOf": [
@@ -34674,6 +34804,18 @@
             ],
             "title": "Provider",
             "type": "string"
+          },
+          "reconnect_reason": {
+            "anyOf": [
+              {
+                "const": "address_changed",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reconnect Reason"
           },
           "repositories": {
             "items": {
@@ -41629,7 +41771,8 @@
                     "server",
                     "sandbox-archive",
                     "compute",
-                    "autoscaling"
+                    "autoscaling",
+                    "lease"
                   ],
                   "type": "string"
                 },
@@ -41680,6 +41823,27 @@
               ],
               "description": "The server whose own ``setting`` it is, with the document ``server``.",
               "title": "Host"
+            }
+          },
+          {
+            "description": "The allocation whose ``setting`` it is, with the document ``lease``.",
+            "in": "query",
+            "name": "allocation_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "pattern": "^[^\\x00]*$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The allocation whose ``setting`` it is, with the document ``lease``.",
+              "title": "Allocation Id"
             }
           },
           {
@@ -43764,7 +43928,7 @@
     },
     "/admin/agent/configuration": {
       "get": {
-        "description": "Return the Settings pages, with what each setting is now and which servers use it.\n\nA secret says only whether it is set. A stored value that cannot be used says why. The values of\none server are in the answer of its pool.",
+        "description": "Return the Settings pages, with what each setting is now and which servers use it.\n\nA secret says only whether it is set. A stored value that cannot be used says why. The values of\none server are in the answer of its pool, and those of its lease in that of the compute servers.",
         "operationId": "read_configuration_admin_agent_configuration_get",
         "parameters": [
           {
@@ -43896,7 +44060,8 @@
                     "server",
                     "sandbox-archive",
                     "compute",
-                    "autoscaling"
+                    "autoscaling",
+                    "lease"
                   ],
                   "type": "string"
                 },
@@ -43909,7 +44074,7 @@
             }
           },
           {
-            "description": "With the document server.",
+            "description": "The server, with the document server.",
             "in": "query",
             "name": "host",
             "required": false,
@@ -43924,8 +44089,29 @@
                   "type": "null"
                 }
               ],
-              "description": "With the document server.",
+              "description": "The server, with the document server.",
               "title": "Host"
+            }
+          },
+          {
+            "description": "The allocation, with the document lease. What was saved of its server on an earlier node is in its history too.",
+            "in": "query",
+            "name": "allocation_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "pattern": "^[^\\x00]*$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The allocation, with the document lease. What was saved of its server on an earlier node is in its history too.",
+              "title": "Allocation Id"
             }
           },
           {
@@ -44789,63 +44975,6 @@
         "tags": [
           "admin-database-browser"
         ]
-      }
-    },
-    "/admin/agent/host-settings": {
-      "put": {
-        "description": "Set or clear runtime settings for every server; each applies them from its next heartbeat.",
-        "operationId": "set_agent_host_settings_admin_agent_host_settings_put",
-        "parameters": [
-          {
-            "in": "header",
-            "name": "authorization",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/SetHostSettingsRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ListAgentRunnerHostsResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Set Agent Host Settings"
       }
     },
     "/admin/agent/measurement-writer": {
@@ -47612,108 +47741,6 @@
         "summary": "Set Agent Runtime Version"
       }
     },
-    "/admin/agent/sandbox-archive-settings": {
-      "get": {
-        "description": "Read the one database-backed archive policy shared by every host.",
-        "operationId": "get_sandbox_archive_settings_admin_agent_sandbox_archive_settings_get",
-        "parameters": [
-          {
-            "in": "header",
-            "name": "authorization",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SandboxArchiveSettingsResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Get Sandbox Archive Settings"
-      },
-      "put": {
-        "description": "Atomically replace the archive policy; hosts apply it on their next beat.\n\nThe bucket is set once: a change is refused (409, ``archive_bucket_locked``) while it\nholds a checkpoint or snapshot that may still be read. An omitted ``s3_uri`` keeps it.",
-        "operationId": "set_sandbox_archive_settings_admin_agent_sandbox_archive_settings_put",
-        "parameters": [
-          {
-            "in": "header",
-            "name": "authorization",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/SetSandboxArchiveSettingsRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SandboxArchiveSettingsResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Set Sandbox Archive Settings"
-      }
-    },
     "/admin/agent/sandboxes": {
       "get": {
         "description": "List lifecycle metadata, defaulting to retained running containers.",
@@ -48581,6 +48608,7 @@
     },
     "/admin/agent/settings": {
       "get": {
+        "deprecated": true,
         "description": "Return editable setting definitions and values without exposing secrets.",
         "operationId": "read_settings_admin_agent_settings_get",
         "parameters": [
@@ -48628,6 +48656,7 @@
         "summary": "Read Settings"
       },
       "put": {
+        "deprecated": true,
         "description": "Validate the submitted settings, then persist and record them in one transaction.",
         "operationId": "update_settings_admin_agent_settings_put",
         "parameters": [
@@ -50391,7 +50420,7 @@
     },
     "/v1/admin/accounts/github-tokens": {
       "get": {
-        "description": "How many users have a GitHub token saved, which follows a new API address. Read-only.",
+        "description": "How many users have a GitHub token saved, and connect again after a new API address.",
         "operationId": "github_tokens_v1_admin_accounts_github_tokens_get",
         "parameters": [
           {
@@ -50654,21 +50683,57 @@
     },
     "/v1/admin/accounts/lookup": {
       "get": {
-        "description": "The accounts behind ids that other admin pages show, in the order asked.",
+        "description": "The accounts behind ids, in the order asked, or the newest ``limit`` that ``q`` finds.\n\n``q`` finds what it finds in the list of accounts. What the list adds to each account is\nleft out: teams, last activity, accounts of the same name and the counts.",
         "operationId": "lookup_accounts_v1_admin_accounts_lookup_get",
         "parameters": [
           {
             "in": "query",
             "name": "id",
-            "required": true,
+            "required": false,
             "schema": {
-              "items": {
-                "type": "string"
-              },
-              "maxItems": 200,
-              "minItems": 1,
-              "title": "Id",
-              "type": "array"
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 200,
+                  "minItems": 1,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 320,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 20,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
             }
           },
           {

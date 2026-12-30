@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 
 import { ValueEditing } from '@/components/features/admin/values/ValueEditing';
 import { Button } from '@/components/ui/Button';
@@ -9,13 +9,10 @@ import { RetryNotice } from '@/components/ui/RetryNotice';
 import { SectionList } from '@/components/ui/SectionList';
 
 import type { ServerChoices } from './catalogue';
-import { IssuerConsequence } from './IssuerChangeImpact';
-import { missingIn, SetupRequired, type SetupStatus } from './SetupRequired';
-import { setupStatus } from './setupReads';
+import { COUNTS } from './counts';
+import { missingIn, SetupRequired, SetupUnread } from './SetupRequired';
 import { SubjectGroups } from './SubjectGroups';
 import { useConfiguration } from './useConfiguration';
-
-const COUNTS = { provider_links: IssuerConsequence };
 
 /** Setup reads no servers: a new deployment has none. */
 const NO_SERVERS: ServerChoices = { names: new Map(), available: null };
@@ -39,15 +36,7 @@ export function ConfigurationSetup({
     recoveryToken,
   });
   const { configuration, catalogue, editor, failed, reading, retry, reveal } = settings;
-  const [setup, setSetup] = useState<SetupStatus>();
-  const revision = configuration?.documents.application?.revision;
-  const readSetup = useCallback(async () => {
-    const status = await setupStatus(recoveryToken).catch(() => undefined);
-    if (status) setSetup(status);
-  }, [recoveryToken]);
-  useEffect(() => {
-    if (revision !== undefined) void readSetup();
-  }, [revision, readSetup]);
+  const setup = configuration?.setup;
   const missing = useMemo(() => missingIn(setup), [setup]);
 
   const subject = catalogue.subjects.find(({ key }) => key === chosen) ?? catalogue.subjects[0];
@@ -69,6 +58,11 @@ export function ConfigurationSetup({
           onRetry={() => void retry()}
         />
       ) : null}
+      {configuration && !setup ? (
+        <div className="my-4">
+          <SetupUnread {...settings} />
+        </div>
+      ) : null}
       <SetupRequired setup={setup} hrefOf={(key) => `#${key}`} onFollow={reveal} />
       {setup && !setup.required ? (
         <p role="status" className="my-4 text-sm leading-6 text-status-success">
@@ -80,14 +74,11 @@ export function ConfigurationSetup({
           <nav aria-label="Subjects of the settings" className="lg:self-start">
             <SectionList
               kind="pressed"
-              items={catalogue.subjects
-                // A subject whose settings are saved another way has none here.
-                .filter(({ groups, advanced }) => groups.length || advanced.length)
-                .map(({ key, title }) => ({
-                  value: key,
-                  label: title,
-                  unsaved: editor.unsaved.filter(({ field }) => field.path[0] === title).length,
-                }))}
+              items={catalogue.subjects.map(({ key, title }) => ({
+                value: key,
+                label: title,
+                unsaved: editor.unsaved.filter(({ field }) => field.path[0] === title).length,
+              }))}
               current={subject.key}
               onChange={setChosen}
             />

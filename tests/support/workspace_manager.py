@@ -31,7 +31,7 @@ from tests.support.sign_ins import (
 
 from cloud_agent_host.container.retained_backend import RetainedChatBackend
 from cloud_agent_host.manager_api import terminal_manager
-from cloud_agent_host.retained_workspace import ARTIFACTS_RELATIVE
+from cloud_agent_host.workspace.retained_workspace import ARTIFACTS_RELATIVE
 from cloud_agent_shared.contract.call import Bytes, NoFields
 from cloud_agent_shared.contract.manager_terminals import TerminalSignIn
 

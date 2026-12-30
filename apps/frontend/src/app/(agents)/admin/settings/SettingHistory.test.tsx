@@ -5,10 +5,14 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { openReview, saveIn } from '@/components/features/admin/values/editingTestHelpers';
+import { lookupAccounts } from '@/lib/api/accountLookup';
+import type { AccountEntry } from '@/lib/api/accounts';
 import * as api from '@/lib/api/adminConfiguration';
+import { getComputeConnections, type ComputeConnection } from '@/lib/api/compute';
 import { listTime } from '@/components/features/admin/list/listTime';
 import { appQueryClient } from '@/lib/query/appQueryClient';
 import { APIError } from '@/lib/utils/errors';
+import { accountIdentity } from '@/test/accounts';
 import { ADA, settingsServer } from '@/test/settings';
 
 import { openAbout } from '../aboutTestFixtures';
@@ -28,12 +32,12 @@ vi.mock('@/lib/api/adminConfiguration', async (original) => ({
   getRecentSaves: vi.fn(async () => ({ changes: [], next_before: null })),
   getSettingHistory: vi.fn(),
 }));
-vi.mock('@/lib/api/adminSettings', () => ({
-  getAgentAdminSettings: vi.fn(async () => Promise.reject(new Error('not part of this test'))),
-}));
 vi.mock('@/lib/api/compute', async (original) => ({
   ...(await original<typeof import('@/lib/api/compute')>()),
   getComputeServers: vi.fn(async () => Promise.reject(new Error('not part of this test'))),
+  getComputeConnections: vi.fn(async () => Promise.reject(new Error('not part of this test'))),
+  getComputeSetups: vi.fn(async () => Promise.reject(new Error('not part of this test'))),
+  getComputeProviders: vi.fn(async () => Promise.reject(new Error('not part of this test'))),
   getCloudLabAutoscaling: vi.fn(async () => Promise.reject(new Error('not part of this test'))),
 }));
 vi.mock('@/lib/api/admin', async (original) => ({
@@ -45,6 +49,11 @@ const TURNS = 'turns.max_running_per_user';
 const AT = listTime('2026-12-29T10:00:00Z');
 const BY_ADA = `Ada Marsh·${AT}`;
 const readHistory = vi.mocked(api.getSettingHistory);
+const NAMED = {
+  id: 'acc-ada',
+  status: 'active',
+  identity: accountIdentity({ user_name: 'Ada Marsh', label: 'ada.marsh@example.edu' }),
+} as AccountEntry;
 
 type Server = ReturnType<typeof settingsServer>;
 
@@ -162,12 +171,12 @@ describe('the history of a setting', () => {
     expect(documents[0].changes).toEqual({ [TURNS]: null });
   });
 
-  it('says of a secret only that it was set, replaced or removed', async () => {
+  it('says of a secret only that it was set, replaced or cleared', async () => {
     const server = settingsServer();
     for (const value of ['first', 'second', null]) save(server, { serper_api_key: value });
     await open('/admin/settings/integrations', server);
     const drawer = await openHistory('Serper API key');
-    expect(values(drawer)).toEqual([`Removed${BY_ADA}`, `Replaced${BY_ADA}`, `Set${BY_ADA}`]);
+    expect(values(drawer)).toEqual([`Cleared${BY_ADA}`, `Replaced${BY_ADA}`, `Set${BY_ADA}`]);
   });
 
   it('shows the start of a text that was too long to keep, without a way back to it', async () => {
@@ -229,6 +238,7 @@ describe('the history of a setting', () => {
             choices: [{ value: 'brave', label: 'Brave' }, serper],
           }}
           saved={{ value: 'brave', revision: 3 }}
+          servers={{ names: new Map(), available: null }}
           page={{ failed: null, readAgain: async () => undefined }}
           onUse={() => undefined}
           onDenied={() => undefined}
@@ -242,6 +252,42 @@ describe('the history of a setting', () => {
     show(true);
     expect(await screen.findByText('Serper')).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Use again' })).toBeNull();
+  });
+
+  it('names an SSH key as the audit log does', async () => {
+    const server = settingsServer({ 'compute/ssh_connection_id': { value: 'old' } });
+    save(server, { ssh_connection_id: 'new' }, { document: 'compute' });
+    readHistory.mockImplementation(async (place, page) => server.historyOf(place, page));
+    let answer = (_: Awaited<ReturnType<typeof getComputeConnections>>) => {};
+    vi.mocked(getComputeConnections).mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    render(
+      <SettingHistory
+        field={{
+          document: 'compute',
+          key: 'ssh_connection_id',
+          label: 'SSH key',
+          path: ['Servers'],
+          kind: 'choice',
+          default: '',
+        }}
+        saved={{ value: 'new', revision: 2 }}
+        servers={{ names: new Map(), available: null }}
+        page={{ failed: null, readAgain: async () => undefined }}
+        onUse={() => undefined}
+        onDenied={() => undefined}
+        onClose={() => undefined}
+      />,
+    );
+    const drawer = await screen.findByRole('dialog', { name: 'SSH key' });
+    expect(await within(drawer).findByText('new')).toHaveClass('sr-only');
+    const key = { id: 'new', name: 'Example key', provider_id: 'existing_ssh' };
+    await act(async () => answer({ connections: [key as ComputeConnection] }));
+    await waitFor(() =>
+      expect(values(drawer)).toEqual([
+        expect.stringMatching(/^Example key/),
+        expect.stringMatching(/^old \(removed\)/),
+      ]),
+    );
   });
 
   it('offers no value outside the limits of today, and none where nothing can be changed', async () => {
@@ -453,6 +499,20 @@ describe('the notes of a setting', () => {
     await waitFor(() => expect(changed(notes)).toHaveTextContent(`${AT}by Ada Marsh`));
     fireEvent.click(within(notes).getByRole('button', { name: 'History' }));
     await screen.findByRole('dialog', { name: 'Running turns' });
+  });
+
+  it('call that person as the Audit log does, not by the login in the record', async () => {
+    vi.mocked(lookupAccounts).mockResolvedValue({ accounts: [NAMED] });
+    const server = settingsServer();
+    save(server, { [TURNS]: 9 }, { by: { ...ADA, actor_label: 'ada.marsh' } });
+    save(server, { [TURNS]: 8 }, { by: { ...ADA, actor_account_id: 'acc-me' } });
+    await open('/admin/settings/tasks', server);
+    const notes = openAbout('Running turns');
+    await waitFor(() => expect(changed(notes)).toHaveTextContent(/by you$/));
+    fireEvent.click(within(notes).getByRole('button', { name: 'History' }));
+    const drawer = await screen.findByRole('dialog', { name: 'Running turns' });
+    await waitFor(() => expect(drawer).toHaveTextContent('Ada Marsh'));
+    expect(drawer).not.toHaveTextContent('ada.marsh·');
   });
 
   it('say that it never was, or that this could not be read', async () => {

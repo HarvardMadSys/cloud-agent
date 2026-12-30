@@ -36,7 +36,6 @@ const READ_AHEAD = new Set([
   '/admin/agent/overview',
   '/admin/agent/overview/security-checks',
   '/admin/agent/runner-hosts',
-  '/admin/agent/sandbox-archive-settings',
   '/admin/agent/sandboxes',
   '/admin/agent/servers',
   '/admin/agent/startups',
@@ -45,7 +44,6 @@ const READ_AHEAD = new Set([
   '/v1/admin/accounts',
   '/v1/admin/accounts/listed-administrators',
   '/v1/admin/accounts/lookup',
-  '/v1/admin/accounts/signup-domains',
   '/v1/auth/account',
   '/v1/auth/options',
   '/v1/agent/integrations',
@@ -400,6 +398,19 @@ export function createFixture() {
       });
     else if (api === '/v1/auth/account/locale' && req.method === 'PUT')
       json(res, { locale: null, chosen_at: null });
+    // Read again after a save of its names and links: they are as the server was started with.
+    else if (api === '/v1/agent/site-config')
+      json(res, {
+        branding: {
+          appName: 'Browser Regression Fixture',
+          orgName: '',
+          orgUrl: '',
+          statusUrl: '',
+          docsUrl: '',
+          contactUrl: '',
+        },
+        content: { sourceUrl: '', team: [] },
+      });
     else if (api === '/v1/agent/branches')
       json(res, { branches: ['main'], default_branch: 'main' });
     else if (api === '/v1/agent/profile')

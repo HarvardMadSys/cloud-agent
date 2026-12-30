@@ -19,7 +19,7 @@ import pytest
 from httpx import ASGITransport, AsyncClient
 from tests.support.sandbox_manager_stand_ins import SharedSupervisor, manager_app
 
-from cloud_agent_host.workspace_download import write_workspace_download
+from cloud_agent_host.workspace.workspace_download import write_workspace_download
 
 if TYPE_CHECKING:
     from pathlib import Path

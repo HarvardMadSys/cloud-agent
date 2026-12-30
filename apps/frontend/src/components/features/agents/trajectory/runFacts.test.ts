@@ -278,6 +278,9 @@ describe('elapsedLabel', () => {
   it('says how long the turn ran', () => {
     expect(elapsedLabel('2026-08-19T09:00:00.000Z', '2026-08-19T09:02:00.000Z', t)).toBe('2m');
     expect(elapsedLabel('2026-08-19T09:00:00.000Z', '2026-08-19T09:00:00.000Z', t)).toBe('0ms');
+    expect(elapsedLabel('2026-08-19T09:00:00.000Z', '2026-08-19T10:48:10.000Z', t)).toBe(
+      '1h 48m 10s',
+    );
   });
 
   it('says the time was not recorded without both ends in order', () => {

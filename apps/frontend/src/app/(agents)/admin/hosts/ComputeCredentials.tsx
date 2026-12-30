@@ -37,12 +37,11 @@ export function initialCredential(provider: ComputeProvider | undefined): Creden
 export const CREDENTIALS_SETUP = '/admin/settings/servers';
 /** The settings of the pool that adds and removes servers by itself. */
 export const AUTOSCALING_SETTINGS = '/admin/settings/auto-scaling';
-/** The one SSH key every server and Server setup's machine sign in with. */
-export const SSH_KEY_SECTION = 'compute-setting-ssh-key';
-/** A provider's saved defaults there, such as CloudLab's. */
-export function providerSettingsSection(providerId: string): string {
-  return `compute-setting-${providerId}`;
-}
+/** The setting that names the one SSH key every server signs in with. */
+export const SSH_KEY_SETTING = `${CREDENTIALS_SETUP}#ssh_connection_id`;
+/** A setting of the servers of one provider, such as CloudLab's `project`. */
+export const providerSetting = (providerId: string, key: string): string =>
+  `${CREDENTIALS_SETUP}#${providerId}.${key}`;
 
 /**
  * The saved account a choice names. One saved is the choice until
@@ -113,6 +112,7 @@ export function CredentialFields({
   value,
   onChange,
   editing = false,
+  needed = false,
   suggestedName,
   layout = 'setting',
 }: {
@@ -120,6 +120,8 @@ export function CredentialFields({
   value: CredentialDraft;
   onChange: (value: CredentialDraft) => void;
   editing?: boolean;
+  /** The saved token is not used until it is entered again. */
+  needed?: boolean;
   suggestedName?: string;
   layout?: FieldLayout;
 }) {
@@ -156,7 +158,13 @@ export function CredentialFields({
             value={value.secret}
             onChange={(event) => onChange({ ...value, secret: event.target.value })}
             autoComplete="new-password"
-            placeholder={editing ? 'Leave blank to keep the current credential' : undefined}
+            placeholder={
+              needed
+                ? 'Enter the token again'
+                : editing
+                  ? 'Leave blank to keep the current credential'
+                  : undefined
+            }
           />
         )}
       </FormField>

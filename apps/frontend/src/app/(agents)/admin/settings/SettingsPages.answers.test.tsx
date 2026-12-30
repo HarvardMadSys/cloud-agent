@@ -6,8 +6,11 @@ import toast from 'react-hot-toast';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { openReview, saveBar, saveIn } from '@/components/features/admin/values/editingTestHelpers';
+import { SiteConfigProvider, useSiteConfig } from '@/components/providers/SiteConfigProvider';
 import { ToastProvider } from '@/components/providers/ToastProvider';
+import { NEUTRAL_SITE_CONFIG } from '@/config/site';
 import * as api from '@/lib/api/adminConfiguration';
+import { readAppearance } from '@/lib/api/siteAppearance';
 import { appQueryClient } from '@/lib/query/appQueryClient';
 import { APIError } from '@/lib/utils/errors';
 import { ADA, settingsServer } from '@/test/settings';
@@ -26,18 +29,20 @@ vi.mock('@/lib/api/adminConfiguration', async (original) => ({
   saveConfiguration: vi.fn(),
   getRecentSaves: vi.fn(),
 }));
+vi.mock('@/lib/api/siteAppearance', () => ({ readAppearance: vi.fn() }));
 const notRead = vi.hoisted(() => async () => Promise.reject(new Error('not part of this test')));
-vi.mock('@/lib/api/adminSettings', () => ({ getAgentAdminSettings: notRead }));
 vi.mock('@/lib/api/compute', async (original) => ({
   ...(await original<typeof import('@/lib/api/compute')>()),
   getComputeServers: notRead,
+  getComputeConnections: notRead,
+  getComputeSetups: notRead,
+  getComputeProviders: notRead,
   getCloudLabAutoscaling: notRead,
 }));
 vi.mock('@/lib/api/admin', async (original) => ({
   ...(await original<typeof import('@/lib/api/admin')>()),
   getAgentRunnerHosts: notRead,
 }));
-vi.mock('./ComputeSettings', () => ({ default: () => null }));
 
 const read = vi.mocked(api.getConfiguration);
 const save = vi.mocked(api.saveConfiguration);
@@ -47,7 +52,10 @@ const ME: typeof ADA = { ...ADA, actor_account_id: 'admin-a', actor_label: 'Me' 
 const NAME = 'site.app_name';
 const TEAM = 'site.org_name';
 const PASSWORD = 'accounts.smtp_password';
-const LOST = 'No answer came to this save. The page shows what is stored now.';
+const LOST = 'The answer was lost. The page shows what is stored now.';
+const NOT_THERE = 'The answer was lost. The settings do not have all of these changes now.';
+const UNREAD =
+  'The answer was lost, and the settings cannot be read. The changes may have been saved.';
 const noAnswer = () => new APIError('NETWORK_ERROR', 'Failed to fetch');
 
 type Server = ReturnType<typeof settingsServer>;
@@ -98,24 +106,29 @@ afterEach(() => {
 });
 
 describe('a save whose answer was lost', () => {
-  it.each([
+  const CAUSES: [string, () => unknown][] = [
     ['no answer', noAnswer],
     ['the page of a proxy', () => new APIError('TIMEOUT_ERROR', 'HTTP 504', 504)],
     ['half an answer', () => new SyntaxError('Unexpected end of JSON input')],
-  ])('is said to be saved, with Undo, where it was made (%s)', async (_what, cause) => {
-    const server = settingsServer({ [`application/${NAME}`]: { value: 'Lab Agent' } });
-    await open(server);
-    enter(NAME, 'Team Agent');
-    enter(TEAM, 'Lab');
-    losesAnswer((change) => server.save(change, ME), cause);
-    saveIn(await openReview());
-    await closed();
-    expect(await screen.findByText('2 settings saved')).toBeVisible();
-    expect(saveBar()).toHaveAttribute('inert');
-    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
-    expect(await screen.findByText('Changed back')).toBeVisible();
-    expect([valueOf(server, NAME), valueOf(server, TEAM)]).toEqual(['Lab Agent', '']);
-  });
+  ];
+
+  it.each(CAUSES)(
+    'is said to be saved, with Undo, where it was made (%s)',
+    async (_what, cause) => {
+      const server = settingsServer({ [`application/${NAME}`]: { value: 'Lab Agent' } });
+      await open(server);
+      enter(NAME, 'Team Agent');
+      enter(TEAM, 'Lab');
+      losesAnswer((change) => server.save(change, ME), cause);
+      saveIn(await openReview());
+      await closed();
+      expect(await screen.findByText('2 settings saved')).toBeVisible();
+      expect(saveBar()).toHaveAttribute('inert');
+      fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+      expect(await screen.findByText('Changed back')).toBeVisible();
+      expect([valueOf(server, NAME), valueOf(server, TEAM)]).toEqual(['Lab Agent', '']);
+    },
+  );
 
   it('is said to be saved once the page can read again', async () => {
     const server = settingsServer();
@@ -125,7 +138,7 @@ describe('a save whose answer was lost', () => {
     read.mockRejectedValueOnce(noAnswer());
     const dialog = await openReview();
     saveIn(dialog);
-    expect(await within(dialog).findByRole('alert')).toBeVisible();
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(UNREAD);
     expect(screen.queryByText('1 setting saved')).toBeNull();
     await poll();
     await closed();
@@ -173,6 +186,7 @@ describe('a save whose answer was lost', () => {
       elsewhere(server, { [NAME]: 'Team Agent' });
     });
     saveIn(await openReview());
+    await closed();
     expect(await screen.findByText(LOST)).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
   });
@@ -187,6 +201,7 @@ describe('a save whose answer was lost', () => {
       elsewhere(server, { [TEAM]: 'Lab' });
     });
     saveIn(await openReview());
+    await closed();
     expect(await screen.findByText(LOST)).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
   });
@@ -294,9 +309,7 @@ describe('a save whose answer was lost', () => {
       losesAnswer(() => read.mockRejectedValue(noAnswer()));
       const dialog = await openReview();
       saveIn(dialog);
-      expect(await within(dialog).findByRole('alert')).toHaveTextContent(
-        'No answer came to this save, and the settings could not be read again.',
-      );
+      expect(await within(dialog).findByRole('alert')).toHaveTextContent(UNREAD);
       expect(within(dialog).queryByText(LOST)).toBeNull();
     });
 
@@ -317,14 +330,14 @@ describe('a save whose answer was lost', () => {
     });
   });
 
-  it('keeps the changes and the error where it was not made', async () => {
+  it.each(CAUSES)('keeps the changes where it was not made, and says so (%s)', async (_, cause) => {
     const server = settingsServer();
     await open(server);
     enter(NAME, 'Team Agent');
-    losesAnswer(() => undefined);
+    losesAnswer(() => undefined, cause);
     const dialog = await openReview();
     saveIn(dialog);
-    expect(await within(dialog).findByRole('alert')).toBeVisible();
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(NOT_THERE);
     await poll();
     expect(within(dialog).getByRole('alert')).toBeVisible();
     expect(dialog).toHaveAccessibleName('Review 1 change');
@@ -333,6 +346,84 @@ describe('a save whose answer was lost', () => {
     await closed();
     expect(await screen.findByText('1 setting saved')).toBeVisible();
     expect(valueOf(server, NAME)).toBe('Team Agent');
+  });
+
+  it('does not say that the page shows all of it where a part is stored', async () => {
+    const server = settingsServer();
+    await open(server);
+    enter(NAME, 'Team Agent');
+    enter(TEAM, 'Lab');
+    losesAnswer(() => elsewhere(server, { [NAME]: 'Team Agent' }));
+    const dialog = await openReview();
+    saveIn(dialog);
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(NOT_THERE);
+    expect(dialog).toHaveTextContent('Organization name');
+    expect(screen.queryByText(LOST)).toBeNull();
+    expect(screen.queryByText(/^\d settings? saved/)).toBeNull();
+  });
+
+  it('keeps the words of a control plane that did answer', async () => {
+    await open(settingsServer());
+    enter(NAME, 'Team Agent');
+    const words = 'The settings cannot be used now.';
+    losesAnswer(
+      () => undefined,
+      () => new APIError('settings_unavailable', words, 503),
+    );
+    const dialog = await openReview();
+    saveIn(dialog);
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(words);
+  });
+
+  it.each([
+    ['which was made', (server: Server, change: Sent) => server.save(change, ME), 'Changed back'],
+    ['which was not made', () => undefined, `Undo: ${NOT_THERE}`],
+    ['which nothing tells', () => read.mockRejectedValue(noAnswer()), `Undo: ${UNREAD}`],
+  ])('of Undo is told in the same way: %s', async (_what, made, said) => {
+    const server = settingsServer();
+    await open(server);
+    enter(NAME, 'Team Agent');
+    saveIn(await openReview());
+    await closed();
+    losesAnswer((change) => made(server, change));
+    fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+    // Alone: that it was not changed back is not known.
+    expect(await screen.findByText(said)).toBeVisible();
+  });
+
+  it('shows the new name of the service once a later read finds it', async () => {
+    const { branding } = NEUTRAL_SITE_CONFIG;
+    const config = { branding: { ...branding, appName: 'Cloud Agent' } };
+    const Name = () => <p data-testid="name">{useSiteConfig().branding.appName}</p>;
+    const server = settingsServer();
+    await open(
+      server,
+      'general',
+      <SiteConfigProvider config={config}>
+        <Name />
+        <SettingsPages />
+      </SiteConfigProvider>,
+    );
+    // Nothing answers for a while.
+    vi.mocked(readAppearance).mockRejectedValue(noAnswer());
+    enter(NAME, 'Team Agent');
+    losesAnswer((change) => {
+      server.save(change, ME);
+      read.mockRejectedValue(noAnswer());
+    });
+    const dialog = await openReview();
+    saveIn(dialog);
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(UNREAD);
+    read.mockImplementation(async () => server.read());
+    await poll();
+    expect(await screen.findByText('1 setting saved')).toBeVisible();
+    expect(screen.getByTestId('name')).toHaveTextContent('Cloud Agent');
+    // Not with the first read of the settings either, but with the next.
+    vi.mocked(readAppearance).mockResolvedValue({
+      branding: { ...config.branding, appName: 'Team Agent' },
+    });
+    await poll();
+    await waitFor(() => expect(screen.getByTestId('name')).toHaveTextContent('Team Agent'));
   });
 
   it('asks about a value that somebody else changed after it, in place of the error', async () => {

@@ -15,8 +15,9 @@ from tests.support.agent_jobs import (
     claim_job as _claim_job,
     shared_claim_attestation as _shared_claim_attestation,
 )
-from tests.support.audit import BY_ADMIN
+from tests.support.configuration import save_settings
 from tests.support.environments import job as _job, save as _save
+from tests.support.host_pool import archive_settings
 
 from cloud_agent_shared.environment_snapshots import owner_hash, snapshot_object_key
 
@@ -26,22 +27,7 @@ LOCKFILES = {"package-lock.json": "d" * 40}
 
 
 async def enable_archives(store) -> None:
-    configured = await store.host_pool.set_sandbox_archive_settings(
-        expected_revision=0,
-        settings={
-            "enabled": True,
-            "region": "us-east-1",
-            "kms_key_arn": (
-                "arn:aws:kms:us-east-1:123456789012:key/00000000-0000-0000-0000-000000000000"
-            ),
-            "expected_bucket_owner": "123456789012",
-            "max_archive_bytes": 2 * 1024**3,
-            "multipart_threshold_bytes": 8 * 1024**2,
-            "multipart_part_bytes": 8 * 1024**2,
-        },
-        **BY_ADMIN,
-    )
-    assert configured is not None
+    assert await save_settings(store, "sandbox-archive", archive_settings(), reviewed=0) == 1
 
 
 async def host(store, slots: int = 4) -> None:

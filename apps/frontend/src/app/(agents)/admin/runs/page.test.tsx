@@ -2,12 +2,10 @@
 import '@testing-library/jest-dom/vitest';
 
 // Setup notices have their own tests; this page uses a configured deployment.
-vi.mock('@/lib/api/adminSettings', () => ({
-  getAgentAdminSettings: async () => ({
-    revision: 1,
-    definitions: [],
-    values: {},
-    secret_configured: {},
+vi.mock('@/lib/api/adminConfiguration', () => ({
+  getConfiguration: async () => ({
+    pages: [],
+    documents: {},
     setup: { required: false, groups: [], bootstrap_missing: [] },
   }),
 }));
@@ -62,6 +60,7 @@ import { jobUsage } from '@/test/responses';
 import { attemptTrajectory, observed, span } from '@/test/trajectories';
 import { openAbout } from '../aboutTestFixtures';
 import { startupOf, startupPage } from '../measurements/startups/startupTestFixtures';
+import { dateTime } from '../shared';
 import AdminRunPage from './[jobId]/page';
 
 function run(overrides: Partial<AdminRun> = {}): AdminRun {
@@ -218,6 +217,22 @@ function taskOf(ids: string[], total = ids.length, cursor: string | null = null)
     next_cursor: cursor,
   } as unknown as AdminConversationDetail;
 }
+
+/** Why a turn waits, with nothing said of it yet. */
+const WAITS = {
+  host: null,
+  physical_host: null,
+  said_of: null,
+  sandbox_id: null,
+  slots_used: null,
+  slots: null,
+  earlier: null,
+  running_turns: null,
+  turn_limit: null,
+  own_limit: null,
+  retry_at: null,
+  reason: null,
+};
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -497,6 +512,25 @@ describe('admin run observation', () => {
     ).toBeVisible();
   });
 
+  it('says of each earlier run where it was, how it ended and when, the first one first', async () => {
+    const [first, second] = attemptsDetail().attempts;
+    vi.mocked(getAdminRun).mockResolvedValue(
+      detail({
+        attempts: [
+          { ...second, attempt_id: 30, attempt_no: 3, host: 'host-c' },
+          { ...second, status: 'aborted' },
+          first,
+        ],
+      }),
+    );
+    render(<AdminRunPage />);
+    const ended = (at: string | null) => dateTime(at);
+    expect(await screen.findByText(/^Restarted/)).toHaveTextContent(
+      `Restarted 2 times: the run on host-a stopped responding (${ended(first.finished_at)}); ` +
+        `the run on host-b could not start (${ended(second.finished_at)}).`,
+    );
+  });
+
   it('heads a turn with its number, its task’s title as the way back, and gives its ID once', async () => {
     render(<AdminRunPage />);
     // Until the turn is read, the page is named for what it is.
@@ -529,23 +563,36 @@ describe('admin run observation', () => {
     expect(screen.queryByRole('group', { name: 'Why it waits' })).not.toBeInTheDocument();
   });
 
+  it('says once that a turn waits for its owner’s others, with their name', async () => {
+    const names = deferred<Awaited<ReturnType<typeof lookupAccounts>>>();
+    vi.mocked(lookupAccounts).mockReturnValueOnce(names.promise);
+    vi.mocked(getAdminRun).mockResolvedValue(
+      detail({
+        run: run({ state: 'queued', user_id: 'user-waits' }),
+        attempts: [],
+        wait: { ...WAITS, cause: 'account_limit', running_turns: 2, turn_limit: 2 },
+      }),
+    );
+    render(<AdminRunPage />);
+    await waitFor(() => expect(lookupAccounts).toHaveBeenCalledWith(['user-waits']));
+    expect(screen.queryByRole('group', { name: 'Why it waits' })).not.toBeInTheDocument();
+
+    const ada: Partial<AccountEntry> = { id: 'user-waits', email: 'ada@example.edu' };
+    names.resolve({ accounts: [ada as AccountEntry] });
+    expect(await screen.findByRole('group', { name: 'Why it waits' })).toHaveTextContent(
+      'ada@example.edu is running 2 turns',
+    );
+  });
+
   it('says why a turn waits in the place of a failure, and only that it waits when nobody knows', async () => {
     const waits = (wait: AdminRunDetail['wait']) =>
       detail({ run: run({ state: 'queued' }), attempts: [], wait });
     const wait: AdminRunDetail['wait'] = {
+      ...WAITS,
       cause: 'server_offline',
       said_of: 'only',
       host: 'runner-a',
       physical_host: 'oak',
-      sandbox_id: null,
-      slots_used: null,
-      slots: null,
-      earlier: null,
-      running_turns: null,
-      turn_limit: null,
-      own_limit: null,
-      retry_at: null,
-      reason: null,
     };
     vi.mocked(getAdminRun).mockResolvedValue(waits(wait));
     render(<AdminRunPage />);

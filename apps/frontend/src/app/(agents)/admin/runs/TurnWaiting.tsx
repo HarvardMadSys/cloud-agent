@@ -9,7 +9,7 @@ import { AccountName } from '../accountNames';
 import { adminSandboxHref } from '../adminLinks';
 import { agentName } from '../agents/agentNames';
 import { DETAIL_LINK as LINK } from '../console';
-import { settingHref } from '../overview/security';
+import { settingHref } from '../settings/subjects';
 import { SERVERS_HREF, ServerName } from '../serverName';
 import { dateTime } from '../shared';
 

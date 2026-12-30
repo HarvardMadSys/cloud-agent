@@ -29,8 +29,8 @@ vi.mock('@/lib/api/accounts', () => ({ listAccounts: vi.fn(), updateAccount: vi.
 vi.mock('next/navigation', () => ({
   useSearchParams: () => new URLSearchParams(window.location.search),
 }));
-vi.mock('@/lib/api/adminSettings', () => ({
-  getAgentAdminSettings: async () => ({ setup: { required: false, groups: [] } }),
+vi.mock('@/lib/api/adminConfiguration', () => ({
+  getConfiguration: async () => ({ setup: { required: false, groups: [] } }),
 }));
 
 type Listed = Awaited<ReturnType<typeof api.listAccounts>>;
@@ -273,7 +273,7 @@ describe('the list', () => {
     render(<PeoplePage />);
     expect(await screen.findByRole('link', { name: 'Sign-up rules' })).toHaveAttribute(
       'href',
-      '/admin/users/policy',
+      '/admin/settings/sign-in',
     );
     const tabs = screen.getByRole('navigation', { name: 'Users views' });
     expect(within(tabs).getByRole('link', { name: 'People' })).toHaveAttribute(

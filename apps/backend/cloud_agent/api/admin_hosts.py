@@ -20,8 +20,12 @@ from cloud_agent.api.deps import (
     verify_admin_access,
 )
 from cloud_agent.api.errors import typed_error
-from cloud_agent.application.host_commands import HostCommandError, HostCommands, SandboxPlacement
-from cloud_agent.application.host_pool_view import pool_snapshot
+from cloud_agent.application.compute.host_commands import (
+    HostCommandError,
+    HostCommands,
+    SandboxPlacement,
+)
+from cloud_agent.application.compute.host_pool_view import pool_snapshot
 from cloud_agent.domain.host_pool import (
     ENROLL_TOKEN_TTL_S,
     HOST_DRAINING,
@@ -37,10 +41,6 @@ from cloud_agent.schemas.admin_hosts import (
     SetHostSlotsRequest,
     SetRuntimeVersionRequest,
 )
-from cloud_agent.schemas.archive_settings import (
-    SandboxArchiveSettingsResponse,
-    SetSandboxArchiveSettingsRequest,
-)
 from cloud_agent.schemas.capacity_protocol import (
     DEFAULT_HISTORY_RANGE,
     HISTORY_RANGES,
@@ -49,11 +49,6 @@ from cloud_agent.schemas.capacity_protocol import (
 )
 from cloud_agent.schemas.hosts import IssueHostEnrollTokenRequest, IssueHostEnrollTokenResponse
 from cloud_agent.storage.assembly import Storage  # noqa: TC001 — FastAPI resolves _PoolChange's.
-from cloud_agent_shared.sandbox_archive_settings import (
-    SandboxArchivePolicy,
-    SandboxArchivePolicyError,
-    archive_bucket,
-)
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable
@@ -145,71 +140,6 @@ async def set_agent_runtime_version(
         )
     )
     return await pool_snapshot(change.store)
-
-
-@router.put("/agent/host-settings", response_model=ListAgentRunnerHostsResponse)
-async def set_agent_host_settings(
-    payload: SetHostSettingsRequest, change: _PoolChange = Depends()
-) -> ListAgentRunnerHostsResponse:
-    """Set or clear runtime settings for every server; each applies them from its next heartbeat."""
-    await change.store.host_pool.set_host_settings(
-        changes=payload.settings, actor_id=change.actor, admin_ip=change.admin_ip
-    )
-    return await pool_snapshot(change.store)
-
-
-@router.get("/agent/sandbox-archive-settings", response_model=SandboxArchiveSettingsResponse)
-async def get_sandbox_archive_settings(
-    store: Storage | None = Depends(get_storage),
-) -> SandboxArchiveSettingsResponse:
-    """Read the one database-backed archive policy shared by every host."""
-    values = await require_store(store).host_pool.sandbox_archive_settings()
-    return SandboxArchiveSettingsResponse.model_validate(values)
-
-
-@router.put("/agent/sandbox-archive-settings", response_model=SandboxArchiveSettingsResponse)
-async def set_sandbox_archive_settings(
-    payload: SetSandboxArchiveSettingsRequest, change: _PoolChange = Depends()
-) -> SandboxArchiveSettingsResponse:
-    """Atomically replace the archive policy; hosts apply it on their next beat.
-
-    The bucket is set once: a change is refused (409, ``archive_bucket_locked``) while it
-    holds a checkpoint or snapshot that may still be read. An omitted ``s3_uri`` keeps it.
-    """
-    previous = await change.store.host_pool.sandbox_archive_settings()
-    settings = payload.model_dump(exclude={"revision"})
-    if settings["s3_uri"] is None:
-        settings["s3_uri"] = previous["s3_uri"]
-    if (
-        settings["aws_access_key_id"]
-        and not settings["aws_secret_access_key"]
-        and previous.get("aws_access_key_id") == settings["aws_access_key_id"]
-        and previous.get("aws_secret_access_key")
-    ):
-        settings["aws_secret_access_key"] = previous["aws_secret_access_key"]
-    try:
-        checked = SandboxArchivePolicy(
-            bucket=archive_bucket(settings["s3_uri"]),
-            revision=payload.revision,
-            **{key: value for key, value in settings.items() if key != "s3_uri"},
-        )
-        # Store the resolved switch, never "on" beside disabled archives.
-        settings["checkpoints_enabled"] = checked.checkpoints_enabled
-        updated = await change.store.host_pool.set_sandbox_archive_settings(
-            expected_revision=payload.revision,
-            settings=settings,
-            actor_id=change.actor,
-            admin_ip=change.admin_ip,
-        )
-    except SandboxArchivePolicyError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-    if updated is None:
-        raise HTTPException(
-            status_code=409,
-            detail="Sandbox archive settings changed since this page loaded; reload and retry.",
-        )
-    updated.pop("aws_secret_access_key", None)
-    return SandboxArchiveSettingsResponse.model_validate(updated)
 
 
 @router.put("/agent/runner-hosts/{host}/settings", response_model=ListAgentRunnerHostsResponse)

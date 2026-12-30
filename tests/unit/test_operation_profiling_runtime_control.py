@@ -767,7 +767,7 @@ def test_a_disabled_deployment_refuses_a_continuation(monkeypatch):
     assert profiling.profile_mode() == profiling.MODE_DISABLED
     assert profiling.start_stage_recording(context) is None
     # And through the real parser a sandbox manager route uses, not just the helpers.
-    from cloud_agent_host.operation_call import open_call
+    from cloud_agent_host.manager_api.operation_call import open_call
 
     assert open_call(json.dumps(context), operations=("files.open",)).recorder is None
 
@@ -816,7 +816,7 @@ def test_an_inherited_manifest_that_has_expired_is_refused(monkeypatch):
     stale = _retime(context, run_expires_in=-60, transport_expires_in=300)
 
     assert profiling.start_stage_recording(stale) is None
-    from cloud_agent_host.operation_call import open_call
+    from cloud_agent_host.manager_api.operation_call import open_call
 
     assert open_call(json.dumps(stale), operations=("files.open",)).recorder is None
 

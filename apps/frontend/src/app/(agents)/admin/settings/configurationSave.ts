@@ -9,12 +9,7 @@ import type {
   SettingValue,
   ValueRef,
 } from '@/components/features/admin/values/types';
-import {
-  ANSWER_LOST,
-  ANSWER_LOST_UNREAD,
-  idOf,
-  sameValue,
-} from '@/components/features/admin/values/words';
+import { ANSWER_LOST, idOf, refOf, sameValue } from '@/components/features/admin/values/words';
 import {
   CONFIGURATION_CHANGED,
   SAVED_NOT_LOADED,
@@ -27,6 +22,7 @@ import {
   type SettingChange,
   type SettingDefinition,
 } from '@/lib/api/adminConfiguration';
+import { isUnanswered } from '@/lib/api/serverReach';
 import { APIError, getErrorMessage } from '@/lib/utils/errors';
 
 import { valueFrom, valueToSend } from './catalogue';
@@ -34,7 +30,7 @@ import { valueFrom, valueToSend } from './catalogue';
 export interface ConfigurationStore {
   /** The settings on screen, or those saved now where none are. */
   current: () => Promise<Configuration>;
-  /** Reads them again for the page too. */
+  /** Reads again, for the page too, what it shows of them. */
   readAgain: () => Promise<Configuration>;
   send: (change: ConfigurationChange) => Promise<SavedConfiguration>;
   /** The newest changes of `document`, and whether this administrator made each. Setup has none. */
@@ -42,36 +38,53 @@ export interface ConfigurationStore {
 }
 
 type Definitions = ReadonlyMap<string, SettingDefinition>;
+/** The revision now of the document that has the defaults of another one, by that other one. */
+type DefaultsNow = ReadonlyMap<string, number>;
 type Document = ConfigurationChange['documents'][number] & { reviewed: Record<string, number> };
 
-const definitionsIn = ({ pages }: Configuration): Definitions =>
-  new Map(
-    pages.flatMap(({ groups }) =>
-      groups.flatMap(({ settings }) => settings.map((one) => [idOf(one), one] as const)),
-    ),
-  );
+/** Of every setting, by the id it has without a server: a server's own value is of `servers`. */
+function definitionsIn({ pages, server = [], lease = [] }: Configuration): Definitions {
+  const groups = [...pages.flatMap((page) => page.groups), ...server, ...lease];
+  const known = groups.flatMap(({ settings }) => settings);
+  const own = known.filter(({ document }) => document === 'servers');
+  return new Map([
+    ...known.map((one) => [idOf(one), one] as const),
+    ...own.map((one) => [idOf({ document: 'server', key: one.key }), one] as const),
+  ]);
+}
 
+function defaultsNow({ documents }: Configuration, definitions: Definitions): DefaultsNow {
+  const found = new Map<string, number>();
+  for (const { document, default_from: from } of definitions.values()) {
+    if (from) found.set(document, documents[from]?.revision ?? 0);
+  }
+  return found;
+}
+
+/** A lease is named by its allocation alone, since its server may be changing. */
 const placeOf = ({
   document,
   host,
-  key,
-}: Pick<RefusedSetting, 'document' | 'host' | 'key'>): ValueRef => ({
+  allocation_id: allocation,
+}: Pick<RefusedSetting, 'document' | 'host' | 'allocation_id'>) => ({
   document,
-  ...(host ? { host } : {}),
-  key,
+  ...(allocation ? { allocation } : host ? { host } : {}),
 });
 
 /**
  * Each change goes with the revision that it was made from, from which the server tells whether
- * somebody has changed the setting since, or where a secret is sent.
+ * somebody has changed the setting since, or where a secret is sent. The same is said of the
+ * defaults that a document may store: `defaults` has their revision for a change without one.
  */
-function requestFor(changes: Change[], note: string) {
+function requestFor(changes: Change[], note: string, defaults: DefaultsNow) {
   const documents = new Map<string, Document>();
-  for (const { document, host, key, to, revision } of changes) {
-    const place = idOf({ document, host, key: '' });
+  for (const change of changes) {
+    const { document, host, allocation, key, to, revision } = change;
+    const place = idOf({ ...refOf(change), key: '' });
     const found = documents.get(place) ?? {
       document: document as Document['document'],
       ...(host ? { host } : {}),
+      ...(allocation ? { allocation_id: allocation } : {}),
       reviewed_revision: revision,
       reviewed: {},
       changes: {},
@@ -79,6 +92,10 @@ function requestFor(changes: Change[], note: string) {
     found.reviewed_revision = Math.min(found.reviewed_revision, revision);
     found.reviewed[key] = revision;
     found.changes[key] = valueToSend(to);
+    const reviewed = change.defaults ?? defaults.get(document);
+    if (reviewed !== undefined) {
+      found.defaults_revision = Math.min(found.defaults_revision ?? reviewed, reviewed);
+    }
     documents.set(place, found);
   }
   return { ...(note ? { note } : {}), documents: [...documents.values()] };
@@ -90,31 +107,43 @@ const valueIn = (definitions: Definitions, { document, key }: ValueRef, value: u
   return definition ? valueFrom(definition, value) : (value as SettingValue);
 };
 
+type Related = NonNullable<ChangedSetting['also_changed']>[number];
+
 function conflictOf(changed: ChangedSetting, definitions: Definitions): Conflict {
-  const { value, revision, by, at, destinations } = changed;
-  const place = placeOf(changed);
+  const { document, key: named, value, revision, by, at, destinations } = changed;
+  const { also_changed: besides, defaults_revision: defaults } = changed;
+  /** `previous` is null where it is not known, and left out by a control plane from before it. */
+  const related = (one: Related) => ({
+    key: one.key,
+    value: valueIn(definitions, one, one.value),
+    previous: one.previous == null ? undefined : valueIn(definitions, one, one.previous),
+    by: one.by,
+    at: one.at,
+  });
   return {
-    ...place,
-    value: valueIn(definitions, place, value),
+    ...placeOf(changed),
+    key: named,
+    // Null on one server is no value of its own, which its default must not hide.
+    value:
+      value === null && document === 'server'
+        ? null
+        : valueIn(definitions, { document, key: named }, value),
     revision,
     by: by ?? undefined,
     at: at ?? undefined,
-    destinations: destinations?.map((one) => ({
-      key: one.key,
-      value: valueIn(definitions, one, one.value),
-      by: one.by,
-      at: one.at,
-    })),
+    destinations: destinations?.map(related),
+    beside: besides?.map((one) => ({ document: one.document, ...related(one) })),
+    defaults: defaults ?? undefined,
   };
 }
 
 function savedDocumentOf(
-  { document, host, revision, changes }: SavedConfiguration['documents'][number],
+  saved: SavedConfiguration['documents'][number],
   definitions: Definitions,
 ): SavedDocument {
+  const { document, revision, changes } = saved;
   return {
-    document,
-    ...(host ? { host } : {}),
+    ...placeOf(saved),
     revision,
     // A control plane from before this page says nothing of it, so nothing can be taken back.
     replaced: (changes ?? []).map(
@@ -138,7 +167,7 @@ function refusalOf(cause: unknown, definitions: Definitions): SaveOutcome {
     if (cause.code === SETTINGS_REFUSED) {
       return {
         refused: (settings as RefusedSetting[]).map(
-          (one): Refusal => ({ ...placeOf(one), message: one.message }),
+          (one): Refusal => ({ ...placeOf(one), key: one.key, message: one.message }),
         ),
       };
     }
@@ -152,11 +181,27 @@ function refusalOf(cause: unknown, definitions: Definitions): SaveOutcome {
   return { failed: getErrorMessage(cause) };
 }
 
-/** Whether the save may have been made: no answer came, only a part of one, or that of a proxy. */
+/** Whether the save may have been made: the server failed at it, or `isAnswerLost`. */
 const isLost = (cause: unknown) =>
   cause instanceof APIError
     ? (cause.statusCode ?? 500) >= 500
     : cause instanceof TypeError || cause instanceof SyntaxError;
+
+/** Whether no answer of the server came, but none, a part of one, or that of a proxy. */
+const isAnswerLost = (cause: unknown) => isUnanswered(cause) || !(cause instanceof APIError);
+
+/** What is known of changes whose answer was lost. `now` is null where nothing could be read. */
+function lostInWords(changes: Change[], now: Configuration | null) {
+  if (!now) {
+    return 'The answer was lost, and the settings cannot be read. The changes may have been saved.';
+  }
+  const definitions = definitionsIn(now);
+  // `now` does not have the values of one server or its lease.
+  const known = changes.filter(({ document }) => document in now.documents);
+  return known.every((change) => isIn(now, definitions, change))
+    ? ANSWER_LOST
+    : 'The answer was lost. The settings do not have all of these changes now.';
+}
 
 /** Whether `now` has `change`. Of a secret it says only whether there is one. */
 function isIn(now: Configuration, definitions: Definitions, { document, key, to }: Change) {
@@ -209,7 +254,7 @@ export function configurationSave(store: ConfigurationStore): Save {
     try {
       before = await current();
       definitions = definitionsIn(before);
-      ({ documents } = await send(requestFor(changes, note)));
+      ({ documents } = await send(requestFor(changes, note, defaultsNow(before, definitions))));
     } catch (cause) {
       if (cause instanceof APIError && cause.code === SAVED_NOT_LOADED) {
         await readAgain().catch(() => undefined);
@@ -222,10 +267,9 @@ export function configurationSave(store: ConfigurationStore): Save {
         const now = await readAgain().catch(() => null);
         const made = now && (await look(now).catch(() => null));
         if (made) return { saved: made };
-        // Without a record only the reader can tell.
-        const lost = now ? ANSWER_LOST : ANSWER_LOST_UNREAD;
-        const failed = recorded ? outcome.failed : lost;
-        return { failed, look: async () => look(await current()) };
+        const lost = isAnswerLost(cause);
+        const failed = lost ? lostInWords(changes, now) : outcome.failed;
+        return { failed, lost, look: async () => look(await current()) };
       }
       if ('conflicts' in outcome) {
         try {

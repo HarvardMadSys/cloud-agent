@@ -63,7 +63,6 @@ export const accountAdminZhCN: Record<OwnKey, string> = {
   'adminAccounts.count.withdrawn': '已撤销',
   'adminAccounts.count.suspended': '已停用',
   'adminAccounts.count.deleted': '已关闭',
-  'adminAccounts.back': '返回用户列表',
   'adminAccounts.dismiss': '关闭',
   'adminAccounts.column.user': '用户',
   'adminAccounts.column.access': '使用权限',
@@ -144,7 +143,6 @@ export const accountAdminZhCN: Record<OwnKey, string> = {
   'adminAccounts.done.revokeAdmin': '{label} 已不再是管理员',
   'adminAccounts.done.delete': '已关闭 {label} 的账号',
   'adminAccounts.done.resume': '已重新开启 {label} 的账号',
-  'adminAccounts.heading.notes': '备注',
   'adminAccounts.heading.account': '账号',
   'adminAccounts.heading.history': '记录',
   'adminAccounts.many.approve': '批准',
@@ -169,10 +167,6 @@ export const accountAdminZhCN: Record<OwnKey, string> = {
   'adminAccounts.stale': '其间有人修改了该账号，因此未做任何更改。请关闭后重新查看。',
   'adminAccounts.lost.now': '没有收到答复。{label} 现在的状态：{state}。',
   'adminAccounts.lost.unread': '没有收到答复，也无法重新读取该账号。操作可能已经完成。',
-  'adminAccounts.leave.title': '不保存就离开？',
-  'adminAccounts.leave.unsaved': '尚未保存：{parts}。',
-  'adminAccounts.leave.stay': '留下',
-  'adminAccounts.leave.leave': '离开',
 
   'adminAccounts.erase.title': '彻底擦除',
   'adminAccounts.erase.explain':
@@ -224,19 +218,6 @@ export const accountAdminZhCN: Record<OwnKey, string> = {
   'adminAccounts.credentials.offHint':
     '关闭期间不会使用：账号本人关闭了它，或者本部署已不再为该 agent 保存登录。',
 
-  'adminAccounts.notes.note': '管理员备注（账号本人看不到）',
-  'adminAccounts.notes.message': '停用账号登录时显示的消息',
-  'adminAccounts.notes.save': '保存备注',
-  'adminAccounts.runningTurns.label': '同时运行的轮次上限',
-  'adminAccounts.runningTurns.about':
-    '超出上限的轮次在队列中等待。调低上限不会停止正在运行的轮次。',
-  'adminAccounts.runningTurns.default': '使用默认值（{limit}）',
-  'adminAccounts.runningTurns.defaultUnlimited': '使用默认值（不限制）',
-  'adminAccounts.runningTurns.unlimited': '不限制该账号',
-  'adminAccounts.runningTurns.limited': '为该账号单独设置上限',
-  'adminAccounts.runningTurns.limit': '上限',
-  'adminAccounts.runningTurns.range': '请输入 1 到 {max} 之间的整数。',
-  'adminAccounts.runningTurns.save': '保存上限',
   'adminAccounts.history.show': '显示登录记录',
   'adminAccounts.history.audit': '审计日志',
   'adminAccounts.history.by': '操作者',
@@ -265,20 +246,6 @@ export const accountAdminZhCN: Record<OwnKey, string> = {
   'adminAccounts.history.unrecoverable': '删除的登录记录无法恢复。',
   'adminAccounts.typed.prompt': '输入下方文字以确认',
   'adminAccounts.confirm.keep': '保留',
-
-  'adminAccounts.policy.domains': '注册域名白名单',
-  'adminAccounts.policy.domainsAbout':
-    '来自这些域名的已验证账号会被自动批准，其他账号等待审核。关闭邮箱验证期间接受的地址，只有在点击发到该地址的链接后才算数。',
-  'adminAccounts.policy.domainsEmpty': '名单为空，所以每个已验证的账号都会被自动批准。',
-  'adminAccounts.policy.manual':
-    '未生效：审批策略为“manual”（管理 → 设置 → 登录），每个账号都等待审核。',
-  'adminAccounts.policy.domainToAdd': '要添加的域名',
-  'adminAccounts.policy.domainExample': 'example.edu 或 *.example.edu',
-  'adminAccounts.policy.addDomain': '添加域名',
-  'adminAccounts.policy.remove': '移除',
-  'adminAccounts.policy.removeDomain': '移除 {domain}',
-  'adminAccounts.policy.records': '登录记录',
-  'adminAccounts.policy.recordsMoved': '在“安全”页面删除旧的登录记录',
 
   'adminAccounts.list.filter': '筛选',
   'adminAccounts.list.sortAndFilter': '排序和筛选',
@@ -371,7 +338,7 @@ export const accountAdminZhCN: Record<OwnKey, string> = {
   'adminAccounts.mail.whatPeople': '收件人',
   'adminAccounts.mail.everyone': '所有人',
   'adminAccounts.mail.audience': '{access}的用户',
-  'adminAccounts.mail.audienceHadAccess': '停用前有权限的用户',
+  'adminAccounts.mail.audienceHadAccess': '曾有权限的已停用用户',
   'adminAccounts.mail.audienceAccounts': '{who}（{accounts}）',
   'adminAccounts.mail.toCount': '{who}，{count} 人',
   'adminAccounts.mail.sentAt': '发送时间',

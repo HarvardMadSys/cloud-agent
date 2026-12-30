@@ -11,7 +11,7 @@ let server: SettingsServer;
 
 test.beforeEach(async ({ page }) => {
   const { answer } = await heldAdministrator(page, 'few');
-  for (const read of ['queue', 'settings', 'hosts', 'servers'] as const) await answer(read);
+  for (const read of ['queue', 'configuration', 'hosts', 'servers'] as const) await answer(read);
   server = new SettingsServer();
   await server.route(page);
 });
@@ -204,8 +204,17 @@ test('every former tab leads to the subject that holds its settings', async ({ p
   expect(adding.headers().location).toBe(
     '/admin/settings/servers/cloud-accounts?tab=compute&add=cloudlab',
   );
-  await page.goto('/admin/settings?tab=compute#compute-setting-autoscaling');
-  await expect(page).toHaveURL(/\/admin\/settings\/auto-scaling/);
+  // Sections of its forms, each at the setting that stands in its place.
+  for (const [section, address, control] of [
+    ['compute-setting-ssh-key', /\/servers#/, page.getByRole('combobox', { name: 'SSH key' })],
+    ['cloudlab-setting-project', /\/servers#/, page.locator('[id="setting-cloudlab.project"]')],
+    ['compute-setting-autoscaling', /\/auto-scaling#/, page.getByRole('switch')],
+  ] as const) {
+    await page.goto(`/admin/settings?tab=compute#${section}`);
+    await expect(page).toHaveURL(address);
+    await expect(control.first()).toBeFocused();
+    await expect(control.first()).toBeInViewport();
+  }
 });
 
 /** How much of the page's height, over the middle of `control`, a finger presses it at. */

@@ -93,6 +93,48 @@ describe('the control of a setting', () => {
   });
 });
 
+describe('a setting that the deployment has a value for', () => {
+  const another = 'Change it there, or save another one here.';
+  const inFile = `Set by this deployment's key file. ${another}`;
+  const key = field('key', 'secret', {
+    label: 'Private key',
+    given: { value: 'From a file', source: inFile },
+  });
+
+  it('says where the secret is that is used, and lets another one be saved', () => {
+    editor([key], { key: false });
+    expect(screen.getByText('From a file')).toBeVisible();
+    expect(screen.queryByText('Not set')).toBeNull();
+    const replace = screen.getByRole('button', { name: 'Replace Private key' });
+    expect(replace).toHaveAccessibleDescription(inFile);
+    fireEvent.click(replace);
+    fireEvent.change(screen.getByLabelText('Private key'), { target: { value: 'mine' } });
+    expect(screen.getByText('Was from a file')).toBeVisible();
+  });
+
+  it('says of a saved secret what is used without it', async () => {
+    editor([key], { key: true });
+    expect(screen.getByText('Set')).toBeVisible();
+    expect(screen.queryByText(inFile)).toBeNull();
+    fireEvent.click(within(await about('Private key')).getByRole('button', { name: 'Remove' }));
+    expect(screen.getByText('From a file')).toBeVisible();
+    expect(screen.getByText('Was set')).toBeVisible();
+  });
+
+  it('says so of a text too', async () => {
+    const source = `Set by this deployment's environment. ${another}`;
+    const given = { value: 'service-node.example.org', source };
+    editor([field('address', 'text', { label: 'SSH address', given })]);
+    const input = screen.getByRole('textbox', { name: 'SSH address' });
+    expect(input).toHaveValue('');
+    expect(input).toHaveAttribute('placeholder', given.value);
+    expect(input).toHaveAccessibleDescription(source);
+    expect(await about('SSH address')).toHaveTextContent(`Default${given.value}`);
+    fireEvent.change(input, { target: { value: 'other.example.org' } });
+    expect(screen.getByText(`Was ${given.value}`)).toBeVisible();
+  });
+});
+
 describe('a number that is not known here while there is none', () => {
   const turns = field('turns', 'number', {
     label: 'Turns at once',
@@ -223,12 +265,12 @@ describe('the line under a name', () => {
     expect(said.onChange).toHaveBeenCalledWith(turns, null);
   });
 
-  it('says what an own 0 means, which the control does not', () => {
+  it('says what a 0 means in the control, and what every server has under the name', () => {
     const limit = { ...turns, zero: 'No limit' };
     row(limit, { value: 0, everyServer: 5, own: true });
-    expect(screen.getByRole('textbox', { name: 'Running turns' })).toHaveAccessibleDescription(
-      /^No limit · Every server: 5/,
-    );
+    const control = screen.getByRole('textbox', { name: 'Running turns' });
+    expect(control).toHaveAttribute('placeholder', 'No limit');
+    expect(control).toHaveAccessibleDescription(/^Every server: 5/);
     cleanup();
     row(limit, { value: 6, everyServer: 0, own: true });
     expect(screen.getByText('Every server: no limit')).toBeVisible();
@@ -281,6 +323,16 @@ describe('the notes of a setting', () => {
     ]) {
       expect(within(notes).getByText(said)).toBeVisible();
     }
+  });
+
+  it('say what a server still uses until it has taken up the value', async () => {
+    const memory = field('memory', 'number', { label: 'Memory', unit: 'MiB', default: 4096 });
+    row(memory, { value: 8192, inUse: 4096 });
+    const notes = await about('Memory');
+    expect(within(notes).getByText('In use now').nextSibling).toHaveTextContent('4 GiB');
+    cleanup();
+    row(memory, { value: 8192 });
+    expect(within(await about('Memory')).queryByText('In use now')).not.toBeInTheDocument();
   });
 
   it('offer the default, a link and nothing that does not work', async () => {

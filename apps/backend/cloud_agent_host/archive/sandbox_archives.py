@@ -442,19 +442,21 @@ class SandboxArchiveService:
         spool_bytes: int | None = None,
         spool_dir: Path | None = None,
         retry: RunningRetry | None = None,
+        deadline: float | None = None,
     ) -> Iterator[_Capture]:
         """Admit one operation, hold a capture slot while it runs, then count it.
 
         Restores and loads pass no phase and are not counted. ``urgent`` is an operation someone is
         waiting on: it goes ahead of background work. ``spool_bytes`` is the most it can spool,
         by default a capture's worst case, and ``spool_dir`` where, unless it is with the temporary
-        files. A ``retry`` that gives way does not count as failed.
+        files. A ``retry`` that gives way does not count as failed. ``deadline`` is that of an
+        operation already begun.
         """
         if spool_bytes is None:
             # Its input, up to ``raw_ratio`` times the object limit, and its output, up to it.
             raw_ratio = RAW_BYTES_PER_ARCHIVE_BYTE if phase in ("initial", "final") else 1
             spool_bytes = (raw_ratio + 1) * self._policy.max_archive_bytes
-        operation = _Capture(self._new_deadline())
+        operation = _Capture(self._new_deadline() if deadline is None else deadline)
         if phase is not None:
             self._admit_capture(phase)
         try:
@@ -958,15 +960,22 @@ class SandboxArchiveService:
     def restore_checkpoint(self, sandbox_id: str, restore: CheckpointRestore) -> str:
         """Load the image a moved group is recreated from, under the capture budget.
 
-        A restore spools the object twice, so it takes a host-wide capture slot too. The policy's
-        size limit is for captures: one lowered since must not strand a stored checkpoint.
+        A restore spools the object twice, so it takes a host-wide capture slot too, unless the
+        image is already here. The policy's size limit is for captures: one lowered since must not
+        strand a stored checkpoint.
         """
         capture = self._require_checkpoints()
+        self._require_accepting()
+        deadline = self._new_deadline()
+        local = capture.local_checkpoint(sandbox_id, restore, deadline=deadline)
+        if local is not None:
+            return local
         with self._capture(
             None,
             urgent=True,
             spool_bytes=2 * restore.size_bytes,
             spool_dir=capture.spool_dir(),
+            deadline=deadline,
         ) as operation:
             return capture.restore(
                 sandbox_id,
@@ -1006,13 +1015,19 @@ class SandboxArchiveService:
             return receipt
 
     def load_environment_snapshot(self, snapshot: EnvironmentSnapshotRef) -> str:
-        """Load an installation snapshot's image under the capture budget."""
+        """Load an installation snapshot's image under the capture budget, unless it is here."""
         capture = self._require_checkpoints()
+        self._require_accepting()
+        deadline = self._new_deadline()
+        local = capture.local_environment(snapshot, deadline=deadline)
+        if local is not None:
+            return local
         with self._capture(
             None,
             urgent=True,
             spool_bytes=2 * snapshot.size_bytes,
             spool_dir=capture.spool_dir(),
+            deadline=deadline,
         ) as operation:
             return capture.load_environment(
                 snapshot,

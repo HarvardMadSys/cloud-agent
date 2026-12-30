@@ -62,7 +62,6 @@ export const accountAdminEn = english({
   'adminAccounts.count.withdrawn': 'Withdrawn',
   'adminAccounts.count.suspended': 'Suspended',
   'adminAccounts.count.deleted': 'Closed',
-  'adminAccounts.back': 'Back to users',
   'adminAccounts.dismiss': 'Dismiss',
   'adminAccounts.column.user': 'User',
   'adminAccounts.column.access': 'Access',
@@ -147,7 +146,6 @@ export const accountAdminEn = english({
   'adminAccounts.done.revokeAdmin': '{label} is no longer an administrator',
   'adminAccounts.done.delete': 'Closed the account of {label}',
   'adminAccounts.done.resume': 'Reopened the account of {label}',
-  'adminAccounts.heading.notes': 'Notes',
   'adminAccounts.heading.account': 'Account',
   'adminAccounts.heading.history': 'History',
   'adminAccounts.many.approve': 'Approve',
@@ -174,10 +172,6 @@ export const accountAdminEn = english({
   'adminAccounts.lost.now': 'The answer was lost. {label} is now: {state}.',
   'adminAccounts.lost.unread':
     'The answer was lost, and the account cannot be read. It may have been done.',
-  'adminAccounts.leave.title': 'Leave without saving?',
-  'adminAccounts.leave.unsaved': 'Not saved: {parts}.',
-  'adminAccounts.leave.stay': 'Stay',
-  'adminAccounts.leave.leave': 'Leave',
 
   'adminAccounts.erase.title': 'Erase permanently',
   'adminAccounts.erase.explain':
@@ -232,19 +226,6 @@ export const accountAdminEn = english({
   'adminAccounts.credentials.offHint':
     'Not used while off: the account turned it off, or this deployment no longer keeps sign-ins for this agent.',
 
-  'adminAccounts.notes.note': 'Administrator note (never shown to the account)',
-  'adminAccounts.notes.message': 'Message shown when a suspended account signs in',
-  'adminAccounts.notes.save': 'Save notes',
-  'adminAccounts.runningTurns.label': 'Running turns limit',
-  'adminAccounts.runningTurns.about':
-    'Turns over the limit wait in the queue. A lower limit stops no running turn.',
-  'adminAccounts.runningTurns.default': 'Use the default ({limit})',
-  'adminAccounts.runningTurns.defaultUnlimited': 'Use the default (no limit)',
-  'adminAccounts.runningTurns.unlimited': 'No limit for this account',
-  'adminAccounts.runningTurns.limited': 'A limit for this account',
-  'adminAccounts.runningTurns.limit': 'Limit',
-  'adminAccounts.runningTurns.range': 'Enter a whole number from 1 to {max}.',
-  'adminAccounts.runningTurns.save': 'Save limit',
   'adminAccounts.history.show': 'Show sign-in history',
   'adminAccounts.history.audit': 'Audit log',
   'adminAccounts.history.by': 'by',
@@ -274,21 +255,6 @@ export const accountAdminEn = english({
   'adminAccounts.history.unrecoverable': 'Deleted sign-in records cannot be recovered.',
   'adminAccounts.typed.prompt': 'Type the text below to confirm',
   'adminAccounts.confirm.keep': 'Keep them',
-
-  'adminAccounts.policy.domains': 'Signup domain allowlist',
-  'adminAccounts.policy.domainsAbout':
-    'Verified accounts from these domains are approved automatically; others wait for review. An address accepted while email verification is off counts only once a link sent to it is followed.',
-  'adminAccounts.policy.domainsEmpty':
-    'This list is empty, so every verified account is approved automatically.',
-  'adminAccounts.policy.manual':
-    'Not in use: the approval policy is “manual” (Admin → Settings → Sign-in), so every account waits for review.',
-  'adminAccounts.policy.domainToAdd': 'Domain to add',
-  'adminAccounts.policy.domainExample': 'example.edu or *.example.edu',
-  'adminAccounts.policy.addDomain': 'Add domain',
-  'adminAccounts.policy.remove': 'Remove',
-  'adminAccounts.policy.removeDomain': 'Remove {domain}',
-  'adminAccounts.policy.records': 'Sign-in records',
-  'adminAccounts.policy.recordsMoved': 'Delete old sign-in records on the Security page',
 
   'adminAccounts.list.filter': 'Filter',
   'adminAccounts.list.sortAndFilter': 'Sort and filter',

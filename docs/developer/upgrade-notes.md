@@ -1167,6 +1167,44 @@ earlier name never repeats that server's revisions. It writes each row of
 The downgrade restores the default 0 and keeps the revisions, and a later upgrade
 starts above every number in the rows and the audit records.
 
+`0211_lease_revision` adds `policy_revision` to `agent_compute_allocations` and
+starts it in the same way. It writes each row of the table once and waits at most
+five seconds for its lock. On each database connection of the control plane being
+replaced, one read of the servers after the migration can fail with
+`InvalidCachedStatementError`. The worker and the Servers page read again. The
+downgrade drops the column. While the release before runs beside this one, or
+after a rollback, a lease saved there does not raise `policy_revision`, so a
+save reviewed before it can replace that change without a conflict.
+
+`0212_account_address` adds `entered_for` to `agent_compute_connections`: the
+CloudLab API address that an account's token was entered for, and the only one it
+is [sent to](operations-compute.md#the-cloudlab-api-endpoint). Existing accounts
+get the address in effect, saved by hand or imported from
+`AGENT_CLOUDLAB_API_URL`, so they need nothing. If CloudLab is off during the
+migration, its accounts need their tokens again once it has an address. So does
+an account that the release before adds while it runs beside this one, or after a
+rollback. A token that the release before replaces keeps the address of the
+earlier one: change the **API address** only once no control plane of that
+release runs. `reported_address` is the address for which administrators were
+told that an account needs its token. The migration writes each account once and
+waits at most five seconds for the table's lock. On each database connection of
+the control plane being replaced, one read of the accounts after it can fail with
+`InvalidCachedStatementError`. The downgrade drops both columns, and a later
+upgrade takes the address in effect at that time for every account. After it,
+enter the token again of each account whose token is for another address: its
+page no longer says so.
+
+`0214_github_token_address` adds `connected_to` to `agent_github_accounts`: the
+GitHub API address that was set when the user connected. After a change of the
+address their token [is not used](operations.md#who-may-run-a-job-against-which-repository)
+until they connect again. Existing connections get the address in effect, whether
+it was saved by hand, imported from `AGENT_GITHUB_API` or is the default, so
+nobody has to connect again. So does a first connection that the release before
+makes while it runs beside this one, or after a rollback. When a user connects
+again there, that release leaves `connected_to` as it is, so change the address
+only once no control plane of that release runs. The migration writes no row and
+waits at most five seconds for the table's lock. The downgrade drops the column.
+
 A setting returned to its default is no longer stored, so it follows the default
 of a later release, also when the stored value already was the default. After a
 rollback, an earlier release cannot refresh the MCP directory while the **MCP
@@ -1179,6 +1217,33 @@ settings was changed since the review. Before, any save in between refused it.
 the configuration reads. It changes no row, and the control plane being replaced
 serves on it and goes on writing while the index is built. After an interrupted
 build, run the migration again. The downgrade drops the index.
+
+### The sign-up domains are a setting
+
+The domains whose people need no approval have moved from **Users → Sign-up
+rules** to **Settings → Sign-in**, where they show while the approval policy is
+`domains`. Whom they let in has not changed. `0213_sign_up_domains_setting` copies
+them from their table into the setting `accounts.signup_domains`. It waits at most
+five seconds each for the locks of `agent_settings` and
+`agent_local_signup_domains`, and holds both until it ends.
+
+The control plane being replaced serves on it. It goes on reading and writing the
+table, and triggers write each change of the table into the setting and each
+change of the setting into the table, in the same transaction. A domain that is
+added on the old page during the update therefore counts in both releases, and the
+Audit log records it as before. A save of the settings that was reviewed before
+such a change is refused once, and has to be reviewed again. After a rollback, the
+earlier release finds in the table every domain that was saved in the setting. The
+downgrade removes the triggers and changes no domain. The earlier release ignores
+the setting, and the next upgrade writes it from the table. Stop the control plane
+of this release before the downgrade: afterwards it no longer sees what the earlier
+one changes.
+
+From this release on, the Audit log has a change of the domains as a change of
+settings, with the domains that were added and removed. Earlier records stay. The
+routes under `/v1/admin/accounts/signup-domains` still answer, and give `settings`
+as `created_by` of a domain that was added in the settings. Every named
+administrator token can read the domains now, since it can read the settings.
 
 ### Servers keep 5 GiB free for new sandboxes
 
@@ -1308,7 +1373,7 @@ are `GET /v1/agent/jobs/{id}/thread/events`, `GET /v1/agent/jobs/{id}/events`, `
 them `attempt_telemetry` in a turn's row. An API client reads `GET
 /v1/agent/jobs/{id}/thread/trajectory`, `GET /v1/agent/jobs/{id}/trajectory/stream`
 and `GET /v1/agent/jobs/{id}/attempts/{attempt_id}/records` instead ([web
-app](web-app.md)). A proxy of your own must pass
+app](web-sidebar.md#conversation-history-api)). A proxy of your own must pass
 `/api/v1/agent/jobs/<job>/trajectory/stream` unbuffered ([the
 edge](operations.md#the-edge-and-request-logs)).
 
@@ -1347,6 +1412,27 @@ waits at most five seconds for the lock of each table. The index is built
 `CONCURRENTLY`, so that messages can be added meanwhile. If the build is
 interrupted, run the migration again. The control plane being replaced serves on
 it. The downgrade drops the columns.
+
+### A check before the old events can go
+
+A later release deletes the events and resource reports that logs were made of
+before hosts wrote them. This command makes each of those logs again and compares it
+with the stored one:
+
+```bash
+docker exec <project>-control-plane-1 python -m cloud_agent.deployment.check_trajectories
+```
+
+It changes nothing and can run beside the control plane. It also looks for each value of
+an event or a report in the log. For a log that differs it prints the attempt with the
+spans and the fields, but not what they say. The last line has the sums. The status is 1
+if a log differs, is still to be made or is of a turn that still runs. Then the events
+are needed, so report it before you update to the release that deletes them.
+
+After the update the control plane makes the logs of earlier turns again, in the
+background. They then have some values that were left out, such as the model that a
+Codex subagent was started with. Until that is done, the command counts these logs as
+still to be made.
 
 ### The control plane decides whether a turn is tried again
 
@@ -1429,6 +1515,31 @@ of them.
   `agent_conversation_advance_timeout` replace those that began with
   `agent_goal_wakeup_maintenance` and `agent_pending_message_maintenance`. The events
   that begin with `agent_goal_scheduling_maintenance` keep their names.
+
+### Three admin routes for settings are gone
+
+The admin pages stopped using them. A script of yours that calls one with
+`ADMIN_TOKEN` or a named token uses `/admin/agent/configuration` instead:
+
+- **`PUT /admin/agent/host-settings`:** `PUT` with the document `servers`, as in
+  [the example](operations.md#sandbox-settings).
+- **`GET /admin/agent/sandbox-archive-settings`:** `GET`, where a value is at
+  `documents["sandbox-archive"].settings.<key>.value`. `s3_uri` is `bucket` now, the
+  secret shows only `configured`, and there is no `updated_at`.
+- **`PUT /admin/agent/sandbox-archive-settings`:** `PUT` with the document
+  `sandbox-archive`. It changes only the settings that it names, where the old route
+  replaced all of them. `bucket` takes the name of the bucket, in place of the address
+  in `s3_uri`. A bucket that cannot be changed is refused with 422, no longer 409.
+- **The revision:** both saves need the revision that you read, as `reviewed_revision`.
+  The archive's was `revision`.
+- **The secret access key:** leave `aws_secret_access_key` out to keep the stored one. An
+  empty one beside the same key ID kept it before. Now it means no secret and is refused
+  with 422.
+
+An admin page that was loaded before the Settings pages were replaced cannot save these
+settings any more. Reload it.
+
+`PUT /admin/agent/runner-hosts/{host}/settings`, for one server, stays.
 
 ### Records stored by earlier builds
 

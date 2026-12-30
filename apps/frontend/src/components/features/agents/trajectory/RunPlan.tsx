@@ -3,12 +3,11 @@
 import { useMemo } from 'react';
 
 import { useT } from '@/components/providers';
+import { Button } from '@/components/ui/Button';
 import type { AgentJobApi } from '@/lib/api/agents';
 import type { TranslationKey } from '@/lib/i18n/translate';
-import type {
-  RecordedFileSelection,
-  RecordedTurnOutputs,
-} from '../conversation/recordedTurnOutputs';
+import type { RecordedTurnOutputs } from '../conversation/recordedTurnOutputs';
+import type { RecordedFileSelection } from '../types';
 import { TurnDeliverables } from '../conversation/TurnDeliverables';
 import { InlineCode } from './inlineCode';
 import { OutcomeMessage } from './OutcomeMessage';
@@ -139,13 +138,13 @@ export function RunOutcomeCard({
                   : 'trajectory.outcomeCard.lastMessage',
               )}
             </span>
-            <button
-              type="button"
+            <Button
+              look="text"
               onClick={() => onSelectStep(message.step.key)}
-              className="ui-focus-ring shrink-0 rounded px-1.5 py-0.5 text-secondary ui-press hover:bg-surface-hover hover:text-foreground"
+              className="-my-[3px] shrink-0 [@media(pointer:coarse)]:-my-[11px]"
             >
               {t('trajectory.outcomeCard.openStep')}
-            </button>
+            </Button>
           </div>
           <OutcomeMessage key={message.step.key} text={message.text} onFold={onFold} />
         </>

@@ -11,7 +11,7 @@
 from __future__ import annotations
 
 import contextlib
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
@@ -19,9 +19,9 @@ from cloud_agent.accounts import tokens
 from cloud_agent.accounts.directory import OwnerDirectoryError
 from cloud_agent.application.model_connections import model_connection_cipher
 from cloud_agent.crypto.credential_cipher import CredentialCipherError
+from cloud_agent.domain.account_records import BrowserAccount, BrowserState
 from cloud_agent.domain.accounts import AccountRecord
 from cloud_agent.domain.agent_access import AgentAccess
-from cloud_agent.ports.accounts import BrowserAccount, BrowserState
 from cloud_agent_shared.model_connections import (
     PROTOCOLS,
     ModelConnectionAccess,
@@ -158,9 +158,51 @@ class SessionAccounts:
         return self.accounts.get(user_id)
 
 
+class CountedAccounts(SessionAccounts):
+    """The same store, noting each account read that a request makes."""
+
+    def __init__(self) -> None:
+        """Start with no account, no browser and no read."""
+        super().__init__()
+        self.reads: list[str] = []
+
+    async def browser_state(self, browser_hash: bytes) -> BrowserState | None:
+        """The browser, noted as one read."""
+        self.reads.append("browser_state")
+        return await super().browser_state(browser_hash)
+
+    async def get_account(self, user_id: str) -> AccountRecord | None:
+        """The account, noted as one read."""
+        self.reads.append("get_account")
+        return await super().get_account(user_id)
+
+
 #: One store per test process, for fakes assembled inline. Its tokens are
 #: random, so tests never share one.
 SESSIONS = SessionAccounts()
+
+
+class DirectorySessions:
+    """:data:`SESSIONS`, whose accounts hold what a test's directory says they do.
+
+    The caller's access is read with the session, so that read asks ``agent_access`` of the
+    directory, which then has seen every account whose access a request read.
+    """
+
+    def __init__(self, directory: Any) -> None:
+        """Read what each account holds from ``directory``, which a test may replace."""
+        self.directory = directory
+
+    async def browser_state(self, browser_hash: bytes) -> BrowserState | None:
+        """The browser, its account approved only while the directory allows it."""
+        browser = await SESSIONS.browser_state(browser_hash)
+        if browser is None:
+            return None
+        [member] = browser.accounts
+        access = await self.directory.agent_access(member.account.id)
+        status = "approved" if access.allowed else "revoked"
+        account = replace(member.account, admission_status=status)
+        return replace(browser, accounts=[replace(member, account=account)])
 
 
 def connection_row(

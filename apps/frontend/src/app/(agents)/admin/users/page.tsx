@@ -16,6 +16,7 @@ import { AdminPage } from '../AdminPage';
 import { useAdminView } from '../adminKept';
 import { LoadMore } from '../CursorList';
 import { people, type PeoplePage } from '../reads/users';
+import { subjectHref } from '../settings/subjects';
 import { AdminRequired } from '../shared';
 import { useCursorPages, type CursorPages } from '../useCursorPages';
 import { useQueryFilters } from '../useQueryFilters';
@@ -48,7 +49,7 @@ function SignUpRules() {
   const label = t('adminAccounts.tool.policy');
   return (
     <Link
-      href="/admin/users/policy"
+      href={subjectHref('sign-in')}
       aria-label={label}
       className="ui-button ui-button-secondary gap-1.5 max-[480px]:min-w-11"
     >

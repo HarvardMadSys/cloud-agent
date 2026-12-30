@@ -27,16 +27,16 @@ import { setPageHidden } from '@/test/pageVisibility';
 import { fakePollTimers } from '@/test/pollTimers';
 import { inTimeZone } from '@/test/timeZone';
 
-import { ADMIN_UNANSWERED_CHANGE_MS } from '../../adminReads';
+import { ADMIN_UNANSWERED_CHANGE_MS } from '../../adminKept';
 import { changeUnderWay } from '../../changeUnderWay';
+import { sandboxInventory } from '../../reads/sandboxes';
+import { dateTime } from '../../shared';
 import AdminSandboxPage from './page';
 
-vi.mock('@/lib/api/adminSettings', () => ({
-  getAgentAdminSettings: async () => ({
-    revision: 1,
-    definitions: [],
-    values: {},
-    secret_configured: {},
+vi.mock('@/lib/api/adminConfiguration', () => ({
+  getConfiguration: async () => ({
+    pages: [],
+    documents: {},
     setup: { required: false, groups: [], bootstrap_missing: [] },
   }),
 }));
@@ -254,6 +254,99 @@ describe('the page of a sandbox', () => {
     expect(fact('Stops when idle')).toHaveTextContent('No time set');
   });
 
+  describe('before it is read', () => {
+    /** The list of a state, read so many minutes ago, with the sandbox as it was then. */
+    const listed = (state: 'running' | 'all', minutesAgo: number, row: Partial<AdminSandbox>) => {
+      const at = performance.now() - minutesAgo * 60_000;
+      const sandboxes = [{ sandbox: sandbox(row), observedAtMs: at }];
+      sandboxInventory.keep('admin-1', { sandboxes, observedAt, appliedAtMs: at }, state, false);
+    };
+    let answer: () => Promise<void>;
+    let fail: () => Promise<void>;
+    beforeEach(() => {
+      const readings = deferred<AdminSandboxDetail>();
+      const past = deferred<AdminSandboxHistory>();
+      vi.mocked(getAdminSandbox).mockReturnValue(readings.promise);
+      vi.mocked(getAdminSandboxHistory).mockReturnValue(past.promise);
+      answer = () =>
+        act(async () => {
+          readings.resolve({ ...adminSandboxDetail('sandbox/one'), sandbox: sandbox() });
+          past.resolve(history());
+        });
+      fail = () =>
+        act(async () => {
+          readings.reject(new Error('Sandbox not found'));
+          past.reject(new Error('Sandbox not found'));
+        });
+    });
+    afterEach(() => sandboxInventory.empty());
+
+    const head = () => screen.getByRole('heading', { level: 1 }).closest('header')!;
+    const buttons = () =>
+      within(head())
+        .getAllByRole('button')
+        .map((button) => button.getAttribute('aria-label') ?? button.textContent);
+    const outlines = () => head().querySelectorAll('[aria-hidden] > .ui-bone').length;
+
+    it('has the parts of its head together with its name', async () => {
+      render(<AdminSandboxPage />);
+      expect(screen.getByRole('heading', { name: 'Sandbox', level: 1 })).toBeInTheDocument();
+      expect(outlines()).toBe(1);
+      expect(head()).not.toHaveTextContent('sandbox/one');
+      expect(within(head()).queryByRole('button')).toBeNull();
+      await answer();
+      expect(screen.getByRole('heading', { name: 'Fix login', level: 1 })).toBeInTheDocument();
+      expect(outlines()).toBe(0);
+      expect(head()).toHaveTextContent('sandbox/one');
+      expect(buttons()).toEqual(['Copy sandbox ID', 'Refresh', 'More actions']);
+    });
+
+    it('is called as the newest list calls it, and its state and actions wait', async () => {
+      listed('running', 10, { title: 'Old name', state: 'running', host_last_heartbeat_at: null });
+      listed('all', 0, { title: 'Fix login', state: 'running' });
+      render(<AdminSandboxPage />);
+      expect(screen.getByRole('heading', { name: 'Fix login', level: 1 })).toBeInTheDocument();
+      expect(head()).toHaveTextContent('sandbox/one');
+      expect(outlines()).toBe(1);
+      expect(head()).not.toHaveTextContent(/Idle|Running|Server/);
+      for (const name of ['Stop', 'More actions'])
+        expect(screen.getByRole('button', { name })).toBeDisabled();
+      await answer();
+      expect(head()).toHaveTextContent('Stopped');
+      expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull();
+      expect(screen.getByRole('button', { name: 'More actions' })).toBeEnabled();
+    });
+
+    it('keeps no place for Stop where the newest list had it as stopped', () => {
+      listed('all', 0, { state: 'stopped' });
+      listed('running', 10, { state: 'running' });
+      render(<AdminSandboxPage />);
+      expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull();
+    });
+
+    it('has nothing of a list any more once it cannot be read', async () => {
+      listed('running', 0, { state: 'running' });
+      render(<AdminSandboxPage />);
+      await fail();
+      const unread = () => {
+        expect(screen.getByRole('heading', { name: 'Sandbox', level: 1 })).toBeInTheDocument();
+        expect(head()).toHaveTextContent('sandbox/one');
+        expect(outlines()).toBe(0);
+        expect(buttons()).toEqual(['Copy sandbox ID', 'Refresh']);
+      };
+      unread();
+      const again = deferred<AdminSandboxDetail>();
+      vi.mocked(getAdminSandbox).mockReturnValue(again.promise);
+      vi.mocked(getAdminSandboxHistory).mockReturnValue(deferred<AdminSandboxHistory>().promise);
+      await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Refresh' })));
+      unread();
+      await act(async () =>
+        again.resolve({ ...adminSandboxDetail('sandbox/one'), sandbox: sandbox() }),
+      );
+      expect(screen.getByRole('heading', { name: 'Fix login', level: 1 })).toBeInTheDocument();
+    });
+  });
+
   it('says its ID once where its first task has no title', async () => {
     serve({ title: null });
     await open();
@@ -265,6 +358,7 @@ describe('the page of a sandbox', () => {
   it('shows what it uses of its limits, with every reading behind a fold', async () => {
     serve({
       state: 'running',
+      created_at: '2026-10-08T06:56:00Z',
       disk_limit_mib: 20_480,
       terminal_count: 0,
       terminal_count_observed_at: '2026-10-10T09:57:00Z',
@@ -284,8 +378,8 @@ describe('the page of a sandbox', () => {
     expect(fact('Terminals')).toHaveTextContent('0, 3m ago');
     expect(fact('CPU measured over')).toHaveTextContent('30 s');
     expect(fact('Sampled')).toHaveTextContent('Oct 10, 2026, 5:59:55 AM EDT');
-    expect(fact('Limits set')).toHaveTextContent('2 CPU, 4g memory, 20 GiB disk');
-    expect(fact('Sandbox’s age')).toHaveTextContent('1h 0m');
+    expect(fact('Limits set')).toHaveTextContent('2 cores, 4 GiB memory, 20 GiB disk');
+    expect(fact('Sandbox’s age')).toHaveTextContent(/^2d 3h 4m \ds$/);
     expect(fact('Container ID')).toHaveTextContent('container-sandbox/one');
   });
 
@@ -487,6 +581,35 @@ describe('its history', () => {
     expect(await screen.findByRole('dialog')).toHaveTextContent('#8, inventory_visibility_changed');
   });
 
+  it('tells each change of a deletion once, and still opens the record that repeats it', async () => {
+    const at = (minute: number) => `2026-10-10T09:0${minute}:00Z`;
+    const step = (id: number, type: string, minute: number, from_state: string, to_state: string) =>
+      event(id, type, at(minute), { from_state, to_state });
+    serve(DELETED, {
+      events: [
+        step(8, 'deletion_state_changed', 5, 'pending', 'deleted'),
+        step(7, 'inventory_visibility_changed', 5, 'visible', 'archived'),
+        step(6, 'state_changed', 5, 'stopped', 'lost'),
+        step(5, 'deletion_completed', 5, 'pending', 'deleted'),
+        step(4, 'deletion_state_changed', 3, 'none', 'pending'),
+        step(3, 'admin_delete_requested', 3, 'none', 'pending'),
+        // A change that nothing else tells.
+        step(2, 'state_changed', 2, 'running', 'stopped'),
+      ],
+    });
+    window.history.replaceState(null, '', `${window.location.pathname}?event=8`);
+    await open();
+    expect(await screen.findByRole('dialog')).toHaveTextContent('#8, deletion_state_changed');
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    expect(events()).toEqual([
+      'List entry changed',
+      'State changed',
+      'Deletion completed',
+      'Deletion requested',
+      'State changed',
+    ]);
+  });
+
   it.each([
     ['stopped', 'stopped → container removed'],
     ['cold', 'checkpoint only → deleted'],
@@ -673,6 +796,7 @@ describe('its deletion', () => {
     await open();
     expect(screen.getByText(archive)).toHaveProperty('tagName', 'CODE');
     expect(screen.getByText(/Archive size: 12,345 bytes/)).toBeInTheDocument();
+    expect(screen.getByText(/^SHA-256:/)).toHaveTextContent(`SHA-256: ${DELETED.deletion_sha256}`);
     for (const link of screen.getAllByRole('link'))
       expect(link).not.toHaveAttribute('href', archive);
   });
@@ -698,6 +822,16 @@ describe('its deletion', () => {
     await open();
     expect(screen.getByText(/^Sandbox deleted without an S3 archive\./)).toBeInTheDocument();
     expect(screen.queryByText(/S3 archive:/)).not.toBeInTheDocument();
+  });
+
+  it('leaves no readings, and keeps what is known of the container among the facts', async () => {
+    serve({ ...DELETED, container_id: 'c0ffee' });
+    await open();
+    expect(screen.queryByRole('region', { name: 'Now' })).not.toBeInTheDocument();
+    expect(screen.queryByText('No reading')).not.toBeInTheDocument();
+    expect(fact('Limits set')).toHaveTextContent('2 cores, 4 GiB memory');
+    expect(fact('Container name')).toHaveTextContent('name-sandbox/one');
+    expect(fact('Container ID')).toHaveTextContent('c0ffee');
   });
 
   it('keeps nothing of its tasks, whatever was last recorded of them', async () => {
@@ -800,8 +934,13 @@ describe('its deletion', () => {
     const attempts = screen.getByRole('region', { name: 'Deletion attempts' });
     expect(attempts).toHaveTextContent('Attempt 2 · retrying · archive upload');
     expect(attempts).toHaveTextContent('corr-001');
-    expect(attempts).toHaveTextContent('Sandbox manager HTTP 503');
-    expect(attempts).toHaveTextContent('Retry scheduled: yes · Cleanup: acknowledged');
+    expect(within(attempts).getByText(dateTime(observedAt))).toBeInTheDocument();
+    expect(attempts).toHaveTextContent(
+      'Failure: sandbox_manager_unavailable · Sandbox manager HTTP 503',
+    );
+    expect(attempts).toHaveTextContent(
+      'Retry class: transient · Retry scheduled: yes · Cleanup: acknowledged',
+    );
     await choose('Archive and delete');
     yes();
     await waitFor(() => expect(deleteAdminSandbox).toHaveBeenCalledOnce());
@@ -898,6 +1037,63 @@ describe('a page kept from the last visit', () => {
     expect(screen.queryByText(/Out of reach/)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Show more events' }));
     expect(await screen.findByText('Out of reach')).toBeInTheDocument();
+  });
+
+  describe('of a sandbox that the server no longer has', () => {
+    const notFound = new APIError('NOT_FOUND', 'Sandbox not found.', 404);
+    const nothingLeft = () => {
+      const head = screen.getByRole('heading', { name: 'Sandbox', level: 1 }).closest('header')!;
+      expect(head).not.toHaveTextContent(/Fix login|Idle/);
+      const buttons = within(head).getAllByRole('button');
+      expect(buttons.map((it) => it.getAttribute('aria-label') ?? it.textContent)).toEqual([
+        'Copy sandbox ID',
+        'Refresh',
+      ]);
+      expect(screen.getByText('Sandbox not found.')).toBeInTheDocument();
+      expect(screen.queryByText(/previous read|Loading the sandbox/)).toBeNull();
+      expect(screen.queryByText('Main task')).toBeNull();
+      expect(screen.getByRole('region', { name: 'History' })).toHaveTextContent('Audit log');
+    };
+
+    it('has nothing of it, on the visits after that either', async () => {
+      serve({ state: 'running' });
+      const visit = await open();
+      expect(screen.getByRole('button', { name: 'Stop' })).toBeEnabled();
+      visit.unmount();
+      vi.mocked(getAdminSandboxHistory).mockRejectedValue(notFound);
+      vi.mocked(getAdminSandbox).mockRejectedValue(notFound);
+      const again = render(<AdminSandboxPage />);
+      expect(screen.getByRole('button', { name: 'Stop' })).toBeInTheDocument();
+      await act(async () => {});
+      nothingLeft();
+      again.unmount();
+      render(<AdminSandboxPage />);
+      expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull();
+      expect(screen.queryByText('Main task')).toBeNull();
+      await act(async () => {});
+      nothingLeft();
+    });
+
+    it('says so as soon as one read does, and until one has it again', async () => {
+      fakePollTimers();
+      serve({ state: 'running' });
+      render(<AdminSandboxPage />);
+      await act(async () => {});
+      expect(screen.getByRole('button', { name: 'Stop' })).toBeEnabled();
+      vi.mocked(getAdminSandbox).mockRejectedValue(notFound);
+      await act(async () => vi.advanceTimersByTimeAsync(30_000));
+      nothingLeft();
+      const next = deferred<AdminSandboxDetail>();
+      vi.mocked(getAdminSandbox).mockReturnValueOnce(next.promise);
+      await act(async () => vi.advanceTimersByTimeAsync(30_000));
+      nothingLeft();
+      await act(async () => next.reject(new Error('Out of reach')));
+      nothingLeft();
+      serve({ state: 'running' });
+      await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Refresh' })));
+      expect(screen.getByRole('button', { name: 'Stop' })).toBeEnabled();
+      expect(screen.queryByText('Sandbox not found.')).toBeNull();
+    });
   });
 
   it('clears history data when the server rejects current admin access', async () => {

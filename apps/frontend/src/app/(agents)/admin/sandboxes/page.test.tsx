@@ -34,12 +34,10 @@ vi.mock('next/navigation', async (importOriginal) => ({
   useSearchParams: () => new URLSearchParams(window.location.search),
   useRouter: () => router,
 }));
-vi.mock('@/lib/api/adminSettings', () => ({
-  getAgentAdminSettings: async () => ({
-    revision: 1,
-    definitions: [],
-    values: {},
-    secret_configured: {},
+vi.mock('@/lib/api/adminConfiguration', () => ({
+  getConfiguration: async () => ({
+    pages: [],
+    documents: {},
     setup: { required: false, groups: [], bootstrap_missing: [] },
   }),
 }));
@@ -318,7 +316,7 @@ describe('the list of sandboxes', () => {
     expect(within(row('Task one')).getByTitle('1.00 cores of 2 cores')).toBeInTheDocument();
     expect(within(row('Task two')).getAllByText('Read 3m ago')).toHaveLength(2);
     // With no limit there is no share, and the amount stands for it.
-    expect(within(row('Task three')).getByTitle('1 MiB of 4g configured')).toHaveTextContent(
+    expect(within(row('Task three')).getByTitle('1 MiB of 4 GiB configured')).toHaveTextContent(
       '1 MiB',
     );
     expect(within(row('Task three')).getByText('No reading')).toBeInTheDocument();

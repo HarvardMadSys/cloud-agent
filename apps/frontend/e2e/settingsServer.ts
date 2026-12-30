@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import type { ConfigurationChange } from '../src/lib/api/adminConfiguration';
-import { settingsServer } from '../src/test/settings';
+import { SET_UP, settingsServer } from '../src/test/settings';
 
 type States = Parameters<typeof settingsServer>[0];
 
@@ -13,11 +13,22 @@ export class SettingsServer {
   private readonly server: ReturnType<typeof settingsServer>;
   /** What was saved, in order. */
   saved: ConfigurationChange['documents'][number]['changes'][] = [];
+  /** Every save that was asked for, also one that was refused. */
+  requests: ConfigurationChange[] = [];
   /** Why the next save is refused, and at which setting. */
   refusal: { key: string; message: string } | null = null;
 
-  constructor(states: States = {}, documents: Record<string, object> = {}) {
-    this.server = settingsServer(states, documents);
+  constructor(
+    states: States = {},
+    documents: Record<string, object> = {},
+    setup?: Parameters<typeof settingsServer>[2],
+  ) {
+    this.server = settingsServer(states, documents, setup);
+  }
+
+  /** Everything is set up from now on. */
+  setUp() {
+    this.server.needs(SET_UP);
   }
 
   valueOf(key: string) {
@@ -26,8 +37,8 @@ export class SettingsServer {
 
   /** Another administrator saves `changes`. */
   changeElsewhere(
-    changes: Record<string, string | null>,
-    document: 'application' | 'compute' = 'application',
+    changes: ConfigurationChange['documents'][number]['changes'],
+    document: ConfigurationChange['documents'][number]['document'] = 'application',
     note?: string,
   ) {
     this.server.save({ note, documents: [{ document, reviewed_revision: 0, changes }] });
@@ -37,6 +48,7 @@ export class SettingsServer {
     await page.route('**/api/admin/agent/configuration', async (route) => {
       if (route.request().method() !== 'PUT') return route.fulfill({ json: this.server.read() });
       const change = route.request().postDataJSON() as ConfigurationChange;
+      this.requests.push(change);
       if (this.refusal) {
         const { key, message } = this.refusal;
         this.refusal = null;

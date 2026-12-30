@@ -207,6 +207,7 @@ describe('adding an existing SSH server', () => {
     expect(
       screen.getByText(/'\/home\/agent\/cloud-agent \/home\/agent\/cloud-agent none bind 0 0'/),
     ).toBeVisible();
+    expect(screen.getByText('Fix the server, then press Check and add again.')).toBeVisible();
     expect(api.createComputeServer).not.toHaveBeenCalled();
     expect(receive).not.toHaveBeenCalled();
 
@@ -379,13 +380,13 @@ describe('adding a CloudLab server', () => {
     expect(saved).toHaveTextContent('Lab keySHA256:labKey');
     expect(screen.getByRole('link', { name: 'Change the SSH key' })).toHaveAttribute(
       'href',
-      '/admin/settings/servers?from=add-server#compute-setting-ssh-key',
+      '/admin/settings/servers?from=add-server#ssh_connection_id',
     );
     expect(screen.queryByRole('region', { name: 'SSH access' })).not.toBeInTheDocument();
     expect(screen.queryByText('Select…')).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'CloudLab settings' })).toHaveAttribute(
       'href',
-      '/admin/settings/servers?from=add-server#compute-setting-cloudlab',
+      '/admin/settings/servers?from=add-server#cloudlab.project',
     );
     for (const label of ['CloudLab project', 'Template name', 'CloudLab SSH user']) {
       expect(screen.queryByLabelText(label)).not.toBeInTheDocument();
@@ -434,19 +435,24 @@ describe('adding a CloudLab server', () => {
     expect(keys).toHaveAttribute('href', '/admin/settings/servers/ssh-keys?from=add-server');
   });
 
-  it('offers every account of the provider, and marks one that was refused', () => {
+  it('offers every account of the provider, and marks one that cannot be used', () => {
     render(
       <Add
         catalog={cloudLab('worker')}
         connections={[
           ...connections,
           { ...account, status: 'rejected' },
+          { ...account, id: 'moved-account', name: 'Moved account', status: 'needs_token' },
           { ...account, id: 'other-account', name: 'Other account' },
         ]}
       />,
     );
     expect(optionNames(screen.getByRole('combobox', { name: 'Account' }))).toEqual(
-      expect.arrayContaining(['Lab account (refused)', 'Other account']),
+      expect.arrayContaining([
+        'Lab account (refused)',
+        'Moved account (token needed)',
+        'Other account',
+      ]),
     );
   });
 
@@ -455,7 +461,7 @@ describe('adding a CloudLab server', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('Set Template name first.');
     expect(screen.getByRole('link', { name: 'Open CloudLab settings' })).toHaveAttribute(
       'href',
-      '/admin/settings/servers?from=add-server#compute-setting-cloudlab',
+      '/admin/settings/servers?from=add-server#cloudlab.profile_name',
     );
     expect(screen.getByRole('button', { name: 'Create server' })).toBeDisabled();
     // An existing experiment needs no template.
@@ -521,7 +527,7 @@ it('takes a new Chameleon server’s image, networks and SSH user from Settings'
   expect(settings).toHaveTextContent('Lab key');
   expect(screen.getByRole('link', { name: 'Chameleon settings' })).toHaveAttribute(
     'href',
-    '/admin/settings/servers?from=add-server#compute-setting-chameleon',
+    '/admin/settings/servers?from=add-server#chameleon.image',
   );
   expect(screen.queryByLabelText('Image')).not.toBeInTheDocument();
   // The node prepares its own storage: the path is shown, not asked, and not sent.

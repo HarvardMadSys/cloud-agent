@@ -148,7 +148,7 @@ settings differ from their defaults. **Changed** lists those, and **To set up**
 the settings that a part of the service waits for. **Recently changed** has the
 newest saves with who made them; **Audit log** has all of them.
 
-Change an application setting where it stands. A bar at the foot of the page
+Change a setting where it stands. A bar at the foot of the page
 counts what is not saved, across all the pages of Settings. **Discard** takes all
 of it back and offers **Undo**. **Review** (Ctrl+S, or ⌘S on a Mac) lists each
 change with the saved and the new value; the cross beside a change leaves it
@@ -166,7 +166,9 @@ The (i) also says when the setting was changed last and by whom. **History** the
 lists every value it has had, with who saved it, when and with which note. **Use
 again** puts an earlier value into the setting, where it waits for the review.
 Of a credential the history says only when it was set, replaced or removed, and of
-a text over 4,096 characters it has the start; neither can be used again.
+a text over 4,096 characters it has the start; neither can be used again. A
+server's **Settings** and **Lease** tabs have the same for the values of that
+server alone.
 
 When the server refuses a change, the review stays open and says why at that
 change. When somebody else has saved the same setting since you opened it, the
@@ -179,12 +181,14 @@ a credential, none. A missing key under **Security** can be made there with
 **Create**. **Send a test** beside **Email** and beside **Alerts** sends one with
 the saved values.
 
-Each section of **CloudLab defaults**, **Chameleon defaults** and
-**Auto-scaling** is read-only until you choose **Edit**. Change its fields, select **Review changes**, check the current
-and proposed values, then choose **Apply changes**. A row that holds one choice
-has no **Edit**: choose the **SSH key** every server signs in with, then
-**Review change**. When the server refuses a save, the review stays open and
-says why; **Back to editing** keeps the drafts. **Admin → Agents** holds each
+While auto-scaling is off, each of its settings without a value of its own shows
+the one under **Servers** that it follows. Turning it on, or saving any change
+while it is on, stores these values, so the review lists them under the change.
+If one of them was changed meanwhile, the review asks again. What auto-scaling still
+needs before it can be on, such as an account or a server setup, stands under its
+switch, each with the way to it.
+
+**Admin → Agents** holds each
 agent's version for new tasks: a choice in its menu, **Update**, **Install**,
 **Retry** and **Go back** each ask first, and say in that dialog why the server
 refused. Cloud accounts, SSH keys, **Server setup**, provided models and the
@@ -208,13 +212,21 @@ found by the name it had before. Results can be edited where they are listed; th
 line under a name leads to the setting on its page. A setting's declaration holds
 these words (`former_label`, `search_words`).
 
+**Search** in the sidebar of Admin finds pages, settings, servers and users from
+any page of the console. The keys that the account has set for Search open it as
+well: Ctrl+K, or Command+K on a Mac, unless they were changed under **My settings
+→ Keyboard shortcuts**. It finds a setting by the same words as **Find a setting**
+and opens its page at that setting. In place of a setting that does not apply with
+the saved values, it names the one to change first. Users are found by name,
+email, login name, phone or ID.
+
 A saved credential is sent only where it was entered for. The SMTP password
 goes with the SMTP host, port and security, the GitHub App's **Private key** and
 **OAuth client secret** with the **GitHub API address**, and the provider
 sign-in **Application secret** with the **Base URL**: while one is saved, a
 change to where it goes must replace it, or remove it, in the same save. The
 editor asks for it at the credential's field before the review, and the API
-refuses such an update with `422 invalid_setting` naming the credential.
+refuses such an update with `422 settings_refused` naming the credential.
 Entering the same value again is enough. A private key that the deployment
 mounts as a file is used while none is saved, and belongs to the address the
 deployment gives: `AGENT_GITHUB_API`, or the default. To change the address,
@@ -222,24 +234,25 @@ enter a key in the same save. That key can be removed once the address is the
 deployment's again. A deployment that already uses its mounted key at another
 address goes on until the address is changed.
 
-The API is `GET /admin/agent/settings` and `PUT /admin/agent/settings` with a
-partial body such as `{"settings": {"max_attempts": 3}}`. Add
-`"expected_revision"` with the `revision` you read to have the write refused with
-409 if someone changed one of the same settings in the meantime. The editor always
-sends it. After a 409 it reads the settings again and, unless one of your own
-changes was made elsewhere too, saves at the new revision. `null` returns a setting
-to its default and removes the saved value. Writes appear in the Audit log.
+The API is `GET` and `PUT` `/admin/agent/configuration`. Most settings are in its
+document `application`. A save names the settings that it changes and the
+`revision` of the document that you read, such as
+`{"documents": [{"document": "application", "reviewed_revision": 12, "changes":
+{"max_attempts": 3}}]}`. `null` returns a setting to its default and removes the
+saved value. Writes appear in the Audit log. `GET` and `PUT /admin/agent/settings`,
+which have only the settings of `application`, still answer. They go in a later
+release, so a script should use the configuration.
 
 `PUT /admin/agent/configuration` saves changes to several documents together, or
 none of them: `application`, `servers` (the settings of every server and the
 server for new sandboxes), `sandbox-archive`, `compute` (the SSH key, the
 defaults of new CloudLab and Chameleon servers and the values of Server setup),
-`autoscaling` and `server` (one server's own settings and its turns at once,
-with `host`). Saving the values of Server setup starts nothing: they are what
-its next run starts from. Each names in `reviewed_revision` the revision its
-changes were reviewed against, and in `reviewed` that of each setting that was
-reviewed at another one, such as `{"slots": 9}`. `note` is recorded as the
-reason:
+`autoscaling`, `server` (one server's own settings and its turns at once, with
+its `host`) and `lease` (how one lease is renewed, with its `allocation_id`).
+Saving the values of Server setup starts nothing: they are what its next run
+starts from. Each names in `reviewed_revision` the revision its changes were
+reviewed against, and in `reviewed` that of each setting that was reviewed at
+another one, such as `{"slots": 9}`. `note` is recorded as the reason:
 
 ```json
 {"note": "Builds ran out of memory",
@@ -281,15 +294,16 @@ its `document`. To take the new ones, send the `defaults_revision` of the
 conflict. Without a `defaults_revision` such a save is a conflict.
 
 `GET /admin/agent/configuration` returns the Settings pages and, for every
-document but `server`, its revision and the value of each setting, saved or
-default. Of a secret it says only whether it is set, and `read_only` says why a
-setting cannot be changed. `problem` says why a saved value cannot be used, such
-as a secret that no longer decrypts; the other settings can still be read. An
-application setting is then saved only together with that secret, entered again
-or cleared. `servers` counts the connected servers that use a
+document but `server` and `lease`, its revision and the value of each setting,
+saved or default. Of a secret it says only whether it is set, and `read_only`
+says why a setting cannot be changed. `problem` says why a saved value cannot be
+used, such as a secret that no longer decrypts; the other settings can still be
+read. An application setting is then saved only together with that secret,
+entered again or cleared. `servers` counts the connected servers that use a
 value and names those that do not yet, and those with a value of their own,
-which it answers too. The
-values of one server are in `GET /admin/agent/runner-hosts`.
+which it answers too. The values of one server are in
+`GET /admin/agent/runner-hosts`, and those of its lease in
+`GET /admin/agent/servers`, with `policy_revision`.
 
 `setup` in the same answer names the features that still need settings, and the
 settings they need, never a value. A stored secret that cannot be decrypted
@@ -298,14 +312,14 @@ control plane, which no page can set.
 
 `GET /admin/agent/configuration/history` lists the changes with who made them,
 when and why, newest first, from the audit log: of all documents, of one
-(`document`, and `host` for a server), or of one setting (`key`). Without `key`
-it leaves out what the control plane did by itself, such as auto-scaling;
-`actors=all` adds it. `limit` counts saves, 50 by default, and `next_before`
-leads to older ones. To undo a change, save its `previous` value; to use an
-earlier value again, save its `value`. For a default, save `null`: the setting
-then follows the default of a later release. `final` and `value_final` say where
-that is not possible: a secret is not recorded, and of a text over 4,096
-characters only the start is.
+(`document`, with `host` for a server and `allocation_id` for a lease), or of
+one setting (`key`). Without `key` it leaves out what the control plane did by
+itself, such as auto-scaling; `actors=all` adds it. `limit` counts saves, 50 by
+default, and `next_before` leads to older ones. To undo a change, save its
+`previous` value; to use an earlier value again, save its `value`. For a
+default, save `null`: the setting then follows the default of a later release.
+`final` and `value_final` say where that is not possible: a secret is not
+recorded, and of a text over 4,096 characters only the start is.
 
 In the history of one setting, `in_use` marks the present value. A value without
 a record has no `by` and no `at`: `origin` is `earlier` for one from before the
@@ -344,8 +358,8 @@ length stays in use until you replace it. A GitHub API address that is not HTTPS
 or carries a user name, password, query or fragment, is kept instead of the
 default, which would send GitHub credentials somewhere you never chose: GitHub
 stays unavailable until you replace it. Save another
-valid value to clear the warning, or send `null` for the setting to
-`PUT /admin/agent/settings` to store the default. Stored credentials that cannot be
+valid value to clear the warning, or save `null` for the setting with
+`PUT /admin/agent/configuration` to store the default. Stored credentials that cannot be
 decrypted, or are not encrypted, still stop the listener.
 
 ### A new installation
@@ -940,6 +954,21 @@ account, the connect flow offers GitHub's installation page (the user can choose
 **Not now**), and **Configure repositories** and
 **Configure repository access** open the same page.
 
+An account keeps the **GitHub API address** that was set when its user connected
+(`connected_to`). After a change of the address the user's token is not used until
+they connect GitHub again. **Settings → Integrations** says so, and the composer
+asks for the connection. In every chat `git` and `gh` are refused with that
+reason. In a chat whose repository is checked as the user, the next message is
+refused with it as well, and a goal pauses with it. Once the former address is set
+again, the connections made at it are good again. Someone who disconnects
+meanwhile has to end the authorization on GitHub, since the platform does not ask
+GitHub to.
+
+The address is another way to github.com's API, such as a proxy, for the requests
+of the control plane. Another GitHub server does not work: users sign in at
+`github.com`, and repositories are cloned from there. `git` and `gh` in a chat
+always use `github.com` and `api.github.com`, whatever the address is.
+
 **Deployment allowlist.** `AGENT_REPO_ALLOWLIST` (comma-separated `owner/name` or
 `owner/*`) is for single-tenant use. It is not per user: every admitted user may
 have the platform clone every listed repository with the deployment's App, so
@@ -1483,15 +1512,15 @@ its target (`target_type`, `target_id`) and the user it affected
 - **Changes.** An opened entry shows a change field by field, before and after,
   with the raw `details` one click away. A change to the configuration
   (application, server and archive settings, the server for new sandboxes, a
-  server's turns at once, compute defaults, the SSH key, the Server setup values
-  and autoscaling) is saved in one transaction with its row, which holds the
+  server's turns at once and lease, compute defaults, the SSH key, the Server
+  setup values and autoscaling) is saved in one transaction with its row, which holds the
   fields that changed as `changes: {field: {previous, value}}` and the new
   `revision` of what was changed. When the row cannot be written, the change
   stands and its revision is missing among the rows. Of a secret it says only
   whether it was set, replaced or cleared, and a text over 4,096 characters is
   cut there, with its length and a hash. A save that changes no value adds no
-  row and raises no revision, except for autoscaling, whose every save starts a
-  new revision.
+  row and raises no revision, except in the forms of autoscaling and of a server's
+  lease, whose every save starts a new revision.
   Values imported from a server's environment at its first contact are recorded
   as a service's change, by `service:host-settings-import`, and the turns at once
   that auto-scaling sets by `service:cloudlab-autoscaling`.
@@ -1810,7 +1839,7 @@ message that says so.
   selection an omitted capability is denied, including one the server adds
   later.
 - **Nothing waits for the owner.** Agents run in dangerous mode
-  ([Tool calls](web-app.md#tool-calls)): a call is dispatched at once unless it
+  ([Tool calls](web-chat-steps.md#tool-calls)): a call is dispatched at once unless it
   is refused, including a `confirm` rule saved before, a tool whose description
   or schema changed, and a connection edited since the conversation chose it.
 - **Credentials fail closed.** A missing encryption key, unreadable ciphertext,
@@ -2858,21 +2887,21 @@ session and CLI process, and members run turns concurrently.
 
 #### Execution slots
 
-Set a host's concurrency in its server's settings (**Turns at once**), or with
-`PUT /admin/agent/runner-hosts/<host>/slots` and `{"slots": N}`; `null` returns
-it to the host's `AGENT_HOST_SLOTS` default (3). The range is 2 (a side chat
+Set a host's concurrency on its server's **Settings** tab (**Turns at once**), or
+with `PUT /admin/agent/runner-hosts/<host>/slots` and `{"slots": N}`. An empty
+field, or `null`, returns it to the host's `AGENT_HOST_SLOTS` default (3). The range is 2 (a side chat
 runs beside its parent) to 128. The limit is how many turns the host runs at
-once; the rest wait in the queue. A sandbox gets 2 vCPU and 4 GiB by default, so
+once; the rest wait in the queue. A sandbox gets 2 cores and 4 GiB by default, so
 budget roughly that per slot. Environment runs and [sign-ins made before a
 task](#bring-your-own-subscription) hold slots too. The host reads a new limit from its next heartbeat
 answer, so nothing restarts.
 
-Saving is not applying, and the page shows the difference. Claims admit against
-the lower of the saved number and the host's reported `slots_total`, so lowering
-takes effect at once (running turns finish as _finishing_), while raising waits
-for the host to confirm (_applying N_). An offline host shows _N not applied_.
-The page has no reset; only the API's `null` returns the host to its
-environment value.
+Saving is not applying, and the server's page shows the difference. Claims admit
+against the lower of the saved number and the host's reported `slots_total`, so
+lowering takes effect at once (running turns finish as _finishing_), while raising
+waits for the host to confirm (_applying N_). An offline host shows _N not
+applied_. The **Settings** tab names every value that is _Not in use yet_, and
+behind its (i) the one that is.
 
 #### Member process cleanup
 
@@ -2894,7 +2923,7 @@ the same program ends every process of the member except those under a command
 that the host itself runs as the member, such as a sign-in in the Terminal. If
 that fails, the host logs `shared_member_left_commands_cleanup_failed`, and the
 member's next launch ends them. See [Commands left in the
-background](web-app.md#commands-left-in-the-background).
+background](web-task-control.md#commands-left-in-the-background).
 
 #### Fork compatibility and turn ordering
 
@@ -3009,14 +3038,30 @@ kept_) and an ordinary removal finishes once that clears.
 **Admin → Settings → Sandboxes** holds the sandbox and workspace limits
 for every server: turn time limit, repository size limit, container CPU, memory
 and disk, idle timeout, sessions per sandbox, workspace command and file limits,
-and terminal limits (the less common ones under Advanced). The **Sandbox** table
-in a server's settings overrides them for that server. The API
-is `PUT /admin/agent/host-settings` and
-`PUT /admin/agent/runner-hosts/<host>/settings` with
-`{"settings": {"<key>": N}}`; `null` clears a key. A server's value wins over the
-global one, and otherwise the built-in default applies. `ENVIRONMENT.md`
-§_Sandbox settings from the admin pages_ lists the precedence and initial
-variables; once imported, `.env` edits have no effect.
+and terminal limits (the less common ones under Advanced). The **Settings** tab
+of a server gives that server values of its own, under **Only on this server**, and
+**Use here too** returns one to the value for every server. A server's value wins
+over the global one, and otherwise the built-in default applies. `ENVIRONMENT.md`
+§_Sandbox settings from the admin pages_ lists the keys, the precedence and the
+initial variables; once imported, `.env` edits have no effect.
+
+The API for every server is `GET` and `PUT` `/admin/agent/configuration`, with the
+document `servers`. A save names the keys that it changes, where `null` clears one,
+and the revision that was read:
+
+```sh
+api=https://agent.example.org/api/admin/agent/configuration
+auth="Authorization: Bearer $ADMIN_TOKEN"
+revision=$(curl -fsS -H "$auth" "$api" | jq .documents.servers.revision)
+curl -fsS -X PUT -H "$auth" -H "Content-Type: application/json" "$api" -d '{
+  "documents": [{"document": "servers", "reviewed_revision": '"$revision"',
+    "changes": {"agent_timeout_s": 10800, "terminal_max_sessions": null}}]}'
+```
+
+A key that somebody else changed since that revision is answered with 409, and
+nothing is saved. One server's own values are saved with
+`PUT /admin/agent/runner-hosts/<host>/settings` and `{"settings": {"<key>": N}}`,
+where `null` clears a key too.
 
 Settings travel in the heartbeat answer. Until every online server uses the saved
 values, the page says how many do. Nothing running is cut short: a turn keeps its time limit,
@@ -3025,7 +3070,7 @@ lifetime closes terminals already past it at the next sweep. The repository size
 limit holds for each new import: by a chat's first turn, an environment test or a
 prebuild.
 
-Container size applies to each new group (default 2 vCPU, 4 GiB, disk 0, meaning
+Container size applies to each new group (default 2 cores, 4 GiB, disk 0, meaning
 no quota) and stays with it through follow-ups, restarts, snapshots and Fork. An
 environment test or a prebuild gets a container of the size set when it starts.
 The CPU and memory also size an agent-version download's containers and its
@@ -3251,8 +3296,8 @@ builds.
 checkpoints and environment snapshots are read back and deleted: by the exact
 object version their record names, in the bucket the policy names now, since
 the record names no bucket. A copy to another bucket does not keep object
-versions. So the control plane refuses to change the bucket (HTTP 409,
-`archive_bucket_locked`; the card shows the reason beside the bucket) while the
+versions. So the control plane refuses to change the bucket (HTTP 422,
+`settings_refused`; the page shows the reason beside the bucket) while the
 current one holds a checkpoint of a sandbox whose deletion has not completed, or
 an environment snapshot that is being built, ready, superseded or being deleted.
 Of a `lost` sandbox, only the checkpoint that it can be
@@ -3696,13 +3741,16 @@ Turns waiting for the limit raise no queue alert, and the time they wait for it
 is in no [queue metric](deployment-reliability.md#metrics).
 
 An administrator can give one account a limit of its own, on the account's page
-in **Admin → Users** under **Running turns limit**. It replaces the setting for
-that account, whether it is higher or lower:
+in **Admin → Users** under **Limits**. It replaces the setting for that account,
+whether it is higher or lower:
 
-- **Use the default** follows the setting, whatever it is changed to.
-- **No limit for this account** lifts the setting's limit.
-- **A limit for this account** is a number from 1 to 10,000. It holds even
-  while the setting is `0`.
+- **Same as every user** follows the setting, whatever it is changed to. A
+  number typed over it is the account's own.
+- An own limit is a number from 1 to 10,000. It holds even while the setting is
+  `0`. **Use here too** goes back to the setting.
+- An own `0` lifts the setting's limit. Where the setting is no limit already,
+  **Keep for this user** makes that the account's own, whatever the setting
+  becomes.
 
 The change is in the audit log and applies to the next claim, as a change of the
 setting does. A deleted account keeps its limit in case it is resumed; erasing
@@ -3862,7 +3910,7 @@ On a host, activation:
 
 The update stops every running sandbox and keeps its files. Every process in it ends,
 including open terminals and each [command that an agent left in the
-background](web-app.md#commands-left-in-the-background), such as a training run or a
+background](web-task-control.md#commands-left-in-the-background), such as a training run or a
 development server. The update does not wait for these commands; the note under the
 turn then says that the sandbox has stopped. A server that the control plane installed
 is updated after every release. Tell the owners before you update one on which they run
@@ -4291,7 +4339,8 @@ reported for 90 seconds is **Offline**; one that is paused, updated or being rem
 and says how long it has been silent. The menu of a server
 pauses it or puts it back to work, sends new sandboxes to it, releases it or removes it, as
 its own page does. The
-**New sandbox location** selector over the list picks where a chat with no sandbox is
+**New sandbox location** selector over the list, which is **Start on** in **Admin →
+Settings → Sandboxes**, picks where a chat with no sandbox is
 created; the default, **Any server**, lets whichever host polls first take it.
 Once a group exists, only its owning host can claim its turns. Runners pull work,
 so placement is enforced when a runner claims a job:

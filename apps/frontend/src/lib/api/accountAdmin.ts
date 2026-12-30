@@ -9,22 +9,18 @@ const accountPath = (accountId: string, suffix = '') =>
 
 export const getAccount = (accountId: string, signal?: AbortSignal) =>
   getJson<AccountEntry>(accountPath(accountId), signal);
-export const saveAccountNotes = (
-  account: AccountEntry,
-  notes: { admin_note?: string; suspension_message?: string },
-) =>
-  requestJson<AccountEntry>(
-    accountPath(account.id, '/notes'),
-    jsonRequest('PATCH', { ...notes, expected_version: account.waitlist.version }),
-  );
+/** What administrators set for one account. One left out stays, and null clears it. */
+export type AccountValues = Omit<ApiSchemas['AccountValuesRequest'], 'expected_version' | 'note'>;
 
-export const saveRunningTurns = (
-  account: AccountEntry,
-  cap: { mode: 'default' | 'unlimited' } | { mode: 'limited'; limit: number },
+/** `note` says why, for the audit log. */
+export const saveAccountValues = (
+  accountId: string,
+  values: ApiSchemas['AccountValuesRequest'],
+  signal?: AbortSignal,
 ) =>
   requestJson<AccountEntry>(
-    accountPath(account.id, '/running-turns'),
-    jsonRequest('PATCH', { ...cap, expected_version: account.waitlist.version }),
+    accountPath(accountId, '/values'),
+    jsonRequest('PATCH', values, signal),
   );
 
 export type LoginEvent = ApiSchemas['LoginEventEntry'];
@@ -62,6 +58,10 @@ export type ProviderLinks = ApiSchemas['ProviderLinksResponse'];
 export const getProviderLinks = (issuer: string, signal?: AbortSignal) =>
   getJson<ProviderLinks>(withQuery(`${ACCOUNTS}/provider-links`, { issuer }), signal);
 
+/** How many users have a GitHub token saved, which a new address of GitHub's API leaves unused. */
+export const getGitHubTokens = (signal?: AbortSignal) =>
+  getJson<ApiSchemas['GitHubTokensResponse']>(`${ACCOUNTS}/github-tokens`, signal);
+
 export type ErasureResult = ApiSchemas['EraseAccountResponse'];
 
 export const eraseAccount = (accountId: string, confirm: string, signal?: AbortSignal) =>
@@ -78,21 +78,6 @@ export const transferOwnedTeam = (accountId: string, teamId: string, userId: str
   requestJson<ApiSchemas['OwnedTeamsResponse']>(
     accountPath(accountId, `/teams/${encodeURIComponent(teamId)}/transfer`),
     jsonRequest('POST', { user_id: userId }),
-  );
-
-type SignupDomain = ApiSchemas['SignupDomainEntry'];
-/** The server's setting allows only these two policies. */
-export type SignupDomains = Omit<ApiSchemas['SignupDomainsResponse'], 'approval_policy'> & {
-  approval_policy: 'manual' | 'domains';
-};
-
-export const listSignupDomains = () => getJson<SignupDomains>(`${ACCOUNTS}/signup-domains`);
-export const addSignupDomain = (domain: string) =>
-  requestJson<SignupDomains>(`${ACCOUNTS}/signup-domains`, jsonRequest('POST', { domain }));
-export const removeSignupDomain = (row: SignupDomain) =>
-  requestJson<SignupDomains>(
-    `${ACCOUNTS}/signup-domains/${encodeURIComponent(row.domain)}?wildcard=${row.is_wildcard}`,
-    { method: 'DELETE' },
   );
 
 /** The compose form sends every field. */

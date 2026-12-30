@@ -1,12 +1,22 @@
 'use client';
 
-import { useEffect, useLayoutEffect, useRef, type ClipboardEvent, type Ref } from 'react';
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  type ClipboardEvent,
+  type ComponentProps,
+  type Ref,
+} from 'react';
 
 import { AmountField } from '@/components/ui/AmountField';
 import { Button } from '@/components/ui/Button';
+import type { ChoiceListField } from '@/components/ui/ChoiceListField';
 import { ListField } from '@/components/ui/ListField';
+import { PartWaiting } from '@/components/ui/PartWaiting';
 import { Select } from '@/components/ui/Select';
 import { Switch } from '@/components/ui/Switch';
+import { onDemand } from '@/lib/onDemand';
 
 import type { SettingField, SettingValue } from './types';
 import { useValueWords } from './valueWords';
@@ -64,7 +74,7 @@ function TextControl({
     value,
     spellCheck: false,
     autoComplete: secret ? 'new-password' : 'off',
-    placeholder: secret ? words.settings.newValue : words.notSet,
+    placeholder: secret ? words.settings.newValue : (field.given?.value ?? words.notSet),
   };
   if (long) {
     return (
@@ -123,12 +133,14 @@ function SecretControl(props: Omit<ControlProps, 'saved'>) {
     );
   }
   const set = value === true;
+  /** Whether one is used: the deployment may have it. */
+  const used = set || field.given !== undefined;
   return (
     <>
-      <span className={`text-sm ${set ? 'text-foreground' : 'text-muted'}`}>
+      <span className={`text-sm ${used ? 'text-foreground' : 'text-muted'}`}>
         {valueInWords(field, set, words)}
       </span>
-      {field.creates && !set ? (
+      {field.creates && !used ? (
         <Button
           aria-label={createOf(field.label)}
           aria-describedby={said['aria-describedby']}
@@ -143,7 +155,7 @@ function SecretControl(props: Omit<ControlProps, 'saved'>) {
       ) : null}
       <Button
         id={id}
-        aria-label={(set ? replaceOf : addOf)(field.label)}
+        aria-label={(used ? replaceOf : addOf)(field.label)}
         aria-describedby={said['aria-describedby']}
         onClick={() => {
           pressed.current = true;
@@ -151,7 +163,7 @@ function SecretControl(props: Omit<ControlProps, 'saved'>) {
         }}
         className="shrink-0"
       >
-        {set ? replace : add}
+        {used ? replace : add}
       </Button>
     </>
   );
@@ -203,6 +215,7 @@ function NumberControl({ field, value, onChange, ...props }: ValueControlProps) 
       label={field.label}
       value={typeof value === 'number' ? value : null}
       unit={field.unit}
+      zero={field.zero}
       minimum={field.minimum}
       maximum={field.maximum}
       // An emptied field has no number to save yet, and its row says so, unless it needs none.
@@ -211,9 +224,29 @@ function NumberControl({ field, value, onChange, ...props }: ValueControlProps) 
   );
 }
 
+/** Few settings are a list of choices: a page that has one brings this with `provide`. */
+export const ChoiceList = onDemand<ComponentProps<typeof ChoiceListField>>(
+  async () => (await import('@/components/ui/ChoiceListField')).ChoiceListField,
+  (_, waiting) => <PartWaiting {...waiting} />,
+);
+
 function EntriesControl({ field, value, onChange, ...props }: ValueControlProps) {
   const { notSet, settings } = useValueWords();
   const entries = Array.isArray(value) ? value : [];
+  const { choices, most } = field;
+  if (choices) {
+    return (
+      <ChoiceList
+        {...props}
+        label={field.label}
+        ordered={field.ordered}
+        entries={entries}
+        choices={choices}
+        most={most}
+        onChange={onChange}
+      />
+    );
+  }
   return (
     <ListField
       {...props}

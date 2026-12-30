@@ -9,11 +9,11 @@ from unittest.mock import AsyncMock
 import httpx
 import pytest
 from fastapi import FastAPI
-from tests.support.owners import SESSIONS, use_session_secret
+from tests.support.owners import SESSIONS, DirectorySessions, use_session_secret
 
 from cloud_agent.api import service_load
 from cloud_agent.api.deps import get_owner_directory, get_storage
-from cloud_agent.application.service_load import ServiceLoadReader
+from cloud_agent.application.compute.service_load import ServiceLoadReader
 from cloud_agent.domain.agent_access import AgentAccess
 
 PATH = "/v1/agent/service-load"
@@ -45,7 +45,7 @@ def app(monkeypatch: pytest.MonkeyPatch, host_pool: SimpleNamespace) -> FastAPI:
     reader = ServiceLoadReader()
     application.dependency_overrides[get_owner_directory] = lambda: directory
     application.dependency_overrides[get_storage] = lambda: SimpleNamespace(
-        local_accounts=SESSIONS, host_pool=host_pool
+        local_accounts=DirectorySessions(directory), host_pool=host_pool
     )
     application.dependency_overrides[service_load.get_service_load_reader] = lambda: reader
     return application

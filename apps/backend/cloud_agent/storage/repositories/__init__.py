@@ -65,6 +65,7 @@ from cloud_agent.storage.repositories.team_admin import PostgresTeamAdminQueries
 from cloud_agent.storage.repositories.teams import PostgresTeamRepository
 from cloud_agent.storage.repositories.tool_calls import PostgresToolCalls
 from cloud_agent.storage.repositories.trajectories import PostgresTrajectoryRepository
+from cloud_agent.storage.repositories.trajectory_check import PostgresTrajectoryCheck
 from cloud_agent.storage.repositories.trajectory_conversion import PostgresTrajectoryConversion
 from cloud_agent.storage.repositories.user_profile import PostgresUserProfileRepository
 from cloud_agent.storage.repositories.web_search import PostgresWebSearchRepository
@@ -119,6 +120,7 @@ __all__ = [
     "PostgresTeamAdminQueries",
     "PostgresTeamRepository",
     "PostgresToolCalls",
+    "PostgresTrajectoryCheck",
     "PostgresTrajectoryConversion",
     "PostgresTrajectoryRepository",
     "PostgresUserProfileRepository",

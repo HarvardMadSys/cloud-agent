@@ -56,7 +56,7 @@ common changes, start with these files (backend paths are relative to
 | A new caller of task creation | `cloud_agent/application/job_admission.py`; `api/jobs.py` is an existing caller. |
 | Workspace files, terminals, or Git views | `cloud_agent/api/workspace.py` and `sandbox_manager/sandbox_manager_client.py`; host handling is in `cloud_agent_host/manager_api/workspaces.py` and `terminals.py`, which `sandbox_manager.py` assembles into the app. |
 | A query or persistent field | The repository in `cloud_agent/storage/repositories/` that owns the data, plus an additive revision under `apps/backend/migrations/versions/` for schema changes. |
-| Compute-resource lifecycle | `cloud_agent/application/compute_resources.py`, `compute_reconcile.py`, `workers/compute_resources.py`, and `providers/compute/`. |
+| Compute-resource lifecycle | `cloud_agent/application/compute/compute_resources.py`, `compute_reconcile.py`, `workers/compute_resources.py`, and `providers/compute/`. |
 | Host claims or worker HTTP calls | `cloud_agent_host/claimed_job.py`, `control_plane_client.py`, and the orchestration in `service/host_service.py` and `turn/turn_child.py`. |
 | Retained-container values or lifecycle | `cloud_agent_host/container/chat_sandbox_models.py` for value types; `container/chat_sandbox.py` for Docker lifecycle. |
 | CLI behavior or version compatibility | `cloud_agent_host/runtimes/` and `drivers.py`; the facts about each CLI, its version in the image included, are in `cloud_agent_shared/runtime_catalog.py`, and `deploy/sandbox/Dockerfile.agent-sandbox` holds the same versions. |

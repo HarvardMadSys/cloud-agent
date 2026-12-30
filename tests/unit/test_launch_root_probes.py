@@ -314,7 +314,9 @@ def test_a_retained_container_gets_this_hosts_program_whatever_its_image_holds(
 def test_the_runner_image_holds_every_helper_it_installs():
     dockerfile = (REPO_ROOT / "deploy/host/Dockerfile.agent-runner").read_text()
     sources = re.findall(r"deploy/sandbox/[^\s\\]+", dockerfile)
-    copied = {path.name for source in sources for path in REPO_ROOT.glob(source)}
+    # Each from its own folder: Python 3.12 lists every one above it as well.
+    split = (source.rpartition("/") for source in sources)
+    copied = {path.name for folder, _, name in split for path in (REPO_ROOT / folder).glob(name)}
     names = {
         FORK_HELPER,
         Path(GATEWAY).name,

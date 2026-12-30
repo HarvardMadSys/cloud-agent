@@ -14,6 +14,7 @@ from tests.support.local_accounts import (
     make_account,
 )
 from tests.support.services import use_services
+from tests.support.storage import partial_storage
 
 from cloud_agent.accounts import config
 from cloud_agent.application import running_turn_exceptions
@@ -53,7 +54,9 @@ async def test_default_no_limit_and_a_number_are_told_apart(env):
     account = await make_account(
         env.state.services.storage, "owner@example.edu", admission="approved"
     )
-    await running_turn_exceptions.refresh_running_turn_exceptions(accounts)
+    await running_turn_exceptions.refresh_running_turn_exceptions(
+        partial_storage(local_accounts=accounts)
+    )
     assert running_turn_exceptions.running_turn_exceptions_may_exist() is False
     path = f"/v1/admin/accounts/{account}"
 
@@ -85,7 +88,9 @@ async def test_default_no_limit_and_a_number_are_told_apart(env):
         )
         assert stale.status_code == 409
 
-    await running_turn_exceptions.refresh_running_turn_exceptions(accounts)
+    await running_turn_exceptions.refresh_running_turn_exceptions(
+        partial_storage(local_accounts=accounts)
+    )
     assert running_turn_exceptions.running_turn_exceptions_may_exist() is False
 
 
@@ -148,9 +153,7 @@ async def test_the_limit_and_the_notes_are_saved_together_and_what_is_left_out_s
     )
     path = f"/v1/admin/accounts/{account}"
     before = len(await _audited(pool, account))
-    await running_turn_exceptions.refresh_running_turn_exceptions(
-        env.state.services.storage.local_accounts
-    )
+    await running_turn_exceptions.refresh_running_turn_exceptions(env.state.services.storage)
     assert running_turn_exceptions.running_turn_exceptions_may_exist() is False
 
     async with _client(env) as http:

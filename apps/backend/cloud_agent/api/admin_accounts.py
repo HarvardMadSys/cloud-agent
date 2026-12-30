@@ -8,18 +8,19 @@ the enforcement pass repeats that step if it fails.
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Query, Request
 
+from cloud_agent import settings
 from cloud_agent.accounts.mail import AccountMail
-from cloud_agent.accounts.policy import admin_emails, approval_policy, parse_signup_domain
+from cloud_agent.accounts.policy import admin_emails, approval_policy
 from cloud_agent.api._local_auth import (
     LocalAuthRoute,
     account_entry,
-    local_accounts,
     local_flows,
     require_json,
+    required_storage,
 )
 from cloud_agent.api.deps import (
     app_storage,
@@ -30,10 +31,17 @@ from cloud_agent.api.deps import (
 from cloud_agent.api.errors import typed_error
 from cloud_agent.application import account_erasure
 from cloud_agent.application.account_credentials import connected_credentials
+from cloud_agent.application.configuration import use_saved_settings
 from cloud_agent.application.owner_termination import terminate_owner_access
 from cloud_agent.application.running_turn_exceptions import running_turn_exception_saved
 from cloud_agent.domain.accounts import AccountNotFound
 from cloud_agent.domain.sign_in_provider import MAX_ISSUER_CHARS
+from cloud_agent.domain.signup_domains import (
+    SIGNUP_DOMAINS,
+    domain_entries,
+    domain_entry,
+    domain_text,
+)
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.schemas._datetimes import (
     AwareUtcDatetime,  # noqa: TC001 — FastAPI resolves annotations at runtime.
@@ -69,6 +77,9 @@ from cloud_agent.schemas.accounts import (
     TransferTeamRequest,
 )
 
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
 logger = get_logger(__name__)
 
 router = APIRouter(
@@ -79,6 +90,9 @@ router = APIRouter(
 
 AdmissionFilter = Literal["not_applied", "pending", "approved", "rejected", "revoked"]
 StatusFilter = Literal["active", "suspended", "deleted"]
+
+#: How often a change of the domains starts over because another one was saved meanwhile.
+_DOMAIN_TRIES = 5
 
 
 def _actor_account(admin: str) -> str | None:
@@ -99,7 +113,7 @@ async def list_accounts(
     _admin: str = Depends(verify_admin_access),
 ) -> AdminAccountsResponse:
     """One page of accounts, newest first, filtered and searched, with counts per state."""
-    accounts = local_accounts(request)
+    accounts = required_storage(request).local_accounts
     records, total = await accounts.list_accounts(
         admission_status=status,
         limit=limit,
@@ -140,21 +154,40 @@ async def _listed(accounts: Any, records: list[Any]) -> list[AccountEntry]:
 
 
 LOOKUP_LIMIT = 200
+#: How many accounts a search of the console offers at most.
+FOUND_LIMIT = 20
 
 
 @router.get("/lookup", response_model=AccountLookupResponse)
 async def lookup_accounts(
     request: Request,
-    ids: list[str] = Query(..., min_length=1, max_length=LOOKUP_LIMIT, alias="id"),
+    ids: list[str] | None = Query(None, min_length=1, max_length=LOOKUP_LIMIT, alias="id"),
+    q: str | None = Query(None, max_length=320),
+    limit: int = Query(FOUND_LIMIT, ge=1, le=FOUND_LIMIT),
     _admin: str = Depends(verify_admin_access),
 ) -> AccountLookupResponse:
-    """The accounts behind ids that other admin pages show, in the order asked."""
+    """The accounts behind ids, in the order asked, or the newest ``limit`` that ``q`` finds.
+
+    ``q`` finds what it finds in the list of accounts. What the list adds to each account is
+    left out: teams, last activity, accounts of the same name and the counts.
+    """
+    words = (q or "").strip()
+    if bool(ids) == bool(words):
+        raise typed_error(422, "invalid_lookup", "Give either ids or words to search for.")
+    if ids is None:
+        found = await required_storage(request).local_accounts.find_accounts(
+            query=words, limit=limit
+        )
+        return AccountLookupResponse(accounts=[account_entry(record) for record in found])
     wanted = [
         account_id
         for account_id in dict.fromkeys(_actor_account(value) or value for value in ids)
         if 0 < len(account_id) <= 64
     ]
-    records = {record.id: record for record in await local_accounts(request).get_accounts(wanted)}
+    records = {
+        record.id: record
+        for record in await required_storage(request).local_accounts.get_accounts(wanted)
+    }
     return AccountLookupResponse(
         accounts=[
             account_entry(records[account_id]) for account_id in wanted if account_id in records
@@ -172,7 +205,7 @@ async def listed_administrators(
     which ``admin_by_setting`` says.
     """
     emails = admin_emails()
-    records = await local_accounts(request).accounts_by_email(emails)
+    records = await required_storage(request).local_accounts.accounts_by_email(emails)
     return ListedAdministratorsResponse(
         accounts=[account_entry(record) for record in records if not record.is_admin],
         without_account=len(emails) - len(records),
@@ -213,7 +246,9 @@ async def count_login_events(
     _admin: str = Depends(verify_admin_access),
 ) -> LoginEventsBeforeResponse:
     """How many sign-in events a purge with the same ``before`` deletes, unless some go earlier."""
-    count, oldest = await local_accounts(request).login_events_before(_purge_before(before))
+    count, oldest = await required_storage(request).local_accounts.login_events_before(
+        _purge_before(before)
+    )
     return LoginEventsBeforeResponse(before=before, count=count, oldest_at=oldest)
 
 
@@ -221,7 +256,7 @@ async def count_login_events(
 async def github_tokens(
     request: Request, _admin: str = Depends(verify_admin_access)
 ) -> GitHubTokensResponse:
-    """How many users have a GitHub token saved, which follows a new API address. Read-only."""
+    """How many users have a GitHub token saved, and connect again after a new API address."""
     users = await require_store(app_storage(request)).admin_account_impact.github_tokens()
     return GitHubTokensResponse(users=users)
 
@@ -241,7 +276,7 @@ async def purge_login_events(
         raise typed_error(
             400, "invalid_purge", "Give exactly one of before, older_than_days or account_id."
         )
-    accounts = local_accounts(request)
+    accounts = required_storage(request).local_accounts
     if account_id is None:
         if older_than_days is not None:
             before = datetime.now(UTC) - timedelta(days=older_than_days)
@@ -277,12 +312,44 @@ def _domains_response(rows: list[Any]) -> SignupDomainsResponse:
     )
 
 
+# COMPAT(remove-after=2027-01-31): no page from before the domains became a setting is open. The
+# table these three routes answer from, which follows the setting, goes in a later migration.
+
+
+async def _save_domains(
+    request: Request, admin: str, change: Callable[[list[str]], list[str] | None]
+) -> SignupDomainsResponse | None:
+    """Save the entries ``change`` makes of the saved ones; ``None`` when it makes none."""
+    store = require_store(app_storage(request))
+    for _ in range(_DOMAIN_TRIES):
+        revision, encoded = await store.settings.read_settings()
+        entries = change(domain_entries(encoded.get(SIGNUP_DOMAINS) or ""))
+        if entries is None:
+            return None
+        try:
+            saved = await store.settings.update_settings(
+                settings.encode_changes({SIGNUP_DOMAINS: domain_text(entries)}),
+                actor_id=admin,
+                admin_ip=get_client_ip(request),
+                expected_revision=revision,
+            )
+        except settings.SettingsRevisionConflict:
+            continue
+        except settings.InvalidSetting as exc:
+            raise typed_error(400, "invalid_setting", str(exc)) from None
+        except settings.SettingsEncryptionError as exc:
+            raise typed_error(503, "settings_unavailable", str(exc)) from None
+        use_saved_settings(*saved)
+        return _domains_response(await store.local_accounts.list_signup_domains())
+    raise typed_error(409, "domains_changed", "Someone else is changing the list. Try again.")
+
+
 @router.get("/signup-domains", response_model=SignupDomainsResponse)
 async def list_signup_domains(
     request: Request, _admin: str = Depends(verify_admin_access)
 ) -> SignupDomainsResponse:
     """The signup domain allowlist, and the approval policy that uses it."""
-    return _domains_response(await local_accounts(request).list_signup_domains())
+    return _domains_response(await required_storage(request).local_accounts.list_signup_domains())
 
 
 @router.post(
@@ -296,15 +363,15 @@ async def add_signup_domain(
 ) -> SignupDomainsResponse:
     """Allow a domain, or a ``*.`` wildcard of its subdomains."""
     try:
-        domain, wildcard = parse_signup_domain(body.domain)
+        entry = domain_entry(body.domain)
     except ValueError as exc:
         raise typed_error(400, "invalid_domain", str(exc)) from None
-    accounts = local_accounts(request)
-    if not await accounts.add_signup_domain(
-        domain=domain, is_wildcard=wildcard, actor_id=admin, admin_ip=get_client_ip(request)
-    ):
+    saved = await _save_domains(
+        request, admin, lambda entries: None if entry in entries else [*entries, entry]
+    )
+    if saved is None:
         raise typed_error(409, "domain_listed", "That domain is already on the list.")
-    return _domains_response(await accounts.list_signup_domains())
+    return saved
 
 
 @router.delete("/signup-domains/{domain}", response_model=SignupDomainsResponse)
@@ -315,15 +382,15 @@ async def remove_signup_domain(
     admin: str = Depends(verify_admin_access),
 ) -> SignupDomainsResponse:
     """Remove a domain (``wildcard=true`` for its ``*.`` entry)."""
-    accounts = local_accounts(request)
-    if not await accounts.remove_signup_domain(
-        domain=domain.strip().lower(),
-        is_wildcard=wildcard,
-        actor_id=admin,
-        admin_ip=get_client_ip(request),
-    ):
+    entry = ("*." if wildcard else "") + domain.strip().lower()
+    saved = await _save_domains(
+        request,
+        admin,
+        lambda entries: [one for one in entries if one != entry] if entry in entries else None,
+    )
+    if saved is None:
         raise typed_error(404, "not_found", "That domain is not on the list.")
-    return _domains_response(await accounts.list_signup_domains())
+    return saved
 
 
 @router.get("/{account_id}", response_model=AccountEntry)
@@ -331,7 +398,7 @@ async def read_account(
     account_id: str, request: Request, _admin: str = Depends(verify_admin_access)
 ) -> AccountEntry:
     """One account as the list shows it, for its own page; 404 for an id no account has."""
-    accounts = local_accounts(request)
+    accounts = required_storage(request).local_accounts
     record = await accounts.get_account(account_id)
     if record is None:
         raise AccountNotFound(account_id)
@@ -349,7 +416,7 @@ async def change_account(
 ) -> AccountEntry:
     """Apply one action at the version the administrator read."""
     reason = (body.reason or "").strip() or None
-    result = await local_accounts(request).apply_admin_action(
+    result = await required_storage(request).local_accounts.apply_admin_action(
         account_id=account_id,
         action=body.action,
         reason=reason,
@@ -397,7 +464,7 @@ async def _set_values(
     note: str | None = None,
 ) -> AccountEntry:
     values = body.values()
-    record = await local_accounts(request).set_account_values(
+    record = await required_storage(request).local_accounts.set_account_values(
         account_id=account_id,
         values=values,
         expected_version=body.expected_version,
@@ -470,7 +537,9 @@ async def account_login_events(
     _admin: str = Depends(verify_admin_access),
 ) -> LoginEventsResponse:
     """The account's most recent sign-in attempts, newest first."""
-    rows = await local_accounts(request).login_events(account_id=account_id, limit=limit)
+    rows = await required_storage(request).local_accounts.login_events(
+        account_id=account_id, limit=limit
+    )
     return LoginEventsResponse(events=[LoginEventEntry(**row) for row in rows])
 
 
@@ -479,7 +548,7 @@ async def account_credentials(
     account_id: str, request: Request, _admin: str = Depends(verify_admin_access)
 ) -> ConnectedCredentialsResponse:
     """What the account has connected that holds a credential, never the credential."""
-    if await local_accounts(request).get_account(account_id) is None:
+    if await required_storage(request).local_accounts.get_account(account_id) is None:
         raise AccountNotFound(account_id)
     listed = await connected_credentials(require_store(app_storage(request)), account_id=account_id)
     return ConnectedCredentialsResponse(
@@ -492,7 +561,7 @@ async def account_impact(
     account_id: str, request: Request, _admin: str = Depends(verify_admin_access)
 ) -> AccountImpactResponse:
     """What withdrawing access, suspending, closing or erasing the account would reach now."""
-    if await local_accounts(request).get_account(account_id) is None:
+    if await required_storage(request).local_accounts.get_account(account_id) is None:
         raise AccountNotFound(account_id)
     counted = await require_store(app_storage(request)).admin_account_impact.account_impact(
         account_id
@@ -541,7 +610,7 @@ async def owned_teams(
     account_id: str, request: Request, _admin: str = Depends(verify_admin_access)
 ) -> OwnedTeamsResponse:
     """The active teams the account owns, each with the members it can be handed to."""
-    teams = await local_accounts(request).owned_teams(account_id)
+    teams = await required_storage(request).local_accounts.owned_teams(account_id)
     return OwnedTeamsResponse(teams=[OwnedTeamEntry(**team) for team in teams])
 
 
@@ -558,7 +627,7 @@ async def transfer_team(
     admin: str = Depends(verify_admin_access),
 ) -> OwnedTeamsResponse:
     """Hand a deleted account's team to one of its members, so erasure leaves the team intact."""
-    teams = await local_accounts(request).transfer_owned_team(
+    teams = await required_storage(request).local_accounts.transfer_owned_team(
         account_id=account_id,
         team_id=team_id,
         user_id=body.user_id,

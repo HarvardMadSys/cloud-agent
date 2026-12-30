@@ -107,13 +107,13 @@ async function administrators(page: Page, session: Session) {
     session.account = null;
     return route.fulfill({ json: { ok: true } });
   });
-  for (const read of ['providers', 'connections', 'audit', 'settings', 'queue'] as Read[])
+  for (const read of ['providers', 'connections', 'audit', 'configuration', 'queue'] as Read[])
     await reads.answer(read);
 }
 
 async function openSetup(page: Page) {
   await page.goto('/admin/settings/servers/setup');
-  await page.getByRole('button', { name: /^(Prepare|Try again)$/ }).click();
+  await page.getByRole('button', { name: 'Prepare', exact: true }).click();
 }
 
 async function signOut(page: Page) {

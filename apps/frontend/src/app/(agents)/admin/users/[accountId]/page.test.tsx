@@ -7,15 +7,17 @@ import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import * as accounts from '@/lib/api/accounts';
 import type { AccountEntry } from '@/lib/api/accounts';
 import * as admin from '@/lib/api/accountAdmin';
+import { getConfiguration } from '@/lib/api/adminConfiguration';
 import { loadDictionary } from '@/lib/i18n/translate';
 import { APIError } from '@/lib/utils/errors';
 import { LanguageMenu } from '@/test/locale';
+import { configurationOf } from '@/test/settings';
 import * as usage from '@/lib/api/adminUsage';
+import { openReview } from '@/components/features/admin/values/editingTestHelpers';
 import { deferred } from '@/test/deferred';
 import { openAbout } from '../../aboutTestFixtures';
 import { selectionFromQuery } from '../../activity/filters';
 import { ask, offered } from '../accessTestFixtures';
-import { onDomainList } from '../AccountFacts';
 import { ANSWER_MS } from '../answer';
 import UserPage from './page';
 import { defaultRunningTurns } from '@/test/accounts';
@@ -38,16 +40,13 @@ vi.mock('@/lib/api/accountAdmin', () => ({
   listAccountCredentials: vi.fn(),
   listLoginEvents: vi.fn(),
   listOwnedTeams: vi.fn(),
-  listSignupDomains: vi.fn(),
   getAccountImpact: vi.fn(),
 }));
+vi.mock('@/lib/api/adminConfiguration', () => ({ getConfiguration: vi.fn() }));
 vi.mock('next/navigation', () => ({
   useParams: () => ({ accountId: address.id }),
   useRouter: () => router,
   useSearchParams: () => new URLSearchParams(address.query),
-}));
-vi.mock('@/lib/api/adminSettings', () => ({
-  getAgentAdminSettings: async () => ({ setup: { required: false, groups: [] } }),
 }));
 
 const NOON = '2026-12-19T12:00:00Z';
@@ -92,10 +91,10 @@ const used = (run_count: number, tokens: number | null) =>
   }) as unknown as usage.AdminUsage;
 
 const listed = (...domains: string[]) =>
-  ({
-    approval_policy: 'domains',
-    domains: domains.map((domain) => ({ domain, is_wildcard: false })),
-  }) as admin.SignupDomains;
+  configurationOf({
+    'application/accounts.approval_policy': { value: 'domains' },
+    'application/accounts.signup_domains': { value: domains.join(', ') },
+  });
 
 beforeAll(async () => {
   await loadDictionary('zh-CN');
@@ -121,7 +120,7 @@ beforeEach(() => {
     ],
   });
   vi.mocked(usage.getAdminUsage).mockResolvedValue(used(0, null));
-  vi.mocked(admin.listSignupDomains).mockResolvedValue(listed());
+  vi.mocked(getConfiguration).mockResolvedValue(listed());
   auth.state.user.id = 'admin';
   auth.refreshUser.mockResolvedValue(undefined);
 });
@@ -182,7 +181,7 @@ describe('the page of one user', () => {
       '/admin/audit?user=01WITHDRAWN',
     );
     expect(within(history).getByRole('button', { name: 'Show sign-in history' })).toBeVisible();
-    expect(screen.getByLabelText('Administrator note (never shown to the account)')).toBeVisible();
+    expect(screen.getByRole('textbox', { name: 'Note for administrators' })).toBeVisible();
 
     // What it connected and what it used, read for this account.
     const connected = screen.getByRole('region', { name: 'Connected credentials' });
@@ -202,6 +201,31 @@ describe('the page of one user', () => {
     // Activity refuses a filter without its period.
     const opened = selectionFromQuery(new URL(activity.href).search);
     expect([opened.error, opened.days, opened.filters.user_id]).toEqual([null, 7, '01WITHDRAWN']);
+  });
+
+  it('saves its limit and notes with a note for the Audit log', async () => {
+    open();
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Running turns' }), {
+      target: { value: '5' },
+    });
+    const review = await openReview();
+    expect(within(review).getByRole('textbox', { name: 'Note (optional)' })).toBeVisible();
+  });
+
+  it('has nothing that is read later over a field', async () => {
+    vi.mocked(admin.getAccount).mockResolvedValue({ ...withdrawn, status: 'deleted' });
+    vi.mocked(admin.listOwnedTeams).mockResolvedValue({
+      teams: [{ id: 'lab', name: 'Lab', members: [], ineligible_members: 0, revision: 1 }],
+    });
+    open();
+    const teams = await screen.findByRole('region', { name: /^Teams/ });
+    const last = screen.getByRole('textbox', { name: 'Suspension message' });
+    for (const late of [
+      teams,
+      screen.getByRole('region', { name: 'Usage, last 7 days' }),
+      screen.getByRole('region', { name: 'Connected credentials' }),
+    ])
+      expect(last.compareDocumentPosition(late)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   });
 
   it('says that usage could not be read, and has the rest of the page', async () => {
@@ -386,7 +410,7 @@ describe('the page of somebody who waits for a decision', () => {
 
   it('shows what there is to decide by', async () => {
     waiting([ada]);
-    vi.mocked(admin.listSignupDomains).mockResolvedValue(listed('ada.example.test'));
+    vi.mocked(getConfiguration).mockResolvedValue(listed('ada.example.test'));
     open('ada', 'status=pending');
     await heading('Person ada');
     expect(within(screen.getByRole('banner')).getByText('Waiting for approval')).toBeVisible();
@@ -409,10 +433,10 @@ describe('the page of somebody who waits for a decision', () => {
     ['is all there is without a list', listed(), /^ada\.example\.test\s*$/],
   ])('says that the domain %s', async (_, domains, said) => {
     waiting([ada]);
-    vi.mocked(admin.listSignupDomains).mockResolvedValue(domains);
+    vi.mocked(getConfiguration).mockResolvedValue(domains);
     open('ada');
     await heading('Person ada');
-    await waitFor(() => expect(admin.listSignupDomains).toHaveBeenCalled());
+    await waitFor(() => expect(getConfiguration).toHaveBeenCalled());
     await waitFor(() => expect(fact('Application', 'Domain')).toHaveTextContent(said));
   });
 
@@ -609,7 +633,7 @@ describe('the page of somebody who waits for a decision', () => {
     vi.mocked(accounts.updateAccount).mockResolvedValue(approved);
     open('ada', 'status=pending');
     await screen.findByText('1 of 3 waiting');
-    const note = screen.getByLabelText('Administrator note (never shown to the account)');
+    const note = screen.getByRole('textbox', { name: 'Note for administrators' });
     fireEvent.change(note, { target: { value: 'Met at the workshop' } });
     ask('Approve access');
     vi.mocked(admin.getAccount).mockResolvedValue(approved);
@@ -624,7 +648,7 @@ describe('the page of somebody who waits for a decision', () => {
 
     fireEvent.click(step('Next'));
     const question = await screen.findByRole('dialog', { name: 'Leave without saving?' });
-    expect(question).toHaveTextContent('Not saved: Notes.');
+    expect(question).toHaveTextContent('Not saved: Note for administrators.');
     press('Stay');
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(note).toHaveValue('Met at the workshop');
@@ -763,17 +787,5 @@ describe('the page of somebody who waits for a decision', () => {
     expect(fact('Application', 'Verification')).toHaveTextContent('Email unverified');
     expect(screen.queryByRole('button', { name: 'Approve access' })).toBeNull();
     expect(offered()).toEqual(['Suspend account', 'Close account']);
-  });
-});
-
-describe('the domain list', () => {
-  const entry = (domain: string, is_wildcard = false) =>
-    ({ domain, is_wildcard }) as admin.SignupDomains['domains'][number];
-  it('has a domain itself, or under a wildcard only the ones below', () => {
-    expect(onDomainList('example.test', [entry('example.test')])).toBe(true);
-    expect(onDomainList('cs.example.test', [entry('example.test')])).toBe(false);
-    expect(onDomainList('cs.example.test', [entry('example.test', true)])).toBe(true);
-    expect(onDomainList('example.test', [entry('example.test', true)])).toBe(false);
-    expect(onDomainList('badexample.test', [entry('example.test', true)])).toBe(false);
   });
 });

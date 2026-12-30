@@ -7,13 +7,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import toast from 'react-hot-toast';
 
-import * as settings from '@/lib/api/adminSettings';
+import * as settings from '@/lib/api/adminConfiguration';
 import * as api from '@/lib/api/compute';
 import type { ComputeCatalog, ComputeConnection, ComputeProvider } from '@/lib/api/compute';
 import { APIError } from '@/lib/utils/errors';
 import { chooseOption } from '@/components/ui/__tests__/select';
 import { connectionFields, operationFields, passingCheck, providerFields } from '@/test/compute';
 import { held } from '@/test/heldRequest';
+import { configurationOf } from '@/test/settings';
 import { serverDrafts } from '@/lib/serverDrafts';
 
 import { emptyAdminAnswers } from '../../adminKept';
@@ -21,6 +22,7 @@ import { ADMIN_READ_LIMIT_MS } from '../../adminReads';
 import ServerSetupPage from '../../settings/servers/setup/page';
 import { createEncryptionKey } from './createEncryptionKey';
 import AddServerPage from './page';
+import { NEW_DRAFT } from './serverDraft';
 
 const push = vi.hoisted(() => vi.fn());
 const signedIn = vi.hoisted(() => ({ id: 'ada' }));
@@ -53,10 +55,11 @@ vi.mock('@/lib/api/admin', async (original) => ({
   ...(await original<typeof import('@/lib/api/admin')>()),
   listAdminAuditLog: vi.fn(async () => ({ entries: [] })),
 }));
-vi.mock('@/lib/api/adminSettings', async (original) => ({
-  ...(await original<typeof import('@/lib/api/adminSettings')>()),
-  getAgentAdminSettings: vi.fn(),
-  setAgentAdminSettings: vi.fn(),
+vi.mock('@/lib/api/adminConfiguration', async (original) => ({
+  ...(await original<typeof import('@/lib/api/adminConfiguration')>()),
+  getConfiguration: vi.fn(),
+  saveApplicationSetting: vi.fn(),
+  saveConfiguration: vi.fn(),
 }));
 vi.mock('@/lib/api/compute', async (original) => ({
   ...(await original<typeof import('@/lib/api/compute')>()),
@@ -72,7 +75,6 @@ vi.mock('@/lib/api/compute', async (original) => ({
   getComputeServers: vi.fn(),
   getComputeSetups: vi.fn(),
   saveComputeConnection: vi.fn(),
-  setComputeSshKey: vi.fn(),
   validateComputeConnection: vi.fn(),
 }));
 
@@ -125,6 +127,11 @@ const key: ComputeConnection = {
 };
 const account = connection('lab', 'cloudlab');
 
+/** The save that makes `id` the key which new servers accept. */
+const choosing = (id: string) => ({
+  documents: [{ document: 'compute', reviewed_revision: 0, changes: { ssh_connection_id: id } }],
+});
+
 /** What the control plane has, which each step of an administrator adds to. */
 let has: {
   encryption: boolean;
@@ -139,6 +146,11 @@ const keep = (kept: ComputeConnection) => {
   return { connection: kept };
 };
 const named = (id: string) => has.saved.find((item) => item.id === id)!;
+
+const REVISION_7: settings.Configuration = {
+  ...configurationOf(),
+  documents: { application: { revision: 7, settings: {} } },
+};
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -179,9 +191,12 @@ beforeEach(() => {
       revision: before.revision + 1,
     });
   });
-  vi.mocked(api.setComputeSshKey).mockImplementation(async (id) => {
-    has.key = id;
-    return { revision: 1, ssh_connection_id: id };
+  vi.mocked(settings.saveApplicationSetting).mockImplementation(async () => {
+    has.encryption = true;
+  });
+  vi.mocked(settings.saveConfiguration).mockImplementation(async ({ documents }) => {
+    has.key = String(documents[0].changes.ssh_connection_id);
+    return { documents: [] };
   });
   // Refuses what the real one does.
   vi.mocked(api.createAutomaticComputeSetup).mockImplementation(async ({ control }) => {
@@ -252,11 +267,7 @@ describe('what a server needs first', () => {
 
   it('is made here one after another, and then the server can be created', async () => {
     has = { ...has, encryption: false, key: null, setup: false, saved: [] };
-    vi.mocked(settings.getAgentAdminSettings).mockResolvedValue({ revision: 7 } as never);
-    vi.mocked(settings.setAgentAdminSettings).mockImplementation(async () => {
-      has.encryption = true;
-      return {} as never;
-    });
+    vi.mocked(settings.getConfiguration).mockResolvedValue(REVISION_7);
     vi.mocked(api.generateComputeSshKey).mockImplementation(async () =>
       keep({
         ...key,
@@ -277,17 +288,17 @@ describe('what a server needs first', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Create' }));
     await screen.findByRole('button', { name: 'Add mine' });
-    expect(settings.setAgentAdminSettings).toHaveBeenCalledExactlyOnceWith(
-      { compute_encryption_key: expect.stringMatching(/^[0-9a-f]{64}$/) },
+    expect(settings.saveApplicationSetting).toHaveBeenCalledExactlyOnceWith(
+      'compute_encryption_key',
+      expect.stringMatching(/^[0-9a-f]{64}$/),
       7,
-      expect.any(AbortSignal),
     );
 
     fireEvent.click(screen.getByRole('button', { name: 'Create key' }));
     let dialog = await screen.findByRole('dialog', { name: 'Create an SSH key' });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Create' }));
     const prepare = await screen.findByRole('button', { name: 'Prepare' });
-    expect(api.setComputeSshKey).toHaveBeenCalledExactlyOnceWith('servers');
+    expect(settings.saveConfiguration).toHaveBeenCalledExactlyOnceWith(choosing('servers'));
 
     await waitFor(() => expect(prepare).toBeEnabled());
     fireEvent.click(screen.getByRole('button', { name: 'Prepare' }));
@@ -327,6 +338,21 @@ describe('what a server needs first', () => {
     expect(screen.getByRole('button', { name: 'Add to the list' })).toBeEnabled();
   });
 
+  it('reads no setup, and waits for none, where only a server to list was typed', async () => {
+    has = { ...has, setup: false };
+    serverDrafts.set('ada', { ...NEW_DRAFT, mode: 'attach', observeOnly: true, moreOpen: true });
+    const state = held<Awaited<ReturnType<typeof api.getComputeAutomaticSetup>>>();
+    vi.mocked(api.getComputeAutomaticSetup).mockReturnValue(state.promise);
+    render(<AddServerPage />);
+    expect(await screen.findByRole('button', { name: 'Add to the list' })).toBeVisible();
+    expect(api.getComputeAutomaticSetup).not.toHaveBeenCalled();
+    // Any other server needs one, and the form stays while its state is read.
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Only list it' }));
+    expect(lines()).toEqual([expect.stringContaining('Server setup')]);
+    await waitFor(() => expect(api.getComputeAutomaticSetup).toHaveBeenCalledOnce());
+    expect(screen.getByRole('checkbox', { name: 'Only list it' })).toBeVisible();
+  });
+
   it('uses the one key that is there once it passes, and says why it is refused', async () => {
     has = { ...has, key: null };
     vi.mocked(api.validateComputeConnection).mockRejectedValueOnce(new Error('It cannot be read'));
@@ -334,10 +360,10 @@ describe('what a server needs first', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Use servers' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('It cannot be read');
     expect(create()).toBeDisabled();
-    expect(api.setComputeSshKey).not.toHaveBeenCalled();
+    expect(settings.saveConfiguration).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Use servers' }));
     await waitFor(() => expect(create()).toBeEnabled());
-    expect(api.setComputeSshKey).toHaveBeenCalledExactlyOnceWith('servers');
+    expect(settings.saveConfiguration).toHaveBeenCalledExactlyOnceWith(choosing('servers'));
   });
 
   it('says that a run did not finish, also once the settings changed since', async () => {
@@ -375,7 +401,7 @@ describe('what a server needs first', () => {
         'servers works. New servers use Other key, which was chosen first.',
       ),
     );
-    expect(api.setComputeSshKey).not.toHaveBeenCalled();
+    expect(settings.saveConfiguration).not.toHaveBeenCalled();
     await waitFor(() => expect(settingsShown()).toHaveTextContent('Other key'));
   });
 
@@ -393,16 +419,16 @@ describe('what a server needs first', () => {
     render(<AddServerPage />);
     expect(await screen.findByRole('link', { name: 'Choose a key' })).toHaveAttribute(
       'href',
-      '/admin/settings/servers?from=add-server#compute-setting-ssh-key',
+      '/admin/settings/servers?from=add-server#ssh_connection_id',
     );
   });
 
   it('goes on once somebody else has made the encryption key', async () => {
     has = { ...has, encryption: false, key: null, saved: [] };
-    vi.mocked(settings.getAgentAdminSettings).mockResolvedValue({ revision: 7 } as never);
-    vi.mocked(settings.setAgentAdminSettings).mockImplementation(async () => {
+    vi.mocked(settings.getConfiguration).mockResolvedValue(REVISION_7);
+    vi.mocked(settings.saveApplicationSetting).mockImplementation(async () => {
       has.encryption = true;
-      throw new APIError('secret_store_configured', 'A key is there already.', 409);
+      throw new APIError('settings_refused', 'A key is there already.', 422);
     });
     render(<AddServerPage />);
     fireEvent.click(await screen.findByRole('button', { name: 'Create' }));
@@ -415,8 +441,8 @@ describe('what a server needs first', () => {
 
   it('says why the encryption key could not be made, while it is not there', async () => {
     has = { ...has, encryption: false };
-    vi.mocked(settings.getAgentAdminSettings).mockResolvedValue({ revision: 7 } as never);
-    vi.mocked(settings.setAgentAdminSettings).mockRejectedValue(new Error('It is not writable'));
+    vi.mocked(settings.getConfiguration).mockResolvedValue(REVISION_7);
+    vi.mocked(settings.saveApplicationSetting).mockRejectedValue(new Error('It is not writable'));
     render(<AddServerPage />);
     const button = await screen.findByRole('button', { name: 'Create' });
     const reads = vi.mocked(api.getComputeProviders).mock.calls.length;
@@ -500,13 +526,11 @@ it('shows nothing to an account that is no longer an administrator', async () =>
 });
 
 it('makes another encryption key each time, of 32 random bytes', async () => {
-  vi.mocked(settings.getAgentAdminSettings).mockResolvedValue({ revision: 7 } as never);
-  vi.mocked(settings.setAgentAdminSettings).mockResolvedValue({} as never);
+  vi.mocked(settings.getConfiguration).mockResolvedValue(REVISION_7);
+  vi.mocked(settings.saveApplicationSetting).mockResolvedValue();
   await createEncryptionKey('ada');
   await createEncryptionKey('ada');
-  const [one, two] = vi
-    .mocked(settings.setAgentAdminSettings)
-    .mock.calls.map(([values]) => String(values.compute_encryption_key));
+  const [one, two] = vi.mocked(settings.saveApplicationSetting).mock.calls.map(([, key]) => key);
   for (const made of [one, two]) {
     expect(made).toMatch(/^[0-9a-f]{64}$/);
     // Random bytes repeat a few times at most.

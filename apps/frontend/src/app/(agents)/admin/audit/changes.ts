@@ -2,16 +2,18 @@
 // `to`; and `old_<name>` beside `new_<name>`, each a single value or a whole snapshot. Earlier rows
 // stay in the log, with `changes` beside `old_values` and a secret as `[redacted]`.
 
+import { amountInWords } from '@/lib/amounts';
 import { isRecord } from '@/lib/record';
 
-import { formatSettingValue } from '../hosts/settings';
-import type { RecordNames } from './recordNames';
+import { holdsConnection, textValue, type RecordNames } from './recordNames';
 
 type Details = Record<string, unknown>;
 
 /** What the audit log says about a setting. The definitions that the server publishes have it. */
 export interface NamedSetting {
   document?: string;
+  /** The key of the page of Settings that has it. */
+  page?: string;
   key: string;
   label: string;
   unit?: string | null;
@@ -20,16 +22,23 @@ export interface NamedSetting {
   choices?: { value: string; label: string }[] | null;
   /** What a text is the ID of. Without one it is any of them. */
   refers_to?: string | null;
+  /** What it is where nobody saved another value. An empty one is none. */
+  default?: unknown;
+  /** What it is while it has no value, in words. */
+  unset?: string | null;
 }
 
-/** Saves of settings, which are named by what they changed: what a cleared value is, and where. */
-export const SETTING_SAVES: Record<string, { cleared: string; where: (host: string) => string }> = {
-  'agent.settings.update': { cleared: 'Not set', where: () => '' },
-  'agent.host_settings.set': { cleared: 'Default', where: () => ' for all servers' },
-  'agent.runner_host.set_settings': {
-    cleared: 'Settings value',
-    where: (host) => ` on ${host}`,
-  },
+/**
+ * Saves of settings, which are named by what they changed: where that was, and what a cleared value
+ * is if the setting itself does not say.
+ */
+export const SETTING_SAVES: Record<
+  string,
+  { cleared?: string; on: (host: string) => string | null }
+> = {
+  'agent.settings.update': { on: () => null },
+  'agent.host_settings.set': { cleared: 'Default', on: () => 'All servers' },
+  'agent.runner_host.set_settings': { cleared: 'As every server', on: (host) => host },
 };
 
 export interface AuditChange {
@@ -37,13 +46,23 @@ export interface AuditChange {
   /** `undefined` when the row did not record it. */
   before: unknown;
   after: unknown;
+  /** What came into a list and what went, where the row says it. The list itself may be cut. */
+  moved?: string;
 }
 
 function same(a: unknown, b: unknown): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
 }
 
-function isPair(value: unknown): value is { previous: unknown; value: unknown } {
+interface Pair {
+  previous: unknown;
+  value: unknown;
+  /** Of a list. */
+  added?: unknown;
+  removed?: unknown;
+}
+
+function isPair(value: unknown): value is Pair {
   return isRecord(value) && 'previous' in value && 'value' in value;
 }
 
@@ -58,6 +77,17 @@ function secretChange(field: string, before: boolean, after: boolean): AuditChan
   };
 }
 
+/** `Added lab.edu, removed old.edu`, with the first three of many. */
+function movedIn(added: unknown, removed: unknown): string | undefined {
+  const said = (verb: string, entries: unknown) => {
+    if (!Array.isArray(entries) || entries.length === 0) return [];
+    const more = entries.length > 3 ? ` and ${entries.length - 3} more` : '';
+    return [`${verb} ${entries.slice(0, 3).join(', ')}${more}`];
+  };
+  const parts = [...said('added', added), ...said('removed', removed)].join(', ');
+  return parts ? parts.charAt(0).toUpperCase() + parts.slice(1) : undefined;
+}
+
 /** The fields under `changes`; `before` is `undefined` where the row did not record it. */
 export function settingChanges(details: Details): AuditChange[] {
   if (!isRecord(details.changes)) return [];
@@ -67,7 +97,9 @@ export function settingChanges(details: Details): AuditChange[] {
     if ('secret' in value || value.previous === REDACTED || value.value === REDACTED) {
       return secretChange(field, Boolean(value.previous), Boolean(value.value));
     }
-    return { field, before: value.previous, after: value.value };
+    const change = { field, before: value.previous, after: value.value };
+    const moved = movedIn(value.added, value.removed);
+    return moved ? { ...change, moved } : change;
   });
 }
 
@@ -102,9 +134,6 @@ export function auditChanges(details: Details | null): AuditChange[] {
   );
 }
 
-/** Whether a field holds the ID of a cloud account (`connection_id`) or of an SSH key. */
-export const holdsConnection = (field: string) => field.endsWith('connection_id');
-
 /** The name the setting has now, with its key where another setting has the same name. */
 export function changeField(field: string, definitions: NamedSetting[]): string {
   const label = definitions.find((item) => item.key === field)?.label;
@@ -118,18 +147,9 @@ export function changeField(field: string, definitions: NamedSetting[]): string 
 /** What a value of a setting is called on its page, where that is not the value itself. */
 function settingValue(value: unknown, setting: NamedSetting): string | undefined {
   if (value === 0 && setting.zero) return setting.zero;
-  if (typeof value === 'number') {
-    return formatSettingValue({ unit: setting.unit ?? undefined }, value);
-  }
+  if (typeof value === 'number') return amountInWords(value, setting.unit ?? undefined);
   if (value === '' && setting.refers_to === 'server') return 'Any server';
-  return setting.choices?.find((choice) => choice.value === value)?.label;
-}
-
-/** A recorded text, which may be the ID of something that has a name. */
-function textValue(value: string, field: string, names?: RecordNames): string {
-  const name = names?.known.get(value)?.name;
-  if (name !== undefined) return name;
-  return holdsConnection(field) && names?.gone.has(value) ? `${value} (removed)` : value;
+  return setting.choices?.find((choice) => choice.value === String(value))?.label;
 }
 
 export function changeValue(
@@ -139,11 +159,12 @@ export function changeValue(
   names?: RecordNames,
 ): string {
   if (value === undefined) return 'Not recorded';
-  if (value === null) return 'Not set';
   const definition = definitions.find((item) => item.key === field);
+  if (value === null)
+    return definition?.unset ?? ((definition?.default ?? '') === '' ? 'Not set' : 'Default');
   const said = definition && settingValue(value, definition);
   if (said !== undefined) return said;
-  if (typeof value === 'string') return value === '' ? 'Empty' : textValue(value, field, names);
+  if (typeof value === 'string') return value === '' ? 'Not set' : textValue(value, field, names);
   if (typeof value === 'boolean') return value ? 'On' : 'Off';
   if (typeof value === 'number') return String(value);
   return JSON.stringify(value);

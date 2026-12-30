@@ -36,11 +36,7 @@ from cloud_agent.accounts.passwords import (
     verify_password,
 )
 from cloud_agent.accounts.policy import (
-    POLICY_ACTOR,
     admin_emails,
-    approval_policy,
-    approves_automatically,
-    email_domain,
     is_email_domain_blocked,
     require_email_verification,
 )
@@ -50,12 +46,9 @@ if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
 
     from cloud_agent.accounts.mail import MailKind
+    from cloud_agent.domain.account_records import IdentifierKind, PasswordLogin
     from cloud_agent.domain.accounts import AccountRecord
-    from cloud_agent.ports.accounts import (
-        IdentifierKind,
-        LocalAccountRepository,
-        PasswordLogin,
-    )
+    from cloud_agent.storage.assembly import Storage
 
 LOGIN_NAME_PATTERN = re.compile(r"[a-z0-9][a-z0-9_.-]{2,31}")
 
@@ -224,22 +217,19 @@ class LocalAccountFlows:
 
     def __init__(
         self,
-        accounts: LocalAccountRepository,
+        store: Storage,
         *,
         web_base_url: Callable[[], str],
         send: Callable[[AccountMail], None],
         notify_admins: Callable[[AccountRecord], Awaitable[None]] | None = None,
     ) -> None:
         """Bind the store, the link base, where outgoing mail goes and the admin notice."""
-        self._accounts = accounts
+        self._store = store
+        #: The accounts the flows run over.
+        self.accounts = self._accounts = store.local_accounts
         self._web_base_url = web_base_url
         self._send = send
         self._notify_admins = notify_admins
-
-    @property
-    def accounts(self) -> LocalAccountRepository:
-        """The repository the flows run over."""
-        return self._accounts
 
     def link(self, page: str) -> str:
         """An absolute link to a page of the web app."""
@@ -247,7 +237,7 @@ class LocalAccountFlows:
 
     def send(self, mail: AccountMail, account_id: str) -> None:
         """Queue one message about ``account_id``."""
-        self._send(while_due(self._accounts, mail, account_id))
+        self._send(while_due(self._store, mail, account_id))
 
     async def mail_token(
         self,
@@ -294,10 +284,8 @@ class LocalAccountFlows:
         """
         if email.lower() in admin_emails():
             return True
-        if approval_policy() != "domains":
-            return False
-        empty, allowed = await self._accounts.signup_domain_policy(email_domain(email))
-        return allowed and not empty
+        policy = await self._accounts.read_signup_policy()
+        return policy.approves_the_domain_of(email)
 
     async def sign_up(
         self,
@@ -355,22 +343,15 @@ class LocalAccountFlows:
             await self._notify_admins(account)
 
     async def after_verified_identity(self, account_id: str, *, applied: bool) -> SignUpOutcome:
-        """Apply the approval policy once an identity is (or may be) verified.
+        """What became of an account whose identity is (or may be) verified now.
 
-        A waiting application tells the administrators once, when its identity becomes
-        verified. ``applied`` is false for a re-check that must not notify again.
+        The transaction that verified it has applied the approval policy. A waiting
+        application tells the administrators once, when its identity becomes verified:
+        ``applied`` is false where they are not to hear of it.
         """
         account = await self._accounts.get_account(account_id)
         if account is None:
             return SignUpOutcome(account=None, waits_for_approval=False)
-        if account.identity_verified and await approves_automatically(
-            self._accounts, account.email, proven=account.email_proven
-        ):
-            approved = await self._accounts.approve_by_policy(
-                account_id=account_id, actor_id=POLICY_ACTOR
-            )
-            if approved is not None:
-                return SignUpOutcome(account=approved, waits_for_approval=False)
         waits = account.admission_status == "pending"
         if waits and applied and account.identity_verified:
             await self.notify_admins(account)

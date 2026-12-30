@@ -21,8 +21,9 @@ from urllib.parse import quote, urlencode
 
 import httpx
 import jwt
-from cryptography.hazmat.primitives.serialization import load_pem_private_key
 
+from cloud_agent.domain.github_app_key import key_text, load_app_key
+from cloud_agent.domain.provider_address import provider_address
 from cloud_agent.domain.source_control import github_api_url_is_usable, is_ref_name
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.outbound.clients import AddressPolicy, outbound_client
@@ -311,7 +312,7 @@ class AppConfig:
                 object.__setattr__(
                     self,
                     "_parsed_key",
-                    load_pem_private_key(self.private_key.encode(), password=None),
+                    load_app_key(self.private_key),
                 )
             except Exception as exc:
                 raise GitHubAppError(f"could not parse the App private key: {exc}") from exc
@@ -332,9 +333,7 @@ class AppConfig:
                     key = handle.read()
             except OSError as exc:
                 raise GitHubAppError(f"cannot read App private key at {path}: {exc}") from exc
-        # A key pasted into an env var usually arrives with escaped newlines;
-        # PEM parsing fails on those in a way that is tedious to diagnose.
-        key = key.replace("\\n", "\n").strip()
+        key = key_text(key)
         if not app_id or not key:
             return None
         api_base = (env.get("AGENT_GITHUB_API", GITHUB_API) or "").strip()
@@ -899,9 +898,14 @@ class GitHubAppCredentials:
         )
 
     @property
+    def api_address(self) -> str:
+        """Where requests go, as a user's account keeps it beside the token."""
+        return provider_address(self._config.api_base)
+
+    @property
     def serves_github_com(self) -> bool:
         """Whether the user tokens held here are github.com's, and not another GitHub server's."""
-        return self._config.api_base.rstrip("/") == GITHUB_API
+        return self.api_address == GITHUB_API
 
     def cached_moved_repository(
         self, user_id: str, installation_ids: tuple[int, ...], repo: str

@@ -437,7 +437,7 @@ class ListedAdministratorsResponse(BaseModel):
 
 
 class AccountLookupResponse(BaseModel):
-    """The accounts that exist among the ids asked for, so a page can name them."""
+    """The accounts that exist among the ids asked for, or that a search found."""
 
     accounts: list[AccountEntry]
 
@@ -620,7 +620,7 @@ class LoginEventsBeforeResponse(BaseModel):
 
 
 class GitHubTokensResponse(BaseModel):
-    """The users whose saved GitHub token goes to the GitHub API address of the settings."""
+    """The users with a saved GitHub token, who connect again after a new GitHub API address."""
 
     users: int
 

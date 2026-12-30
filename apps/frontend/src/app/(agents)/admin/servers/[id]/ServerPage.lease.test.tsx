@@ -3,11 +3,13 @@ import '@testing-library/jest-dom/vitest';
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { getConfiguration } from '@/lib/api/adminConfiguration';
 import * as api from '@/lib/api/compute';
 import type { ComputeAllocation, ComputeOperation } from '@/lib/api/compute';
 import { APIError } from '@/lib/utils/errors';
 import { renewalPolicy } from '@/test/compute';
 import { held } from '@/test/heldRequest';
+import { configurationOf } from '@/test/settings';
 
 import { operation } from '../../hosts/computeTestFixtures';
 import { dateTime } from '../../shared';
@@ -21,18 +23,17 @@ import {
   setDocumentHidden,
 } from '../poolTestFixtures';
 import { localMinute } from './extension';
+import type { ServerTab } from '../../serverName';
 import { openServer, serverShown } from './serverPageTestFixtures';
 
-const toast = vi.hoisted(() => ({ success: vi.fn() }));
+const toast = vi.hoisted(() => ({ success: vi.fn(), remove: vi.fn() }));
 vi.mock('react-hot-toast', () => ({ default: toast }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn() }) }));
 vi.mock('@/components/providers', () => ({
   useAuth: () => ({ state: { user: { id: 'admin' } } }),
 }));
-vi.mock('@/lib/api/adminSettings', () => ({
-  getAgentAdminSettings: async () => ({ setup: { required: false, groups: [] } }),
-}));
 vi.mock('@/lib/api/admin', { spy: true });
+vi.mock('@/lib/api/adminConfiguration', { spy: true });
 vi.mock('@/lib/api/compute', { spy: true });
 
 const NAME = 'CloudLab experiment';
@@ -52,6 +53,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'], now: NOW });
   resetCalls();
   toast.success.mockReset();
+  vi.mocked(getConfiguration).mockResolvedValue(configurationOf());
   extend.mockReset().mockResolvedValue({ operation: asked() });
 });
 afterEach(() => {
@@ -59,7 +61,11 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-async function openLease(over: Partial<ComputeAllocation> = {}, page = 'resource-a') {
+async function openLease(
+  over: Partial<ComputeAllocation> = {},
+  page = 'resource-a',
+  tab: ServerTab = 'lease',
+) {
   answerPool(pool([host()]), [
     managed({
       expires_at: iso(ENDS),
@@ -67,7 +73,7 @@ async function openLease(over: Partial<ComputeAllocation> = {}, page = 'resource
       ...over,
     }),
   ]);
-  const shown = openServer(page, 'lease');
+  const shown = openServer(page, tab);
   await serverShown(NAME);
   return shown;
 }
@@ -116,6 +122,28 @@ describe('the facts of a lease', () => {
     // Nothing would be asked for this one anyway.
     await openLease(over);
     expect(fact('Renewal')).toHaveTextContent('Not automatic');
+  });
+
+  it('lead to the account whose token is needed before the lease is renewed again', async () => {
+    const waiting = {
+      ...automatic,
+      expires_at: iso(NOW + 30 * DAY),
+      connection_id: 'main',
+      blocked_reasons: [{ code: 'credential_address_changed', message: 'Enter it again.' }],
+    };
+    await openLease(waiting);
+    const renewal = fact('Renewal') as HTMLElement;
+    expect(renewal).toHaveTextContent('Paused, its CloudLab account needs its token again');
+    expect(renewal).toHaveClass('text-status-warning');
+    expect(within(renewal).getByRole('link', { name: 'Open the account' })).toHaveAttribute(
+      'href',
+      '/admin/settings/servers/cloud-accounts?edit=main',
+    );
+    cleanup();
+    await openLease(waiting, 'resource-a', 'overview');
+    expect(screen.getByText('Enter it again.')).toBeInTheDocument();
+    expect(screen.getByText(/Its lease is not renewed until then/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open the account' })).toBeInTheDocument();
   });
 
   it('claim neither a renewal nor a request that could not be read', async () => {

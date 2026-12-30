@@ -10,7 +10,7 @@ from unittest.mock import AsyncMock
 import pytest
 from tests.support.compute_rotation import ready_slot, rig, run_all
 
-from cloud_agent.application import compute_steps
+from cloud_agent.application.compute import compute_steps
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
 from cloud_agent.ports.external.compute_provider import ProviderReceipt
 from cloud_agent.schemas.compute import RetireComputeRequest, RotateComputeRequest

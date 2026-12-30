@@ -34,7 +34,7 @@ from cloud_agent_host.member_setup.member_homes import (
     member_home,
     member_tmpdir,
 )
-from cloud_agent_host.resident_transport import MEMBER_CLI_UMASK
+from cloud_agent_host.resident.resident_transport import MEMBER_CLI_UMASK
 from cloud_agent_host.turn.sandbox_room import sandbox_room
 
 if TYPE_CHECKING:

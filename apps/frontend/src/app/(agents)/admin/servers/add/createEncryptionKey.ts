@@ -1,4 +1,4 @@
-import { setAgentAdminSettings } from '@/lib/api/adminSettings';
+import { saveApplicationSetting } from '@/lib/api/adminConfiguration';
 import { appQueryClient } from '@/lib/query/appQueryClient';
 
 import { readAdminSettings, settingsChanged, settingsChangeFailed } from '../../adminReads';
@@ -10,12 +10,16 @@ import { readAdminSettings, settingsChanged, settingsChangeFailed } from '../../
 export async function createEncryptionKey(account: string | undefined): Promise<void> {
   // Leaving the page does not stop it halfway.
   const { signal } = new AbortController();
-  const { revision } = await readAdminSettings(appQueryClient, account, signal);
+  const { documents } = await readAdminSettings(appQueryClient, account, signal);
   const key = Array.from(crypto.getRandomValues(new Uint8Array(32)), (byte) =>
     byte.toString(16).padStart(2, '0'),
   ).join('');
   try {
-    await setAgentAdminSettings({ compute_encryption_key: key }, revision, signal);
+    await saveApplicationSetting(
+      'compute_encryption_key',
+      key,
+      documents.application?.revision ?? 0,
+    );
   } catch (cause) {
     settingsChangeFailed(account, cause);
     throw cause;

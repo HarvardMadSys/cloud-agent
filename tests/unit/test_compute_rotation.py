@@ -10,14 +10,14 @@ import pytest
 from tests.support.compute_snapshot import snapshot_repository
 from tests.support.storage import partial_storage
 
-from cloud_agent.application.compute_reconcile import ComputeReconciler
-from cloud_agent.application.compute_rotation import (
+from cloud_agent.application.compute.compute_reconcile import ComputeReconciler
+from cloud_agent.application.compute.compute_rotation import (
     ComputeRotation,
     candidate_configuration,
     classify_candidate_failure,
     next_node_type,
 )
-from cloud_agent.application.compute_steps import OperationSteps
+from cloud_agent.application.compute.compute_steps import OperationSteps
 from cloud_agent.domain.compute import refused_for_capacity
 from cloud_agent.domain.compute_values import RenewalPolicy
 from cloud_agent.ports.external.host_bootstrap import DeploymentProfile
@@ -69,15 +69,15 @@ def rotation() -> ComputeRotation:
         store=partial_storage(),
         bootstrap=None,
         commands=None,
-        steps=OperationSteps(SimpleNamespace()),  # type: ignore[arg-type]
+        steps=OperationSteps(partial_storage(compute_resources=SimpleNamespace())),  # type: ignore[arg-type]
     )
     return ComputeRotation(reconciler)  # type: ignore[arg-type]
 
 
 def test_rotation_policy_requires_renewal_and_candidates():
-    with pytest.raises(ValueError, match="candidate node types"):
+    with pytest.raises(ValueError, match="one node type or more"):
         RenewalPolicy(enabled=True, reason="x", rotation_enabled=True)
-    with pytest.raises(ValueError, match="distinct"):
+    with pytest.raises(ValueError, match="each node type once"):
         RenewalPolicy(enabled=True, reason="x", node_types=["a", "a"])
     assert RenewalPolicy().max_node_age_seconds == 7 * 24 * 3600
 
@@ -235,7 +235,7 @@ async def test_scheduler_moves_an_old_node_instead_of_extending_it(monkeypatch):
     )
     reconciler = ComputeReconciler(
         commands=commands,  # type: ignore[arg-type]
-        store=partial_storage(host_pool=SimpleNamespace()),
+        store=partial_storage(compute_resources=repository, host_pool=SimpleNamespace()),
         bootstrap=SimpleNamespace(),  # type: ignore[arg-type]
     )
     await reconciler.schedule()
@@ -258,7 +258,7 @@ async def test_scheduler_extends_owned_autoscaling_node_instead_of_rotating_lega
     )
     reconciler = ComputeReconciler(
         commands=commands,  # type: ignore[arg-type]
-        store=partial_storage(host_pool=SimpleNamespace()),
+        store=partial_storage(compute_resources=repository, host_pool=SimpleNamespace()),
         bootstrap=SimpleNamespace(),  # type: ignore[arg-type]
     )
 
@@ -289,7 +289,10 @@ def old_node_scheduler(operations, *, expires, existing=None):
     reconciler = ComputeReconciler(
         commands=commands,  # type: ignore[arg-type]
         # No configured turn limit: the default two hours apply.
-        store=partial_storage(host_pool=SimpleNamespace(get_host=AsyncMock(return_value={}))),
+        store=partial_storage(
+            compute_resources=repository,
+            host_pool=SimpleNamespace(get_host=AsyncMock(return_value={})),
+        ),
         bootstrap=SimpleNamespace(),  # type: ignore[arg-type]
     )
     return reconciler, commands
@@ -355,7 +358,7 @@ async def test_an_unfinished_move_alerts_once_in_the_final_hour(monkeypatch):
     async def deliver(event, details):
         delivered.append((event, details))
 
-    monkeypatch.setattr("cloud_agent.application.compute_steps.deliver_event", deliver)
+    monkeypatch.setattr("cloud_agent.application.compute.compute_steps.deliver_event", deliver)
     active = {"id": "rotate-1", "kind": "rotate", "state": "waiting", "step": "draining"}
     mover = rotation()
     late = NOW + timedelta(minutes=50)
@@ -383,11 +386,14 @@ async def test_an_unfinished_move_alerts_once_in_the_final_hour(monkeypatch):
 async def test_a_draining_move_waits_for_what_it_would_cut_off(turns, others, lasts, left):
     wait = AsyncMock()
     reconciler = SimpleNamespace(
-        repository=SimpleNamespace(
-            running_attempts=AsyncMock(return_value=turns),
-            work_beside_turns=AsyncMock(return_value=others),
+        repository=SimpleNamespace(),
+        store=partial_storage(
+            compute_resources=SimpleNamespace(
+                running_attempts=AsyncMock(return_value=turns),
+                work_beside_turns=AsyncMock(return_value=others),
+            ),
+            host_pool=SimpleNamespace(get_host=AsyncMock(return_value=None)),
         ),
-        store=partial_storage(host_pool=SimpleNamespace(get_host=AsyncMock(return_value=None))),
         bootstrap=None,
         commands=None,
         steps=SimpleNamespace(wait=wait),

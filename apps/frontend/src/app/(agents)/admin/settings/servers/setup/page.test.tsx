@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { agentApiBase } from '@/config/env';
 import { clearAdminDrafts } from '@/lib/adminDrafts';
 import { listAdminAuditLog, type AdminAuditLogEntry } from '@/lib/api/admin';
+import { CONFIGURATION_CHANGED, saveConfiguration } from '@/lib/api/adminConfiguration';
 import * as api from '@/lib/api/compute';
 import type {
   AutomaticComputeSetupStatus,
@@ -33,8 +34,10 @@ vi.mock('@/lib/api/admin', async (original) => ({
   ...(await original<typeof import('@/lib/api/admin')>()),
   listAdminAuditLog: vi.fn(),
 }));
-vi.mock('@/lib/api/adminSettings', () => ({
-  getAgentAdminSettings: () => new Promise(() => {}),
+vi.mock('@/lib/api/adminConfiguration', async (original) => ({
+  ...(await original<typeof import('@/lib/api/adminConfiguration')>()),
+  getConfiguration: () => new Promise(() => {}),
+  saveConfiguration: vi.fn(),
 }));
 vi.mock('@/lib/api/compute', async (original) => ({
   ...(await original<typeof import('@/lib/api/compute')>()),
@@ -46,7 +49,6 @@ vi.mock('@/lib/api/compute', async (original) => ({
   getComputeSetups: vi.fn(),
   removeComputeSetup: vi.fn(),
   saveComputeConnection: vi.fn(),
-  setComputeSshKey: vi.fn(),
   validateComputeConnection: vi.fn(),
 }));
 
@@ -127,6 +129,11 @@ function answer({
   } satisfies ComputeCatalog);
 }
 
+/** The save that makes `id` the key which new servers accept. */
+const choosing = (id: string) => ({
+  documents: [{ document: 'compute', reviewed_revision: 0, changes: { ssh_connection_id: id } }],
+});
+
 const prepared = { profiles: ['a', 'b'].map((id) => ({ id, label: id })) };
 
 beforeEach(() => {
@@ -144,9 +151,9 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-async function open(button = 'Prepare') {
+async function open() {
   render(<ServerSetupPage />);
-  const prepare = await screen.findByRole('button', { name: button });
+  const prepare = await screen.findByRole('button', { name: 'Prepare' });
   await waitFor(() => expect(prepare).toBeEnabled());
   fireEvent.click(prepare);
   return screen.getByRole('dialog');
@@ -240,7 +247,7 @@ describe('Server setup', () => {
 
   it('starts from what the last run had, and says what servers in use keep', async () => {
     answer({ status: { ...available, defaults: parameters }, setups: [setup('one')] });
-    const dialog = await open('Prepare again');
+    const dialog = await open();
     expect(dialog).toHaveTextContent('Servers in use keep what they have.');
     expect(screen.getByLabelText('Blocked networks')).toHaveValue(
       parameters.protected_cidrs.join('\n'),
@@ -284,13 +291,28 @@ describe('Server setup', () => {
     // Keys are saved already, so which of them is the administrator's to say.
     expect(within(missing).getByRole('link', { name: 'Choose a key' })).toHaveAttribute(
       'href',
-      '/admin/settings/servers#compute-setting-ssh-key',
+      '/admin/settings/servers#ssh_connection_id',
     );
     expect(screen.getByRole('button', { name: 'Prepare' })).toBeDisabled();
     expect(screen.getByRole('link', { name: 'Add by hand' })).toHaveAttribute(
       'href',
       '/admin/settings/servers/setup/new',
     );
+  });
+
+  it('has both ways to a setup from the start, and prepares nothing before it is read', async () => {
+    const reading = held<never>();
+    vi.mocked(api.getComputeAutomaticSetup).mockReturnValue(reading.promise);
+    render(<ServerSetupPage />);
+    const link = screen.getByRole('link', { name: 'Add by hand' });
+    expect(link).toHaveAttribute('href', '/admin/settings/servers/setup/new');
+    const prepare = screen.getByRole('button', { name: 'Prepare' });
+    expect(prepare).toBeDisabled();
+    await reading.answer(available as never);
+    await screen.findByText('No setups yet. A new server needs one.');
+    expect(screen.getByRole('link', { name: 'Add by hand' })).toBe(link);
+    expect(screen.getByRole('button', { name: 'Prepare' })).toBe(prepare);
+    expect(prepare).toBeEnabled();
   });
 
   describe('without any key', () => {
@@ -312,13 +334,13 @@ describe('Server setup', () => {
     }
 
     it('makes one here, which new servers accept once it is checked', async () => {
-      vi.mocked(api.setComputeSshKey).mockImplementation(async (id) => {
-        answer({ key: id, connections: [{ ...made, status: 'verified' }] });
-        return { revision: 1, ssh_connection_id: id };
+      vi.mocked(saveConfiguration).mockImplementation(async () => {
+        answer({ key: 'made', connections: [{ ...made, status: 'verified' }] });
+        return { documents: [] };
       });
       await create();
       await waitFor(() => expect(toast.success).toHaveBeenCalledWith('New servers use servers'));
-      expect(api.setComputeSshKey).toHaveBeenCalledExactlyOnceWith('made');
+      expect(saveConfiguration).toHaveBeenCalledExactlyOnceWith(choosing('made'));
       await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
       expect(screen.getByRole('button', { name: 'Prepare' })).toBeEnabled();
     });
@@ -334,7 +356,37 @@ describe('Server setup', () => {
           'servers works. New servers use key of Ada, which was chosen first.',
         ),
       );
-      expect(api.setComputeSshKey).not.toHaveBeenCalled();
+      expect(saveConfiguration).not.toHaveBeenCalled();
+    });
+
+    it('keeps a key that was chosen while this one was saved', async () => {
+      const ada = sshKey('ada', 'key of Ada');
+      vi.mocked(api.validateComputeConnection).mockImplementation(async () => {
+        answer({ key: null, connections: [made, ada] });
+        return { connection: { ...made, status: 'verified' } };
+      });
+      const settings = [
+        { document: 'compute', key: 'ssh_connection_id', value: 'ada', revision: 1 },
+      ];
+      vi.mocked(saveConfiguration).mockRejectedValueOnce(
+        new APIError(CONFIGURATION_CHANGED, 'Settings changed.', 409, { settings }),
+      );
+      await create();
+      await waitFor(() =>
+        expect(toast.success).toHaveBeenCalledWith(
+          'servers works. New servers use key of Ada, which was chosen first.',
+        ),
+      );
+      expect(screen.queryByText('Settings changed.')).not.toBeInTheDocument();
+    });
+
+    it('says why the settings did not take it', async () => {
+      vi.mocked(saveConfiguration).mockRejectedValueOnce(
+        new APIError('settings_refused', 'There is no such SSH key.', 422),
+      );
+      await create();
+      expect(await screen.findByText('There is no such SSH key.')).toBeVisible();
+      expect(toast.success).not.toHaveBeenCalled();
     });
 
     it('does not go by a read that began before that choice', async () => {
@@ -352,7 +404,7 @@ describe('Server setup', () => {
       await waitFor(() =>
         expect(toast.success).toHaveBeenCalledWith(expect.stringContaining('chosen first')),
       );
-      expect(api.setComputeSshKey).not.toHaveBeenCalled();
+      expect(saveConfiguration).not.toHaveBeenCalled();
     });
 
     it('says why its check failed, and takes it once it passes', async () => {
@@ -362,14 +414,16 @@ describe('Server setup', () => {
       });
       await create();
       expect(await screen.findByText('The key does not load.')).toBeVisible();
-      expect(api.setComputeSshKey).not.toHaveBeenCalled();
+      expect(saveConfiguration).not.toHaveBeenCalled();
 
       // Another try, once the key was edited.
       vi.mocked(api.validateComputeConnection).mockResolvedValue({
         connection: { ...made, status: 'verified' },
       });
       fireEvent.click(await screen.findByRole('button', { name: 'Use servers' }));
-      await waitFor(() => expect(api.setComputeSshKey).toHaveBeenCalledExactlyOnceWith('made'));
+      await waitFor(() =>
+        expect(saveConfiguration).toHaveBeenCalledExactlyOnceWith(choosing('made')),
+      );
     });
   });
 
@@ -432,13 +486,13 @@ describe('Server setup', () => {
     window.history.replaceState(null, '', '/admin/servers/add');
     render(<ServerSetupPage />);
     expect(await screen.findByText('Not finished')).toBeVisible();
-    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Prepare' }));
     expect(screen.getByLabelText('SSH address')).toHaveValue('control.example.org');
     send('Try again');
     await waitFor(() => expect(sent()).toHaveLength(2));
     expect(sent()[1]).toEqual(sent()[0]);
     // Once it has finished there is nothing left to go on with.
-    expect(await screen.findByRole('button', { name: 'Prepare' })).toBeVisible();
+    await waitFor(() => expect(screen.queryByText('Not finished')).not.toBeInTheDocument());
   });
 
   describe('once the settings changed since the run a browser lost', () => {
@@ -581,7 +635,7 @@ describe('Server setup', () => {
       await lose();
       for (const defaults of [parameters, { ...parameters, dns_server: '1.1.1.1' }]) {
         answer({ status: { ...available, defaults } });
-        const dialog = await open('Try again');
+        const dialog = await open();
         expect(dialog).toHaveTextContent('The last run did not finish.');
         expect(screen.getByLabelText('DNS server')).toHaveValue('1.1.1.1');
         cleanup();
@@ -604,13 +658,13 @@ describe('Server setup', () => {
 
     // They were saved in Settings meanwhile, or the page that kept the run knew of none.
     answer({ status: { ...available, machine_defaults: values } });
-    expect(await open('Try again')).toHaveTextContent('The last run did not finish.');
+    expect(await open()).toHaveTextContent('The last run did not finish.');
     cleanup();
     const [key] = Object.keys(sessionStorage);
     const kept = JSON.parse(sessionStorage.getItem(key) ?? '');
     sessionStorage.setItem(key, JSON.stringify({ ...kept, made_from: null }));
     answer({ status });
-    expect(await open('Try again')).toHaveTextContent('The last run did not finish.');
+    expect(await open()).toHaveTextContent('The last run did not finish.');
     cleanup();
 
     answer({ status: { ...available, machine_defaults: { ...values, slots: 5 } } });
@@ -636,7 +690,7 @@ describe('Server setup', () => {
       slots,
     ];
     sessionStorage.setItem(key, JSON.stringify({ ...kept, made_from: JSON.stringify(former) }));
-    expect(await open('Try again')).toHaveTextContent('The last run did not finish.');
+    expect(await open()).toHaveTextContent('The last run did not finish.');
     cleanup();
     answer({ status: { ...available, defaults: { ...parameters, slots: 5 } } });
     expect(await open()).toHaveTextContent('The settings changed since the last run');
@@ -845,7 +899,7 @@ describe('Server setup', () => {
       await screen.findByRole('alert');
       cleanup();
       // It was made from what the question showed, and that is still what is saved.
-      expect(await open('Try again')).toHaveTextContent('The last run did not finish.');
+      expect(await open()).toHaveTextContent('The last run did not finish.');
       expect(screen.getByLabelText('Servers prepared for')).toHaveValue(3);
     });
   });
@@ -866,7 +920,7 @@ describe('Server setup', () => {
     cleanup();
 
     signedIn.id = 'grace';
-    await open('Try again');
+    await open();
     expect(screen.getByLabelText('SSH user')).toHaveValue('operator');
   });
 
@@ -888,7 +942,7 @@ describe('Server setup', () => {
 
   it('goes on with the key a run began with, even after new servers got another', async () => {
     answer({ status: unfinished, key: 'other-key' });
-    const dialog = await open('Try again');
+    const dialog = await open();
     expect(dialog).toHaveTextContent('It signs in with the SSH key servers.');
     send('Try again');
     await waitFor(() => expect(sent()).toHaveLength(1));
@@ -898,7 +952,7 @@ describe('Server setup', () => {
 
   it('starts over as another request, with the key that new servers have now', async () => {
     answer({ status: unfinished, key: 'other-key' });
-    const dialog = await open('Try again');
+    const dialog = await open();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Start over' }));
     expect(dialog).toHaveTextContent('It signs in with the SSH key Other key.');
     send();

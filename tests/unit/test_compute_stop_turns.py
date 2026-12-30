@@ -255,10 +255,14 @@ def test_a_sandbox_manager_whose_end_cannot_be_read_is_not_taken_for_a_clean_one
     assert answer(node.stop()) == {"stopped": True, "reason": None, "clean": False}
 
 
-def test_a_runner_that_docker_refused_to_stop_does_not_start_again_with_docker(node):
+def test_a_runner_that_docker_refused_to_stop_does_not_start_again_with_docker(node, monkeypatch):
     """`restart: unless-stopped` starts what was running when Docker itself was stopped."""
     node.serve()
     (node.state / "drained").touch()
+    pauses = "for wait in (2, 5, None):"
+    assert pauses in _STOP
+    shorter = _STOP.replace(pauses, "for wait in (0.02, 0.05, None):")
+    monkeypatch.setattr(sys.modules[__name__], "_STOP", shorter)
     # Every try for the runner; the other containers are stopped.
     (node.state / "refusals").write_text("refused\n" * 3)
 

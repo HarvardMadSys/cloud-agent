@@ -3,10 +3,10 @@ import {
   listAccountCredentials,
   listMail,
   listOwnedTeams,
-  listSignupDomains,
   mailAudience,
   mailDetail,
 } from '@/lib/api/accountAdmin';
+import { findAccounts } from '@/lib/api/accountLookup';
 import { listAccounts, type AccountEntry } from '@/lib/api/accounts';
 
 import { namesRead, rememberAccounts } from '../accountNames';
@@ -31,6 +31,14 @@ export const people = adminKept('people', async (signal, view: string, offset: n
 });
 export type PeoplePage = Awaited<ReturnType<typeof people.read>>;
 
+/** One more than the console's search shows, which tells it that there are more. */
+export const ACCOUNTS_OFFERED = 7;
+export const accountsOffered = adminKept('accounts-offered', async (signal, q: string) => {
+  const found = await findAccounts(q, ACCOUNTS_OFFERED, signal);
+  rememberAccounts(found.accounts);
+  return found;
+});
+
 /** Null inside where there is no such account. */
 export const account = adminKept(
   'account',
@@ -44,7 +52,6 @@ export const accountCredentials = adminKept('account-credentials', (signal, id: 
 export const accountTeams = adminKept('account-teams', (signal, id: string) =>
   listOwnedTeams(id, signal),
 );
-export const signupDomains = adminKept('signup-domains', () => listSignupDomains());
 /** `read_at` says how old the rows are once a later read fails. */
 export const accountMail = adminKept('account-mail', async (_signal, offset: number) => ({
   ...(await listMail(offset)),

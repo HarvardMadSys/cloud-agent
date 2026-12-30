@@ -7,16 +7,12 @@ import { FormField, type FieldLayout } from '@/components/ui/FormField';
 import type { BlockedReason, ComputeAllocation, ComputeField } from '@/lib/api/compute';
 import { Select } from '@/components/ui/Select';
 
-import { Notice } from '../console';
-
 /** A line a form or a panel says about itself, in the warning ink: the console's. */
 export { WARNING_TEXT } from '../console';
 
 export const inputClass = 'ui-input w-full disabled:cursor-not-allowed disabled:opacity-50';
 export const buttonClass = 'ui-button ui-button-secondary';
 export const primaryClass = 'ui-button ui-button-primary';
-/** Confirms something that can't be undone. */
-export const confirmDangerClass = 'ui-button ui-button-danger';
 
 /**
  * A form's `onInvalid`: open each collapsed section around a control the
@@ -32,7 +28,7 @@ export function revealInvalidControl(event: SyntheticEvent<HTMLFormElement>) {
 }
 
 /** One row of a form that is not a labelled field: a tick box, a note or a choice. */
-export const FORM_ROW = 'border-t border-border/60 py-3.5 first:border-t-0';
+const FORM_ROW = 'border-t border-border/60 py-3.5 first:border-t-0';
 
 /** A tick box with its words, as a form row. */
 export const CHECK_ROW = `${FORM_ROW} flex items-start gap-3 text-sm leading-6 text-foreground`;
@@ -180,53 +176,6 @@ export function ProviderFields({
   );
 }
 
-/**
- * The end of a credential's form, after its fieldset: disabled with the fields, the button just
- * pressed would lose focus.
- */
-export function FormEnd({
-  busy,
-  error,
-  children,
-  className = '',
-  onCancel,
-}: {
-  /** What the button says while the form is sent. */
-  busy: string | false;
-  error: string | null;
-  children: string;
-  className?: string;
-  onCancel?: () => void;
-}) {
-  return (
-    <>
-      <Notice error className="my-3">
-        {error}
-      </Notice>
-      <div className={`flex flex-wrap gap-2 pt-2 ${className}`}>
-        <button
-          className={`${primaryClass} ui-button-held`}
-          type="submit"
-          aria-disabled={busy !== false}
-          aria-busy={busy !== false}
-        >
-          {busy || children}
-        </button>
-        {onCancel && (
-          <button
-            className={buttonClass}
-            type="button"
-            disabled={busy !== false}
-            onClick={onCancel}
-          >
-            Cancel
-          </button>
-        )}
-      </div>
-    </>
-  );
-}
-
 /** An absent provider resource that never existed: no identity or node was ever recorded. */
 export function neverCreated(allocation: ComputeAllocation): boolean {
   return (
@@ -237,12 +186,14 @@ export function neverCreated(allocation: ComputeAllocation): boolean {
   );
 }
 
-/** How long ago something started, in whole minutes: "less than a minute", "6 min", "1h 5m". */
+/** How long ago something started: "less than a minute", "6 min", "1h 5m", "4d 12h". */
 export function elapsedSince(value: string, now: number = Date.now()): string {
   const minutes = Math.floor((now - new Date(value).getTime()) / 60_000);
   if (minutes < 1) return 'less than a minute';
   if (minutes < 60) return `${minutes} min`;
-  return `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours}h ${minutes % 60}m`;
+  return `${Math.floor(hours / 24)}d ${hours % 24}h`;
 }
 
 const OPERATION_TONES: Record<string, StatusTone> = {

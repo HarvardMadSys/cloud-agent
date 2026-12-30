@@ -7,7 +7,20 @@ import { countOf, ENGLISH_VALUE_WORDS, type ValueWords } from './valueWords';
 export { countOf };
 
 /** One name for a value among all documents. */
-export const idOf = ({ document, host, key }: ValueRef) => [document, host ?? '', key].join('/');
+export const idOf = ({ document, host, allocation, key }: ValueRef) =>
+  [document, host ?? allocation ?? '', key].join('/');
+
+/** What names a value, without what else is known of it. */
+export const refOf = ({ document, host, allocation, key }: ValueRef): ValueRef => ({
+  document,
+  ...(host ? { host } : {}),
+  ...(allocation ? { allocation } : {}),
+  key,
+});
+
+/** Whether both are stored together: two servers have a document each. */
+export const inOneDocument = (one: Omit<ValueRef, 'key'>, other: Omit<ValueRef, 'key'>) =>
+  idOf({ ...one, key: '' }) === idOf({ ...other, key: '' });
 
 export function sameValue(first: SettingValue, second: SettingValue): boolean {
   if (Array.isArray(first) && Array.isArray(second)) {
@@ -16,7 +29,7 @@ export function sameValue(first: SettingValue, second: SettingValue): boolean {
   return Object.is(first, second);
 }
 
-const isEmpty = (value: SettingValue) =>
+export const isEmpty = (value: SettingValue) =>
   value === '' || (Array.isArray(value) && value.length === 0);
 
 /** `value` as the info icon and the review write it: `4 hours`, `On`, `No limit`, `Not set`. */
@@ -25,7 +38,8 @@ export function valueInWords(
   value: SettingValue,
   words: ValueWords = ENGLISH_VALUE_WORDS,
 ): string {
-  const { notSet, settings } = words;
+  const { settings } = words;
+  const notSet = field.given?.value ?? words.notSet;
   if (field.kind === 'secret') return value ? settings.set : notSet;
   if (typeof value === 'boolean') return value ? settings.on : settings.off;
   const choice = field.choices?.find((one) => one.value === value);
@@ -34,8 +48,15 @@ export function valueInWords(
   if (typeof value === 'number') {
     return value === 0 && field.zero ? field.zero : amountInWords(value, field.unit);
   }
-  return Array.isArray(value) ? words.list(value) : value;
+  if (!Array.isArray(value)) return value;
+  const nameOf = (entry: string) =>
+    field.choices?.find((one) => one.value === entry)?.label ?? entry;
+  return words.list(value.map(nameOf));
 }
+
+/** Where the value is set that the deployment has for it, while that one is used. */
+export const sourceOf = ({ given, kind }: SettingField, value: SettingValue) =>
+  (kind === 'secret' ? !value : isEmpty(value)) ? given?.source : undefined;
 
 const lowerFirst = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
 
@@ -46,6 +67,10 @@ export function valueInLine(field: SettingField, value: SettingValue, words?: Va
     typeof value === 'boolean' || isEmpty(value) || (value === 0 && field.zero !== undefined);
   return ours ? lowerFirst(text) : text;
 }
+
+/** What is saved. A default that is edited in the same review is the one of after the save. */
+export const valueNow = (field: SettingField, { value, followsDefault }: Saved): SettingValue =>
+  followsDefault ? field.default : value;
 
 /** What `to: null` leaves the setting at. */
 export const valueWithout = (field: SettingField, { everyServer }: Saved): SettingValue =>
@@ -63,6 +88,7 @@ export function isChange(field: SettingField, saved: Saved, draft: SettingValue 
   // What is used now is not what is stored, so saving the same replaces it.
   if (saved.problem !== undefined) return field.kind !== 'secret' || draft !== '';
   if (field.kind === 'secret') return draft === null ? saved.value === true : draft !== '';
+  if (saved.followsDefault) return draft !== null && !sameValue(draft, field.default);
   // Whether a server has a value of its own counts, even where it is the one of every server now.
   if (saved.everyServer !== undefined) {
     if (draft === null) return saved.own === true;
@@ -145,6 +171,14 @@ export function refusalOf(
     : null;
 }
 
+/** What the control plane says of the value of `field`, without the name, which its row has. */
+export function saidInRow({ key }: Pick<SettingField, 'key'>, message: string): string {
+  const named = ` (${key})`;
+  const at = message.indexOf(named);
+  if (at < 0 || !message.startsWith('Invalid value for ')) return message;
+  return `Invalid value${message.slice(at + named.length)}`;
+}
+
 /** Whether the consequence of `field` follows from `change`. */
 export function hasConsequence(
   field: SettingField,
@@ -196,6 +230,4 @@ export function rolloutInWords({ using, notYet }: Rollout): string {
 }
 
 /** Said of a save where nothing tells whether the server made it. */
-export const ANSWER_LOST = 'No answer came to this save. The page shows what is stored now.';
-export const ANSWER_LOST_UNREAD =
-  'No answer came to this save, and the settings could not be read again.';
+export const ANSWER_LOST = 'The answer was lost. The page shows what is stored now.';

@@ -2266,6 +2266,85 @@ msgstr ""
 "会恢复默认值 0，并保留已有的修订号；之后再次升级时，会从各行和审计记录中所"
 "有编号之上开始。"
 
+#: ../developer/upgrade-notes.md:1151
+msgid ""
+"`0211_lease_revision` adds `policy_revision` to "
+"`agent_compute_allocations` and starts it in the same way. It writes each"
+" row of the table once and waits at most five seconds for its lock. On "
+"each database connection of the control plane being replaced, one read of"
+" the servers after the migration can fail with "
+"`InvalidCachedStatementError`. The worker and the Servers page read "
+"again. The downgrade drops the column. While the release before runs "
+"beside this one, or after a rollback, a lease saved there does not raise "
+"`policy_revision`, so a save reviewed before it can replace that change "
+"without a conflict."
+msgstr ""
+"`0211_lease_revision` 为 `agent_compute_allocations` 添加 `policy_revision"
+"`，并以同样的方式设定起始值。它会把该表的每一行写入一次，等待表锁最多五秒。"
+"在被替换的控制平面的每个数据库连接上，迁移后读取服务器可能有一次以 `Invali"
+"dCachedStatementError` 失败，工作进程和服务器页面会重新读取。降级会删除该列"
+"。上一个版本与本版本同时运行期间，或回滚之后，在上一个版本中保存的租约不会"
+"提高 `policy_revision`，因此在那之前审阅的一次保存可能会覆盖该改动而不算冲"
+"突。"
+
+#: ../developer/upgrade-notes.md:1179
+msgid ""
+"`0212_account_address` adds `entered_for` to `agent_compute_connections`:"
+" the CloudLab API address that an account's token was entered for, and "
+"the only one it is [sent to](operations-compute.md#the-cloudlab-api-"
+"endpoint). Existing accounts get the address in effect, saved by hand or "
+"imported from `AGENT_CLOUDLAB_API_URL`, so they need nothing. If CloudLab"
+" is off during the migration, its accounts need their tokens again once "
+"it has an address. So does an account that the release before adds while "
+"it runs beside this one, or after a rollback. A token that the release "
+"before replaces keeps the address of the earlier one: change the **API "
+"address** only once no control plane of that release runs. "
+"`reported_address` is the address for which administrators were told that"
+" an account needs its token. The migration writes each account once and "
+"waits at most five seconds for the table's lock. On each database "
+"connection of the control plane being replaced, one read of the accounts "
+"after it can fail with `InvalidCachedStatementError`. The downgrade drops"
+" both columns, and a later upgrade takes the address in effect at that "
+"time for every account. After it, enter the token again of each account "
+"whose token is for another address: its page no longer says so."
+msgstr ""
+"`0212_account_address` 为 `agent_compute_connections` 增加 `entered_for`："
+"录入账户令牌时所用的 CloudLab API 地址，令牌只会[发送到](operations-comput"
+"e.md#the-cloudlab-api-endpoint)该地址。现有账户得到当前生效的地址，无论它是"
+"手动保存的还是从 `AGENT_CLOUDLAB_API_URL` 导入的，因此无需任何操作。如果迁"
+"移时 CloudLab 已关闭，则在设置地址后，其账户需要重新录入令牌。上一个版本与"
+"本版本同时运行时或回滚之后添加的账户也是如此。由上一个版本替换的令牌仍保留"
+"之前那个令牌的地址，因此请等到没有该版本的控制平面在运行时，再更改 **API a"
+"ddress**。`reported_address` 是已经通知过管理员账户需要令牌时所对应的地址。"
+"迁移对每个账户写入一次，最多等待该表的锁五秒。在被替换的控制平面的每个数据"
+"库连接上，迁移后对账户的一次读取可能会因 `InvalidCachedStatementError` 失败"
+"。降级会删除这两列，之后再次升级时，每个账户都会得到当时生效的地址。在此之"
+"后，对令牌属于另一个地址的每个账户重新录入令牌：其页面不再提示这一点。"
+
+#: ../developer/upgrade-notes.md:1197
+msgid ""
+"`0214_github_token_address` adds `connected_to` to "
+"`agent_github_accounts`: the GitHub API address that was set when the "
+"user connected. After a change of the address their token [is not "
+"used](operations.md#who-may-run-a-job-against-which-repository) until "
+"they connect again. Existing connections get the address in effect, "
+"whether it was saved by hand, imported from `AGENT_GITHUB_API` or is the "
+"default, so nobody has to connect again. So does a first connection that "
+"the release before makes while it runs beside this one, or after a "
+"rollback. When a user connects again there, that release leaves "
+"`connected_to` as it is, so change the address only once no control plane"
+" of that release runs. The migration writes no row and waits at most five"
+" seconds for the table's lock. The downgrade drops the column."
+msgstr ""
+"`0214_github_token_address` 为 `agent_github_accounts` 增加 `connected_to`"
+"：用户连接时所设置的 GitHub API 地址。更改地址后，在用户重新连接之前，[不会"
+"使用](operations.md#who-may-run-a-job-against-which-repository)其令牌。现有"
+"连接得到当前生效的地址，无论它是手动保存的、从 `AGENT_GITHUB_API` 导入的还"
+"是默认值，因此没有人需要重新连接。上一个版本与本版本同时运行时或回滚之后首"
+"次建立的连接也是如此。如果用户在上一个版本中重新连接，该版本不会更改 `conn"
+"ected_to`，因此请等到没有该版本的控制平面在运行时，再更改该地址。迁移不写入"
+"任何行，最多等待该表的锁五秒。降级会删除该列。"
+
 #: ../developer/upgrade-notes.md:1137
 msgid ""
 "A setting returned to its default is no longer stored, so it follows the "
@@ -2297,6 +2376,54 @@ msgid ""
 msgstr ""
 "`0206_configuration_history_index` "
 "为配置历史所读取的审计记录建立索引。它不修改任何行；建立索引期间，被替换的控制平面仍可正常运行并继续写入。如果建立过程中断，请重新运行该迁移。降级会删除这个索引。"
+
+#: ../developer/upgrade-notes.md:1060
+msgid "The sign-up domains are a setting"
+msgstr "注册域名改为一项设置"
+
+#: ../developer/upgrade-notes.md:1060
+msgid ""
+"The domains whose people need no approval have moved from **Users → Sign-"
+"up rules** to **Settings → Sign-in**, where they show while the approval "
+"policy is `domains`. Whom they let in has not changed. "
+"`0213_sign_up_domains_setting` copies them from their table into the "
+"setting `accounts.signup_domains`. It waits at most five seconds each for"
+" the locks of `agent_settings` and `agent_local_signup_domains`, and "
+"holds both until it ends."
+msgstr ""
+"其用户无需审批的域名，已从 **Users → Sign-up rules** 移到 **Settings → Sign-in**，在审批策略为 "
+"`domains` 时显示。它们允许哪些人直接获得访问权限，没有变化。`0213_sign_up_domains_setting` "
+"把这些域名从原来的表复制到设置 `accounts.signup_domains`。它等待 `agent_settings` 和 "
+"`agent_local_signup_domains` 的锁，各最多五秒，并持有两者直到结束。"
+
+#: ../developer/upgrade-notes.md:1060
+msgid ""
+"The control plane being replaced serves on it. It goes on reading and "
+"writing the table, and triggers write each change of the table into the "
+"setting and each change of the setting into the table, in the same "
+"transaction. A domain that is added on the old page during the update "
+"therefore counts in both releases, and the Audit log records it as "
+"before. A save of the settings that was reviewed before such a change is "
+"refused once, and has to be reviewed again. After a rollback, the earlier"
+" release finds in the table every domain that was saved in the setting. "
+"The downgrade removes the triggers and changes no domain. The earlier "
+"release ignores the setting, and the next upgrade writes it from the "
+"table. Stop the control plane of this release before the downgrade: "
+"afterwards it no longer sees what the earlier one changes."
+msgstr "被替换的控制平面在这个版本上仍可正常运行。它继续读写原来的表，触发器在同一事务中把表的每次变更写入设置，也把设置的每次变更写入表。因此，更新期间在旧页面上添加的域名在两个版本中都有效，审计日志也照常记录。如果设置在这样的变更之前已经过检查，保存会被拒绝一次，需要重新检查。回滚之后，旧版本能在表中找到设置里保存过的每个域名。降级会删除触发器，不改变任何域名。旧版本会忽略该设置，下次升级时会按表重新写入它。请在降级之前停止这个版本的控制平面：降级之后，它不再能看到旧版本所做的变更。"
+
+#: ../developer/upgrade-notes.md:1060
+msgid ""
+"From this release on, the Audit log has a change of the domains as a "
+"change of settings, with the domains that were added and removed. Earlier"
+" records stay. The routes under `/v1/admin/accounts/signup-domains` still"
+" answer, and give `settings` as `created_by` of a domain that was added "
+"in the settings. Every named administrator token can read the domains "
+"now, since it can read the settings."
+msgstr ""
+"从这个版本开始，审计日志把域名的变更记录为设置变更，并列出新增和移除的域名。以前的记录保留不变。`/v1/admin/accounts"
+"/signup-domains` 下的路由仍可使用；对于在设置中添加的域名，`created_by` 的值为 "
+"`settings`。现在每个具名管理令牌都能读取这些域名，因为它可以读取设置。"
 
 #: ../developer/upgrade-notes.md:1060
 msgid "Servers keep 5 GiB free for new sandboxes"
@@ -2472,8 +2599,8 @@ msgid "Run details do not list the commands that a turn left running."
 msgstr "运行详情不列出该轮次结束时仍在运行的命令。"
 
 #: ../developer/upgrade-notes.md
-msgid "Load pages again that were open during the update: the reads they make are gone. These are `GET /v1/agent/jobs/{id}/thread/events`, `GET /v1/agent/jobs/{id}/events`, `GET /v1/agent/jobs/{id}/stream` and `POST /v1/agent/jobs/trajectory-telemetry`, and with them `attempt_telemetry` in a turn's row. An API client reads `GET /v1/agent/jobs/{id}/thread/trajectory`, `GET /v1/agent/jobs/{id}/trajectory/stream` and `GET /v1/agent/jobs/{id}/attempts/{attempt_id}/records` instead ([web app](web-app.md)). A proxy of your own must pass `/api/v1/agent/jobs/<job>/trajectory/stream` unbuffered ([the edge](operations.md#the-edge-and-request-logs))."
-msgstr "更新期间打开的页面需要重新加载，因为它们使用的读取接口已经移除：`GET /v1/agent/jobs/{id}/thread/events`、`GET /v1/agent/jobs/{id}/events`、`GET /v1/agent/jobs/{id}/stream` 和 `POST /v1/agent/jobs/trajectory-telemetry`，轮次记录中的 `attempt_telemetry` 也一并移除。API 客户端改用 `GET /v1/agent/jobs/{id}/thread/trajectory`、`GET /v1/agent/jobs/{id}/trajectory/stream` 和 `GET /v1/agent/jobs/{id}/attempts/{attempt_id}/records`（见 [Web 应用](web-app.md)）。自己部署的代理必须不经缓冲地转发 `/api/v1/agent/jobs/<job>/trajectory/stream`（见 [edge](operations.md#the-edge-and-request-logs)）。"
+msgid "Load pages again that were open during the update: the reads they make are gone. These are `GET /v1/agent/jobs/{id}/thread/events`, `GET /v1/agent/jobs/{id}/events`, `GET /v1/agent/jobs/{id}/stream` and `POST /v1/agent/jobs/trajectory-telemetry`, and with them `attempt_telemetry` in a turn's row. An API client reads `GET /v1/agent/jobs/{id}/thread/trajectory`, `GET /v1/agent/jobs/{id}/trajectory/stream` and `GET /v1/agent/jobs/{id}/attempts/{attempt_id}/records` instead ([web app](web-sidebar.md#conversation-history-api)). A proxy of your own must pass `/api/v1/agent/jobs/<job>/trajectory/stream` unbuffered ([the edge](operations.md#the-edge-and-request-logs))."
+msgstr "更新期间打开的页面需要重新加载，因为它们使用的读取接口已经移除：`GET /v1/agent/jobs/{id}/thread/events`、`GET /v1/agent/jobs/{id}/events`、`GET /v1/agent/jobs/{id}/stream` 和 `POST /v1/agent/jobs/trajectory-telemetry`，轮次记录中的 `attempt_telemetry` 也一并移除。API 客户端改用 `GET /v1/agent/jobs/{id}/thread/trajectory`、`GET /v1/agent/jobs/{id}/trajectory/stream` 和 `GET /v1/agent/jobs/{id}/attempts/{attempt_id}/records`（见 [Web 应用](web-sidebar.md#conversation-history-api)）。自己部署的代理必须不经缓冲地转发 `/api/v1/agent/jobs/<job>/trajectory/stream`（见 [edge](operations.md#the-edge-and-request-logs)）。"
 
 #: ../developer/upgrade-notes.md
 msgid "`GET /v1/agent/jobs/{id}/thread/context/commands` and `GET /v1/agent/jobs/{id}/thread/files/operations` name a call by `span_id`, its attempt and its number there, which was its call and event ids. The coverage of `GET /v1/agent/jobs/{id}/thread/files` counts calls, which were events. Context, Context insights and commands answer 503 with `read_timed_out` when a read takes longer than ten seconds."
@@ -2506,6 +2633,22 @@ msgstr "主机可以把所运行轮次的日志记录上传到 `POST /v1/agent/w
 #: ../developer/upgrade-notes.md
 msgid "`0210_host_records` adds `agent_attempts.uploads`, and `source_attempt_id` and `source_span` with an index to `agent_thread_messages`. It rewrites no row and waits at most five seconds for the lock of each table. The index is built `CONCURRENTLY`, so that messages can be added meanwhile. If the build is interrupted, run the migration again. The control plane being replaced serves on it. The downgrade drops the columns."
 msgstr "`0210_host_records` 加入 `agent_attempts.uploads` 列，并为 `agent_thread_messages` 加入 `source_attempt_id` 和 `source_span` 列及一个索引。它不改写任何行，等待每张表的锁最多五秒。索引用 `CONCURRENTLY` 建立，期间仍可添加消息。如果建立中断，请重新运行迁移。被替换的控制平面可以在它之上继续服务。降级会删除这些列。"
+
+#: ../developer/upgrade-notes.md
+msgid "A check before the old events can go"
+msgstr "删除旧事件之前的检查"
+
+#: ../developer/upgrade-notes.md
+msgid "A later release deletes the events and resource reports that logs were made of before hosts wrote them. This command makes each of those logs again and compares it with the stored one:"
+msgstr "在主机自己写日志之前，日志由事件和资源报告生成。以后的一个版本会删除这些事件和报告。下面的命令重新生成每一份这样的日志，并与已存储的日志比较："
+
+#: ../developer/upgrade-notes.md
+msgid "It changes nothing and can run beside the control plane. It also looks for each value of an event or a report in the log. For a log that differs it prints the attempt with the spans and the fields, but not what they say. The last line has the sums. The status is 1 if a log differs, is still to be made or is of a turn that still runs. Then the events are needed, so report it before you update to the release that deletes them."
+msgstr "它不修改任何内容，可以与控制平面同时运行。它还会在日志中查找事件和报告的每一个值。对每一份不同的日志，它打印其 attempt 以及 span 和字段，但不打印其内容。最后一行是总数。如果有日志不同、尚未生成，或属于仍在运行的轮次，退出状态为 1。这时仍需要这些事件，请先报告问题，再更新到会删除它们的版本。"
+
+#: ../developer/upgrade-notes.md
+msgid "After the update the control plane makes the logs of earlier turns again, in the background. They then have some values that were left out, such as the model that a Codex subagent was started with. Until that is done, the command counts these logs as still to be made."
+msgstr "更新之后，控制平面会在后台重新生成以前各轮次的日志。日志随后会包含之前漏掉的一些值，例如启动 Codex 子智能体时所用的模型。在完成之前，该命令把这些日志计为尚未生成。"
 
 #: ../developer/upgrade-notes.md
 msgid "The control plane decides whether a turn is tried again"
@@ -2689,6 +2832,76 @@ msgstr ""
 "`agent_conversation_advance_timeout` 取代了以 `agent_goal_wakeup_maintenance`"
 " 和 `agent_pending_message_maintenance` 开头的事件。以 "
 "`agent_goal_scheduling_maintenance` 开头的事件名称不变。"
+
+#: ../developer/upgrade-notes.md:1418
+msgid "Three admin routes for settings are gone"
+msgstr "三个用于设置的管理路由已移除"
+
+#: ../developer/upgrade-notes.md:1418
+msgid ""
+"The admin pages stopped using them. A script of yours that calls one with"
+" `ADMIN_TOKEN` or a named token uses `/admin/agent/configuration` "
+"instead:"
+msgstr ""
+"管理页面已不再使用它们。如果你自己的脚本用 `ADMIN_TOKEN` 或命名令牌调用其中之一，请改用 "
+"`/admin/agent/configuration`："
+
+#: ../developer/upgrade-notes.md:1418
+msgid ""
+"**`PUT /admin/agent/host-settings`:** `PUT` with the document `servers`, "
+"as in [the example](operations.md#sandbox-settings)."
+msgstr ""
+"**`PUT /admin/agent/host-settings`**：改为 `PUT`，文档为 "
+"`servers`，见[示例](operations.md#sandbox-settings)。"
+
+#: ../developer/upgrade-notes.md:1418
+msgid ""
+"**`GET /admin/agent/sandbox-archive-settings`:** `GET`, where a value is "
+"at `documents[\"sandbox-archive\"].settings.<key>.value`. `s3_uri` is "
+"`bucket` now, the secret shows only `configured`, and there is no "
+"`updated_at`."
+msgstr ""
+"**`GET /admin/agent/sandbox-archive-settings`**：改为 `GET`，每个值在 `documents"
+"[\"sandbox-archive\"].settings.<key>.value`。`s3_uri` 现在是 `bucket`，密钥只显示 "
+"`configured`，并且不再有 `updated_at`。"
+
+#: ../developer/upgrade-notes.md:1418
+msgid ""
+"**`PUT /admin/agent/sandbox-archive-settings`:** `PUT` with the document "
+"`sandbox-archive`. It changes only the settings that it names, where the "
+"old route replaced all of them. `bucket` takes the name of the bucket, in"
+" place of the address in `s3_uri`. A bucket that cannot be changed is "
+"refused with 422, no longer 409."
+msgstr ""
+"**`PUT /admin/agent/sandbox-archive-settings`**：改为 `PUT`，文档为 `sandbox-"
+"archive`。它只更改请求中写明的设置，而旧路由会替换全部设置。`bucket` 填写存储桶的名称，代替 `s3_uri` "
+"中的地址。无法更换的存储桶现在以 422 拒绝，不再是 409。"
+
+#: ../developer/upgrade-notes.md:1418
+msgid ""
+"**The revision:** both saves need the revision that you read, as "
+"`reviewed_revision`. The archive's was `revision`."
+msgstr "**修订版**：两种保存都需要在 `reviewed_revision` 中写明你读取到的修订版。归档设置以前用的是 `revision`。"
+
+#: ../developer/upgrade-notes.md:1418
+msgid ""
+"**The secret access key:** leave `aws_secret_access_key` out to keep the "
+"stored one. An empty one beside the same key ID kept it before. Now it "
+"means no secret and is refused with 422."
+msgstr ""
+"**Secret access key**：不写 `aws_secret_access_key` 即可保留已存储的密钥。以前，与相同的 key "
+"ID 一起发送空值会保留它；现在空值表示没有密钥，会以 422 拒绝。"
+
+#: ../developer/upgrade-notes.md:1418
+msgid ""
+"An admin page that was loaded before the Settings pages were replaced "
+"cannot save these settings any more. Reload it."
+msgstr "在 Settings 页面被替换之前加载的管理页面不能再保存这些设置。请重新加载该页面。"
+
+#: ../developer/upgrade-notes.md:1418
+#, python-brace-format
+msgid "`PUT /admin/agent/runner-hosts/{host}/settings`, for one server, stays."
+msgstr "用于单台服务器的 `PUT /admin/agent/runner-hosts/{host}/settings` 仍然保留。"
 
 #: ../developer/upgrade-notes.md:1051
 msgid "Records stored by earlier builds"

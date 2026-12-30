@@ -9,7 +9,7 @@ from tests.support.compute_resources import operation, resource
 from tests.support.compute_workflow import rig, run_next
 from tests.support.storage import partial_storage
 
-from cloud_agent.application.compute_autoscale import CloudLabAutoscaler
+from cloud_agent.application.compute.compute_autoscale import CloudLabAutoscaler
 from cloud_agent.ports.external.compute_provider import ProviderError, ProviderReceipt
 from cloud_agent.schemas.compute import RetireComputeRequest
 
@@ -24,7 +24,7 @@ def alerts(monkeypatch) -> list[dict[str, str]]:
         assert event == "compute_operation_failing"
         sent.append(details)
 
-    monkeypatch.setattr("cloud_agent.application.compute_steps.deliver_event", deliver)
+    monkeypatch.setattr("cloud_agent.application.compute.compute_steps.deliver_event", deliver)
     return sent
 
 
@@ -116,7 +116,7 @@ async def test_the_pool_replaces_the_server_within_its_maximum(
     r.provider.release.assert_awaited_once()
 
     autoscaler = CloudLabAutoscaler(
-        repository=r.repo, store=partial_storage(host_pool=hosts), expected_deployment_sha=""
+        store=partial_storage(compute_resources=r.repo, host_pool=hosts), expected_deployment_sha=""
     )
     for _ in range(4):
         await autoscaler.reconcile()
@@ -150,7 +150,7 @@ async def test_a_release_not_yet_committed_still_stops_the_pool(
     assert (await run_next(r))["state"] == "blocked"
 
     autoscaler = CloudLabAutoscaler(
-        repository=r.repo, store=partial_storage(host_pool=hosts), expected_deployment_sha=""
+        store=partial_storage(compute_resources=r.repo, host_pool=hosts), expected_deployment_sha=""
     )
     await autoscaler.reconcile()
 
@@ -256,7 +256,7 @@ async def test_a_failed_server_whose_deletion_is_not_confirmed(
         assert "delete it if it is still there" in text
 
     autoscaler = CloudLabAutoscaler(
-        repository=r.repo, store=partial_storage(host_pool=hosts), expected_deployment_sha=""
+        store=partial_storage(compute_resources=r.repo, host_pool=hosts), expected_deployment_sha=""
     )
     await autoscaler.reconcile()
     state = await r.repo.get_cloudlab_autoscaling()
@@ -325,7 +325,7 @@ async def test_failed_servers_not_confirmed_deleted_fill_the_pool_and_no_more(
     await _failed_server(r, host_pool_db, answer=refused)
     assert (await run_next(r))["state"] == "blocked"
     autoscaler = CloudLabAutoscaler(
-        repository=r.repo, store=partial_storage(host_pool=hosts), expected_deployment_sha=""
+        store=partial_storage(compute_resources=r.repo, host_pool=hosts), expected_deployment_sha=""
     )
     async with host_pool_db.acquire() as conn:
         await conn.execute(
@@ -370,7 +370,7 @@ async def test_a_committed_release_that_the_provider_refuses_alerts_once(
     await run_next(r)
     assert (await r.repo.get_operation(retire["id"]))["state"] == "blocked"
     autoscaler = CloudLabAutoscaler(
-        repository=r.repo, store=partial_storage(host_pool=hosts), expected_deployment_sha=""
+        store=partial_storage(compute_resources=r.repo, host_pool=hosts), expected_deployment_sha=""
     )
     for _ in range(3):
         await autoscaler.reconcile()
