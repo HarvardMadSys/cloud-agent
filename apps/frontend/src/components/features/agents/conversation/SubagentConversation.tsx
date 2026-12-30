@@ -2,6 +2,7 @@
 
 import { useCallback, useLayoutEffect, useRef } from 'react';
 import { useT } from '@/components/providers';
+import { Duration } from '@/components/ui/Duration';
 import {
   subagentDurationMs,
   subagentFinalMessage,
@@ -15,7 +16,6 @@ import type { InspectCall } from './steps/types';
 import { ToolIcon } from './activityIcons';
 import { DelegationReplyDetails, Status, activityTitle } from './ToolActivityDetails';
 import type { TranscriptPresentation } from './transcriptPresentation';
-import { formatDuration } from '@/lib/metricFormat';
 import { useFollowEnd } from '@/lib/useFollowEnd';
 import { SUBAGENT_INK } from '@/design/colors/trajectory';
 import type { AgentEvent, AgentJob } from '../types';
@@ -62,7 +62,6 @@ export function SubagentConversation({
 
   const title = activity.description ?? activityTitle(t, activity.title);
   const status = subagentStatus(agent);
-  const duration = formatDuration(subagentDurationMs(agent));
   const calls = events.filter((event) => event.kind === 'tool_use').length;
   const meta = [
     activity.agentType,
@@ -95,9 +94,11 @@ export function SubagentConversation({
           </span>
           <h2 className="min-w-0 break-words text-sm font-semibold text-foreground">{title}</h2>
           {status ? <Status value={status} /> : null}
-          {duration ? (
-            <span className="text-[12px] tabular-nums text-muted">{duration}</span>
-          ) : null}
+          <Duration
+            whole
+            ms={subagentDurationMs(agent)}
+            className="text-[12px] tabular-nums text-muted"
+          />
         </div>
         {meta.length ? (
           <p className="mt-0.5 flex flex-wrap gap-x-3 text-xs text-muted">

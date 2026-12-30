@@ -79,6 +79,13 @@ it('gives ticking seconds two digits, and the time of a run that has ended as it
     rerender(header(undefined, { ...job, state: 'needs_review', startedAt, finishedAt }, 'done'));
     expect(pill).toHaveTextContent(/^Done 2m 4s$/);
 
+    // Its recorded time, as its details say it.
+    const end = new Date(Date.parse(startedAt) + 3 * 3_600_000 + 400).toISOString();
+    rerender(
+      header(undefined, { ...job, state: 'needs_review', startedAt, finishedAt: end }, 'done'),
+    );
+    expect(pill).toHaveTextContent(/^Done 3h$/);
+
     // With no time recorded, the state is all it says.
     rerender(header(undefined, { ...job, state: 'needs_review' }, 'done'));
     expect(pill.textContent).toBe('Done');

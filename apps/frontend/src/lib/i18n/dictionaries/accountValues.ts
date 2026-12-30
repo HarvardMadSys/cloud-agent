@@ -63,6 +63,7 @@ export const accountValuesEn = english({
   'adminAccounts.values.undoLeavesOut': '{saved}. Undo leaves out {names}.',
   'adminAccounts.values.changedBack': 'Changed back',
   'adminAccounts.values.notChangedBack': 'Not changed back. {why}',
+  'adminAccounts.values.undoLost': 'Undo: {why}',
   'adminAccounts.values.changedAgain': '{names} changed again since.',
   'adminAccounts.values.titleOne': 'Review 1 change',
   'adminAccounts.values.title': 'Review {count} changes',
