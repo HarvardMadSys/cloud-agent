@@ -75,8 +75,9 @@ CONTROL PLANE  one main process, three relay processes
                integrations  goals  deployment
  adapters      storage (repositories and shared SQL)   providers   host_client
  capabilities  mcp  source_control  context  usage  memory  skills  account rules  sandbox_archive ...
- core          domain   schemas   ports with several implementations
- settings      the declarations, the saved values and what is read of them, tokens (above domain)
+ core          schemas   ports with several implementations
+ settings      the declarations, the saved values and what is read of them, tokens
+ domain        rules and vocabulary, without I/O; reads no setting
  foundation    outbound   crypto   logging
 
 SHARED         contract, trajectory model, agent CLI catalog, egress rules, masking
