@@ -9,7 +9,7 @@ import type {
   ValueRef,
 } from '@/components/features/admin/values/types';
 import type { ValueReader } from '@/components/features/admin/values/useValueEditor';
-import { idOf, refOf, sameValue } from '@/components/features/admin/values/words';
+import { idOf, refOf, saidInRow, sameValue } from '@/components/features/admin/values/words';
 import type { Configuration, SettingDefinition, SettingState } from '@/lib/api/adminConfiguration';
 
 import { settingsOfOneServer } from '../reads/settings';
@@ -248,7 +248,7 @@ export function savedIn(
     revision,
     defaults: defaults === undefined ? undefined : documentOf(configuration, defaults)?.revision,
     followsDefault: state?.follows_default ?? undefined,
-    problem: state?.problem ?? undefined,
+    problem: state?.problem ? saidInRow(field, state.problem) : undefined,
     ownOn: own.length
       ? own.map(([host, value]) => ({ server: nameOf(servers, host), value }))
       : undefined,

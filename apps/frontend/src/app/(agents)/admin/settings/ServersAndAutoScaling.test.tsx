@@ -530,7 +530,7 @@ describe('Settings, Auto-scaling', () => {
     [SERVERS, 'New servers'],
     [POOL, 'Pool'],
   ])('opens the key from its name, and keeps what is not saved: %s', async (address, title) => {
-    vi.mocked(compute.getComputeServers).mockResolvedValue({ allocations: [] } as never);
+    vi.mocked(compute.getComputeServers).mockResolvedValue({ allocations: [], hosts: [] } as never);
     answer({ connections: [LAB, { ...KEY, public_key_fingerprint: 'SHA256:made-up' }] });
     await open(address, settingsServer(READY));
     if (address === POOL) fireEvent.click(control('autoscaling.enabled'));

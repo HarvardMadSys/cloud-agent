@@ -6,10 +6,13 @@ import toast from 'react-hot-toast';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { openReview, saveBar, saveIn } from '@/components/features/admin/values/editingTestHelpers';
+import { SiteConfigProvider, useSiteConfig } from '@/components/providers/SiteConfigProvider';
 import { ToastProvider } from '@/components/providers/ToastProvider';
 import { chooseOption, optionNames } from '@/components/ui/__tests__/select';
+import { NEUTRAL_SITE_CONFIG } from '@/config/site';
 import * as api from '@/lib/api/adminConfiguration';
 import { getAgentRunnerHosts } from '@/lib/api/admin';
+import { readAppearance } from '@/lib/api/siteAppearance';
 import { appQueryClient } from '@/lib/query/appQueryClient';
 import { APIError } from '@/lib/utils/errors';
 import { runnerHost } from '@/test/runnerHost';
@@ -35,6 +38,7 @@ vi.mock('@/lib/api/adminConfiguration', async (original) => ({
   getSettingHistory: vi.fn(async () => ({ changes: [], next_before: null })),
   sendTestAlert: vi.fn(),
 }));
+vi.mock('@/lib/api/siteAppearance', () => ({ readAppearance: vi.fn() }));
 vi.mock('@/lib/api/compute', async (original) => ({
   ...(await original<typeof import('@/lib/api/compute')>()),
   getComputeServers: vi.fn(async () => Promise.reject(new Error('not part of this test'))),
@@ -158,6 +162,30 @@ describe('the settings pages', () => {
     expect(row(key)).toHaveTextContent(`${source}From a fileReplace`);
   });
 
+  it('shows a new name of the service beside the page without a reload', async () => {
+    const branding = { ...NEUTRAL_SITE_CONFIG.branding, appName: 'Cloud Agent' };
+    const Name = () => <p data-testid="name">{useSiteConfig().branding.appName}</p>;
+    const beside = (
+      <SiteConfigProvider config={{ branding }}>
+        <Name />
+        <SettingsPages />
+      </SiteConfigProvider>
+    );
+    vi.mocked(readAppearance).mockResolvedValue({
+      branding: { ...branding, appName: 'Lab Agent' },
+    });
+    await open('/admin/settings/general', undefined, beside);
+    fireEvent.change(control('site.app_name'), { target: { value: 'Lab Agent' } });
+    saveIn(await openReview());
+    await waitFor(() => expect(screen.getByTestId('name')).toHaveTextContent('Lab Agent'));
+
+    fireEvent.click(within(rail()).getByRole('link', { name: 'Tasks' }));
+    fireEvent.change(control('turns.max_running_per_user'), { target: { value: '7' } });
+    saveIn(await openReview());
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
+    expect(readAppearance).toHaveBeenCalledTimes(1);
+  });
+
   it('moves between subjects without losing a change or asking again', async () => {
     await open('/admin/settings/general');
     expect(heading(/^General/)).toBeVisible();
@@ -255,6 +283,45 @@ describe('the settings pages', () => {
   });
 });
 
+describe('an address with a setting and not its subject', () => {
+  const list = () => screen.queryByRole('list', { name: 'Subjects' });
+
+  it('opens at the setting without the list of all subjects before it', async () => {
+    let answer = () => {};
+    const server = settingsServer();
+    await open('/admin/settings#alert_webhook_url', server);
+    expect(list()).toBeNull();
+    cleanup();
+    appQueryClient.clear();
+    read.mockImplementation(
+      () => new Promise((resolve) => (answer = () => resolve(server.read()))),
+    );
+    window.history.replaceState(null, '', '/admin/settings#alert_webhook_url');
+    render(<SettingsPages />);
+    expect(screen.getByText('Loading settings…')).toBeInTheDocument();
+    expect(list()).toBeNull();
+    await act(async () => answer());
+    expect(heading(/^Alerts and logs/)).toBeVisible();
+    expect(at()).toBe('/admin/settings/alerts#alert_webhook_url');
+    expect(list()).toBeNull();
+    // The way back is to the list.
+    fireEvent.click(screen.getByRole('link', { name: 'All settings' }));
+    expect(list()).toBeVisible();
+  });
+
+  it('shows all subjects where no setting has that name, or none can be read', async () => {
+    await open('/admin/settings#gone');
+    expect(list()).toBeVisible();
+    cleanup();
+    appQueryClient.clear();
+    read.mockRejectedValue(new Error('No answer'));
+    window.history.replaceState(null, '', '/admin/settings#alert_webhook_url');
+    render(<SettingsPages />);
+    expect(await screen.findByText(/Could not read the settings: No answer/)).toBeVisible();
+    expect(list()).toBeVisible();
+  });
+});
+
 describe('a stored value that cannot be used', () => {
   const secret = { document: 'application', key: 'accounts.smtp_password' };
 
@@ -314,6 +381,29 @@ describe('a stored value that cannot be used', () => {
     saveIn(dialog);
     await waitFor(() => expect(dialog).not.toBeInTheDocument());
     expect(server.read().documents.application!.settings[id]).toEqual({ value: 'starttls' });
+  });
+
+  it('is not named again by what refuses it, at its row and in the review', async () => {
+    const named = 'Invalid value for Contact (site.contact_url)';
+    const why = 'Use an http:// or https:// address, or mailto: and one address.';
+    const server = settingsServer({
+      'application/site.docs_url': {
+        problem: 'Invalid value for Documentation (site.docs_url). Use https.; using the default',
+      },
+    });
+    await open('/admin/settings/general', server);
+    expect(row('application/site.docs_url')).toHaveTextContent('Invalid value. Use https.; using');
+    const settings = [
+      { document: 'application', key: 'site.contact_url', message: `${named}. ${why}` },
+    ];
+    save.mockRejectedValue(new APIError(api.SETTINGS_REFUSED, 'Refused.', 422, { settings }));
+    fireEvent.change(control('site.contact_url'), { target: { value: 'ftp://example.org' } });
+    const dialog = await openReview();
+    saveIn(dialog);
+    expect(await within(dialog).findByText(`Invalid value. ${why}`)).toBeVisible();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(row('application/site.contact_url')).toHaveTextContent(`Invalid value. ${why}`);
+    expect(row('application/site.contact_url')).not.toHaveTextContent('Invalid value for');
   });
 
   it('is brought on screen when it refuses the save of another setting', async () => {

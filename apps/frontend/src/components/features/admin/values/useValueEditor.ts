@@ -40,6 +40,7 @@ import {
   isShared,
   refOf,
   refusalOf,
+  saidInRow,
   sameValue,
   valueInWords,
   valueNow,
@@ -282,9 +283,10 @@ export function useValueEditor(options: ValueEditorOptions) {
   const kept = keeps ? keptWith(keeps, shown, changes, savedOf) : [];
   const waiting = entered.map((one): Unsaved => {
     const own = refusalOf(one.field, one.change.to, words) ?? crossed[one.id];
+    const { message } = refused[one.id] ?? {};
     return {
       ...one,
-      refusal: own ?? refused[one.id]?.message ?? null,
+      refusal: own ?? (message ? saidInRow(one.field, message) : null),
       needs: (one.change.to === true && one.field.needs) || [],
       keeps: keeps && idOf(keeps) === one.id ? kept : [],
     };
@@ -298,8 +300,13 @@ export function useValueEditor(options: ValueEditorOptions) {
   /** Every setting a rule refuses, one that is not changed itself included. */
   const refusalAt = (field: SettingField): string | undefined => {
     const id = idOf(field);
-    const broken = savedOf(field).problem === undefined ? undefined : refused[id]?.message;
-    return unsaved.find((one) => one.id === id)?.refusal ?? crossed[id] ?? broken;
+    const { message } = refused[id] ?? {};
+    const broken = message && savedOf(field).problem !== undefined;
+    return (
+      unsaved.find((one) => one.id === id)?.refusal ??
+      crossed[id] ??
+      (broken ? saidInRow(field, message) : undefined)
+    );
   };
   const blocked =
     shown.find((field) => {

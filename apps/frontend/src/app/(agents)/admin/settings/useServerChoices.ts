@@ -1,7 +1,8 @@
 'use client';
 
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 
+import type { ComputeServerSnapshot } from '@/lib/api/compute';
 import { usePoll } from '@/lib/usePoll';
 
 import { useAdminView } from '../adminKept';
@@ -14,6 +15,7 @@ import {
   computeServers,
   computeSetups,
   runnerPool,
+  type RunnerPoolRead,
 } from '../reads/servers';
 import { usePartRead } from '../useAdminRead';
 import { listed, type ServerChoices } from './catalogue';
@@ -57,6 +59,37 @@ interface NamedServers {
 }
 
 /**
+ * How many servers the console counts, null until that is known. Which of them it does is much code
+ * for one number, so that loads after the settings. Without it, or where what the console has
+ * created cannot be read, it is how many report in.
+ */
+function useServerCount(
+  read: RunnerPoolRead | null,
+  inventory: ComputeServerSnapshot | null,
+  inventoryFailed: boolean,
+): number | null {
+  const [count, setCount] = useState<number | null>(null);
+  useEffect(() => {
+    if (!read || (!inventory && !inventoryFailed)) return undefined;
+    let over = false;
+    const take = (servers: number) => {
+      if (!over) setCount(servers);
+    };
+    const reporting = read.pool.hosts.length;
+    if (!inventory) take(reporting);
+    else
+      import('../overview/servers').then(
+        ({ overviewServers }) => take(overviewServers(inventory, read).list.length),
+        () => take(reporting),
+      );
+    return () => {
+      over = true;
+    };
+  }, [read, inventory, inventoryFailed]);
+  return count;
+}
+
+/**
  * What the settings can name, as it is now: servers, accounts, SSH keys and server setups. The pool
  * is read only `withPool`, where a setting of it is on screen.
  */
@@ -65,7 +98,8 @@ export function useServerChoices(withPool: boolean): NamedServers {
   const readAgain = useCallback(() => setRound((value) => value + 1), []);
   usePoll(readAgain, POLL_MS);
   const hosts = usePartRead(useAdminView(runnerPool), round, ignoreDenied);
-  const { data: inventory } = usePartRead(useAdminView(computeServers), round, ignoreDenied);
+  const inventoryRead = usePartRead(useAdminView(computeServers), round, ignoreDenied);
+  const { data: inventory } = inventoryRead;
   const accounts = usePartRead(useAdminView(computeConnections), round, ignoreDenied);
   const setups = usePartRead(useAdminView(computeSetups), round, ignoreDenied);
   const { data: catalog } = usePartRead(useAdminView(computeProviders), round, ignoreDenied);
@@ -76,6 +110,8 @@ export function useServerChoices(withPool: boolean): NamedServers {
     ? members.some(({ state, ended }) => state !== 'released' && !ended)
     : null;
   const pool = hosts.data?.pool ?? null;
+  const counted = useServerCount(hosts.data, inventory, inventoryRead.answered && !inventory);
+  const count = hosts.answered && !hosts.data ? undefined : counted;
   // The same until a name or a place changes, and not with every heartbeat.
   const said = JSON.stringify(
     useMemo(() => {
@@ -103,6 +139,7 @@ export function useServerChoices(withPool: boolean): NamedServers {
     return {
       names: new Map(names),
       available,
+      count,
       connections: accounts.data?.connections ?? null,
       setups: setups.data,
       providers: catalog?.providers.map(({ id }) => id) ?? null,
@@ -114,7 +151,7 @@ export function useServerChoices(withPool: boolean): NamedServers {
         ),
       ),
     };
-  }, [said, accounts.data, setups.data, catalog, poolInUse]);
+  }, [said, count, accounts.data, setups.data, catalog, poolInUse]);
   const why = ({ error }: { error: string | null }) => error ?? undefined;
   const what = {
     server: why(hosts),

@@ -6,8 +6,11 @@ import toast from 'react-hot-toast';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { openReview, saveBar, saveIn } from '@/components/features/admin/values/editingTestHelpers';
+import { SiteConfigProvider, useSiteConfig } from '@/components/providers/SiteConfigProvider';
 import { ToastProvider } from '@/components/providers/ToastProvider';
+import { NEUTRAL_SITE_CONFIG } from '@/config/site';
 import * as api from '@/lib/api/adminConfiguration';
+import { readAppearance } from '@/lib/api/siteAppearance';
 import { appQueryClient } from '@/lib/query/appQueryClient';
 import { APIError } from '@/lib/utils/errors';
 import { ADA, settingsServer } from '@/test/settings';
@@ -26,6 +29,7 @@ vi.mock('@/lib/api/adminConfiguration', async (original) => ({
   saveConfiguration: vi.fn(),
   getRecentSaves: vi.fn(),
 }));
+vi.mock('@/lib/api/siteAppearance', () => ({ readAppearance: vi.fn() }));
 const notRead = vi.hoisted(() => async () => Promise.reject(new Error('not part of this test')));
 vi.mock('@/lib/api/compute', async (original) => ({
   ...(await original<typeof import('@/lib/api/compute')>()),
@@ -385,6 +389,41 @@ describe('a save whose answer was lost', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
     // Alone: that it was not changed back is not known.
     expect(await screen.findByText(said)).toBeVisible();
+  });
+
+  it('shows the new name of the service once a later read finds it', async () => {
+    const { branding } = NEUTRAL_SITE_CONFIG;
+    const config = { branding: { ...branding, appName: 'Cloud Agent' } };
+    const Name = () => <p data-testid="name">{useSiteConfig().branding.appName}</p>;
+    const server = settingsServer();
+    await open(
+      server,
+      'general',
+      <SiteConfigProvider config={config}>
+        <Name />
+        <SettingsPages />
+      </SiteConfigProvider>,
+    );
+    // Nothing answers for a while.
+    vi.mocked(readAppearance).mockRejectedValue(noAnswer());
+    enter(NAME, 'Team Agent');
+    losesAnswer((change) => {
+      server.save(change, ME);
+      read.mockRejectedValue(noAnswer());
+    });
+    const dialog = await openReview();
+    saveIn(dialog);
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(UNREAD);
+    read.mockImplementation(async () => server.read());
+    await poll();
+    expect(await screen.findByText('1 setting saved')).toBeVisible();
+    expect(screen.getByTestId('name')).toHaveTextContent('Cloud Agent');
+    // Not with the first read of the settings either, but with the next.
+    vi.mocked(readAppearance).mockResolvedValue({
+      branding: { ...config.branding, appName: 'Team Agent' },
+    });
+    await poll();
+    await waitFor(() => expect(screen.getByTestId('name')).toHaveTextContent('Team Agent'));
   });
 
   it('asks about a value that somebody else changed after it, in place of the error', async () => {
