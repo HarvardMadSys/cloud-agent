@@ -8,7 +8,7 @@ from typing import Literal
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
 from cloud_agent.domain.cursors import cursor_scope
-from cloud_agent.schemas.admin_observability import AdminRun, RunFilters
+from cloud_agent.schemas.admin_observability import AdminRun, AdminTurnWait, RunFilters
 from cloud_agent_shared.storable_fields import DbInteger
 
 
@@ -90,6 +90,11 @@ class AdminConversationDetail(BaseModel):
     conversation: AdminConversation
     turns: list[AdminConversationTurn]
     next_cursor: str | None = None
+    wait: AdminTurnWait | None = Field(
+        default=None,
+        description="Why the newest turn has not begun, as its own page says it. Null when it does "
+        "not wait, and on every page of turns but the first.",
+    )
 
 
 def turns_scope(

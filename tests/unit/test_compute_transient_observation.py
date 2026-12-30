@@ -35,7 +35,9 @@ def test_only_a_missed_answer_is_transient(error, blocks):
     assert observation_error_blocks(error) is blocks
 
 
-def _admission(error: str | None, observed_at: datetime) -> tuple[bool, bool]:
+def _admission(
+    error: str | None = None, observed_at: datetime = FRESH, **read: object
+) -> tuple[bool, bool]:
     return compute_admission(
         {
             "id": "allocation-a",
@@ -52,6 +54,7 @@ def _admission(error: str | None, observed_at: datetime) -> tuple[bool, bool]:
             "expiration_known": True,
             "observed_at": observed_at,
             "expires_at": NOW + timedelta(days=7),
+            **read,
         }
     )
 
@@ -69,6 +72,20 @@ def test_a_timed_out_read_keeps_new_sandboxes_until_the_last_read_ages_out():
 def test_any_other_read_failure_still_stops_new_sandboxes_at_once():
     assert _admission("credential_invalid", FRESH) == (False, True)
     assert _admission("result_unknown", FRESH) == (False, True)
+
+
+def test_a_server_read_in_part_or_with_no_known_end_takes_no_new_sandbox():
+    assert _admission(scope_complete=False) == (False, True)
+    unknown_end = {"expiration_known": False, "expires_at": None}
+    assert _admission(**unknown_end) == (False, True)
+    # Without a lease there is no end to know.
+    assert _admission(**unknown_end, lease_managed=False) == (True, True)
+
+
+def test_a_server_that_is_not_ready_keeps_its_chats_until_it_has_ended():
+    assert _admission(observed_state="provisioning") == (False, True)
+    for ended in ("failed", "terminated", "absent"):
+        assert _admission(observed_state=ended) == (False, False)
 
 
 def _card(provider_id: str = "cloudlab", **row: object) -> list[dict[str, str]]:

@@ -3532,6 +3532,39 @@ the host twice. The queue is global FIFO: the oldest turn a host may take starts
 first, whoever owns it. [Running turns per user](#running-turns-per-user) can
 limit how many turns one user runs at once.
 
+The page of a turn that has not begun says why, and links to what causes it. The
+page of a task says it for its newest turn. The answer comes from what a claim
+reads, in the order a claim decides, and only the first cause that applies is
+shown:
+
+1. The server signing key is empty, so no turn starts.
+2. The user may not use agents any more, and the turn will be cancelled.
+3. A server gave the turn back before it began, for example because it had no
+   disk space, or the control plane did, for example because GitHub gave it no
+   credential.
+4. An earlier turn of the same task has not ended.
+5. The user is at their limit of running turns.
+6. The turn's sandbox is only in its S3 checkpoint, and
+   [archives](#sandbox-archives) are off or the last restore failed and the next
+   one is not due.
+7. Its server was removed, has no virtual machine isolation for a turn that needs
+   it, is offline, has to be updated, is held by its lease or an operation, is not
+   ready at its cloud provider, takes no new sandbox because its state there was
+   not read in the last five minutes or not in full, takes no new turns, is not
+   ready, is short of storage or memory, or is full. When several servers could run
+   the turn and the same thing keeps all of them from it, the page says so of every
+   server. Otherwise it names the one nearest to taking the turn.
+8. Its sandbox was moved away from its server, which cannot take it back, and no
+   other server could run the turn.
+9. Its sandbox is being stopped, deleted, copied or restored for another chat.
+
+A turn that a server has taken shows that it is starting, that its sandbox is
+being restored, or that its user has to sign in to the agent first. Two causes
+are not known to the page, which then shows only "Waiting": the limit on restores
+at once, and a server that ran short of storage after its last heartbeat. The
+answer is `wait` in `GET /v1/admin/agent/runs/<job>`, and in
+`GET /v1/admin/agent/conversations/<thread>` for the newest turn.
+
 #### Running turns per user
 
 **Admin → Settings → Operations → Running turns**

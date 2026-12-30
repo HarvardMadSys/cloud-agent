@@ -20,6 +20,7 @@ from cloud_agent.accounts.config import LOCAL_SESSION_COOKIE
 from cloud_agent.api import admin_runs, usage
 from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api.deps import get_owner_directory, get_storage
+from cloud_agent.domain.turn_wait import EarlierTurn, TurnWait
 from cloud_agent.schemas.admin_observability import (
     AdminRunCounts,
     AdminRunList,
@@ -105,6 +106,7 @@ def setup(monkeypatch):
         trajectories=trajectories,
     )
     store.local_accounts = SESSIONS
+    store.host_pool = SimpleNamespace(waiting_turn=AsyncMock(return_value=None))
     owners = _Directory(["agent.use", "agent.admin"])
     app = FastAPI()
     use_services(app)
@@ -164,6 +166,27 @@ async def test_admin_reads_another_owner_but_owner_routes_are_unchanged(setup):
     # The owner route was refused in its owner-scoped read, which the admin route does not use.
     store.trajectories.own_turn.assert_awaited_once_with("ajob_other", user_id="admin-person")
     store.audit_log.record_admin_action.assert_not_awaited()
+
+
+async def test_a_turn_says_what_it_waits_for(setup, monkeypatch):
+    app, queries, store, _ = setup
+    queries.get_run.return_value = {**queries.get_run.return_value, "state": "queued"}
+    answered = AsyncMock(
+        return_value=TurnWait("earlier_turn", earlier=EarlierTurn("ajob_before", 1, "running"))
+    )
+    monkeypatch.setattr(admin_runs, "turn_wait", answered)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        waiting = await client.get(PREFIX + "/ajob_other", headers=ADMIN)
+        answered.return_value = None
+        begun = await client.get(PREFIX + "/ajob_other", headers=ADMIN)
+    wait = waiting.json()["wait"]
+    assert {name: value for name, value in wait.items() if value is not None} == {
+        "cause": "earlier_turn",
+        "earlier": {"id": "ajob_before", "turn_no": 1, "state": "running"},
+    }
+    assert begun.json()["wait"] is None
+    assert answered.await_args.args[0] is store.host_pool
+    assert answered.await_args.kwargs == {"job_id": "ajob_other", "state": "queued"}
 
 
 async def test_empty_terminal_turn_has_no_promised_future_usage(setup):

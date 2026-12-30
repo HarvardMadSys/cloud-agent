@@ -1655,6 +1655,17 @@
             },
             "title": "Turns",
             "type": "array"
+          },
+          "wait": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AdminTurnWait"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the newest turn has not begun, as its own page says it. Null when it does not wait, and on every page of turns but the first."
           }
         },
         "required": [
@@ -2018,6 +2029,30 @@
         "title": "AdminConversationTurn",
         "type": "object"
       },
+      "AdminEarlierTurn": {
+        "description": "The unfinished turn of the same task that runs first.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          },
+          "turn_no": {
+            "title": "Turn No",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "turn_no",
+          "state"
+        ],
+        "title": "AdminEarlierTurn",
+        "type": "object"
+      },
       "AdminOverview": {
         "description": "The admin Overview's counts.",
         "properties": {
@@ -2377,6 +2412,17 @@
           },
           "usage": {
             "$ref": "#/components/schemas/JobUsageResponse"
+          },
+          "wait": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AdminTurnWait"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the turn has not begun; null once its agent has the message, or it ended."
           }
         },
         "required": [
@@ -4616,6 +4662,208 @@
           "since"
         ],
         "title": "AdminTokenSecurityCheck",
+        "type": "object"
+      },
+      "AdminTurnWait": {
+        "description": "The one cause a turn that has not begun waits for, and what it is about.",
+        "properties": {
+          "cause": {
+            "description": "The first cause in the order that servers are handed turns; `said_of` says which servers a cause about servers means. `unknown` when nothing that is known keeps it, or that could not be read.",
+            "enum": [
+              "not_set_up",
+              "account_out_of_use",
+              "handed_back",
+              "earlier_turn",
+              "account_limit",
+              "server_removed",
+              "server_without_isolation",
+              "server_offline",
+              "server_outdated",
+              "server_held",
+              "server_provider_not_ready",
+              "server_provider_not_read",
+              "server_draining",
+              "server_not_ready",
+              "server_short_of_room",
+              "server_full",
+              "sandbox_left_server",
+              "sandbox_busy",
+              "archives_off",
+              "restore_failed",
+              "sign_in",
+              "restoring",
+              "starting",
+              "unknown"
+            ],
+            "title": "Cause",
+            "type": "string"
+          },
+          "earlier": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AdminEarlierTurn"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "With `earlier_turn`: that turn."
+          },
+          "host": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The server it waits for, that starts it, that had it when it was given back, or that its sandbox left.",
+            "title": "Host"
+          },
+          "own_limit": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "With `account_limit`: whether the limit was set for this account alone.",
+            "title": "Own Limit"
+          },
+          "physical_host": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "That server's physical server name, else its ID.",
+            "title": "Physical Host"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "With `handed_back`: the code of the reason, which a server or the control plane gave.",
+            "title": "Reason"
+          },
+          "retry_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "With `handed_back`: when it is offered to a server again, if not yet.",
+            "title": "Retry At"
+          },
+          "running_turns": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "With `account_limit`: how many turns the account runs.",
+            "title": "Running Turns"
+          },
+          "said_of": {
+            "anyOf": [
+              {
+                "enum": [
+                  "only",
+                  "every",
+                  "nearest"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Which servers the cause is about: `host`, the `only` one that can run the turn; `every` one that could; or, where their causes differ, `host`, the `nearest` to taking it.",
+            "title": "Said Of"
+          },
+          "sandbox_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The turn's sandbox, with `sandbox_busy`, `sandbox_left_server`, `archives_off`, `restore_failed` and `restoring`.",
+            "title": "Sandbox Id"
+          },
+          "slots": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "With `server_full`: how many slots there are.",
+            "title": "Slots"
+          },
+          "slots_used": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "With `server_full`: the slots in use on that server, or on all of them.",
+            "title": "Slots Used"
+          },
+          "turn_limit": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "With `account_limit`: how many it may run at once.",
+            "title": "Turn Limit"
+          }
+        },
+        "required": [
+          "cause",
+          "said_of",
+          "host",
+          "physical_host",
+          "sandbox_id",
+          "slots_used",
+          "slots",
+          "earlier",
+          "running_turns",
+          "turn_limit",
+          "own_limit",
+          "retry_at",
+          "reason"
+        ],
+        "title": "AdminTurnWait",
         "type": "object"
       },
       "AdminUsageAccount": {
