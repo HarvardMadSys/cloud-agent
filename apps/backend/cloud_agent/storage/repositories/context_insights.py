@@ -37,6 +37,12 @@ if TYPE_CHECKING:
 _LONGEST_S: Final = 10
 
 
+#: The attempts ``a`` of each run ``r``. Like a conversation below, they are read by their key.
+_JOIN_ATTEMPTS_SQL: Final = """
+    LEFT JOIN LATERAL (SELECT id FROM agent_attempts WHERE job_id = r.id OFFSET 0) AS a ON TRUE
+"""
+
+
 def _range_runs_sql(f: int, *, day: bool = True, prompt: bool = False) -> str:
     """The owner's runs in a range, as the usage history selects them, filtered.
 
@@ -46,8 +52,8 @@ def _range_runs_sql(f: int, *, day: bool = True, prompt: bool = False) -> str:
     temporary workspaces, ``$f+3`` one named project, and with ``day`` ``$f+4``/``$f+5`` one
     UTC day inside the range.
 
-    Each conversation is read by its key, behind ``OFFSET 0``: joined freely, the planner
-    scanned a whole partial index for every run.
+    Each conversation is read by its key, behind ``OFFSET 0``. Joined freely, a planner that takes
+    a table for empty scanned a whole index of it for every run.
     """
     q, repo, temporary, project = f"${f}", f"${f + 1}", f"${f + 2}", f"${f + 3}"
     day_sql = (
@@ -86,7 +92,7 @@ def _per_thread_sql(f: int) -> str:
                    PARTITION BY r.thread_id ORDER BY context.latest_request_at DESC NULLS LAST
                ) AS newest_ran_on
         FROM runs r
-        LEFT JOIN agent_attempts a ON a.job_id = r.id
+        {_JOIN_ATTEMPTS_SQL}
         {JOIN_CONTEXT_SQL}
     ),
     per_thread AS (
@@ -133,7 +139,7 @@ _PAGE_SQL: Final = f"""
             WHERE j.thread_id = ranked.thread_id ORDER BY j.turn_no DESC LIMIT 1)
                AS latest_job_id
     FROM ranked
-    JOIN agent_threads t ON t.id = ranked.thread_id
+    CROSS JOIN LATERAL (SELECT * FROM agent_threads WHERE id = ranked.thread_id OFFSET 0) AS t
     WHERE $5::bigint IS NULL
        OR (ranked.sort_number, ranked.last_turn_at, ranked.thread_id)
           < ($5::bigint, $6::timestamptz, $7::text)
@@ -151,7 +157,10 @@ _SUMMARY_SQL: Final = f"""
            COALESCE(SUM(subagent_requests), 0) AS subagent_requests,
            COALESCE(SUM(compactions), 0) AS compactions,
            MAX(peak_prompt_tokens) AS peak_prompt_tokens,
-           (SELECT COUNT(*) FROM agent_jobs j JOIN agent_threads t ON t.id = j.thread_id
+           (SELECT COUNT(*) FROM agent_jobs j
+            CROSS JOIN LATERAL (
+                SELECT deleted_at FROM agent_threads WHERE id = j.thread_id OFFSET 0
+            ) AS t
             WHERE j.user_id = $1 AND j.created_at >= $2 AND j.created_at < $3
               AND j.fork_source_job_id IS NULL AND t.deleted_at IS NOT NULL)
                AS deleted_conversation_runs
@@ -169,7 +178,7 @@ _ACTIVITY_SQL: Final = f"""
            MAX(context.peak_prompt_tokens) AS peak_prompt_tokens,
            COALESCE(SUM(totals.prompt_tokens), 0)::bigint AS prompt_tokens
     FROM runs r
-    LEFT JOIN agent_attempts a ON a.job_id = r.id
+    {_JOIN_ATTEMPTS_SQL}
     {JOIN_TOTALS_SQL}
     {JOIN_CONTEXT_SQL}
     GROUP BY 1
@@ -188,7 +197,7 @@ _PROJECTS_SQL: Final = f"""
            MAX(context.peak_prompt_tokens) AS peak_prompt_tokens,
            MAX(r.created_at) AS last_turn_at
     FROM runs r
-    LEFT JOIN agent_attempts a ON a.job_id = r.id
+    {_JOIN_ATTEMPTS_SQL}
     {JOIN_CONTEXT_SQL}
     GROUP BY r.repo, r.project_id
     ORDER BY conversations DESC, turns DESC, r.repo NULLS LAST, r.project_id NULLS LAST

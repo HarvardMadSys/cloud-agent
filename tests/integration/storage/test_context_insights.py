@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
+from itertools import combinations
 from types import SimpleNamespace
 from typing import Any
 
@@ -323,13 +324,14 @@ async def test_a_long_history_is_read_turn_by_turn(ledger_db, ledger_store) -> N
         )
         await conn.execute("SET jit = on")
         before = await _settings(conn)
-        for learned in (
-            "SELECT 1",
-            "VACUUM ANALYZE agent_threads",
-            # As a table is counted while a transaction fills it.
-            "UPDATE pg_class SET reltuples = 0 WHERE oid = 'agent_attempt_totals'::regclass",
-            f"ANALYZE {', '.join(tables)}",
-        ):
+        # As a table is counted while a transaction fills it.
+        counted_empty = [
+            f"UPDATE pg_class SET reltuples = 0 WHERE oid = ANY('{{{', '.join(empty)}}}'::regclass[])"
+            for empty in [*combinations(tables, 1), *combinations(tables, 2), tables]
+        ]
+        counted = f"ANALYZE {', '.join(tables)}"
+        for learned in ("VACUUM ANALYZE agent_threads", *counted_empty, counted):
+            await conn.execute(counted)
             await conn.execute(
                 "DELETE FROM pg_statistic WHERE starelid = ANY($1::regclass[])", list(tables)
             )
