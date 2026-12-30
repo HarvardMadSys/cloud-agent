@@ -2,10 +2,11 @@
 
 import { useLayoutEffect, useRef, useState } from 'react';
 import { resolveValue, useToaster, type Toast } from 'react-hot-toast';
-import { CrossfadeLabel } from '@/components/ui/CrossfadeLabel';
 import { UI_DURATION_EXIT_MS } from '@/lib/motion';
 import { raise } from '@/lib/topLayer';
-import { TOAST_GAP_PX, useHeldTimers, useToastTop } from '@/components/providers/toastPlacement';
+
+import { CrossfadeLabel } from './CrossfadeLabel';
+import { TOAST_GAP_PX, useHeldTimers, useToastTop } from './toastPlacement';
 
 /** What a toast says at a glance: done, failed or still going. */
 function Mark({ type }: { type: 'success' | 'error' | 'loading' }) {
