@@ -13,7 +13,7 @@ import { offersFork } from '../fork/forkAvailability';
 import type { AgentJob } from '../types';
 import { shouldHoldReading } from '../conversation/readingPosition';
 import { useConversationScroll } from '../conversation/useConversationScroll';
-import { endFirstLook, isFirstLook } from '../sidebar/useConversationReadState';
+import { endFirstLook, isFirstLook } from '../conversationReceipts';
 import { usePhone } from '@/lib/phoneScreen';
 import type { JobDetailPanels } from './useJobDetailPanels';
 
@@ -30,8 +30,7 @@ function useFirstLook(
   const asked = useRef({ over: false, jobId: '' });
   const { id, threadId, state } = job;
   if (!asked.current.over && phone && (state === 'done' || state === 'needs_review')) {
-    const row = { key: threadId, job, jobIds: [id], archived: false, lastActivityAt: null };
-    if (isFirstLook(row, userId)) asked.current.jobId = id;
+    if (isFirstLook({ key: threadId, job }, userId)) asked.current.jobId = id;
   }
   useEffect(() => {
     if (loading) return;
