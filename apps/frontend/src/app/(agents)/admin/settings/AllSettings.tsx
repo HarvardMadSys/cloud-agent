@@ -76,8 +76,9 @@ export function AllSettings({
   const { configuration, catalogue, editor, savedOf, failed } = settings;
   const { data: scaling, answered } = useAdminRead(useAdminView(autoScaling), 0, ignoreDenied);
   const beside = {
-    servers: servers.available && servers.names.size,
+    servers: servers.count ?? null,
     autoScaling: scaling?.policy ?? null,
+    left,
   };
   const applying = new Set(editor.fields);
   const changedIn = (key: string) => {

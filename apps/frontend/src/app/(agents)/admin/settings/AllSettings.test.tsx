@@ -14,10 +14,11 @@ import {
   getComputeConnections,
   getComputeServers,
   type CloudLabAutoscalingSnapshot,
-  type ComputeServerSnapshot,
 } from '@/lib/api/compute';
 import { getAgentRunnerHosts } from '@/lib/api/admin';
 import { appQueryClient } from '@/lib/query/appQueryClient';
+import { allocation } from '@/test/adminOverview';
+import { serverHost } from '@/test/compute';
 import { runnerHost } from '@/test/runnerHost';
 import { runnerPool } from '@/test/runnerPool';
 import { ADA, settingsServer } from '@/test/settings';
@@ -132,6 +133,7 @@ describe('All settings', () => {
         'application/web_base_url': { value: 'https://agent.example.org/' },
         'application/accounts.signup_enabled': { value: true },
         'application/web_search_provider': { value: 'brave' },
+        'application/brave_search_api_key': { configured: true },
         'application/github_app_id': { value: '7' },
         'application/alert_webhook_url': { configured: true },
       }),
@@ -143,7 +145,6 @@ describe('All settings', () => {
     expect(subject('Models')).toHaveTextContent(/of 5 own subscriptions allowed/);
     expect(subject('Integrations')).toHaveTextContent('GitHub, Brave Search2 changed');
     expect(subject('Sandboxes')).toHaveTextContent('2 cores, 4 GB, containers');
-    expect(subject('Servers')).toHaveTextContent('1 server');
     expect(subject('Auto-scaling')).toHaveTextContent('2 to 6 servers on CloudLab');
     expect(subject('Security')).toHaveTextContent('Server signing key');
     expect(subject('Alerts and logs')).toHaveTextContent('Alerts go to a webhook');
@@ -151,6 +152,39 @@ describe('All settings', () => {
       'aria-current',
       'page',
     );
+  });
+
+  it('names no integration that something is missing for', async () => {
+    withSetup();
+    const provider = 'application/web_search_provider';
+    const states = {
+      'application/github_app_id': { value: '7' },
+      'application/gitlab_client_id': { value: 'abc' },
+      [provider]: { value: 'serper' },
+      'application/brave_search_api_key': { configured: true },
+    };
+    await open('/admin/settings', settingsServer(states));
+    expect(subject('Integrations')).toHaveTextContent(/^IntegrationsGitHub\d/);
+    cleanup();
+    appQueryClient.clear();
+    // The first with a key is then the only one with a key.
+    await open('/admin/settings', settingsServer({ ...states, [provider]: { value: 'auto' } }));
+    expect(subject('Integrations')).toHaveTextContent('GitHub, Brave Search');
+  });
+
+  it('counts the servers as their page does, with one that could not be created', async () => {
+    const hosts = ['runner-a', 'runner-b'];
+    vi.mocked(getAgentRunnerHosts).mockResolvedValue(
+      runnerPool({ hosts: hosts.map((host) => runnerHost({ host })) }),
+    );
+    vi.mocked(getComputeServers).mockResolvedValue({
+      allocations: [allocation('elm', { state: 'failed' })],
+      hosts: hosts.map((host) => serverHost(host, 'online')),
+      active_host: null,
+      observed_at: '2026-12-21T12:00:00Z',
+    });
+    await open();
+    await waitFor(() => expect(subject('Servers')).toHaveTextContent('3 servers'));
   });
 
   it('lists what was changed, and follows a value that goes back to its default', async () => {
@@ -303,11 +337,12 @@ describe('All settings', () => {
   it('names a server that cannot take a sandbox now', async () => {
     const hosts = [runnerHost({ host: 'runner-a', status: 'offline' })];
     vi.mocked(getAgentRunnerHosts).mockResolvedValue(runnerPool({ hosts }));
-    const inventory = {
-      allocations: [{ id: 'a-1', name: 'hazel', nodes: [] }],
-      hosts: [{ host: 'runner-a', allocation_id: 'a-1' }],
-    };
-    vi.mocked(getComputeServers).mockResolvedValue(inventory as unknown as ComputeServerSnapshot);
+    vi.mocked(getComputeServers).mockResolvedValue({
+      allocations: [allocation('a-1', { name: 'hazel', nodes: [] })],
+      hosts: [serverHost('runner-a', 'offline', { allocation_id: 'a-1' })],
+      active_host: 'runner-a',
+      observed_at: '2026-12-21T12:00:00Z',
+    });
     const server = settingsServer({ 'servers/active_host': { value: 'runner-a' } });
     const changes = { active_host: '' };
     server.save({ documents: [{ document: 'servers', reviewed_revision: 0, changes }] });

@@ -6,6 +6,7 @@ import { usePoll } from '@/lib/usePoll';
 
 import { useAdminView } from '../adminKept';
 import { placementLabel, serverInventory } from '../hosts/format';
+import { overviewServers } from '../overview/servers';
 import { computeServers, runnerPool } from '../reads/servers';
 import { useAdminRead } from '../useAdminRead';
 import type { ServerChoices } from './catalogue';
@@ -21,6 +22,10 @@ export function useServerChoices(): ServerChoices {
   const { data: read } = useAdminRead(useAdminView(runnerPool), round, ignoreDenied);
   const { data: inventory } = useAdminRead(useAdminView(computeServers), round, ignoreDenied);
   const pool = read?.pool ?? null;
+  const count = useMemo(
+    () => (read && inventory ? overviewServers(inventory, read).list.length : null),
+    [read, inventory],
+  );
   // The same until a name or a place changes, and not with every heartbeat.
   const said = JSON.stringify(
     useMemo(() => {
@@ -45,6 +50,6 @@ export function useServerChoices(): ServerChoices {
       names: [string, string][];
       available: string[] | null;
     };
-    return { names: new Map(names), available };
-  }, [said]);
+    return { names: new Map(names), available, count };
+  }, [said, count]);
 }

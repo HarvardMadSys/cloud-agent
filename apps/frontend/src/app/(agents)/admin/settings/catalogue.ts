@@ -42,6 +42,8 @@ export interface ServerChoices {
   names: ReadonlyMap<string, string>;
   /** Those that can take a new sandbox now. Null until they are read. */
   available: readonly string[] | null;
+  /** How many there are, as their page counts them. Null until they are read. */
+  count?: number | null;
 }
 
 type When = Record<string, SettingValue>[];
