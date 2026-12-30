@@ -7,4 +7,9 @@ export const firstRunZhCN: Record<keyof typeof firstRunEn, string> = {
   'firstRun.workspaceCreated': '沙箱从一个空目录开始。',
   'firstRun.doneTitle': '第一个 PR 开好了',
   'firstRun.doneBody': '在 GitHub 上审阅并合并，或在下面回复要求修改。',
+  'firstRun.taskDoneTitle': '第一个任务完成了',
+  'firstRun.taskDoneReply': '在下面回复，可以继续提要求。',
+  'firstRun.taskDoneScratch': '点「查看更改」看文件，也可以下载。在下面回复，可以继续提要求。',
+  'firstRun.taskDoneRepository':
+    '点「查看更改」看改动。在下面回复，可以继续提要求，或让 Agent 开 PR。',
 };

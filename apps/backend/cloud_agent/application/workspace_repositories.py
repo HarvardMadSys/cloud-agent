@@ -131,7 +131,7 @@ async def _closed(
     closed = await closed_repositories(
         conversation_repositories(job),
         user["user_id"],
-        source_control=store.source_control,
+        store=store,
         app_credentials=app_credentials,
     )
     return {

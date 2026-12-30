@@ -23,7 +23,7 @@ from cloud_agent.application.chat_workspace import (
 )
 from cloud_agent.application.workspace_repositories import every_repository
 from cloud_agent.domain.errors import Refused, Unavailable
-from cloud_agent.ports.sandbox import TerminalControlRoute
+from cloud_agent.domain.sandbox_group import TerminalControlRoute
 from cloud_agent.sandbox_manager import sandbox_manager_routing
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
 

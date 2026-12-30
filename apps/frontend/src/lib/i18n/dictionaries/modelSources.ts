@@ -2,6 +2,7 @@ export const modelSourcesEn = {
   'modelSource.setupTitle': 'Connect your model to start a task',
   'modelSource.setupDescription':
     'Add the Base URL, API key and model ID from FreeInference or another provider.',
+  'modelSource.setupDescriptionFirst': 'You need an API key from a model provider.',
   'modelSource.setupDescriptionProvided':
     '{name}, which this deployment provides, has no model this account can use right now.',
   'modelSource.setupAction': 'Set up a model connection',

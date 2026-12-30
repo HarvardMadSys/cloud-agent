@@ -18,6 +18,7 @@ import { teamsEn } from './teams';
 import { usageEn } from './usage';
 import { integrationsEn } from './integrations';
 import { homeSuggestionsEn } from './homeSuggestions';
+import { starterTasksEn } from './starterTasks';
 import { projectsEn } from './projects';
 import { sourceControlNoticeEn } from './sourceControlNotice';
 import { repositoryCreateEn } from './repositoryCreate';
@@ -76,6 +77,7 @@ export const en = {
   ...usageEn,
   ...integrationsEn,
   ...homeSuggestionsEn,
+  ...starterTasksEn,
   ...projectsEn,
   ...sourceControlNoticeEn,
   ...repositoryCreateEn,

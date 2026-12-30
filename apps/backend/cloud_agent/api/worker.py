@@ -905,7 +905,7 @@ async def worker_admit_thread_sandbox_turn(
         raise _lease_lost()
     for restore in body.files_restores:
         await record_ended_restore(
-            job_store.file_restores,
+            job_store,
             restore.id,
             restore.model_dump(exclude={"id"}, exclude_none=True),
             thread_id=thread_id,

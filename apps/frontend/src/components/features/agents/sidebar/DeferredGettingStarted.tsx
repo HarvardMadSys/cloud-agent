@@ -9,8 +9,8 @@ const Row = onDemandUnseen(() =>
 );
 
 /**
- * The row with the next step, for somebody without a task yet. Its code is asked for as soon as the
- * owner is known to be new, beside the read that brings the steps.
+ * The row with the next step, for somebody with at most one task. Its code is asked for as soon as
+ * the owner is known to be new, beside the read that brings the steps.
  */
 export function DeferredGettingStarted() {
   const { newcomer, hidden, step } = useFirstRun();

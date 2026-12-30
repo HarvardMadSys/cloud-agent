@@ -137,6 +137,6 @@ export const settingsEn = english({
   'settings.gettingStarted.act.model': 'Connect',
   'settings.gettingStarted.act.enable': 'Enable',
   'settings.gettingStarted.act.connect': 'Connect',
-  'settings.gettingStarted.act.repository': 'Grant',
+  'settings.gettingStarted.act.repository': 'Choose',
   'settings.gettingStarted.act.task': 'Start',
 });

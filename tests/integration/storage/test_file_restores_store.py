@@ -17,7 +17,7 @@ from tests.support.session_forks import (
 
 from cloud_agent.application.file_restores import record_ended_restore
 from cloud_agent.application.sandbox_incidents import sandbox_notes
-from cloud_agent.ports.file_restores import asked_at, was_given_up
+from cloud_agent.domain.file_restores import asked_at, was_given_up
 from cloud_agent_shared.sandbox_incidents import FILES_RESTORED_KIND
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
@@ -92,7 +92,7 @@ async def test_a_run_after_an_unanswered_restore_brings_its_end(job_store):
     assert (await _begin(job_store, job, sandbox_id)).outdated
     for _ in range(2):
         row = await record_ended_restore(
-            job_store.file_restores,
+            job_store,
             "r1",
             {"error": "unfinished_restore", "before": BEFORE},
             thread_id=job["thread_id"],
