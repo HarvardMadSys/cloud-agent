@@ -46,13 +46,23 @@ export interface AuditChange {
   /** `undefined` when the row did not record it. */
   before: unknown;
   after: unknown;
+  /** What came into a list and what went, where the row says it. The list itself may be cut. */
+  moved?: string;
 }
 
 function same(a: unknown, b: unknown): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
 }
 
-function isPair(value: unknown): value is { previous: unknown; value: unknown } {
+interface Pair {
+  previous: unknown;
+  value: unknown;
+  /** Of a list. */
+  added?: unknown;
+  removed?: unknown;
+}
+
+function isPair(value: unknown): value is Pair {
   return isRecord(value) && 'previous' in value && 'value' in value;
 }
 
@@ -67,6 +77,17 @@ function secretChange(field: string, before: boolean, after: boolean): AuditChan
   };
 }
 
+/** `Added lab.edu, removed old.edu`, with the first three of many. */
+function movedIn(added: unknown, removed: unknown): string | undefined {
+  const said = (verb: string, entries: unknown) => {
+    if (!Array.isArray(entries) || entries.length === 0) return [];
+    const more = entries.length > 3 ? ` and ${entries.length - 3} more` : '';
+    return [`${verb} ${entries.slice(0, 3).join(', ')}${more}`];
+  };
+  const parts = [...said('added', added), ...said('removed', removed)].join(', ');
+  return parts ? parts.charAt(0).toUpperCase() + parts.slice(1) : undefined;
+}
+
 /** The fields under `changes`; `before` is `undefined` where the row did not record it. */
 export function settingChanges(details: Details): AuditChange[] {
   if (!isRecord(details.changes)) return [];
@@ -76,7 +97,9 @@ export function settingChanges(details: Details): AuditChange[] {
     if ('secret' in value || value.previous === REDACTED || value.value === REDACTED) {
       return secretChange(field, Boolean(value.previous), Boolean(value.value));
     }
-    return { field, before: value.previous, after: value.value };
+    const change = { field, before: value.previous, after: value.value };
+    const moved = movedIn(value.added, value.removed);
+    return moved ? { ...change, moved } : change;
   });
 }
 

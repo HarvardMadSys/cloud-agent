@@ -44,7 +44,6 @@ const READ_AHEAD = new Set([
   '/v1/admin/accounts',
   '/v1/admin/accounts/listed-administrators',
   '/v1/admin/accounts/lookup',
-  '/v1/admin/accounts/signup-domains',
   '/v1/auth/account',
   '/v1/auth/options',
   '/v1/agent/integrations',

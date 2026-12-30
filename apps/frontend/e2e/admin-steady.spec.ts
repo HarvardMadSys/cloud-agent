@@ -1,4 +1,5 @@
 import type { Page, Route } from '@playwright/test';
+import { configurationOf } from '../src/test/settings';
 import { holdParts } from './buildParts';
 import {
   answerTo,
@@ -153,6 +154,20 @@ for (const [name, viewport] of [
           expect(moved.filter((what) => !/ 0,0 -> | -> 0,0$/.test(what))).toEqual([]);
         } else await expectSteady(page);
       });
+
+    test('the listed sign-up domains arrive without moving what is around them', async ({
+      page,
+    }) => {
+      const listed = Array.from({ length: 30 }, (_, at) => `department-${at}.example.edu`);
+      const configuration = configurationOf({
+        'application/accounts.approval_policy': { value: 'domains' },
+        'application/accounts.signup_domains': { value: listed.join(', ') },
+      });
+      const order = readsOf('/admin/settings/general').reverse();
+      await openInTurn(page, '/admin/settings/sign-in', order, 'few', { configuration });
+      await expect(page.getByText('department-29.example.edu')).toBeAttached();
+      expect(await page.evaluate(() => window.layoutShifts)).toEqual([]);
+    });
   });
 }
 

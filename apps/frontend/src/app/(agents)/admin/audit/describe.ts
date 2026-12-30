@@ -456,36 +456,53 @@ function fieldName(field: string, definitions: NamedSetting[]): string {
   return name === field ? field.replace(/[._]/g, ' ') : name;
 }
 
+interface RecordedChange {
+  key: string;
+  field: string;
+  before: string;
+  after: string;
+  /** What was added to a list and taken from it. */
+  moved?: string;
+}
+
 /** The values an entry changed, each with its field, by its key and as it is called. */
 export function recordedChanges(
   entry: AdminAuditLogEntry,
   definitions: NamedSetting[],
   names?: RecordNames,
-): { key: string; field: string; before: string; after: string }[] {
+): RecordedChange[] {
   const save = SETTING_SAVES[entry.action];
   const fields = fieldsOf(entry, definitions);
   const show = (value: unknown, field: string) =>
     value === null && save?.cleared ? save.cleared : changeValue(value, field, fields, names);
-  return auditChanges(entry.details).map(({ field, before, after: value }) => ({
+  return auditChanges(entry.details).map(({ field, before, after: value, moved }) => ({
     key: field,
     field: fieldName(field, fields),
     before: show(before, field),
     after: show(value, field),
+    moved,
   }));
 }
+
+/** `4 GiB → 8 GiB`. Of a list, `Added lab.edu`. */
+const change = ({ before, after: value, moved }: Omit<RecordedChange, 'key' | 'field'>) =>
+  moved ?? `${before} → ${value}`;
 
 /** Each in a line, `Memory: 4 GiB → 8 GiB`, without the number of the document's revision. */
 export const changesInWords = (...entry: Parameters<typeof recordedChanges>): string[] =>
   recordedChanges(...entry)
     .filter(({ key }) => key !== 'revision')
-    .map(({ field, before, after: value }) => `${field}: ${before} → ${value}`);
+    .map((one) => `${one.field}: ${change(one)}`);
 
 /** An entry as a list has it. */
 export interface ListedEntry {
   what: string;
   /** The account it was about, or the servers whose setting it was, where `what` has neither. */
   target: string | null;
-  /** `4 GiB → 8 GiB`, or `Memory: 4 GiB → 8 GiB` for each of several, where `what` has none. */
+  /**
+   * `4 GiB → 8 GiB`, or `Memory: 4 GiB → 8 GiB` for each of several, where `what` has none. Of a
+   * list, `Added lab.edu`.
+   */
   values: string[];
 }
 
@@ -502,12 +519,12 @@ export function describeRow(
   const save = SETTING_SAVES[entry.action];
   if (save && each.length > 0) {
     const { host } = withServerNames(asRecord(entry.details), names);
-    const [{ field, before, after: value }] = recordedChanges(entry, definitions, names);
+    const [first] = recordedChanges(entry, definitions, names);
     const one = each.length === 1;
     return {
-      what: `Changed ${one ? field : `${each.length} settings`}`,
+      what: `Changed ${one ? first.field : `${each.length} settings`}`,
       target: save.on(text(host) ?? 'One server'),
-      values: one ? [`${before} → ${value}`] : each,
+      values: one ? [change(first)] : each,
     };
   }
   const what = describeAuditEntry(entry, definitions, names);

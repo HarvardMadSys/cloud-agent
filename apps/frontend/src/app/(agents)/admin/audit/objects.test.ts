@@ -64,7 +64,13 @@ describe('what an entry is about', () => {
     ['admin_token', 'shared', 'Shared recovery token', 'Security', '/admin/security#admin-tokens'],
     ['compute_profile', 'p1', 'Server setup p1', 'Server setup', '/admin/settings/servers/setup'],
     ['model_source', 'm1', 'Model connection m1', 'Models', '/admin/models'],
-    ['signup_domain', 'a.edu', 'Sign-up domain a.edu', 'Sign-up rules', '/admin/users/policy'],
+    [
+      'signup_domain',
+      'a.edu',
+      'Sign-up domain a.edu',
+      'Sign-in settings',
+      '/admin/settings/sign-in#accounts.signup_domains',
+    ],
   ])('names the page of %s %s apart, since it may be gone', (type, id, name, page, href) => {
     expect(about(type, id)).toEqual({ name, page: { name: page, href } });
   });
