@@ -24,6 +24,7 @@ from tests.integration.servers.test_pending_message_queue import (
     api as api,
 )
 from tests.support.model_connections import verified_connection
+from tests.support.session_requests import REGISTERED
 
 from cloud_agent.application import session_fork
 from cloud_agent.domain.model_connections import ModelConnectionUnusable
@@ -48,7 +49,7 @@ class _Host:
     def __init__(self) -> None:
         self.requests: list[tuple[str, str | None]] = []
         self.answers: dict[str, httpx.Response | Exception] = {
-            "register": httpx.Response(200, json={"ok": True}),
+            "register": httpx.Response(200, json=REGISTERED),
             "prepare": httpx.Response(409, json={"detail": _BUSY}),
             "fork": httpx.Response(502, json={"detail": "the CLI could not fork this session"}),
             "end": httpx.Response(200, json={"ended": False}),

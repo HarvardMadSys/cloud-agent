@@ -1432,6 +1432,20 @@ a revision that cannot have it within five seconds fails with nothing changed, a
 can be applied again. The control plane being replaced serves on this revision.
 The downgrade drops the column and every choice in it.
 
+### One background loop starts the next turns
+
+One loop does the work of three, so names changed that your own alerts, dashboards
+or log searches may use. The rules and the dashboard in `deploy/monitoring` name none
+of them.
+
+- In the metrics of the background loops, the label `loop` has the value
+  `conversation_advance_task` in place of `goal_wakeup_maintenance_task`,
+  `goal_scheduling_maintenance_task` and `pending_message_maintenance_task`.
+- The log events `agent_conversation_advance_failed` and
+  `agent_conversation_advance_timeout` replace those that began with
+  `agent_goal_wakeup_maintenance` and `agent_pending_message_maintenance`. The events
+  that begin with `agent_goal_scheduling_maintenance` keep their names.
+
 ### Records stored by earlier builds
 
 The web app reads only the forms of records that current builds store. Older

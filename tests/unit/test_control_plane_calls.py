@@ -39,6 +39,8 @@ from cloud_agent_shared.contract.manager_environment import (
     StartOutcome,
 )
 from cloud_agent_shared.contract.manager_files import OPEN_PATH, SAVE_FILE, WorkspacePathRequest
+from cloud_agent_shared.contract.manager_host import READ_INVENTORY
+from cloud_agent_shared.contract.manager_sessions import ANSWER_QUESTION
 from cloud_agent_shared.contract.manager_terminals import (
     CANCEL_SIGN_IN,
     CLOSE_TERMINAL,
@@ -80,6 +82,7 @@ NOT_REPEATABLE = {
     TYPE_INTO_SIGN_IN,
     CANCEL_SIGN_IN,
     TAKE_NEW_SIGN_IN,
+    ANSWER_QUESTION,
 }
 
 
@@ -89,6 +92,8 @@ def _names(calls: list[Call[Any, Any]]) -> list[str]:
 
 every_call = pytest.mark.parametrize("call", SENT, ids=_names([*SENT]))
 every_call_with_an_object = pytest.mark.parametrize("call", _READ, ids=_names(_READ))
+#: Of a refused list the caller learns only that it was refused.
+_TOLD_WHY = [call for call in SENT if call is not READ_INVENTORY]
 _REPEATED = [call for call in _READ if call.repeatable]
 _WITH_A_BODY = [call for call in _READ if call.method != "GET" and call.request is not NoFields]
 
@@ -198,8 +203,10 @@ async def test_an_answer_of_another_type_is_refused_without_quoting_it(call, cap
     failure, said = await _said_of(_answered(call, httpx.Response(200, json=answer)), caplog)
 
     sentence = "The live workspace returned an invalid response."
-    if call is TAKE_NEW_SIGN_IN:
+    if call.path.startswith("/shared-sandboxes/"):
         sentence = "The chat's sandbox gave an answer that could not be read. Try again."
+    if call is READ_INVENTORY:
+        sentence = "The sandbox manager inventory is invalid."
     assert (failure.status_code, failure.message, failure.answered) == (502, sentence, True)
     assert failure.unreadable
     assert "a-value" not in said
@@ -247,7 +254,7 @@ async def test_a_body_of_another_type_is_refused_without_quoting_it(call, wire, 
 
 
 @pytest.mark.asyncio
-@every_call
+@pytest.mark.parametrize("call", _TOLD_WHY, ids=_names(_TOLD_WHY))
 async def test_every_refusal_that_a_call_declares_is_named_to_its_caller(call, monkeypatch):
     def refuse(refusal: Refusal) -> Any:
         raise Refused(refusal, "not now")

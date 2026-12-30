@@ -4,15 +4,9 @@
 import { translate } from '@/lib/i18n/translate';
 import { asRecord } from '@/lib/record';
 import type { ToldSpan } from '@/lib/api/agents/spans';
-import { readableValue } from '../adapt/events';
+import { readableValue, toolErrorCount } from '../adapt/events';
 import { harnessOf } from './harnessInventory';
-import {
-  OUTCOME_LABEL,
-  OUTCOME_STATUS,
-  outcomeDetail,
-  toolErrorCount,
-  type RunOutcome,
-} from './runOutcome';
+import { OUTCOME_LABEL, OUTCOME_STATUS, outcomeDetail, type RunOutcome } from './runOutcome';
 import { preview } from './stepLine';
 import type { StepActor, TrajectoryStep } from './trajectorySteps';
 import { stepName } from './trajectoryStepText';

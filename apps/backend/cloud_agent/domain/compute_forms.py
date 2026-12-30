@@ -6,18 +6,22 @@ field. A setting is named by the form and the path of its field: ``cloudlab.proj
 
 from __future__ import annotations
 
+import json
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, get_origin
+from typing import TYPE_CHECKING, Any, Literal, get_origin
 
 from annotated_types import Ge, Le, MaxLen
 from pydantic import BaseModel, ValidationError
 
 from cloud_agent.domain.compute_values import (
+    PROVIDER_DEFAULTS,
     AutomaticDeploymentSetup,
     ChameleonDefaults,
+    CloudLabAutoscalingPolicy,
     CloudLabDefaults,
     UnfitValues,
+    is_kept_by_jsonb,
 )
 from cloud_agent.setting_definition import Setting
 
@@ -72,6 +76,7 @@ class SettingsForm:
     left_out: frozenset[str] = frozenset()
     #: Lists whose first entry is tried first.
     ordered: frozenset[str] = frozenset()
+    document: Literal["compute", "autoscaling"] = "compute"
 
     @property
     def fields(self) -> dict[str, FieldInfo]:
@@ -89,17 +94,15 @@ class SettingsForm:
         lowest, highest = limits.get(Ge), limits.get(Le)
         longest = None if listed else limits.get(MaxLen)
         return Setting(
-            f"{self.name}.{path}",
+            f"{self.name}.{path}" if self.name else path,
             label,
-            document="compute",
             default="" if default is None else as_text(default),
             minimum=None if lowest is None else lowest.ge,
             maximum=None if highest is None else highest.le,
             maximum_length=None if longest is None else longest.max_length,
             comma_separated=listed,
             ordered=path in self.ordered,
-            applies_to="New servers",
-            **words,
+            **{"document": self.document, "applies_to": "New servers", **words},
         )
 
     def stored(self, path: str, value: Any) -> Any:
@@ -124,6 +127,13 @@ class SettingsForm:
             return dict(values), {path: refused[path] for path in refused if path in values}
         written = flattened(form.model_dump(mode="json"))
         return {path: written[path] for path in values}, {}
+
+    def in_use(self, values: Mapping[str, Any]) -> dict[str, Any]:
+        """Every value of the form by path: its default where none is saved, or it cannot be used."""
+        given = {path: values[path] for path in self.fields if values.get(path) is not None}
+        written, refused = self.check(given)
+        defaults = {path: default_of(f"{self.name}.{path}") for path in self.fields}
+        return {**defaults, **{path: written[path] for path in given if path not in refused}}
 
     def refused(self, exc: ValidationError) -> dict[str, str]:
         """Why the model refuses a value, by path: a sentence, or what is wrong with it.
@@ -153,11 +163,35 @@ SERVER_SETUP = SettingsForm(
     # The run's own id, and a key that replaces the one every server has.
     left_out=frozenset({"request_id", "control.connection_id"}),
 )
+#: The auto-scaling policy but for what its provider is asked for, which is ``configuration``.
+POOL = SettingsForm(
+    "",
+    CloudLabAutoscalingPolicy,
+    left_out=frozenset(
+        {
+            "configuration",
+            # Auto-scaling replaces no node.
+            "renewal_policy.rotation_enabled",
+            "renewal_policy.max_node_age_seconds",
+            "renewal_policy.node_types",
+            "renewal_policy.node_type_binding",
+        }
+    ),
+    # Servers take the setups in this order.
+    ordered=frozenset({"deployment_profiles"}),
+    document="autoscaling",
+)
+#: The settings of the pool that its provider's form of new servers does not have: free values for
+#: CloudLab's template, which can hold a credential, and a group of the project.
+POOL_PARAMETERS = "cloudlab.bindings"
+POOL_GROUP = "cloudlab.group"
 COMPUTE_FORMS = {form.name: form for form in (CLOUDLAB, CHAMELEON, SERVER_SETUP)}
 
 
 def as_text(value: Any) -> Any:
     """A stored value as the configuration answers it: a list as its entries."""
+    if isinstance(value, Mapping):
+        return json.dumps(value, indent=2)
     return ", ".join(map(str, value)) if isinstance(value, list) else value
 
 
@@ -187,3 +221,61 @@ def stored_value(key: str, value: Any) -> Any:
     stored = COMPUTE_FORMS[name].stored(path, value)
     # Empty is an entry of its own where the default is not: no node types, say.
     return None if stored in ("", []) and default_of(key) in (None, "") else stored
+
+
+def provider_of(key: str) -> str | None:
+    """The provider a setting of ``autoscaling`` is for, or ``None``: the pool uses one at a time."""
+    name = key.partition(".")[0]
+    return name if name in PROVIDER_DEFAULTS else None
+
+
+def flattened_pool(policy: Mapping[str, Any]) -> dict[str, Any]:
+    """The settings of an auto-scaling policy; what it asks its provider for is named by that one.
+
+    A template's parameters are one value.
+    """
+    provider = policy.get("provider_id") or "cloudlab"
+    flat = flattened({key: value for key, value in policy.items() if key != "configuration"})
+    flat |= {f"{provider}.{path}": of for path, of in (policy.get("configuration") or {}).items()}
+    return {key: value for key, value in flat.items() if value not in (None, {})}
+
+
+def nested_pool(values: Mapping[str, Any]) -> dict[str, Any]:
+    """The policy that :func:`flattened_pool` was made from; other providers' values are left out."""
+    provider = values.get("provider_id") or "cloudlab"
+    policy = nested({key: value for key, value in values.items() if provider_of(key) is None})
+    policy["configuration"] = {
+        key.partition(".")[2]: value
+        for key, value in values.items()
+        if provider_of(key) == provider
+    }
+    return policy
+
+
+def stored_pool_value(key: str, value: Any) -> Any:
+    """A checked setting of ``autoscaling`` as it is stored; ``None`` where the text is empty."""
+    if key == POOL_PARAMETERS:
+        return _parameters(value) or None
+    provider = provider_of(key)
+    if provider is not None and key != POOL_GROUP:
+        # Empty is a value of its own here: what a new server starts from may have one.
+        return COMPUTE_FORMS[provider].stored(key.partition(".")[2], value)
+    if key in POOL.fields:
+        value = POOL.stored(key, value)
+    elif isinstance(value, str):
+        value = value.strip()
+    return None if value in ("", []) else value
+
+
+def _parameters(text: str) -> dict[str, Any]:
+    try:
+        parameters = json.loads(text or "{}")
+    except (ValueError, RecursionError):
+        parameters = None
+    if not isinstance(parameters, dict):
+        raise ValueError("Enter the template's parameters as a JSON object.")
+    if not is_kept_by_jsonb(parameters):
+        raise ValueError(
+            "The template's parameters have a character or a number that cannot be saved."
+        )
+    return parameters

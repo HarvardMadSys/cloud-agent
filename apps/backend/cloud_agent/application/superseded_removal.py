@@ -7,6 +7,11 @@ from typing import TYPE_CHECKING, Any
 
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.ports.external.compute_provider import ProviderError
+from cloud_agent_shared.contract.manager_deletion import (
+    DISCARD_SANDBOX,
+    RemovedContainer,
+    SandboxArchiveDiscardRequest,
+)
 
 if TYPE_CHECKING:
     from cloud_agent.sandbox_manager.sandbox_manager_client import (
@@ -65,19 +70,21 @@ async def discard_container(
     Raises:
         SandboxManagerError: It refused, or did not answer.
     """
-    receipt = await sandbox_manager.discard_sandbox_deletion(
-        container["origin_thread_id"],
-        {
-            "request_id": container["request_id"],
-            "generation": container["generation"],
-            "expected_container_id": container["container_id"],
-            "sandbox_id": container["sandbox_id"],
-        },
+    receipt = await sandbox_manager.send(
+        DISCARD_SANDBOX,
+        SandboxArchiveDiscardRequest.model_construct(
+            request_id=container["request_id"],
+            generation=container["generation"],
+            expected_container_id=container["container_id"],
+            sandbox_id=container["sandbox_id"],
+        ),
+        reading=RemovedContainer,
+        thread_id=container["origin_thread_id"],
     )
     return (
-        receipt.get("deleted") is True
-        and receipt.get("request_id") == container["request_id"]
-        and receipt.get("container_id") == container["container_id"]
+        receipt.deleted is True
+        and receipt.request_id == container["request_id"]
+        and receipt.container_id == container["container_id"]
     )
 
 

@@ -16,6 +16,7 @@ from tests.unit.test_sandbox_archives import _Uploader
 from tests.unit.test_sandbox_checkpoints import BASE, NEW, _FakeDocker, _Image
 from tests.unit.test_shared_session_supervisor import _FinalMarkerManager, _members
 
+from cloud_agent.sandbox_manager.sandbox_commands import held_sandboxes
 from cloud_agent.sandbox_manager.sandbox_manager_client import (
     SandboxManagerClient,
     SandboxManagerError,
@@ -45,6 +46,11 @@ from cloud_agent_host.session_lifecycle import SessionLeaseLost
 from cloud_agent_host.supervisor.group_archive_policy import ControllerArchivePolicy
 from cloud_agent_host.supervisor.sandbox_deletion_backup import SandboxDeletionBackupService
 from cloud_agent_host.supervisor.shared_session_supervisor import SharedChatSessionSupervisor
+from cloud_agent_shared.contract.manager_deletion import (
+    DISCARD_SANDBOX,
+    SandboxArchiveDiscardRequest,
+)
+from cloud_agent_shared.contract.manager_host import READ_INVENTORY, InventoryRequest
 from cloud_agent_shared.sandbox_archive_keys import checkpoint_object_key
 from cloud_agent_shared.sandbox_archive_settings import SandboxArchivePolicy
 
@@ -324,20 +330,19 @@ def _idle_stop_after_files(host: _Host, spec: ChatSandboxSpec) -> None:
 
 async def _release_pass(client: SandboxManagerClient) -> dict[str, Any]:
     """One pass of ``_remove_superseded``: list, then discard each left-behind container."""
-    (row,) = [row for row in await client.list_sandboxes() if row["running"] is False]
+    (row,) = [row for row in await held_sandboxes(client) if row["running"] is False]
     return await _discard(client, row)
 
 
 async def _discard(client: SandboxManagerClient, row: dict[str, Any]) -> dict[str, Any]:
-    return await client.discard_sandbox_deletion(
-        row["origin_thread_id"],
-        {
-            "request_id": superseded_removal_request_id(_HOST, row),
-            "generation": row["generation"],
-            "expected_container_id": row["container_id"],
-            "sandbox_id": row["sandbox_id"],
-        },
+    discard = SandboxArchiveDiscardRequest(
+        request_id=superseded_removal_request_id(_HOST, row),
+        generation=row["generation"],
+        expected_container_id=row["container_id"],
+        sandbox_id=row["sandbox_id"],
     )
+    receipt = await client.send(DISCARD_SANDBOX, discard, thread_id=row["origin_thread_id"])
+    return receipt.model_dump()
 
 
 def _client(http: httpx.AsyncClient) -> SandboxManagerClient:
@@ -389,8 +394,9 @@ async def test_a_cleanly_stopped_and_checkpointed_group_is_removed_in_one_pass(t
             assert current.running is False
             assert current.networks == ()
             _assert_archived_once(docker, bucket, host, spec)
-            (row,) = await _client(http).list_sandboxes()
-            assert row["checkpoint"]["container_id"] == "container-shared"
+            (row,) = (await _client(http).send(READ_INVENTORY, InventoryRequest())).sandboxes
+            assert row.checkpoint is not None
+            assert row.checkpoint["container_id"] == "container-shared"
 
             receipt = await _release_pass(_client(http))
 
@@ -424,7 +430,7 @@ async def test_a_failed_bridge_release_after_the_checkpoint_is_retried_until_rem
             # Wait until the listing's retry holds the bridge cleanup, then
             # issue discard. Thread scheduling must not decide this assertion.
             client = _client(http)
-            (row,) = await client.list_sandboxes()
+            (row,) = await held_sandboxes(client)
             assert await asyncio.to_thread(docker.release_entered.wait, 5)
             with pytest.raises(SandboxManagerError) as refused:
                 await _discard(client, row)

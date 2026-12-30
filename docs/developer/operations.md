@@ -226,12 +226,13 @@ to its default and removes the saved value. Writes appear in the Audit log.
 `PUT /admin/agent/configuration` saves changes to several documents together, or
 none of them: `application`, `servers` (the settings of every server and the
 server for new sandboxes), `sandbox-archive`, `compute` (the SSH key, the
-defaults of new CloudLab and Chameleon servers and the values of Server setup)
-and `server` (one server's own settings and its turns at once, with `host`).
-Saving the values of Server setup starts nothing: they are what its next run
-starts from. Each names in `reviewed_revision` the revision its changes were
-reviewed against, and in `reviewed` that of each setting that was reviewed at
-another one, such as `{"slots": 9}`. `note` is recorded as the reason:
+defaults of new CloudLab and Chameleon servers and the values of Server setup),
+`autoscaling` and `server` (one server's own settings and its turns at once,
+with `host`). Saving the values of Server setup starts nothing: they are what
+its next run starts from. Each names in `reviewed_revision` the revision its
+changes were reviewed against, and in `reviewed` that of each setting that was
+reviewed at another one, such as `{"slots": 9}`. `note` is recorded as the
+reason:
 
 ```json
 {"note": "Builds ran out of memory",
@@ -243,7 +244,12 @@ Two administrators who changed different settings both succeed. A setting that
 somebody else changed since the review is answered with
 `409 configuration_changed`, its value, who changed it and when. A secret is
 answered the same way when somebody changed where it is sent, with those
-settings under `destinations`. The audit
+settings under `destinations`. A save that leaves auto-scaling on is compared
+with all settings of auto-scaling, also with those that it does not change: the
+setting of the save that was reviewed longest ago has the changed ones under
+`also_changed`, whether auto-scaling is on first. A save that leaves it off, or
+turns it off, is compared only by the settings that it changes, and turning it
+off is never a conflict itself. The audit
 records of the revisions in between say so; where one is missing, every setting
 that was reviewed before it is a conflict. `422 settings_refused` names every
 setting that cannot be saved. Nothing is saved in either case. A save that
@@ -251,6 +257,21 @@ succeeds answers the settings it changed, each with its `previous` value, which
 is `null` for one that had not been saved.
 `503 settings_saved_not_loaded` means that the changes are saved, and that the
 process that answered cannot decrypt a saved secret.
+
+What auto-scaling asks its provider for is named by the provider, such as
+`cloudlab.duration`, and only the provider in use can have a value. The default
+is what a new server starts from, which `compute` has under the same name; a save
+that changes both takes the new one. Auto-scaling that is turned on stores these
+defaults and keeps them when `compute` changes later. While it is off, its
+account is checked only when that or what it is asked for changes, and a server
+setup only when it is newly chosen.
+
+A save that stores such a default turns auto-scaling on, changes its provider or
+returns one of these settings to its default with `null`. It names in
+`defaults_revision` the revision of `compute` that was reviewed. A default that
+was changed since is a conflict, and `also_changed` names it with `compute` as
+its `document`. To take the new ones, send the `defaults_revision` of the
+conflict. Without a `defaults_revision` such a save is a conflict.
 
 `GET /admin/agent/configuration` returns the Settings pages and, for every
 document but `server`, its revision and the value of each setting, saved or
@@ -5459,7 +5480,9 @@ control plane never sees it unless the deployment keeps it (below): the
 terminal relays keystrokes and output, which
 it keeps in memory for replay and does not log. Claude Code is pointed there
 with `CLAUDE_SECURESTORAGE_CONFIG_DIR`; Codex's `$CODEX_HOME/auth.json` is a
-link there; Grok Build is given its login file there with `GROK_AUTH_PATH`, and
+link there, and `codex login`, which first deletes the login it finds and
+revokes it, runs in an empty home there, so its new login replaces the old one
+only once it succeeds; Grok Build is given its login file there with `GROK_AUTH_PATH`, and
 keeps the rest of its home (`GROK_HOME`) per chat under the member's home.
 Muse Code keeps all of its configuration, its login included, under
 `XDG_CONFIG_HOME`, which names that directory itself, and keeps its sessions
@@ -5574,8 +5597,9 @@ during a turn can also reach a sign-in in progress.
 
 **Upgrading an agent on a subscription.** Check that the new version still
 keeps its login where it is pointed: Claude Code in the directory
-`CLAUDE_SECURESTORAGE_CONFIG_DIR` names, Codex by writing `auth.json` in place
-rather than renaming a new file over the link, Grok Build in the file
+`CLAUDE_SECURESTORAGE_CONFIG_DIR` names, Codex by writing `auth.json` where
+the link leads when it refreshes its login, and in `CODEX_HOME` when
+`codex login` succeeds, Grok Build in the file
 `GROK_AUTH_PATH` names, refusing a key under `GROK_DISABLE_API_KEY_AUTH`,
 Muse Code under `XDG_CONFIG_HOME`, staying on Meta under `--provider meta`, and
 Antigravity in the directory `--gemini-dir` names, with its conversations

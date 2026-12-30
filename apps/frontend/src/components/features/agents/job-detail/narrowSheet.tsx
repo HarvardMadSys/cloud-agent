@@ -4,6 +4,7 @@ import { useLayoutEffect, type RefObject } from 'react';
 import { inertOutside } from '@/components/ui/useModalDialog';
 import { useMediaQuery } from '@/lib/useMediaQuery';
 import { ExitGhost } from '@/lib/exitGhost';
+import { SHEET } from '../pageKeys';
 
 // Below 1024px a side panel opens as a sheet over the page, a modal layer with the page dimmed and
 // inert behind it. On a phone it rises from the foot of the screen, and the workspace, the
@@ -13,16 +14,8 @@ import { ExitGhost } from '@/lib/exitGhost';
 /** Tailwind's `max-lg`. */
 const NARROW_QUERY = 'not all and (min-width: 1024px)';
 
-const SHEET = 'data-narrow-sheet';
-
 /** Marks the dimmed page behind a sheet, which stays clickable to close it. */
 const SCRIM = 'data-sheet-scrim';
-
-/**
- * A dialog other than a side panel's sheet. Handlers that leave Escape and shortcuts to dialogs
- * still take them inside a sheet.
- */
-export const OTHER_DIALOG = `[role="dialog"]:not([${SHEET}])`;
 
 /** A page of the task on a phone, in the row of panes. Its edge shows while it slides. */
 export const PART_PAGE = 'absolute inset-0 z-20 bg-surface shadow-[-1px_0_0_rgb(var(--ui-border))]';

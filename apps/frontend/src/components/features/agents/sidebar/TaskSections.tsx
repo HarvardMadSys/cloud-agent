@@ -29,13 +29,13 @@ function Section({
 }) {
   const id = useId();
   return (
-    <section aria-labelledby={title ? id : undefined} className={phone ? '' : 'mt-5'}>
+    <section aria-labelledby={title ? id : undefined} className={phone ? '' : 'mt-2'}>
       {title ? (
         <h2
           id={id}
           className={
             phone
-              ? 'px-2 pb-1 pt-3.5 text-[13px] font-medium leading-[18px] text-muted'
+              ? 'px-2 pb-1 pt-3.5 text-[13px] font-medium leading-[18px] text-accent'
               : `${SIDEBAR_SECTION_LABEL} flex min-h-8 items-center px-2`
           }
         >

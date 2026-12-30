@@ -7,8 +7,10 @@ import contextlib
 from functools import partial
 from typing import TYPE_CHECKING, Any
 
+from cloud_agent.application.residency import close_residency
 from cloud_agent.application.send_now import recover_handoffs
 from cloud_agent.application.session_fork import end_given_up_forks
+from cloud_agent.domain.execution import TERMINAL_STATES
 from cloud_agent.domain.host_pool import HEARTBEAT_INTERVAL_S, MISSED_HEARTBEATS_BEFORE_OFFLINE
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.settings import integer_setting
@@ -18,6 +20,7 @@ from cloud_agent.workers.terminal_replay import (
     ReplayCursor,
     _reconcile_settled_terminals,
 )
+from cloud_agent_shared.contract.call import Unread
 from cloud_agent_shared.log_context import bind
 
 if TYPE_CHECKING:
@@ -106,10 +109,7 @@ async def _cleanup_reaped_shared_residencies(store: Storage, actions: list[dict[
                             store.host_pool, str(action["job_id"])
                         )
                         if sandbox_manager is not None:
-                            await sandbox_manager.shared_residency_lost(
-                                str(cleanup["thread_id"]),
-                                generation=int(cleanup["generation"]),
-                            )
+                            await close_residency(sandbox_manager, cleanup, Unread)
                 except Exception:
                     # The residency generation is already closed, so the host's next
                     # heartbeat retries this.
@@ -151,14 +151,15 @@ async def _cleanup_failed_session_fork(store: Storage, operation: dict[str, Any]
     for residency in operation.get("cleanup_residencies") or []:
         with contextlib.suppress(Exception):
             async with asyncio.timeout(RESIDENCY_CLEANUP_TIMEOUT_S):
-                await sandbox_manager.shared_residency_lost(
-                    str(residency["thread_id"]),
-                    generation=int(residency["generation"]),
-                )
+                await close_residency(sandbox_manager, residency, Unread)
 
 
 async def _run_attempt_reaper(
-    store: Storage, *, interval_seconds: float = REAP_INTERVAL_S, max_attempts: int | None = None
+    store: Storage,
+    *,
+    interval_seconds: float = REAP_INTERVAL_S,
+    max_attempts: int | None = None,
+    chats_due: asyncio.Event | None = None,
 ) -> None:
     """Recover attempts and related resources whose leases or work stalled.
 
@@ -174,7 +175,8 @@ async def _run_attempt_reaper(
         # anything that might route back to it is requeued.
         _reaper_pass("Residency reaper pass", partial(_reap_lapsed_residencies, store)),
         _reaper_pass(
-            "Agent attempt reaper pass", partial(_reap_expired_attempts, store, max_attempts)
+            "Agent attempt reaper pass",
+            partial(_reap_expired_attempts, store, max_attempts, chats_due),
         ),
         _reaper_pass("Stalled Fork reaper pass", partial(_reconcile_stalled_session_forks, store)),
         # Abandoned staged uploads count against the staging quota.
@@ -191,11 +193,19 @@ def _reaper_pass(description: str, operation: Callable[[], Awaitable[None]]) -> 
     )
 
 
-async def _reap_expired_attempts(store: Storage, max_attempts: int | None) -> None:
-    """Requeue or fail attempts whose leases expired, and clean up their residencies."""
+async def _reap_expired_attempts(
+    store: Storage, max_attempts: int | None, chats_due: asyncio.Event | None
+) -> None:
+    """Requeue or end attempts whose leases expired, and clean up their residencies.
+
+    What comes next in a chat whose turn has ended is left to the loop that ``chats_due`` wakes. It
+    may have to ask GitHub, and that must not hold up the leases of others.
+    """
     actions = await store.attempt_commands.reap_expired(
         max_attempts=max_attempts if max_attempts is not None else integer_setting("max_attempts")
     )
+    if chats_due is not None and any(action["action"] in TERMINAL_STATES for action in actions):
+        chats_due.set()
     await _cleanup_reaped_shared_residencies(store, actions)
     if actions:
         logger.info(
@@ -252,11 +262,19 @@ async def _purge_stale_staged_uploads(store: Storage) -> None:
     )
 
 
-async def _recover_send_now_handoffs(store: Storage, *, interval_seconds: float) -> None:
+async def _recover_send_now_handoffs(
+    store: Storage, *, interval_seconds: float, chats_due: asyncio.Event | None = None
+) -> None:
     """Recover durable handoffs without delaying attempt safety passes."""
+
+    async def recover() -> None:
+        recovered = await recover_handoffs(store)
+        if chats_due is not None and recovered["requeued"]:
+            chats_due.set()
+
     await run_now_and_every(
         interval_seconds,
-        partial(recover_handoffs, store),
+        recover,
         lambda _exc: logger.warning("Send-now handoff recovery pass failed", exc_info=True),
     )
 
@@ -280,9 +298,15 @@ async def _end_given_up_forks(store: Storage, *, interval_seconds: float) -> Non
 
 
 async def reap_expired_attempts(
-    store: Storage, *, interval_seconds: float = REAP_INTERVAL_S, max_attempts: int | None = None
+    store: Storage,
+    *,
+    interval_seconds: float = REAP_INTERVAL_S,
+    max_attempts: int | None = None,
+    chats_due: asyncio.Event | None = None,
 ) -> None:
     """Run attempt maintenance, and beside it what asks hosts for something.
+
+    It sets ``chats_due`` when it has ended a turn or given a message back to its queue.
 
     Handoff recovery, terminal replay and the end of given-up Forks run in tasks of their own, so
     a slow host cannot hold up reaping.
@@ -293,7 +317,7 @@ async def reap_expired_attempts(
         name="agent-settled-terminal-replay",
     )
     recovery = asyncio.create_task(
-        _recover_send_now_handoffs(store, interval_seconds=interval_seconds),
+        _recover_send_now_handoffs(store, interval_seconds=interval_seconds, chats_due=chats_due),
         name="agent-send-now-recovery",
     )
     forks = asyncio.create_task(
@@ -302,7 +326,10 @@ async def reap_expired_attempts(
     )
     try:
         await _run_attempt_reaper(
-            store, interval_seconds=interval_seconds, max_attempts=max_attempts
+            store,
+            interval_seconds=interval_seconds,
+            max_attempts=max_attempts,
+            chats_due=chats_due,
         )
     finally:
         tasks = [recovery, terminals, forks]

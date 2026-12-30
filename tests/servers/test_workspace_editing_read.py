@@ -41,7 +41,7 @@ async def test_a_read_for_editing_reaches_the_host_with_a_saves_bound(monkeypatc
         manager = SandboxManagerClient("http://host", "sandbox-manager-secret", client=to_host)
         monkeypatch.setattr(sandbox_manager_routing, "_client_for", lambda _host: manager)
         # The stand-in host has this workspace already.
-        monkeypatch.setattr(manager, "register_shared_sandbox", AsyncMock())
+        monkeypatch.setattr(sandbox_manager_routing, "register_group", AsyncMock())
         monkeypatch.setattr(chat_workspace, "chat_workspace_id", lambda _job: "athr_source")
         job_id = await _create_job(owner)
         _attach_shared_workspace(store, job_id)

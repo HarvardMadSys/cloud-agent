@@ -160,15 +160,6 @@
     @apply cursor-pointer;
   }
 
-  /* Text the bubble would lie on makes way for it, and keeps its room (`useSpeaksInPlace`). */
-  [data-yields-to-nimbo] {
-    transition: opacity var(--ui-duration-fast) var(--ui-ease);
-  }
-
-  [data-yields-to-nimbo][data-nimbo-speaks] {
-    opacity: 0;
-  }
-
   .ui-nimbo svg * {
     transform-box: fill-box;
   }

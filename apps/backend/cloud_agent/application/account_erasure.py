@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any
 from cloud_agent.application.superseded_removal import discard_container
 from cloud_agent.domain.accounts import AccountTransitionRefused, SandboxCopiesHeld, listed
 from cloud_agent.logging_utils import get_logger
+from cloud_agent.sandbox_manager.sandbox_commands import held_sandboxes
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
 from cloud_agent.sandbox_manager.sandbox_manager_routing import sandbox_manager_for_host
 
@@ -104,7 +105,7 @@ async def _clear(storage: Storage, account_id: str, asked: SandboxCopiesHeld, ho
         return _Left(unconfirmed=True)
 
     async def held() -> list[dict[str, Any]]:
-        return [row for row in await manager.list_sandboxes() if row.get("sandbox_id") in sandboxes]
+        return [row for row in await held_sandboxes(manager) if row["sandbox_id"] in sandboxes]
 
     try:
         async with asyncio.timeout(SERVERS_TIMEOUT_S):
@@ -112,12 +113,10 @@ async def _clear(storage: Storage, account_id: str, asked: SandboxCopiesHeld, ho
             stopped = [
                 item
                 for item in containers
-                if item.get("running") is False
-                and type(item.get("generation")) is int
-                and all(
-                    isinstance(item.get(key), str) and item[key]
-                    for key in ("container_id", "origin_thread_id")
-                )
+                if item["running"] is False
+                and item["generation"] is not None
+                and item["container_id"]
+                and item["origin_thread_id"]
             ]
             removals = (
                 await storage.compute_resources.authorize_erased_removals(
@@ -136,9 +135,9 @@ async def _clear(storage: Storage, account_id: str, asked: SandboxCopiesHeld, ho
                 account_id=account_id,
                 closed_at=asked.closed_at,
                 host=host,
-                sandboxes=sandboxes - {str(item["sandbox_id"]) for item in after},
+                sandboxes=sandboxes - {item["sandbox_id"] for item in after},
             )
-            running = [str(item.get("container_id"))[:12] for item in after if item.get("running")]
+            running = [str(item["container_id"])[:12] for item in after if item["running"]]
             return _Left(running, unconfirmed=len(running) < len(after))
     except (SandboxManagerError, TimeoutError):
         logger.warning(

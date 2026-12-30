@@ -4,10 +4,6 @@ import type { AttemptLog, Trajectory } from '@/lib/api/agents/spans';
 import { areWhole, attemptsOf, NO_TRAJECTORY } from '@/lib/trajectory/trajectory';
 import type { AgentAttempt, AgentEvent, AgentHistoryTurn, AgentJob } from '../types';
 import { liveStatusOf } from '../trajectory/liveStatus';
-import {
-  workspaceGitProjection,
-  type WorkspaceGitOptions,
-} from '../workspace/workspaceGitMetadata';
 import { recordedJob } from './recordedJob';
 import {
   displayHistoryTurn,
@@ -17,6 +13,7 @@ import {
   type ThreadFacts,
 } from './threadAdapter';
 import { turnRows } from './turnRows';
+import { workspaceGitProjection, type WorkspaceGitOptions } from './workspaceGit';
 
 interface AdaptOptions extends WorkspaceGitOptions {
   trajectory?: Trajectory;

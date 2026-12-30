@@ -11,6 +11,8 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from tests.support.host_calls import AnswersCalls, Asked, answers
+from tests.support.session_requests import REGISTERED, group_row
 
 from cloud_agent.api.errors import as_http_exception
 from cloud_agent.application import chat_workspace
@@ -26,6 +28,7 @@ from cloud_agent.domain.errors import Refused, Unavailable
 from cloud_agent.domain.sandbox_group import TerminalControlRoute
 from cloud_agent.sandbox_manager import sandbox_manager_routing
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
+from cloud_agent_shared.contract.manager_sessions import REGISTER_GROUP
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -67,13 +70,9 @@ _JOB: Any = {
     "id": "ajob_one",
     "user_id": "owner",
     "thread_id": "athr_one",
-    "thread_sandbox": {
-        "sandbox_id": "asbx_one",
-        "state": "stopped",
-        "host": "runner-a",
-        "generation": 3,
-        "start_seq": 26,
-    },
+    "thread_sandbox": group_row(
+        "athr_one", sandbox_id="asbx_one", state="stopped", host="runner-a", start_seq=26
+    ),
 }
 
 
@@ -141,18 +140,19 @@ def _route(**changes: Any) -> TerminalControlRoute:
     return TerminalControlRoute(**{**values, **changes})
 
 
-class _Manager:
+class _Manager(AnswersCalls):
     """A sandbox manager that records what reaches it, and may refuse the registration."""
 
     def __init__(self, happened: list[Any], refusal: SandboxManagerError | None = None) -> None:
         self._happened = happened
         self._refusal = refusal
 
-    async def register_shared_sandbox(self, _sandbox: dict[str, Any]) -> dict[str, Any]:
+    @answers(REGISTER_GROUP)
+    async def registered(self, _asked: Asked) -> dict[str, Any]:
         self._happened.append("registered")
         if self._refusal is not None:
             raise self._refusal
-        return {}
+        return REGISTERED
 
     def with_start_fence(self, count_start: Callable[[], Awaitable[int | None]]) -> Any:
         self._count_start = count_start
@@ -231,11 +231,12 @@ async def test_a_chats_registrations_are_under_way_a_few_at_a_time(monkeypatch):
     workspace = _Workspace(monkeypatch)
     answer = asyncio.Event()
 
-    async def held(sandbox: dict[str, Any]) -> None:
-        workspace.happened.append(sandbox["sandbox_id"])
+    async def held(asked: Asked) -> dict[str, Any]:
+        workspace.happened.append(asked.request.sandbox_id)
         await answer.wait()
+        return REGISTERED
 
-    monkeypatch.setattr(workspace.manager, "register_shared_sandbox", held)
+    monkeypatch.setattr(workspace.manager, "registered", held)
     another = {**_JOB, "thread_sandbox": {**_JOB["thread_sandbox"], "sandbox_id": "asbx_two"}}
     requests = [
         asyncio.create_task(registered_host(workspace, job)) for job in [_JOB] * 20 + [another]
@@ -243,7 +244,7 @@ async def test_a_chats_registrations_are_under_way_a_few_at_a_time(monkeypatch):
     await asyncio.sleep(0.01)
     assert sorted(workspace.happened) == ["asbx_one"] * 4 + ["asbx_two"]
 
-    monkeypatch.setattr(chat_workspace, "SHARED_SANDBOX_TIMEOUT_S", 0.01)
+    monkeypatch.setattr(chat_workspace, "REGISTRATION_S", 0.01)
     with pytest.raises(_REFUSED) as refused:
         await registered_host(workspace, _JOB)
     assert _answer(refused).status_code == 503

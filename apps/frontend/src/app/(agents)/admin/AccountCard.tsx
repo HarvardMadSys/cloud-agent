@@ -28,7 +28,11 @@ function otherLabel(other: SameName['accounts'][number]): string {
 export function SameNameMark({ t }: { t: Translator }) {
   const label = t('adminAccounts.identity.sameName');
   return (
-    <span role="img" aria-label={label} className="inline-flex shrink-0 text-status-warning">
+    <span
+      role="img"
+      aria-label={label}
+      className="inline-flex h-5 shrink-0 items-center text-status-warning"
+    >
       <WarningIcon size={14} />
     </span>
   );

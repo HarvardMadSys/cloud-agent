@@ -13,6 +13,7 @@ from typing import Any
 
 import pytest
 import yaml
+from tests.support.storage import partial_storage
 
 from cloud_agent.bootstrap.background_loops import LoopState
 from cloud_agent.bootstrap.loops import MAIN_LOOPS
@@ -71,7 +72,9 @@ def _exposed() -> tuple[dict[str, set[str]], set[str]]:
         read_background_queues=read_background_queues,
     )
     loops = SimpleNamespace(states=lambda: [LoopState("loop", True, 0)])
-    registry, deployment = build_registry(source, loops, certificate_end=now)
+    registry, deployment = build_registry(
+        partial_storage(metrics=source), loops, certificate_end=now
+    )
     asyncio.run(deployment.refresh())
     HTTP_REQUESTS.labels("/monitoring-samples", "GET", "2xx")
     HTTP_DURATION.labels("/monitoring-samples", "GET")

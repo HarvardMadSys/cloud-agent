@@ -14,6 +14,7 @@ from httpx import ASGITransport, AsyncClient
 from tests.support.host_calls import Asked, HostOf, terminal
 from tests.support.owners import SESSIONS, account_record
 from tests.support.services import use_services
+from tests.support.session_requests import group_row
 
 from cloud_agent.api import environments
 from cloud_agent.api._owner_auth import require_agent_owner
@@ -26,6 +27,7 @@ from cloud_agent.environments.environments import EnvironmentAccessRevoked, Envi
 from cloud_agent.schemas.environments import EnvironmentTeamView, described
 from cloud_agent_shared.contract.call import NoFields
 from cloud_agent_shared.contract.manager_environment import PREPARE_ENVIRONMENT, READ_PREPARATION
+from cloud_agent_shared.contract.manager_sessions import REGISTER_GROUP
 from cloud_agent_shared.contract.manager_terminals import (
     CLOSE_TERMINAL,
     OPEN_TERMINAL,
@@ -413,13 +415,7 @@ async def test_a_preparation_retry_counts_its_start_once_the_host_answered(monke
     from cloud_agent.sandbox_manager import sandbox_manager_routing
     from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
 
-    group = {
-        "sandbox_id": "asbx_one",
-        "state": "stopped",
-        "host": "runner-a",
-        "generation": 3,
-        "start_seq": _START - 1,
-    }
+    group = group_row("thread", state="stopped", host="runner-a", start_seq=_START - 1)
     job = {
         "id": "job",
         "user_id": "alice",
@@ -449,12 +445,12 @@ async def test_a_preparation_retry_counts_its_start_once_the_host_answered(monke
 
         return HostOf({PREPARE_ENVIRONMENT: prepare_environment})
 
-    broker = SimpleNamespace(
-        register_shared_sandbox=AsyncMock(
-            side_effect=None if answers else SandboxManagerError(503, "unavailable")
-        ),
-        with_start_fence=with_start_fence,
+    registered = AsyncMock(
+        return_value={"ok": True, "sandbox_id": "sandbox", "member_count": 1},
+        side_effect=None if answers else SandboxManagerError(503, "unavailable"),
     )
+    broker = HostOf({REGISTER_GROUP: registered})
+    broker.with_start_fence = with_start_fence
     monkeypatch.setattr(_owner_auth, "_owned_job", AsyncMock(return_value=job))
     monkeypatch.setattr(environments, "_job_entitled", AsyncMock())
     monkeypatch.setattr(sandbox_manager_routing, "_client_for", lambda _host: broker)
@@ -474,7 +470,7 @@ async def test_a_preparation_retry_counts_its_start_once_the_host_answered(monke
         response = await http.post(path)
         streamed = await http.post(path, headers={"Accept": "text/event-stream"})
 
-    assert broker.register_shared_sandbox.await_count == 2
+    assert registered.await_count == 2
     if answers:
         assert (response.status_code, response.json()) == (200, receipt)
         # A client that reads a stream hears at once that the scripts run, which can take minutes.

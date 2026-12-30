@@ -17,8 +17,8 @@ from cloud_agent.domain.audited_changes import (
 )
 from cloud_agent.domain.compute_forms import as_text
 from cloud_agent.domain.configuration import (
-    ChangedDestination,
     ConfigurationChanged,
+    RelatedChange,
     SavedDocument,
     SettingConflict,
     SettingRefusal,
@@ -39,7 +39,7 @@ if TYPE_CHECKING:
 _MAX_REVISIONS_READ = 1000
 
 _RECORDS_SQL = """
-SELECT details::text AS details, COALESCE(actor_label, actor_id) AS by, created_at AS at
+SELECT action, details::text AS details, COALESCE(actor_label, actor_id) AS by, created_at AS at
 FROM agent_admin_audit_log
 WHERE target_type = $1 AND target_id = $2 AND action = ANY($3::text[])
 ORDER BY id DESC LIMIT $4
@@ -57,14 +57,17 @@ class Record:
     at: datetime
 
 
-def read_records(rows: Sequence[Any]) -> list[Record]:
-    """The rows that say a revision and what it replaced; not every one of an earlier release does."""
+def read_records(rows: Sequence[Any], former_names: Mapping[tuple[str, str], str]) -> list[Record]:
+    """The rows that say a revision and what it replaced; not every one of an earlier release does.
+
+    A setting is named as this release names it, by ``former_names``.
+    """
     records = []
     for row in rows:
         details = json.loads(row["details"])
         changes = recorded_changes(details)
         if {"revision", "changes"} <= details.keys() and all(one.has_previous for one in changes):
-            by_key = {one.key: one for one in changes}
+            by_key = {former_names.get((row["action"], one.key), one.key): one for one in changes}
             records.append(Record(details["revision"], by_key, row["by"], row["at"]))
     return records
 
@@ -89,6 +92,8 @@ class Document:
     #: The settings whose value is never recorded or answered, each with those that say where it
     #: is sent.
     secrets: ClassVar[Mapping[str, Collection[str]]] = {}
+    #: Whether a setting that was changed and is again what it was counts as unchanged.
+    forgives_changes_put_back: ClassVar[bool] = True
     #: What a setting that is not saved reads as in a record; without it, ``None``.
     unset: ClassVar[Mapping[str, Any]] = {}
     #: What its records are filed under, and the actions they have.
@@ -99,6 +104,9 @@ class Document:
     #: The key of a setting that an earlier release recorded under another name, by the action and
     #: that name.
     former_names: ClassVar[Mapping[tuple[str, str], str]] = {}
+    #: Whether such a record has the value as this release stores it, so that a review can be
+    #: compared with it.
+    former_values_fit: ClassVar[bool] = False
     #: Of a document of one server, which records ``l`` are the server's, by its id ``{host}``.
     of_host_sql: ClassVar[str] = ""
 
@@ -110,6 +118,9 @@ class Document:
         )
         #: Why a stored value cannot be used, by setting; :meth:`load` fills it.
         self.problems: dict[str, str] = {}
+        #: The other documents of the save, by name; a server's own are not among them.
+        self.beside: Mapping[str, Document] = {}
+        self.actor_id = ""
         self.revision = 0
         self.before: dict[str, Any] = {}
         self.after: dict[str, Any] = {}
@@ -151,6 +162,29 @@ class Document:
         """What an administrator sees of a stored value, ``None`` where there is none."""
         return self.unset.get(key) if stored is None else stored
 
+    def asks(self, key: str) -> bool:
+        """Whether a change of ``key`` by somebody else keeps the save from setting it."""
+        del key
+        return True
+
+    def was(self, key: str, stored: Any) -> Any:
+        """What an administrator saw of a value that is stored no more, as far as that is known."""
+        return self.seen(key, stored)
+
+    def goes_with(self, key: str) -> Collection[str]:
+        """The settings that the new value of ``key`` was reviewed with: where a secret is sent."""
+        return self.secrets.get(key, ()) if key in self.after else ()
+
+    @property
+    def defaults(self) -> Document | None:
+        """The document whose setting of the same key is the default of one here, held or read."""
+        return None
+
+    def takes_defaults(self, key: str) -> Collection[str]:
+        """The settings that the save sets to their default of now because it sets ``key``."""
+        del key
+        return ()
+
     def current(self, key: str) -> Any:
         """What a setting is now, saved or not."""
         return self.seen(key, self.before.get(key))
@@ -186,6 +220,11 @@ class Document:
         return audited_changes(before, after, secrets=self.secrets)
 
     @property
+    def saved_again(self) -> bool:
+        """Whether a save without a change is one all the same."""
+        return False
+
+    @property
     def unseen(self) -> list[str]:
         """The settings that are stored differently although their value stays.
 
@@ -207,7 +246,11 @@ class Document:
             list(self.actions),
             self.revision - after,
         )
-        return [record for record in read_records(rows) if after < record.revision <= self.revision]
+        return [
+            record
+            for record in read_records(rows, self.former_names if self.former_values_fit else {})
+            if after < record.revision <= self.revision
+        ]
 
     @classmethod
     def recorded(cls, action: str, details: Mapping[str, Any]) -> list[RecordedChange]:
@@ -251,6 +294,11 @@ async def save_documents(
         ConfigurationChanged: Somebody else changed a setting of the save since it was reviewed.
         SettingsRefused: A setting needs a change.
     """
+    beside: dict[str, Document] = {
+        one.edit.document: one for one in documents if one.edit.host is None
+    }
+    for document in documents:
+        document.beside, document.actor_id = beside, actor_id
     ordered = sorted(documents, key=lambda document: (document.order, document.edit.host or ""))
     fenced = False
     for document in ordered:
@@ -262,13 +310,13 @@ async def save_documents(
     conflicts = [conflict for one in ordered for conflict in await _conflicts(conn, one)]
     if conflicts:
         raise ConfigurationChanged(conflicts)
-    refusals = [refusal for one in ordered for refusal in (*one.refused, *await one.refusals(conn))]
+    refusals = [refusal for one in ordered for refusal in await _refusals(conn, one)]
     if refusals:
         raise SettingsRefused(refusals)
     changed: dict[Document, list[RecordedChange]] = {}
     for document in ordered:
         changes = document.changes
-        if not changes:
+        if not changes and not document.saved_again:
             if document.unseen:
                 # What everybody sees stays, so there is nothing to conflict with or to record.
                 await document.write(conn, raised=0)
@@ -359,62 +407,128 @@ class _Trail:
         return _Changed(previous, newest.by, newest.at)
 
 
+async def _refusals(conn: Any, document: Document) -> list[SettingRefusal]:
+    """What the caller refused, and what the document does of the other settings."""
+    alone = {refusal.key for refusal in document.refused}
+    found = [refusal for refusal in await document.refusals(conn) if refusal.key not in alone]
+    return [*document.refused, *found]
+
+
 async def _conflicts(conn: Any, document: Document) -> list[SettingConflict]:
     """The settings of the save that somebody else changed since they were reviewed.
 
-    A setting that already is what the save makes it, or that is again what it was then, is none.
-    A secret is one as well when somebody changed where it is sent: it was entered for the place that
-    was reviewed. Without the record of every revision in between nobody can tell whether a setting
-    changed, so it counts.
+    A setting that already is what the save makes it is none, nor in most documents one that is again
+    what it was then. It is one as well when somebody changed what it was reviewed with: a secret was
+    entered for the place that it was sent to. Without the record of every revision in between nobody
+    can tell whether a setting changed, so it counts.
     """
     edit = document.edit
     if document.missing or edit.reviewed_revision is None:
         return []
-    reviewed = {key: edit.reviewed.get(key, edit.reviewed_revision) for key in edit.changes}
+    reviewed = {key: edit.reviewed_at(key) for key in edit.changes if document.asks(key)}
     # The database was put back to an earlier state: these are not the values that were reviewed.
     ahead = max(reviewed.values(), default=0) > document.revision
-    compared = list(edit.changes if ahead else document.changes)
+    changes = document.changes
+    # Not what a preparation filled in: that was no setting of the pool before.
+    compared = [key for key in reviewed if ahead or key in changes]
     oldest = min((reviewed[key] for key in compared), default=document.revision)
     trail = await _Trail.read(conn, document, document.revision if ahead else oldest)
-    conflicts = []
+    found: dict[str, SettingConflict] = {}
     for key in compared:
         told = not ahead and reviewed[key] >= trail.known_after
         change = _changed(document, key, trail, reviewed[key]) if told else None
-        destinations = _destinations(document, key, trail, reviewed[key]) if told else []
-        if not told or change or destinations:
-            conflicts.append(
-                SettingConflict(
-                    edit.document,
-                    edit.host,
-                    key,
-                    document.now(key),
-                    document.revision,
-                    None if change is None else change.by,
-                    None if change is None else change.at,
-                    destinations,
-                )
-            )
-    return conflicts
+        related = _related(document, key, trail, reviewed[key]) if told else []
+        if not told or change or related:
+            found[key] = _conflict(document, key, change, related)
+    for key, (revision, defaults) in (await _changed_defaults(conn, document)).items():
+        conflict = found.get(key) or _conflict(document, key)
+        found[key] = replace(
+            conflict,
+            also_changed=[*conflict.also_changed, *defaults],
+            defaults_revision=revision,
+        )
+    return [found[key] for key in edit.changes if key in found]
+
+
+def _conflict(
+    document: Document,
+    key: str,
+    change: _Changed | None = None,
+    related: Sequence[RelatedChange] = (),
+) -> SettingConflict:
+    edit, sent_to = document.edit, document.secrets.get(key, ())
+    return SettingConflict(
+        edit.document,
+        edit.host,
+        key,
+        document.now(key),
+        document.revision,
+        None if change is None else change.by,
+        None if change is None else change.at,
+        destinations=[one for one in related if one.key in sent_to],
+        also_changed=[one for one in related if one.key not in sent_to],
+    )
 
 
 def _changed(document: Document, key: str, trail: _Trail, after: int) -> _Changed | None:
-    """Who changed ``key``, unless it is as it was."""
+    """Who changed ``key``, unless it is as it was and the document takes that for unchanged."""
     change = trail.changed(key, after)
-    if change is None or key in document.secrets:
+    if change is None or key in document.secrets or not document.forgives_changes_put_back:
         return change
     was = document.seen(key, change.previous)
     return None if was == recorded_value(document.current(key)) else change
 
 
-def _destinations(
-    document: Document, key: str, trail: _Trail, after: int
-) -> list[ChangedDestination]:
-    """What somebody changed of where the secret ``key`` is sent, apart from what the save sets."""
-    if key not in document.after:
-        return []
-    found = []
-    for place in document.secrets.get(key, ()):
-        change = None if place in document.edit.changes else _changed(document, place, trail, after)
-        if change is not None:
-            found.append(ChangedDestination(place, document.now(place), change.by, change.at))
+def _related(document: Document, key: str, trail: _Trail, after: int) -> list[RelatedChange]:
+    """What somebody changed of what ``key`` was reviewed with, apart from what the save sets."""
+    return _changes_of(document, document.goes_with(key), trail, after)
+
+
+def _changes_of(
+    document: Document, keys: Collection[str], trail: _Trail, after: int
+) -> list[RelatedChange]:
+    """What somebody changed of ``keys``, apart from what the save sets and what is as it was."""
+    name, found = document.edit.document, []
+    for key in keys:
+        change = None if key in document.edit.changes else _changed(document, key, trail, after)
+        if change is None:
+            continue
+        secret = key in document.secrets
+        was = bool(change.previous) if secret else document.was(key, change.previous)
+        if secret or was != recorded_value(document.current(key)):
+            now = document.now(key)
+            found.append(RelatedChange(name, key, now, change.by, change.at, as_text(was)))
     return found
+
+
+async def _changed_defaults(
+    conn: Any, document: Document
+) -> dict[str, tuple[int, list[RelatedChange]]]:
+    """The defaults that the save would store and that somebody changed since the review.
+
+    By the setting of the save that stores them, with the revision they have now. None is named
+    where nobody can tell which were changed.
+    """
+    defaults, after = document.defaults, document.edit.defaults_revision
+    stored = {key: keys for key in document.edit.changes if (keys := document.takes_defaults(key))}
+    if defaults is None:
+        return {}
+    if after is None:
+        # An empty default is stored only where it replaces a value. With a revision it is compared
+        # anyway: it may have had one.
+        stored = {
+            key: keys
+            for key, keys in stored.items()
+            if any(
+                {defaults.now(one), as_text(document.before.get(one))} - {None, ""} for one in keys
+            )
+        }
+    if not stored:
+        return {}
+    if after is None or after > defaults.revision:
+        return {key: (defaults.revision, []) for key in stored}
+    trail = await _Trail.read(conn, defaults, after)
+    if after < trail.known_after:
+        return {key: (defaults.revision, []) for key in stored}
+    changed = {key: _changes_of(defaults, keys, trail, after) for key, keys in stored.items()}
+    return {key: (defaults.revision, changes) for key, changes in changed.items() if changes}

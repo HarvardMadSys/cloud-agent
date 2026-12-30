@@ -1,11 +1,5 @@
-import {
-  useEffect,
-  useMemo,
-  useState,
-  type Dispatch,
-  type MutableRefObject,
-  type SetStateAction,
-} from 'react';
+import { useRouter } from 'next/navigation';
+import { useEffect, useMemo, useState } from 'react';
 import toast from 'react-hot-toast';
 import { useT } from '@/components/providers';
 import { showActionToast, type ActionToastOptions } from '@/components/ui/ActionToast';
@@ -16,14 +10,13 @@ import {
   restoreAgentJob,
   unpinAgentJob,
 } from '@/lib/api/agents';
-import { failure, say, type Message, type Translator } from '@/lib/i18n/translate';
+import { failure, say, type Message } from '@/lib/i18n/translate';
 import { useAction } from '@/lib/useAction';
 import { APIError } from '@/lib/utils/errors';
 import { taskList } from '../taskList';
 import { SESSION_ERROR_KEYS } from './ArchiveControls';
-import type { SidebarPinUpdate } from './SidebarRows';
+import type { useKnownConversations } from './knownConversations';
 import type { SidebarConversation } from './useConversationList';
-import type { SelectedConversation } from './useSelectedConversation';
 
 /**
  * The toasts of one account's archives. They are drawn outside the sidebar, so
@@ -50,35 +43,10 @@ function accountToasts() {
   };
 }
 
-export function useConversationActionState(userId: string | undefined) {
-  const t = useT();
-  const { toasts } = useMemo(() => ({ userId, toasts: accountToasts() }), [userId]);
-  useEffect(() => toasts.attend(), [toasts]);
-  const [archiving, setArchiving] = useState<string | null>(null);
-  const [pinning, setPinning] = useState<string | null>(null);
-  const [pendingDelete, setPendingDelete] = useState<SidebarConversation | null>(null);
-  const deletion = useAction((cause) => {
-    const code = cause instanceof APIError ? cause.code : undefined;
-    // Own entries only: a code of `__proto__` must not find Object.prototype's.
-    const reason =
-      code && Object.hasOwn(SESSION_ERROR_KEYS, code)
-        ? SESSION_ERROR_KEYS[code as keyof typeof SESSION_ERROR_KEYS]
-        : undefined;
-    return reason ? t(reason) : say(t, failure(cause, 'archive.deleteFailed'));
-  });
-  const [actionError, setActionError] = useState<Message | null>(null);
-  return {
-    archiving,
-    setArchiving,
-    pinning,
-    setPinning,
-    pendingDelete,
-    setPendingDelete,
-    deletion,
-    actionError,
-    setActionError,
-    showToast: toasts.show,
-  };
+/** Why an archive or a pin failed, and the title of its task. */
+interface ActionError {
+  message: Message;
+  subject: string;
 }
 
 /** Whether the control the reader just used was used from the keyboard. */
@@ -105,12 +73,12 @@ function focusRowBeside(): () => void {
 }
 
 /** Gives a task's page the list's own way to archive or delete it. */
-export function usePageActions({
-  archiveConversation,
-  requestDelete,
-}: Pick<ReturnType<typeof conversationActions>, 'archiveConversation' | 'requestDelete'>) {
+function usePageActions(
+  archive: (key: string, jobId: string, subject: string) => void,
+  requestDelete: (row: SidebarConversation) => void,
+) {
   useEffect(() => {
-    taskList.archive = (job) => void archiveConversation(job.threadId, job.id, job.title);
+    taskList.archive = (job) => void archive(job.threadId, job.id, job.title);
     taskList.remove = (job) =>
       requestDelete({
         key: job.threadId,
@@ -130,49 +98,58 @@ export function usePageActions({
 }
 
 /** Archive, pin and delete for the sidebar's rows, over the rows of the render that built them. */
-export function conversationActions(
-  {
-    setArchiving,
-    setPinning,
-    setPendingDelete,
-    deletion,
-    setActionError,
-    showToast,
-  }: ReturnType<typeof useConversationActionState>,
-  {
-    activeKey,
-    current,
-    search,
-    knownRows,
-    pinUpdates,
-    refreshRef,
-    router,
-    t,
-    reload,
-    reloadProjects,
-    setSelected,
-    setHiddenThreads,
-    holdRows,
-    listShown,
-  }: {
-    /** Whether the reader sees the list, where a failure is said. */
-    listShown: boolean;
-    activeKey: string | null;
-    current: SidebarConversation | undefined;
-    search: { rows: SidebarConversation[] };
-    knownRows: Map<string, SidebarConversation>;
-    pinUpdates: Map<string, SidebarPinUpdate>;
-    refreshRef: MutableRefObject<number>;
-    router: { replace: (href: string) => void };
-    t: Translator;
-    reload: () => void;
-    reloadProjects: () => void;
-    setSelected: Dispatch<SetStateAction<SelectedConversation | null>>;
-    setHiddenThreads: Dispatch<SetStateAction<Set<string>>>;
-    /** Turns the rows' actions off while they move under a still pointer (`useRowGuard`). */
-    holdRows: () => void;
-  },
-) {
+export function useConversationActions({
+  userId,
+  activeKey,
+  current,
+  results,
+  known: { knownRows, repin, hide },
+  reload,
+  reloadProjects,
+  holdRows,
+  listShown,
+}: {
+  userId: string | undefined;
+  activeKey: string | null;
+  current: SidebarConversation | undefined;
+  /** The rows a search found. */
+  results: SidebarConversation[];
+  known: ReturnType<typeof useKnownConversations>;
+  /** Reads the lists again, and gives that reload's number. */
+  reload: () => number;
+  reloadProjects: () => void;
+  /** Turns the rows' actions off while they move under a still pointer (`useRowGuard`). */
+  holdRows: () => void;
+  /** Whether the reader sees the list, where a failure is said. */
+  listShown: boolean;
+}) {
+  const t = useT();
+  const router = useRouter();
+  const { toasts } = useMemo(() => ({ userId, toasts: accountToasts() }), [userId]);
+  useEffect(() => toasts.attend(), [toasts]);
+  // A row's key is there once for each archive or pin of it that is not answered yet.
+  const [busyRows, setBusyRows] = useState<readonly string[]>([]);
+  const [error, setError] = useState<ActionError | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<SidebarConversation | null>(null);
+  const deletion = useAction((cause) => {
+    const code = cause instanceof APIError ? cause.code : undefined;
+    // Own entries only: a code of `__proto__` must not find Object.prototype's.
+    const reason =
+      code && Object.hasOwn(SESSION_ERROR_KEYS, code)
+        ? SESSION_ERROR_KEYS[code as keyof typeof SESSION_ERROR_KEYS]
+        : undefined;
+    return reason ? t(reason) : say(t, failure(cause, 'archive.deleteFailed'));
+  });
+
+  /** Holds the row until the returned function is called. */
+  function markBusy(key: string): () => void {
+    setBusyRows((rows) => [...rows, key]);
+    return () =>
+      setBusyRows((rows) => {
+        const at = rows.indexOf(key);
+        return rows.filter((_, index) => index !== at);
+      });
+  }
   // Unarchiving is announced to every list (`agentSessionEvents.ts`), which
   // read again and show the row where it was.
   async function undoArchive(
@@ -185,7 +162,7 @@ export function conversationActions(
     try {
       await restoreAgentJob(jobId);
     } catch (cause) {
-      showToast({
+      toasts.show({
         id: `archived:${key}`,
         kind: 'error',
         message: say(t, failure(cause, 'sessionArchive.restoreFailed')),
@@ -200,19 +177,19 @@ export function conversationActions(
     }
   }
   /** `subject`, the task's title, tells the notices of two archives in a row apart. */
-  async function archiveConversation(key: string, jobId: string, subject: string) {
+  async function archive(key: string, jobId: string, subject: string) {
     const keyboard = usedKeyboard();
     const returnFocus = focusRowBeside();
-    setArchiving(key);
-    setActionError(null);
+    const answered = markBusy(key);
+    setError(null);
     try {
       await archiveAgentJob(jobId);
       if (!keyboard) holdRows();
-      setHiddenThreads((old) => new Set(old).add(key));
+      hide(key);
       reload();
       reloadProjects();
       if (activeKey === key) router.replace('/');
-      showToast({
+      toasts.show({
         id: `archived:${key}`,
         message: t('sidebar.taskArchived'),
         subject,
@@ -224,66 +201,80 @@ export function conversationActions(
         returnFocus,
       });
     } catch (cause) {
-      const failed = failure(cause, 'sidebar.archiveFailed');
-      if (listShown) setActionError(failed);
+      const message = failure(cause, 'sidebar.archiveFailed');
+      if (listShown) setError({ message, subject });
       else
-        showToast({
+        toasts.show({
           id: `archived:${key}`,
           kind: 'error',
-          message: say(t, failed),
+          message: say(t, message),
           subject,
           action: {
             label: t('sidebar.retry'),
-            run: () => void archiveConversation(key, jobId, subject),
+            run: () => void archive(key, jobId, subject),
           },
         });
     } finally {
-      setArchiving(null);
+      answered();
     }
   }
   function requestDelete(row: SidebarConversation) {
     deletion.clear();
     setPendingDelete(row);
   }
-  const confirmDelete = ({ key }: SidebarConversation) =>
-    deletion.run(async () => {
+  function confirmDelete() {
+    if (!pendingDelete) return;
+    const { key } = pendingDelete;
+    void deletion.run(async () => {
       await deleteAgentSessions([key]);
-      setHiddenThreads((old) => new Set(old).add(key));
+      hide(key);
       setPendingDelete(null);
       reload();
       reloadProjects();
       if (activeKey === key) router.replace('/');
     });
-  async function setConversationPinned(key: string, jobId: string, pinned: boolean) {
-    setPinning(key);
-    setActionError(null);
+  }
+
+  async function setPinned(key: string, jobId: string, pinned: boolean, subject: string) {
+    const answered = markBusy(key);
+    setError(null);
     // Read before the request: its answer is announced to the sidebar, which
     // forgets the row it knew until the lists are read again. Without the row
     // each list would move it when its own read came back, the project first
     // and the pinned rows later, in place of both at once.
-    const previous = knownRows.get(key) ?? search.rows.find((row) => row.key === key) ?? current;
+    const previous =
+      knownRows.get(key) ??
+      results.find((row) => row.key === key) ??
+      (current?.key === key ? current : undefined);
     try {
       const result = await (pinned ? pinAgentJob(jobId) : unpinAgentJob(jobId));
-      if (previous?.key === key) {
-        const row = {
-          ...previous,
-          job: {
-            ...previous.job,
-            pinnedAt: pinned ? (result?.pinned_at ?? new Date().toISOString()) : undefined,
-          },
-        };
-        const revision = refreshRef.current + 1;
-        pinUpdates.set(key, { row, refresh: revision });
-        knownRows.set(key, row);
-        setSelected((old) => (old?.row.key === key ? { ...old, row, refresh: revision } : old));
+      const refresh = reload();
+      if (previous) {
+        const pinnedAt = pinned ? (result?.pinned_at ?? new Date().toISOString()) : undefined;
+        repin({ ...previous, job: { ...previous.job, pinnedAt } }, refresh);
       }
-      reload();
       reloadProjects();
     } catch (cause) {
-      setActionError(failure(cause, 'sidebar.pinFailed'));
+      const message = failure(cause, pinned ? 'sidebar.pinFailed' : 'sidebar.unpinFailed');
+      setError({ message, subject });
     } finally {
-      setPinning(null);
+      answered();
     }
   }
-  return { archiveConversation, requestDelete, confirmDelete, setConversationPinned };
+  usePageActions(archive, requestDelete);
+  return {
+    busyRows,
+    error,
+    archive,
+    setPinned,
+    requestDelete,
+    /** The deletion being confirmed or sent, with its row. */
+    deletion: {
+      row: pendingDelete,
+      busy: deletion.busy,
+      error: deletion.error,
+      cancel: () => setPendingDelete(null),
+      confirm: confirmDelete,
+    },
+  };
 }

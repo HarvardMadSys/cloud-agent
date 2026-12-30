@@ -6,7 +6,7 @@ import { menuOptionClass } from '@/components/ui/menuStyles';
 import { CheckIcon } from '@/components/ui/icons';
 
 const GROUP_LABEL =
-  'flex min-w-0 items-baseline gap-1.5 px-2.5 pb-1 pt-2 text-[12px] font-medium leading-4 text-secondary';
+  'flex min-w-0 items-baseline gap-1.5 px-2.5 pb-1 pt-2 text-[12px] font-medium leading-4 text-accent';
 
 interface Run {
   /** The group's heading; `undefined` for options outside any group. */

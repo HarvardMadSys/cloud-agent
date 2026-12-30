@@ -39,3 +39,8 @@ export function asText(value: unknown): string {
     return '';
   }
 }
+
+/** A tool error's text without the tag a runtime wraps it in, such as `<tool_use_error>`. */
+export function withoutErrorTag(text: string): string {
+  return text.replace(/^\s*<(tool_use_error|error)>([\s\S]*?)(<\/\1>\s*)?$/, '$2').trim();
+}
