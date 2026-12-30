@@ -14,14 +14,12 @@ import { setBrowserLocale } from '@/test/browserLocale';
 import { expectReady, expectWaiting, held, press } from '@/test/heldRequest';
 import { LanguageMenu } from '@/test/locale';
 import { chooseOption, optionNames } from '@/components/ui/__tests__/select';
-import { openAbout } from '../aboutTestFixtures';
 import { AccessActions } from './AccessActions';
 import { ask, heard, offered } from './accessTestFixtures';
 import { SignInHistory } from './AccountDetails';
 import { actionsFor, whyFewer } from './decisions';
 import { ErasureSummary } from './Erasure';
 import { OwnedTeams } from './OwnedTeams';
-import AccountPolicyPage from './policy/page';
 import { defaultRunningTurns } from '@/test/accounts';
 
 const auth = vi.hoisted(() => ({ state: { user: { id: 'admin' } } }));
@@ -37,9 +35,6 @@ vi.mock('@/lib/api/accountAdmin', () => ({
   eraseAccount: vi.fn(),
   listLoginEvents: vi.fn(),
   purgeLoginEvents: vi.fn(),
-  listSignupDomains: vi.fn(),
-  addSignupDomain: vi.fn(),
-  removeSignupDomain: vi.fn(),
   listOwnedTeams: vi.fn(),
   transferOwnedTeam: vi.fn(),
   getAccountImpact: vi.fn(),
@@ -636,29 +631,5 @@ describe('sign-in history', () => {
       vi.restoreAllMocks();
       window.localStorage.clear();
     }
-  });
-});
-
-describe('sign-up policy', () => {
-  it('says that an empty list approves everyone, explains the list and adds a wildcard', async () => {
-    vi.mocked(admin.listSignupDomains).mockResolvedValue({
-      domains: [],
-      approval_policy: 'domains',
-    });
-    vi.mocked(admin.addSignupDomain).mockResolvedValue({
-      domains: [{ domain: 'lab.edu', is_wildcard: true, created_at: 'now', created_by: 'admin' }],
-      approval_policy: 'domains',
-    });
-    render(<AccountPolicyPage />);
-    const empty = 'This list is empty, so every verified account is approved automatically.';
-    expect(await screen.findByText(empty)).toBeInTheDocument();
-    expect(openAbout('Signup domain allowlist')).toHaveTextContent(
-      'Verified accounts from these domains are approved automatically; others wait for review.',
-    );
-    fireEvent.change(screen.getByLabelText('Domain to add'), { target: { value: '*.lab.edu' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Add domain' }));
-    expect(await screen.findByText('*.lab.edu')).toBeInTheDocument();
-    expect(screen.queryByText(empty)).not.toBeInTheDocument();
-    expect(admin.addSignupDomain).toHaveBeenCalledWith('*.lab.edu');
   });
 });

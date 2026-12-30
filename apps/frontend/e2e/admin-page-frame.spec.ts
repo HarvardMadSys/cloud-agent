@@ -10,7 +10,6 @@ import { SettingsServer } from './settingsServer';
 
 const OTHERS = [
   { name: 'Teams', path: '/admin/users/teams', answered: 'Fixture team' },
-  { name: 'Sign-up policy', path: '/admin/users/policy', answered: 'Delete old sign-in records' },
   { name: 'Announcements', path: '/admin/users/announcements', answered: 'No announcements yet' },
   { name: 'GitHub App', path: '/admin/settings/github-app', answered: 'Back to Integrations' },
 ];

@@ -1,4 +1,4 @@
-"""Postgres implementation of the attempt lifecycle port, one mixin per concern."""
+"""The attempt lifecycle in Postgres, one mixin per concern."""
 
 from __future__ import annotations
 
@@ -17,7 +17,11 @@ if TYPE_CHECKING:
 
 
 class PostgresAttemptCommands(ClaimsMixin, LifecycleMixin, RecordsMixin, ReportsMixin, ReaperMixin):
-    """Claim, heartbeat, transition and reap -- every fenced write a worker makes."""
+    """Claim, heartbeat, transition and reap -- every fenced write a worker makes.
+
+    Where the lease and its fencing generation live. Every write here is fenced
+    or idempotent, because a superseded attempt must not publish anything.
+    """
 
     def __init__(self, pool: asyncpg.Pool, wakes: ChangeWakes) -> None:
         """Wrap the pool the control plane already owns; ``wakes`` hears what committed."""
