@@ -288,6 +288,24 @@ describe('server operations that need attention', () => {
       }),
     ).toEqual(['error: Server elm is offline', 'error: Adding ash stopped | Docker is missing.']);
   });
+
+  it('says the same of a creation that stopped so long ago that no list of operations has it', () => {
+    const creation = {
+      id: 'ash-acquire',
+      kind: 'acquire',
+      state: 'failed',
+      message: 'No free node.',
+      can_retry: true,
+    } as const;
+    const ash = allocation('ash', { state: 'pending', nodes: [], creation });
+    const line = ['error: Adding ash stopped | No free node.'];
+    const reads = { servers: servers([ash, null]) };
+    expect(said({ ...reads, operations: [] })).toEqual(line);
+    const listed = serverOperation('ash', 'acquire', { state: 'failed', message: 'No free node.' });
+    expect(said({ ...reads, operations: [listed] })).toEqual(line);
+    // Its host is up, so somebody finished it by hand.
+    expect(said({ servers: servers([{ ...ash, state: 'ready' }]), operations: [] })).toEqual([]);
+  });
 });
 
 describe('leases that need attention', () => {

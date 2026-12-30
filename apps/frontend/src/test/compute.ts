@@ -20,6 +20,7 @@ export const allocationFields = {
   check_interval_seconds: null,
   created_at: null,
   predecessor_id: null,
+  creation: null,
   rotation: { enabled: false, decide_at: null, replace_after: null, last: null },
   management_mode: 'observe',
   desired_state: 'present',
@@ -38,6 +39,8 @@ export const hostFields = {
   last_heartbeat_at: null,
   physical_host: null,
   sandbox_manager_url: null,
+  running_sandboxes: 0,
+  stopped_sandboxes: 0,
   allows_new_groups: true,
   allows_claims: true,
 } satisfies Partial<ComputeServerSnapshot['hosts'][number]>;

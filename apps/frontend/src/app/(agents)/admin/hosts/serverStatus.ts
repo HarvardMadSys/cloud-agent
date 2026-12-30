@@ -2,7 +2,7 @@
 // Servers page's inventory and the admin Overview's server card, so the two
 // name the same servers in the same words.
 
-import type { ComputeAllocation, ComputeServerSnapshot } from '@/lib/api/compute';
+import type { ComputeAllocation, ComputeOperation, ComputeServerSnapshot } from '@/lib/api/compute';
 
 import { elapsedSince, neverCreated } from './compute-ui';
 import { hostStatusLabel, isPaused } from './format';
@@ -15,6 +15,23 @@ export type InventoryHost = Pick<
   'host' | 'status' | 'retained_groups' | 'allocation_id' | 'compute_node_id'
 > &
   Partial<ServerHost & HostState>;
+
+/** How many sandboxes the Sandboxes page lists as running and as stopped. */
+export interface SandboxCount {
+  running: number;
+  stopped: number;
+}
+
+/** Null while the control plane is of a version that does not count them. */
+export function sandboxesOn(hosts: InventoryHost[]): SandboxCount | null {
+  const total = { running: 0, stopped: 0 };
+  for (const { running_sandboxes: running, stopped_sandboxes: stopped } of hosts) {
+    if (running === undefined || stopped === undefined) return null;
+    total.running += running;
+    total.stopped += stopped;
+  }
+  return total;
+}
 
 /** A physical server the host pool groups its enrollments into. */
 export interface ComputeServerGroup {
@@ -30,9 +47,42 @@ export function isTerminalAllocation(allocation: ComputeAllocation): boolean {
   return allocation.state === 'terminated' || allocation.state === 'absent';
 }
 
+const STOPPED_CREATION: Partial<Record<ComputeOperation['state'], string>> = {
+  failed: 'stopped',
+  blocked: 'stopped',
+  unknown: 'unconfirmed',
+};
+
+/** The creation of a server with no host, once it goes on no more without an administrator. */
+export function stoppedCreation(
+  { creation }: ComputeAllocation,
+  hosts: InventoryHost[],
+): ComputeAllocation['creation'] {
+  return creation && hosts.length === 0 && STOPPED_CREATION[creation.state] ? creation : null;
+}
+
+/** What it did, of which its status, what is wrong with it and what can be done speak. */
+const creating = ({ kind }: { kind: string }) => (kind === 'import' ? 'Import' : 'Setup');
+
 /** Still being created: the provider has not reported it ready yet. */
-export function isBeingCreated({ state, observed_at }: ComputeAllocation): boolean {
+export function isBeingCreated(allocation: ComputeAllocation, hosts: InventoryHost[]): boolean {
+  const { state, observed_at } = allocation;
+  if (stoppedCreation(allocation, hosts)) return false;
   return state === 'pending' || (state === 'unknown' && !observed_at);
+}
+
+/** What an administrator should know of a server beside its status, and what can be done. */
+export function serverWarning(
+  allocation: ComputeAllocation,
+  hosts: InventoryHost[],
+): string | undefined {
+  const creation = stoppedCreation(allocation, hosts);
+  if (!creation) return allocation.blocked_reasons[0]?.message;
+  const why = creation.message.trim().replace(/([^.!?])$/, '$1.');
+  const next = creation.can_retry
+    ? `Retry the ${creating(creation).toLowerCase()}, or remove the server.`
+    : 'Remove the server.';
+  return `${why} ${next}`.trim();
 }
 
 /** Whether a host is up and takes new sandboxes. */
@@ -45,7 +95,9 @@ export function serverStatus(allocation: ComputeAllocation, hosts: InventoryHost
   if (allocation.state === 'absent')
     return neverCreated(allocation) ? 'Not created' : 'Disconnected';
   if (allocation.state === 'terminated') return 'Released';
-  if (isBeingCreated(allocation))
+  const stopped = stoppedCreation(allocation, hosts);
+  if (stopped) return `${creating(stopped)} ${STOPPED_CREATION[stopped.state]}`;
+  if (isBeingCreated(allocation, hosts))
     return allocation.created_at
       ? `Creating · started ${elapsedSince(allocation.created_at)} ago`
       : 'Creating';

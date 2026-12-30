@@ -48,24 +48,52 @@ function ownLine(operation: ComputeOperation, server: OverviewServer): boolean {
   return operation.kind !== 'inspect' || server.status !== 'offline';
 }
 
+const doingWhat = ({ kind }: { kind: string }, server: OverviewServer) =>
+  `${DOING[kind] ?? 'Changing'} ${server.name}`;
+
+const lineOf = ({ id, message }: { id: string; message: string }, server: OverviewServer) => ({
+  key: `operation:${id}`,
+  tone: 'warning' as const,
+  detail: message || undefined,
+  action: 'Open' as const,
+  href: server.href,
+});
+
+/** The line of an operation that goes on no more by itself. */
+function stoppedItem(
+  operation: Pick<ComputeOperation, 'id' | 'kind' | 'state' | 'message'>,
+  server: OverviewServer,
+): AttentionItem | null {
+  const doing = doingWhat(operation, server);
+  const item = lineOf(operation, server);
+  if (operation.state === 'unknown') return { ...item, text: `${doing} may not have finished` };
+  return hasStopped(operation) ? { ...item, tone: 'error', text: `${doing} stopped` } : null;
+}
+
 function operationItem(
   operation: ComputeOperation,
   server: OverviewServer,
   now: number,
 ): AttentionItem | null {
-  const doing = `${DOING[operation.kind] ?? 'Changing'} ${server.name}`;
-  const item = {
-    key: `operation:${operation.id}`,
-    tone: 'warning' as const,
-    detail: operation.message || undefined,
-    action: 'Open' as const,
-    href: server.href,
-  };
-  if (operation.state === 'unknown') return { ...item, text: `${doing} may not have finished` };
-  if (hasStopped(operation)) return { ...item, tone: 'error', text: `${doing} stopped` };
-  if (!isStuck(operation, now)) return null;
+  const stopped = stoppedItem(operation, server);
+  if (stopped || !isStuck(operation, now)) return stopped;
   const still = now - Date.parse(operation.updated_at);
-  return { ...item, text: `${doing} has not moved for ${spanOf(still)}` };
+  const text = `${doingWhat(operation, server)} has not moved for ${spanOf(still)}`;
+  return { ...lineOf(operation, server), text };
+}
+
+/** The lines of a server's operations, and of a creation too old for their list to have it. */
+function operationItems(
+  server: OverviewServer,
+  operations: ComputeOperation[],
+  now: number,
+): AttentionItem[] {
+  const items = standing(server, operations).map((operation) =>
+    ownLine(operation, server) ? operationItem(operation, server, now) : null,
+  );
+  const creation = server.creation && stoppedItem(server.creation, server);
+  if (creation && !items.some((item) => item?.key === creation.key)) items.push(creation);
+  return items.filter((item): item is AttentionItem => item !== null);
 }
 
 /** Not a fault: an administrator asked for it, or it is on its way. */
@@ -168,13 +196,11 @@ export function serverItems(
   now: number,
 ): AttentionItem[] {
   const explained = new Set<string>();
-  const stopped = list.flatMap((server) =>
-    standing(server, operations).flatMap((operation) => {
-      const item = ownLine(operation, server) ? operationItem(operation, server, now) : null;
-      if (item) explained.add(server.key);
-      return item ? [item] : [];
-    }),
-  );
+  const stopped = list.flatMap((server) => {
+    const items = operationItems(server, operations, now);
+    if (items.length > 0) explained.add(server.key);
+    return items;
+  });
   // Why a server has not come up is said once, by the operation that stopped.
   const unexplained = list.filter(({ key, status }) => status === 'offline' || !explained.has(key));
   return [

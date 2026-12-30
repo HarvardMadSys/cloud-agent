@@ -3,7 +3,13 @@ import { describe, expect, it } from 'vitest';
 import type { ComputeAllocation, ComputeServerSnapshot } from '@/lib/api/compute';
 import { allocationFields, hostFields, nodeAddress } from '@/test/compute';
 
-import { currentServers } from './serverStatus';
+import {
+  currentServers,
+  isBeingCreated,
+  sandboxesOn,
+  serverStatus,
+  serverWarning,
+} from './serverStatus';
 
 function allocation(over: Partial<ComputeAllocation>): ComputeAllocation {
   return {
@@ -96,4 +102,67 @@ describe('the current servers, as the inventory lists them', () => {
     ];
     expect(currentServers(inventory, groups).map(({ name }) => name)).toEqual(['box']);
   });
+});
+
+describe('a server whose creation is not done', () => {
+  const REASON = 'CloudLab has no free node of this type.';
+  const creation = (
+    state: NonNullable<ComputeAllocation['creation']>['state'],
+    over: Partial<NonNullable<ComputeAllocation['creation']>> = {},
+  ) =>
+    allocation({
+      state: 'pending',
+      nodes: [],
+      observed_at: null,
+      creation: { id: 'op-1', kind: 'acquire', state, message: REASON, can_retry: true, ...over },
+      // About its lease and release, which matter less.
+      blocked_reasons: [{ code: 'unmanaged_scope', message: 'Resource lifecycle is not managed.' }],
+    });
+
+  it.each([
+    [creation('failed'), 'Setup stopped', `${REASON} Retry the setup, or remove the server.`],
+    [creation('blocked'), 'Setup stopped', `${REASON} Retry the setup, or remove the server.`],
+    [creation('failed', { can_retry: false }), 'Setup stopped', `${REASON} Remove the server.`],
+    [
+      creation('unknown', { message: 'No answer came' }),
+      'Setup unconfirmed',
+      'No answer came. Retry the setup, or remove the server.',
+    ],
+    [
+      creation('failed', { kind: 'import', message: '' }),
+      'Import stopped',
+      'Retry the import, or remove the server.',
+    ],
+  ])('says that it stopped, why, and what can be done (%#)', (server, status, warning) => {
+    expect(serverStatus(server, [])).toBe(status);
+    expect(serverWarning(server, [])).toBe(warning);
+    expect(isBeingCreated(server, [])).toBe(false);
+  });
+
+  it('says that it goes on while it does', () => {
+    const server = creation('waiting');
+    expect(serverStatus(server, [])).toBe('Creating');
+    expect(serverWarning(server, [])).toBe('Resource lifecycle is not managed.');
+    expect(isBeingCreated(server, [])).toBe(true);
+  });
+
+  it('goes by its hosts once it has one', () => {
+    const server = allocation({ creation: creation('blocked').creation });
+    expect(serverStatus(server, [])).toBe('Setup stopped');
+    expect(serverStatus(server, [host('compute-a', 'online')])).toBe('Online');
+    expect(serverWarning(server, [host('compute-a', 'online')])).toBeUndefined();
+  });
+});
+
+it('adds up the sandboxes of a server’s hosts, or says nothing where they are not counted', () => {
+  const counted = (id: string, running_sandboxes: number, stopped_sandboxes: number) =>
+    host(id, 'online', { retained_groups: 9, running_sandboxes, stopped_sandboxes });
+  expect(sandboxesOn([counted('one', 2, 1), counted('two', 1, 0)])).toEqual({
+    running: 3,
+    stopped: 1,
+  });
+  expect(sandboxesOn([])).toEqual({ running: 0, stopped: 0 });
+  // As a control plane of an earlier version answers, while the two are updated.
+  const { running_sandboxes: _, ...earlier } = counted('old', 2, 1);
+  expect(sandboxesOn([counted('one', 2, 1), earlier])).toBeNull();
 });

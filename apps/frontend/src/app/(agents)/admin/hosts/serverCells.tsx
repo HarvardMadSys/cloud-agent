@@ -8,11 +8,14 @@ import { useLiveClock } from '@/lib/liveClock';
 
 import { LEASE_SOON_MS, leaseLeft } from '../overview/present';
 import { timeTitle } from '../shared';
+import type { SandboxCount } from './serverStatus';
 
 const TONES: Record<string, StatusTone> = {
   online: 'success',
   offline: 'error',
   failed: 'error',
+  'setup stopped': 'error',
+  'import stopped': 'error',
   disconnected: 'neutral',
   'not created': 'neutral',
   released: 'neutral',
@@ -31,6 +34,24 @@ export function State({ label }: { label: string }) {
 /** A `State` whose words may say how long ago something started. */
 export function LiveState({ read }: { read: () => string }) {
   return <State label={useLiveClock(read)} />;
+}
+
+/** How many sandboxes run on a server, and how many are stopped there. */
+export function Sandboxes({ count }: { count: SandboxCount | null }) {
+  if (count === null) return <span className="text-muted">Not read</span>;
+  const { running, stopped } = count;
+  if (running + stopped === 0) return <span className="text-muted">None</span>;
+  return (
+    <span className="whitespace-nowrap">
+      {running} running
+      {stopped > 0 && (
+        <>
+          {' · '}
+          <span className="text-secondary">{stopped} stopped</span>
+        </>
+      )}
+    </span>
+  );
 }
 
 /** A lease by its end, and how many machines it is for. */

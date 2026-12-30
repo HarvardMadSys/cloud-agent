@@ -123,7 +123,10 @@ describe("a server's row", () => {
               ...hostFields,
               host: 'host-b',
               status: 'online',
-              retained_groups: 2,
+              // One of them never started, which no page lists.
+              retained_groups: 4,
+              running_sandboxes: 1,
+              stopped_sandboxes: 2,
               allocation_id: ready.id,
               compute_node_id: 'node-1',
             },
@@ -173,7 +176,7 @@ describe("a server's row", () => {
     expect(cells.getByRole('cell', { name: '1 / 8' })).toBeInTheDocument();
     expect(cells.getByRole('cell', { name: '12%' })).toBeInTheDocument();
     expect(cells.getByRole('cell', { name: '18%' })).toBeInTheDocument();
-    expect(cells.getByRole('cell', { name: '2' })).toBeInTheDocument();
+    expect(cells.getByRole('cell', { name: '1 running · 2 stopped' })).toBeInTheDocument();
     expect(cells.getByRole('cell', { name: '40 minutes left' })).toBeInTheDocument();
     expect(cells.getByRole('link', { name: 'node-b' })).toHaveAttribute(
       'href',
@@ -201,7 +204,9 @@ describe("a server's row", () => {
             ...hostFields,
             host,
             status: index === 0 ? 'online' : 'offline',
-            retained_groups: index + 3,
+            retained_groups: 9,
+            running_sandboxes: index,
+            stopped_sandboxes: 1,
             allocation_id: ready.id,
             compute_node_id: index < 2 ? `node-${host}` : null,
           })),
@@ -218,14 +223,16 @@ describe("a server's row", () => {
   it('lists the machines of a group under it, each with its own sandboxes', () => {
     renderGroup();
     const cells = (name: string) => within(screen.getByRole('row', { name }));
-    expect(cells('node-b').getByRole('cell', { name: '12' })).toBeInTheDocument();
-    expect(cells('node host-b, node-b').getByRole('cell', { name: '3' })).toBeInTheDocument();
+    const sandboxes = (name: string, count: string) =>
+      expect(cells(name).getByRole('cell', { name: count })).toBeInTheDocument();
+    sandboxes('node-b', '3 running · 3 stopped');
+    sandboxes('node host-b, node-b', '0 running · 1 stopped');
     const offline = cells('node host-c, node-b');
     expect(offline.getByText('Offline')).toBeInTheDocument();
-    expect(offline.getByRole('cell', { name: '4' })).toBeInTheDocument();
+    sandboxes('node host-c, node-b', '1 running · 1 stopped');
     expect(offline.getByRole('link')).toHaveAttribute('href', '/admin/servers/host-c');
     // On none of the machines, and in the group's total.
-    expect(cells('host-d, node-b').getByRole('cell', { name: '5' })).toBeInTheDocument();
+    sandboxes('host-d, node-b', '2 running · 1 stopped');
   });
 
   it('draws the group as a card that counts its machines alone', () => {
@@ -240,7 +247,7 @@ describe("a server's row", () => {
     expect(card).toHaveTextContent('2 nodes');
     expect(card).not.toHaveTextContent('Current target');
     const line = (name: string) => within(card).getByRole('listitem', { name });
-    expect(line('host-d')).toHaveTextContent('5 sandboxes');
+    expect(line('host-d')).toHaveTextContent('2 sandboxes running · 1 stopped');
     // The free places of a machine that is offline are not on offer.
     expect(line('node host-b').querySelector('[data-closed="true"]')).toBeNull();
     expect(line('node host-c').querySelector('[data-closed="true"]')).not.toBeNull();

@@ -19,7 +19,7 @@ import { FILTER_ROW, Meter } from '../console';
 import { Outlined, TableOutline } from '../outlines';
 import { serverHref } from '../serverName';
 import { inputClass } from './compute-ui';
-import { Lease, LiveState, State } from './serverCells';
+import { Lease, LiveState, Sandboxes, State } from './serverCells';
 import { ServerDials, ServerDialsOutline } from './ServerDials';
 import { nodeKey, type MenuOf, type ServerEntry, type ServerNodeEntry } from './serverEntry';
 import type { LoadCell, ServerLoad } from './serverLoad';
@@ -31,7 +31,9 @@ import {
   hostsStatus,
   isBeingCreated,
   isTerminalAllocation,
+  sandboxesOn,
   serverStatus,
+  serverWarning,
   takesNewSandboxes,
   type ComputeServerGroup,
   type InventoryHost,
@@ -132,7 +134,9 @@ function ServerRow({ server, menuOf }: { server: ServerEntry; menuOf?: MenuOf })
         <LiveState read={status} />
       </td>
       <LoadCells load={load} />
-      <td className={`${DATA_TD} ${NUMERIC}`}>{sandboxes}</td>
+      <td className={`${DATA_TD} ${NUMERIC}`}>
+        <Sandboxes count={sandboxes} />
+      </td>
       <td className={`${DATA_TD} ${NUMERIC}`}>
         <Lease lease={lease} />
       </td>
@@ -171,7 +175,9 @@ function NodeRow({
         <State label={status} />
       </td>
       <LoadCells load={load} />
-      <td className={`${DATA_TD} ${NUMERIC}`}>{sandboxes}</td>
+      <td className={`${DATA_TD} ${NUMERIC}`}>
+        <Sandboxes count={sandboxes} />
+      </td>
       <td className={DATA_TD} />
       {menus && <td className={DATA_TD} />}
     </tr>
@@ -314,7 +320,7 @@ function groupNodes(
       name,
       host: ids[0] ?? null,
       status: hostsStatus(own),
-      sandboxes: own.reduce((total, host) => total + host.retained_groups, 0),
+      sandboxes: sandboxesOn(own),
       load: loadOf?.(ids) ?? null,
       open: own.some(takesNewSandboxes),
     };
@@ -368,14 +374,14 @@ function listedServers({
         selected:
           activeHost !== null &&
           (hostIds.includes(activeHost) || hosts.some((host) => host.host === activeHost)),
-        sandboxes: hosts.reduce((total, host) => total + host.retained_groups, 0),
+        sandboxes: sandboxesOn(hosts),
         load: loadOf?.([...hostIds, ...hosts.map((host) => host.host)]) ?? null,
         lease: allocation.expires_at
           ? { expiresAt: allocation.expires_at, nodes: allocation.nodes.length }
           : undefined,
-        warning: allocation.blocked_reasons[0]?.message,
+        warning: serverWarning(allocation, hosts),
         open: hosts.some(takesNewSandboxes),
-        making: isBeingCreated(allocation),
+        making: isBeingCreated(allocation, hosts),
         nodes: groupNodes(allocation, hosts, loadOf),
       };
     }),
@@ -387,7 +393,7 @@ function listedServers({
       source: 'Existing server',
       status: () => existingServerStatus(server),
       selected: server.members.some((member) => member.host === activeHost),
-      sandboxes: inventory ? server.retained_groups : null,
+      sandboxes: inventory && sandboxesOn(server.members),
       load: loadOf?.(server.members.map((member) => member.host)) ?? null,
       open: takesNewSandboxes(server),
       making: false,
