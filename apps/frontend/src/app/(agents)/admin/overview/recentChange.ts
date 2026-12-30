@@ -58,7 +58,7 @@ export function recentChange(
   names: ChangeNames,
 ): { text: string; detail: string | null } {
   const details = asRecord(entry.details);
-  const server = names.records.get(String(details.host ?? ''))?.name;
+  const server = names.records.known.get(String(details.host ?? ''))?.name;
   const changes = auditChanges(entry.details).filter(({ field }) => field !== 'revision');
   if (SETTINGS.has(entry.action) && changes.length > 0) {
     const where = details.host ? ` on ${server ?? String(details.host)}` : '';

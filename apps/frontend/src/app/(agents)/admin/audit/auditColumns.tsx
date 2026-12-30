@@ -7,8 +7,9 @@ import { Time } from '../shared';
 import { AuditActor } from './AuditActor';
 import { AuditResult, plainlyDone } from './AuditResult';
 import type { NamedSetting } from './changes';
+import { ComingName } from './ComingName';
 import { describeRow } from './describe';
-import type { RecordNames } from './recordNames';
+import { isAboutConnection, waitsForName, type RecordNames } from './recordNames';
 
 /**
  * What an account's name takes on to be 44px high under a finger, out of the room its row has
@@ -42,9 +43,16 @@ export function auditColumns({
       cell: (entry) => {
         const { what, target, values } = describeRow(entry, definitions, names);
         const detail = [target, values.join(', ')].filter(Boolean).join(' · ');
+        const waits = waitsForName(entry, names);
         return (
           <>
-            <RowName onOpen={() => onOpen(entry)}>{what}</RowName>
+            <RowName onOpen={() => onOpen(entry)}>
+              {waits && isAboutConnection(entry) ? (
+                <ComingName className="w-44">{what}</ComingName>
+              ) : (
+                what
+              )}
+            </RowName>
             {plainlyDone(entry) ? null : (
               <RowLine>
                 <AuditResult entry={entry} />
@@ -52,7 +60,11 @@ export function auditColumns({
             )}
             {detail ? (
               <RowLine className="truncate">
-                <span title={detail}>{detail}</span>
+                {waits ? (
+                  <ComingName className="w-24">{detail}</ComingName>
+                ) : (
+                  <span title={detail}>{detail}</span>
+                )}
               </RowLine>
             ) : null}
             <RowLine className={PHONE_LINE}>

@@ -324,10 +324,17 @@ const TOKEN_SENTENCES: Record<string, Sentence> = {
 };
 
 /** The log has only the ID of an account or a key, on purpose. */
-function connection(id: string, names?: RecordNames): string {
-  const named = names?.get(id);
-  if (!named) return 'a cloud account or SSH key';
-  return `the ${named.kind === 'key' ? 'SSH key' : 'cloud account'} ${named.name}`;
+function connection(
+  done: string,
+  { target_id: id }: AdminAuditLogEntry,
+  names?: RecordNames,
+): string {
+  const named = names?.known.get(id);
+  if (named)
+    return `${done} the ${named.kind === 'key' ? 'SSH key' : 'cloud account'} ${named.name}`;
+  if (!names?.gone.has(id)) return `${done} the cloud account or SSH key ${shortId(id)}`;
+  const since = done === 'Removed' ? '' : ' that was removed since';
+  return `${done} a cloud account or SSH key${since} (${shortId(id)})`;
 }
 
 const SENTENCES: Record<string, Sentence> = {
@@ -336,12 +343,9 @@ const SENTENCES: Record<string, Sentence> = {
   'agent.local_account.set_running_turns': ({ details, entry }) =>
     `Set ${subject(entry)}’s running turns limit to ${runningTurns(details.to)} (was ${runningTurns(details.from)})`,
   ...TOKEN_SENTENCES,
-  'agent.compute.connection.create': ({ entry, names }) =>
-    `Added ${connection(entry.target_id, names)}`,
-  'agent.compute.connection.update': ({ entry, names }) =>
-    `Updated ${connection(entry.target_id, names)}`,
-  'agent.compute.connection.remove': ({ entry, names }) =>
-    `Removed ${connection(entry.target_id, names)}`,
+  'agent.compute.connection.create': ({ entry, names }) => connection('Added', entry, names),
+  'agent.compute.connection.update': ({ entry, names }) => connection('Updated', entry, names),
+  'agent.compute.connection.remove': ({ entry, names }) => connection('Removed', entry, names),
   'agent.local_login_events.purge': ({ details, entry }) => {
     const before = text(details.before);
     if (before) {
@@ -446,7 +450,7 @@ const HOSTS = ['host', 'new_host'];
 /** The details with each server under the name the rest of the console gives it. */
 function withServerNames(details: Details, names?: RecordNames): Details {
   const named = HOSTS.flatMap((key) => {
-    const name = names?.get(String(details[key]))?.name;
+    const name = names?.known.get(String(details[key]))?.name;
     return name ? [[key, name]] : [];
   });
   return { ...details, ...Object.fromEntries(named) };

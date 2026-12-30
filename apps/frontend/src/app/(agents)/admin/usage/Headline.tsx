@@ -160,6 +160,7 @@ function CostTile({ cost }: { cost: AdminUsageProvidedCost }) {
           ? [`${number(requests)} request${requests === 1 ? '' : 's'}, no price`, ...COST_NOTES]
           : COST_NOTES
       }
+      // The words without a price stand in the place of the comparison, which is longer.
       room={COST_NOTES}
     />
   );

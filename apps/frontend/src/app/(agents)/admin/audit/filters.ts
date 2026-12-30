@@ -133,15 +133,17 @@ export function isFiltered(filters: AuditFilters): boolean {
 }
 
 /**
- * Back to the history that a link opened, with Automation as it is: its own chip ends it. Where
- * nothing narrows it further, this ends it too.
+ * Without what was chosen on the page. The history that a link opened stays, with Automation as it
+ * is: each has a chip that ends it.
  */
 export function clearedFilters(filters: AuditFilters): AuditFilters {
   const { user, object, everyone } = filters;
-  if (user === null && object === null) return NO_FILTERS;
-  const linked = { ...NO_FILTERS, user, object, everyone };
-  return rowsQuery(linked) === rowsQuery(filters) ? NO_FILTERS : linked;
+  return user === null && object === null ? NO_FILTERS : { ...NO_FILTERS, user, object, everyone };
 }
+
+/** Whether `clearedFilters` changes which rows there are. */
+export const canClear = (filters: AuditFilters) =>
+  rowsQuery(clearedFilters(filters)) !== rowsQuery(filters);
 
 /** Midnight at the start of a local day, `offset` days on, as an ISO instant. */
 function localDay(value: string, offset = 0): string | null {

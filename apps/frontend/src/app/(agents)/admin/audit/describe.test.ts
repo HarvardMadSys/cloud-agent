@@ -621,10 +621,14 @@ describe('describeStale', () => {
 
 describe('an entry in a list', () => {
   const MEMORY = { ...TIMEOUT, key: 'sandbox_memory_mib', label: 'Memory', unit: 'MiB' as const };
-  const NAMES = recordNames(new Map([['compute-1', { name: 'hazel', allocationId: 'a-1' }]]), [
-    { id: 'conn-key', name: 'Lab key', provider_id: 'existing_ssh' },
-    { id: 'conn-lab', name: 'Lab account', provider_id: 'cloudlab' },
-  ]);
+  const NAMES = recordNames(
+    new Map([['compute-1', { name: 'hazel', allocationId: 'a-1' }]]),
+    [
+      { id: 'conn-key', name: 'Lab key', provider_id: 'existing_ssh' },
+      { id: 'conn-lab', name: 'Lab account', provider_id: 'cloudlab' },
+    ],
+    { gone: new Set(['conn-gone']) },
+  );
   const row = (...args: Parameters<typeof entry>) =>
     describeRow(entry(...args), [TIMEOUT, MEMORY], NAMES);
   const memory = (previous: number | null, value: number | null) => ({
@@ -714,7 +718,9 @@ describe('an entry in a list', () => {
     ['create', 'conn-key', 'Added the SSH key Lab key'],
     ['update', 'conn-key', 'Updated the SSH key Lab key'],
     ['create', 'conn-lab', 'Added the cloud account Lab account'],
-    ['remove', 'conn-gone', 'Removed a cloud account or SSH key'],
+    ['create', 'conn-gone', 'Added a cloud account or SSH key that was removed since (conn-gone)'],
+    ['remove', 'conn-gone', 'Removed a cloud account or SSH key (conn-gone)'],
+    ['create', 'conn-new', 'Added the cloud account or SSH key conn-new'],
   ])('names the account or key it was about: %s %s', (what, id, sentence) => {
     const over = { target_type: 'compute_connection', target_id: id };
     expect(row(`agent.compute.connection.${what}`, { connection_id: id }, over)).toEqual({
@@ -730,12 +736,14 @@ describe('an entry in a list', () => {
         changes: { ssh_connection_id: { previous: null, value: 'conn-key' } },
       }).values,
     ).toEqual(['SSH key: Not set → Lab key']);
-    // One that was removed since has only its ID.
-    expect(
+    const account = (previous: string, value: string) =>
       row('agent.compute.cloudlab_autoscaling.set', {
-        changes: { connection_id: { previous: 'conn-gone', value: 'conn-lab' } },
-      }).values,
-    ).toEqual(['Cloud account: conn-gone → Lab account']);
+        changes: { connection_id: { previous, value } },
+      }).values;
+    expect(account('conn-gone', 'conn-lab')).toEqual([
+      'Cloud account: conn-gone (removed) → Lab account',
+    ]);
+    expect(account('conn-lab', 'conn-new')).toEqual(['Cloud account: Lab account → conn-new']);
   });
 
   it('writes a port as a port', () => {

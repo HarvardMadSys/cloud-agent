@@ -605,8 +605,8 @@ msgid "0"
 msgstr ""
 
 #: ../developer/configuration.md:1
-msgid "0 to 65,535"
-msgstr "0 至 65,535"
+msgid "0 to 65535"
+msgstr "0 至 65535"
 
 #: ../developer/configuration.md:1
 msgid "`AGENT_SMTP_SECURITY`"

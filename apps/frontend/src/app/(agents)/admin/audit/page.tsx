@@ -17,6 +17,7 @@ import { LoadMore } from '../CursorList';
 import { auditLog } from '../reads/audit';
 import { runnerPool } from '../reads/servers';
 import { useServerNames } from '../serverNames';
+import { ReadNotice } from '../ReadNotice';
 import { AdminRequired, Time } from '../shared';
 import { useAdminRead } from '../useAdminRead';
 import { useCursorPages } from '../useCursorPages';
@@ -29,6 +30,7 @@ import type { NamedSetting } from './changes';
 import {
   auditFiltersFromQuery,
   auditQuery,
+  canClear,
   clearedFilters,
   isFiltered,
   queryFromAuditFilters,
@@ -51,6 +53,8 @@ const merge = (previous: AuditPage, next: AuditPage): AuditPage => ({
   read_at: previous.read_at,
   entries: [...previous.entries, ...next.entries],
 });
+
+const NO_ENTRIES: AdminAuditLogEntry[] = [];
 
 /** Without these a settings change still reads, with the setting's key in place of its name. */
 const NO_DEFINITIONS: NamedSetting[] = [];
@@ -84,8 +88,6 @@ export default function AdminAuditLogPage() {
   const [denied, setDenied] = useState(false);
   const onDenied = useCallback(() => setDenied(true), []);
   const definitions = useSettingDefinitions(onDenied);
-  const servers = useServerNames();
-  const names = useRecordNames(servers);
 
   const queryKey = rowsQuery(filters);
   const query = useMemo(() => auditQuery(auditFiltersFromQuery(queryKey)), [queryKey]);
@@ -101,6 +103,15 @@ export default function AdminAuditLogPage() {
   const { page } = list;
   const entries = page?.entries ?? null;
   const account = useLinkedAccount(filters, list);
+  /** The entry of a link, which may be among none of the rows. */
+  const [linked, setLinked] = useState<AdminAuditLogEntry | null>(null);
+  const shown = useMemo(
+    () => (linked ? [...(entries ?? NO_ENTRIES), linked] : (entries ?? NO_ENTRIES)),
+    [entries, linked],
+  );
+  const [refreshes, setRefreshes] = useState(0);
+  const records = useRecordNames(useServerNames(refreshes), shown, refreshes);
+  const { names } = records;
   // Of the whole log, so they stay while other filters are read.
   if (page && page.write_failures !== failures) setFailures(page.write_failures);
 
@@ -119,10 +130,10 @@ export default function AdminAuditLogPage() {
 
   if (denied) return <AdminRequired message="The audit log is visible to admins only." />;
 
-  const clear = () => setFilters(clearedFilters);
+  const clear = canClear(filters) ? () => setFilters(clearedFilters) : undefined;
   return (
     <AdminPage section="audit">
-      <AuditHead query={queryKey} since={page?.since} definitions={definitions} names={names} />
+      <AuditHead query={queryKey} since={page?.since} definitions={definitions} />
       {failures && failures.count > 0 && <WriteFailures failures={failures} />}
       {page && list.error !== null && (
         <ListStale
@@ -132,6 +143,14 @@ export default function AdminAuditLogPage() {
           onRetry={list.retry}
         />
       )}
+      <ReadNotice
+        error={
+          records.error &&
+          `Could not read the names of cloud accounts and SSH keys: ${records.error}`
+        }
+        label="Retry the names"
+        onRetry={records.retry}
+      />
 
       <ListArea>
         <ListToolbar
@@ -150,7 +169,10 @@ export default function AdminAuditLogPage() {
           }}
           filters={auditListFilters(filters, account, change)}
           onClearFilters={clear}
-          onRefresh={list.reload}
+          onRefresh={() => {
+            list.reload();
+            setRefreshes((count) => count + 1);
+          }}
           refreshing={list.reading}
         />
         <ListTable
@@ -182,6 +204,7 @@ export default function AdminAuditLogPage() {
           listed={entries?.find((entry) => entry.id === filters.entry)}
           definitions={definitions}
           names={names}
+          onRead={setLinked}
           onDenied={onDenied}
           onClose={() => change({ entry: null })}
         />

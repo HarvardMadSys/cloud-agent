@@ -27,7 +27,7 @@ import {
 import { useCursorPages, type CursorPages } from '../../useCursorPages';
 import type { OneServer } from './oneServer';
 
-const UNREAD: RecordNames = new Map();
+const UNREAD = recordNames(new Map(), []);
 
 const merge = (previous: ServerHistoryPage, next: ServerHistoryPage): ServerHistoryPage => ({
   ...next,

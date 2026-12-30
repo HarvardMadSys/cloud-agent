@@ -5,14 +5,12 @@ import { useEffect } from 'react';
 import type { HostSettingDefinition } from '@/lib/api/admin';
 import { browserFlag } from '@/lib/storedSetting';
 
-import { useRecordNames } from '../audit/useRecordNames';
+import type { RecordNames } from '../audit/recordNames';
 import { LeasesEnding } from './LeasesEnding';
 import { MostActiveUsers } from './MostActiveUsers';
 import { RecentChanges } from './RecentChanges';
 import { TurnsPerDay } from './TurnsPerDay';
 import type { OverviewReads } from './useOverview';
-
-const NO_SERVERS = new Map();
 
 /** A service without turns has none the next time either, and its outline is then as short. */
 const useQuietWeek = browserFlag('agents.admin.overview.quiet');
@@ -24,10 +22,12 @@ const useQuietWeek = browserFlag('agents.admin.overview.quiet');
 export function LowerParts({
   reads,
   hostSettings,
+  records,
   userId,
 }: {
   reads: OverviewReads;
   hostSettings: HostSettingDefinition[];
+  records: RecordNames;
   userId: string | null;
 }) {
   const [quiet, setQuiet] = useQuietWeek();
@@ -35,7 +35,6 @@ export function LowerParts({
   useEffect(() => {
     if (turns !== undefined) setQuiet(turns === 0);
   }, [turns, setQuiet]);
-  const records = useRecordNames(reads.servers.data?.names ?? NO_SERVERS);
   const names = {
     hostSettings,
     settings: reads.settings.data?.definitions ?? [],

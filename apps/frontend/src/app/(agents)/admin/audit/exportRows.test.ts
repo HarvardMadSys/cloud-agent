@@ -7,6 +7,7 @@ vi.mock('@/lib/api/admin', () => ({ listAdminAuditLog: vi.fn() }));
 import { listAdminAuditLog } from '@/lib/api/admin';
 
 import { auditCsv, auditJson, collectAuditRows, EXPORT_LIMIT, exportFilename } from './exportRows';
+import { recordNames } from './recordNames';
 
 const list = vi.mocked(listAdminAuditLog);
 
@@ -107,7 +108,7 @@ describe('the files', () => {
         entry(1, { actor_label: '@admin', subject_label: '-1+1', target_id: '=cmd' }),
       ],
       [],
-      new Map(),
+      recordNames(new Map(), []),
     );
 
     expect(text.startsWith('\uFEFF')).toBe(true);
@@ -135,7 +136,7 @@ describe('the files', () => {
         { entries: [entry(1)], truncated: false },
         { q: 'rtx', actor: null, actors: 'people' },
         [],
-        new Map([['rtx6000b', { name: 'hazel', kind: 'server' }]]),
+        recordNames(new Map([['rtx6000b', { name: 'hazel', allocationId: 'a-1' }]]), []),
         new Date('2026-12-21T15:30:00Z'),
       ),
     );

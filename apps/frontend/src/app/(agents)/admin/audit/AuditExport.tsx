@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 
 import { ListHead } from '@/components/features/admin/list/ListHead';
+import { useSignedInAccount } from '@/components/providers/AuthProvider';
 import { MenuButton } from '@/components/ui/MenuButton';
 import { saveFile } from '@/lib/saveFile';
 import { getErrorMessage } from '@/lib/utils/errors';
@@ -10,7 +11,7 @@ import { number } from '../shared';
 import type { NamedSetting } from './changes';
 import { auditCsv, auditJson, collectAuditRows, EXPORT_LIMIT, exportFilename } from './exportRows';
 import { auditFiltersFromQuery, auditQuery } from './filters';
-import type { RecordNames } from './recordNames';
+import { readRecordNames } from './useRecordNames';
 
 type Format = 'csv' | 'json';
 
@@ -56,15 +57,14 @@ export function AuditHead({
   query,
   since,
   definitions,
-  names,
 }: {
   /** The filters, as the address has them. Another query ends what an export has to say. */
   query: string;
   /** Where the period of the rows on screen begins, once there are any. */
   since: string | null | undefined;
   definitions: NamedSetting[];
-  names: RecordNames;
 }) {
+  const account = useSignedInAccount();
   const [state, setState] = useState<ExportState>({ kind: 'idle' });
   const [asked, setAsked] = useState(query);
   if (asked !== query) {
@@ -84,6 +84,8 @@ export function AuditHead({
       const collected = await collectAuditRows(rowsAsked, controller.signal, (read) => {
         if (!controller.signal.aborted) setState({ kind: 'reading', read });
       });
+      if (controller.signal.aborted) return;
+      const names = await readRecordNames(account, collected.entries);
       if (controller.signal.aborted) return;
       const filename = exportFilename(format);
       const text =

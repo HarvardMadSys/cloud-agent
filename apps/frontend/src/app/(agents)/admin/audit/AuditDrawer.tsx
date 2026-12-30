@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { useMemo, type ReactNode } from 'react';
+import { useEffect, useMemo, type ReactNode } from 'react';
 
 import { rowOpener } from '@/components/features/admin/list/listKeyboard';
 import { listTime } from '@/components/features/admin/list/listTime';
@@ -241,16 +241,23 @@ export function AuditDrawer({
 /** The entry of a link, read by itself: the list may not have come to it, or a filter hides it. */
 export function LinkedEntry({
   listed,
+  onRead,
   onDenied,
   ...props
 }: DrawerProps & {
   /** The same entry, where the list has it. */
   listed?: AdminAuditLogEntry;
+  /** For what the page reads to name what is in it. Memoize it. */
+  onRead: (entry: AdminAuditLogEntry) => void;
   onDenied: () => void;
 }) {
   const { data, error, retry } = useAdminRead(useAdminView(auditEntry, props.id), 0, onDenied);
+  const read = data?.entry;
+  useEffect(() => {
+    if (read) onRead(read);
+  }, [read, onRead]);
   return (
-    <AuditDrawer {...props} entry={data?.entry ?? listed}>
+    <AuditDrawer {...props} entry={read ?? listed}>
       {error !== null ? (
         <RetryNotice
           className="text-sm"

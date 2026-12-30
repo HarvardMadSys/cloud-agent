@@ -137,7 +137,7 @@ After changing one, run `uv run python scripts/render_environment_settings.py`;
 | `AGENT_SMTP_FROM` | Accounts | Sender address | Empty |  |
 | `AGENT_SMTP_HOST` | Accounts | SMTP host | Empty |  |
 | `AGENT_SMTP_PASSWORD` | Accounts | SMTP password | Empty | Secret, encrypted |
-| `AGENT_SMTP_PORT` | Accounts | SMTP port | 0 | 0 to 65,535 |
+| `AGENT_SMTP_PORT` | Accounts | SMTP port | 0 | 0 to 65535 |
 | `AGENT_SMTP_SECURITY` | Accounts | SMTP security | `starttls` | `starttls`, `tls`, `none` |
 | `AGENT_SMTP_USERNAME` | Accounts | SMTP username | Empty |  |
 | `AGENT_TENCENT_CLOUD_SECRET_ID` | Accounts | SecretId | Empty | Secret, encrypted |

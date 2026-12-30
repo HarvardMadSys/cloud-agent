@@ -846,22 +846,22 @@ describe('admin Audit log', () => {
       expect(window.location.search).toBe('');
     });
 
-    it('clear all but the account that a link opened, then that, which Back returns to', async () => {
+    it('clear all but the account that a link opened, which its cross ends and Back returns to', async () => {
       search.value = 'user=acct-7&actors=all&q=runner';
       window.history.replaceState(null, '', `/admin/audit?${search.value}`);
       render(<AdminAuditLogPage />);
       await screen.findByText('No entries match');
-      const clear = () =>
-        fireEvent.click(screen.getAllByRole('button', { name: 'Clear filters' })[0]);
-      clear();
+      fireEvent.click(screen.getAllByRole('button', { name: 'Clear filters' })[0]);
       const linked = { ...FIRST, user: 'acct-7', actors: 'all' };
       await waitFor(() => expect(list).toHaveBeenLastCalledWith(linked, expect.anything()));
       expect(window.location.search).toBe('?user=acct-7&actors=all');
       expect(screen.getByText('Only about')).toBeVisible();
+      expect(screen.queryByRole('button', { name: 'Clear filters' })).not.toBeInTheDocument();
 
-      clear();
-      await waitFor(() => expect(list).toHaveBeenLastCalledWith(FIRST, expect.anything()));
-      expect(window.location.search).toBe('');
+      fireEvent.click(screen.getByRole('button', { name: 'Remove the filter Only about' }));
+      const all = { ...FIRST, actors: 'all' };
+      await waitFor(() => expect(list).toHaveBeenLastCalledWith(all, expect.anything()));
+      expect(window.location.search).toBe('?actors=all');
       expect(screen.queryByText('Only about')).not.toBeInTheDocument();
 
       window.history.back();
