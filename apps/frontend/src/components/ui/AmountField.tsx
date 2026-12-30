@@ -27,6 +27,12 @@ interface Shown {
 /** The menu's value for the choice that is no amount. */
 const OTHER = 'other';
 
+/** From a typed number to what is stored, and back. */
+const conversion = (whole = false) =>
+  whole
+    ? { stored: wholeAmount, inSize: wholeAmountIn }
+    : { stored: storedAmount, inSize: amountIn };
+
 /** `last` is the size where the value is no number to choose one by. */
 function sizeFor(value: number | null, sizes: AmountSize[], last?: AmountSize) {
   const known = value !== null && !Number.isNaN(value);
@@ -81,7 +87,7 @@ export function AmountField({
   'aria-invalid'?: boolean;
 }) {
   const sizes = amountSizes(unit);
-  const [stored, inSize] = whole ? [wholeAmount, wholeAmountIn] : [storedAmount, amountIn];
+  const { stored, inSize } = conversion(whole);
   const written = (amount: number | null, size: AmountSize | undefined): Shown => {
     const none = amount === null || Number.isNaN(amount) || (amount === 0 && zero);
     return { value: amount, text: none ? '' : String(inSize(amount, size)), size };
