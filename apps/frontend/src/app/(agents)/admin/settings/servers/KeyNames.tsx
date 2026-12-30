@@ -2,21 +2,10 @@
 
 import { Fragment, useState } from 'react';
 
-import { Drawer } from '@/components/ui/Drawer';
-import { PartWaiting } from '@/components/ui/PartWaiting';
 import type { ComputeConnection } from '@/lib/api/compute';
-import { onDemand, useLoadWhen } from '@/lib/onDemand';
 
 import { DETAIL_LINK, LINK_REACH } from '../../console';
-
-const ShownKey = onDemand(
-  () => import('./ssh-keys/ShownKey').then((module) => module.ShownKey),
-  ({ sshKey, onClose }, waiting) => (
-    <Drawer title={sshKey.name} description="SSH key" onClose={onClose} lang="en">
-      <PartWaiting {...waiting} />
-    </Drawer>
-  ),
-);
+import { ShownKey } from './ssh-keys/ShownKey';
 
 /**
  * SSH keys by name. Each opens what a machine needs to accept it over the page, so that what is not
@@ -32,7 +21,6 @@ export function KeyNames({
   onDenied: (cause: unknown) => void;
 }) {
   const [shown, setShown] = useState<string | null>(null);
-  useLoadWhen(keys.length > 0, ShownKey);
   const sshKey = keys.find(({ id }) => id === shown);
   return (
     <>
