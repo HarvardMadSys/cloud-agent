@@ -43,8 +43,10 @@ from tests.support.row_records import Recorder, recorder
 from tests.support.services import use_services
 
 from cloud_agent.application import send_now as send_now_delivery
+from cloud_agent.application.detached_work import finish_detached_work
 from cloud_agent.application.goals.controller import run_goal_wakeups
 from cloud_agent.application.pending_messages import settle_waiting_queues
+from cloud_agent.application.turns.advance import advance
 from cloud_agent.domain.turn_endings import SettledOutcome
 from cloud_agent.source_control.source_control_runtime import SourceControlUnavailable
 from cloud_agent.storage.assembly import Storage
@@ -101,6 +103,7 @@ class _Scene:
         use_services(self.api.app, storage=self.api.store)
         async with self.watched.watching():
             yield
+            await finish_detached_work(30)
         self.api.store = unwatched
         use_services(self.api.app, storage=unwatched)
 
@@ -184,22 +187,34 @@ class _Scene:
         """Send a message, and answer with it if it waits."""
         sent = await self.api.send(self.chat, prompt)
         assert sent.status_code == 201, sent.text
+        await finish_detached_work(30)
         return sent.json()["pending"]
 
     async def hold(self, message: dict[str, Any]) -> dict[str, Any]:
         held = await self.api.edit(self.chat, message, state="held")
         assert held.status_code == 200, held.text
+        await finish_detached_work(30)
         return held.json()["pending"]
 
     async def stop(self) -> None:
         stopped = await self.api.client.post(f"/v1/agent/jobs/{self.job['id']}/cancel")
         assert stopped.status_code == 200, stopped.text
+        await finish_detached_work(30)
 
     async def goal(self, method: str, path: str = "", **body: Any) -> None:
         written = await self.api.client.request(
             method, f"/v1/agent/threads/{self.chat}/goal{path}", json=body or None
         )
         assert written.status_code == 200, written.text
+
+    async def advance(self) -> None:
+        await advance(
+            self.api.store,
+            thread_id=self.chat,
+            owners=self.api.owners,
+            github_app=None,
+            wait_for_goal=True,
+        )
 
     # -- the loops ------------------------------------------------------------
 

@@ -1,4 +1,5 @@
 'use client';
+import '@/lib/i18n/dictionaries/accounts';
 import type { ReactNode } from 'react';
 import Link from 'next/link';
 import { useDocumentTitle } from '@/components/ui/DocumentTitle';

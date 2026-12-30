@@ -1,5 +1,6 @@
 'use client';
 
+import '@/lib/i18n/dictionaries/environment';
 import { Disclosure } from '@/components/ui/Disclosure';
 import { useT } from '@/components/providers';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';

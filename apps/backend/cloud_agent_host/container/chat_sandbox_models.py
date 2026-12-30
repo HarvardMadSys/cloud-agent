@@ -408,6 +408,40 @@ class ChatSandboxInspection:
     pids_limit: int | None = None
 
 
+@dataclass(frozen=True)
+class UnreadableSandbox:
+    """A container that exists and that could not be read or must not be used, and why.
+
+    Its identity is what ``docker container ls`` reported, so it holds whatever the reason.
+    """
+
+    container_id: str
+    name: str
+    sandbox_id: str
+    generation: str
+    reason: str
+
+    @property
+    def identity(self) -> tuple[str, str]:
+        """The group and generation its labels name, as its bridge's labels do."""
+        return self.sandbox_id, self.generation
+
+
+@dataclass(frozen=True)
+class SandboxListing:
+    """Every retained container of the host: ``readable`` with its state, or ``unreadable``."""
+
+    readable: tuple[ChatSandboxInspection, ...] = ()
+    unreadable: tuple[UnreadableSandbox, ...] = ()
+
+    @property
+    def container_ids(self) -> frozenset[str]:
+        """The ids of all of them: only a container missing here is gone."""
+        return frozenset(
+            item.container_id for items in (self.readable, self.unreadable) for item in items
+        )
+
+
 @dataclass
 class SandboxActionFacts:
     """What one activation actually did to the container, for startup classification."""

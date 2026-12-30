@@ -29,8 +29,8 @@ from cloud_agent.api.deps import (
     bearer_token,
     credentials_unverifiable,
     get_agent_app_credentials,
+    get_github_app,
     get_owner_directory,
-    get_source_control,
     get_storage,
     get_work_signal,
     require_store,
@@ -40,13 +40,12 @@ from cloud_agent.api.hosts import authenticate_host
 from cloud_agent.api.workspace_errors import _sandbox_manager_http_error
 from cloud_agent.application.chat_workspace import WorkspaceNotReady, chat_workspace_id
 from cloud_agent.application.file_restores import record_ended_restore
-from cloud_agent.application.goals.controller import continue_after_finish
 from cloud_agent.application.goals.report import parse_goal_report, unavailable
 from cloud_agent.application.model_connections import residency_credential
-from cloud_agent.application.pending_messages import settle_queue_when_possible
 from cloud_agent.application.residency import close_due_residencies, residency_ttl_s
 from cloud_agent.application.ssh_servers import push_ssh_access
 from cloud_agent.application.turn_claim import hand_over_claim
+from cloud_agent.application.turns.advance import advance
 from cloud_agent.domain.errors import Refused, Unavailable
 from cloud_agent.domain.execution import QUEUED, TERMINAL_STATES, LeaseLost
 from cloud_agent.domain.goals import GoalReportEnvelope
@@ -104,7 +103,7 @@ from cloud_agent.schemas.workers import (
 )
 from cloud_agent.source_control.git_identity import residency_github_fields
 from cloud_agent.source_control.source_control_runtime import (
-    SourceControlRuntime,  # noqa: TC001 — FastAPI resolves it.
+    GitHubAppSource,  # noqa: TC001 — FastAPI resolves it.
 )
 from cloud_agent.tokens import (
     InvalidAgentToken,
@@ -1243,7 +1242,7 @@ async def worker_finish(
     body: WorkerFinishRequest,
     authorization: str | None = Header(None),
     store: Storage | None = Depends(get_storage),
-    source_control: SourceControlRuntime | None = Depends(get_source_control),
+    github_app: GitHubAppSource | None = Depends(get_github_app),
     owners: Any = Depends(get_owner_directory),
 ) -> WorkerAckResponse:
     """End this attempt, then send the owner's waiting messages and the goal's next round.
@@ -1298,27 +1297,15 @@ async def worker_finish(
     if not ok:
         await restore()
         raise _lease_lost()
-    # Before the goal, and guarded: the turn is decided, and a runner's retry
-    # would find no transition left to make.
-    github_app = None if source_control is None else source_control.github
     if job.get("thread_id") is not None:
-        try:
-            await settle_queue_when_possible(
-                job_store,
-                thread_id=str(job["thread_id"]),
-                owners=owners,
-                github_app=github_app,
-            )
-        except Exception:
-            logger.warning(
-                "agent_pending_queue_settle_failed",
-                extra={
-                    "event": "agent_pending_queue_settle_failed",
-                    "job_id": job_id,
-                    "thread_id": job.get("thread_id"),
-                },
-                exc_info=True,
-            )
+        # Before the acknowledgement: the page stops polling when it sees no next turn.
+        await advance(
+            job_store,
+            thread_id=str(job["thread_id"]),
+            owners=owners,
+            github_app=github_app,
+            wait_for_goal=True,
+        )
     if job["cancel_requested"]:
         try:
             await close_due_residencies(job_store, str(job["thread_id"]))
@@ -1329,20 +1316,4 @@ async def worker_finish(
                 extra={"event": "agent_stopped_turn_process_close_failed", "job_id": job_id},
                 exc_info=True,
             )
-    # Before the acknowledgement: the page stops polling when it sees no next
-    # round. The wakeup is durable, so on a failure the reaper consumes it.
-    try:
-        await continue_after_finish(
-            store=job_store,
-            job_id=job_id,
-            thread_id=job.get("thread_id"),
-            github_app=github_app,
-            owners=owners,
-        )
-    except Exception:
-        logger.warning(
-            "agent_goal_continuation_failed",
-            extra={"event": "agent_goal_continuation_failed", "job_id": job_id},
-            exc_info=True,
-        )
     return WorkerAckResponse(ok=True, state=body.state)

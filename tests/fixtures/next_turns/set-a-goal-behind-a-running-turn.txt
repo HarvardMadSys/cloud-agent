@@ -8,6 +8,9 @@ locks, in order
 locks, in order
   - agent_threads chat-1: no key update
 
+locks, in order
+  - agent_threads chat-1: no key update
+
 rows
 agent_goal_wakeups new: inserted
   thread_id: "chat-1"

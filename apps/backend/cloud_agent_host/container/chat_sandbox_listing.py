@@ -31,6 +31,8 @@ from cloud_agent_host.container.chat_sandbox_models import (
     ENVIRONMENT_TEST_LABEL,
     EPHEMERAL_SIGN_IN_LABEL,
     ChatSandboxSpec,
+    SandboxListing,
+    UnreadableSandbox,
 )
 from cloud_agent_host.container.sandbox import SandboxError
 
@@ -71,40 +73,6 @@ _LISTING_FORMAT = (
     + "".join(f',"{key}":{{{{json (.Label "{label}")}}}}' for key, label in _LISTED_LABELS.items())
     + "}"
 )
-
-
-@dataclass(frozen=True)
-class UnreadableSandbox:
-    """A container that exists and that could not be read or must not be used, and why.
-
-    Its identity is what ``docker container ls`` reported, so it holds whatever the reason.
-    """
-
-    container_id: str
-    name: str
-    sandbox_id: str
-    generation: str
-    reason: str
-
-    @property
-    def identity(self) -> tuple[str, str]:
-        """The group and generation its labels name, as its bridge's labels do."""
-        return self.sandbox_id, self.generation
-
-
-@dataclass(frozen=True)
-class SandboxListing:
-    """Every retained container of the host: ``readable`` with its state, or ``unreadable``."""
-
-    readable: tuple[ChatSandboxInspection, ...] = ()
-    unreadable: tuple[UnreadableSandbox, ...] = ()
-
-    @property
-    def container_ids(self) -> frozenset[str]:
-        """The ids of all of them: only a container missing here is gone."""
-        return frozenset(
-            item.container_id for items in (self.readable, self.unreadable) for item in items
-        )
 
 
 @dataclass(frozen=True)

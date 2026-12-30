@@ -25,13 +25,13 @@ from cloud_agent_host.container.chat_sandbox_models import (
     ChatSandboxSpec,
     ChatSandboxStatus,
 )
+from cloud_agent_host.container.guest_observer_warmup import warm_guest_observer
 from cloud_agent_host.container.sandbox import KATA_RUNTIME, ContainerBackend
 from cloud_agent_host.observe.guest_observer import (
     GUEST_OBSERVER_BINARY,
     GuestObserverCursor,
     GuestObserverRuntimeError,
 )
-from cloud_agent_host.observe.guest_observer_warmup import warm_guest_observer
 
 if TYPE_CHECKING:
     from collections.abc import Iterator

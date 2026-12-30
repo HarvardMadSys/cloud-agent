@@ -366,8 +366,7 @@ def test_a_running_checkpoint_is_logged_as_collecting_during_the_stream(monkeypa
 def test_the_sandbox_manager_and_the_runner_agree_about_where_the_summary_lives(monkeypatch):
     """The frame contract between the two host modules, pinned by both sides."""
     from cloud_agent_host.observe.guest_observer import GuestObservation
-    from cloud_agent_host.observe.turn_recorder import TurnRecorder
-    from cloud_agent_host.supervisor.member_sessions import SharedTurnTelemetry
+    from cloud_agent_host.observe.turn_recorder import SharedTurnTelemetry, TurnRecorder
 
     payload = _snapshot()
     telemetry = SharedTurnTelemetry(

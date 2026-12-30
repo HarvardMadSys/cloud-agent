@@ -18,10 +18,10 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from cloud_agent_host import model_passthrough, protocol_translator
+from cloud_agent_host.loopback_service import LaunchError, RecordWriter, closed_while_idle
 from cloud_agent_host.member_setup.compat_helper import helper_archive
 from cloud_agent_host.model_passthrough import PassthroughBinding, _PassthroughServer
 from cloud_agent_host.model_request_log import RequestLog
-from cloud_agent_host.protocol_translator import LaunchError, closed_while_idle
 from cloud_agent_shared.model_request import read_model_request
 from cloud_agent_shared.protocol_compat import ORIGIN_PLACEHOLDER, TOKEN_PLACEHOLDER
 from cloud_agent_shared.request_prefix import read_record
@@ -718,7 +718,7 @@ def test_a_stream_is_recorded_before_the_cli_has_its_last_event(meter, provider,
 def test_an_emitted_record_is_on_the_pipe_once_it_is_flushed():
     read_end, write_end = os.pipe()
     try:
-        writer = protocol_translator.RecordWriter(write_end)
+        writer = RecordWriter(write_end)
         writer.put(b"record\n")
         writer.flush(10)
         os.set_blocking(read_end, False)
@@ -738,7 +738,7 @@ def _fill(write_end: int) -> None:
 
 def test_a_pipe_nobody_reads_costs_the_requests_one_limit_together():
     read_end, write_end = os.pipe()
-    writer = protocol_translator.RecordWriter(write_end)
+    writer = RecordWriter(write_end)
     limit = 1.0
     log = RequestLog(mode="passthrough", emit=writer.put, flush=lambda: writer.flush(limit))
 

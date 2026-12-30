@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from cloud_agent_host.atomic_file import atomic_replace_bytes
-from cloud_agent_host.service.enrollment import credential_path
+from cloud_agent_host.host_credential import credential_path
 from cloud_agent_shared.errors import SourceRefused
 from cloud_agent_shared.git.source_archive import (
     DEFAULT_MAX_UPLOAD_ARCHIVE_BYTES,

@@ -21,7 +21,7 @@ from cloud_agent_host.container.chat_sandbox import (
     ChatSandboxSpec,
     ChatSandboxStatus,
 )
-from cloud_agent_host.container.chat_sandbox_listing import SandboxListing
+from cloud_agent_host.container.chat_sandbox_models import SandboxListing
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.drivers import CommandsLeft, InputOutcome
 from cloud_agent_host.observe.guest_observer import (

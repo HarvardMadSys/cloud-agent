@@ -7,7 +7,7 @@ import 'server-only';
 import type { Dictionary, TranslationKey } from './translate';
 import type { Locale } from './locales';
 import { NOT_FOUND_STRINGS } from './notFoundStrings.server';
-import { accountsZhCN } from './dictionaries/accounts.zh-CN';
+import { commonZhCN } from './dictionaries/common.zh-CN';
 import { newTaskZhCN } from './dictionaries/newTask.zh-CN';
 import { sidebarZhCN } from './dictionaries/sidebar.zh-CN';
 
@@ -24,7 +24,7 @@ const DICTIONARIES: Record<
   Exclude<Locale, 'en'>,
   Pick<Dictionary, (typeof OPENING_KEYS)[number]>
 > = {
-  'zh-CN': { ...accountsZhCN, ...sidebarZhCN, ...newTaskZhCN },
+  'zh-CN': { ...commonZhCN, ...sidebarZhCN, ...newTaskZhCN },
 };
 
 /** With those of the not-found screen. Nothing for English, which ships with every page. */

@@ -1,5 +1,6 @@
 'use client';
 
+import '@/lib/i18n/dictionaries/agents';
 import Link from 'next/link';
 import dynamic from 'next/dynamic';
 import { DeferredAdminSidebar } from '@/components/features/admin/DeferredAdminSidebar';

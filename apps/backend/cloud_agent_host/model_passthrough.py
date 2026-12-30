@@ -41,8 +41,7 @@ from http.server import BaseHTTPRequestHandler
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
-from cloud_agent_host.model_request_log import ModelRequest, RequestLog, decoded_start
-from cloud_agent_host.protocol_translator import (
+from cloud_agent_host.loopback_service import (
     CONNECT_TIMEOUT_S,
     IDLE_TIMEOUT_S,
     CodexWaits,
@@ -59,6 +58,7 @@ from cloud_agent_host.protocol_translator import (
     seconds_to_wait,
     watch_client,
 )
+from cloud_agent_host.model_request_log import ModelRequest, RequestLog, decoded_start
 from cloud_agent_shared.protocol_compat import (
     ANTHROPIC_MESSAGES,
     CHAT_COMPLETIONS,

@@ -1,4 +1,6 @@
-export const modelSignInEn = {
+import { english } from '../english';
+
+export const modelSignInEn = english({
   'modelSignIn.action': 'Create or link a {name} account',
   'modelSignIn.leaving': 'Opening {name}…',
   'modelSignIn.description':
@@ -33,4 +35,4 @@ export const modelSignInEn = {
   'modelSignIn.skipped':
     'Left off: {models}. Each is already on another of your connections, or no agent can use it with this key.',
   'modelSignIn.continue': 'Continue',
-} as const;
+});

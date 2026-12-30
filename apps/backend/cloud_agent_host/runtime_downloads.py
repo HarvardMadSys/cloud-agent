@@ -36,8 +36,7 @@ import threading
 import time
 from typing import TYPE_CHECKING, Any
 
-from cloud_agent_host.container.sandbox import runtime_bin_dir
-from cloud_agent_host.runtime_images import (
+from cloud_agent_host.container.runtime_images import (
     NAMESPACE_LABEL,
     RUNTIME_LABEL,
     SOURCE_LABEL,
@@ -51,6 +50,7 @@ from cloud_agent_host.runtime_images import (
     repository,
     short_id,
 )
+from cloud_agent_host.container.sandbox import runtime_bin_dir
 from cloud_agent_host.runtime_probe import (
     ContainerBounds,
     ProbeResult,
@@ -73,7 +73,7 @@ from cloud_agent_shared.runtime_downloads import (
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
 
-    from cloud_agent_host.runtime_images import RuntimeImage
+    from cloud_agent_host.container.runtime_images import RuntimeImage
 
 logger = logging.getLogger(__name__)
 

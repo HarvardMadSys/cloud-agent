@@ -27,6 +27,9 @@ _WAKEUP_COLUMNS = (
 )
 
 
+# The longest due first: one that is put back again and again must not come before the others in
+# every pass.
+#
 # A CTE, because PostgreSQL may run a subquery of ``IN`` once per row of the table. Each run would
 # lease the next wakeup, more than the caller asked for and handles.
 _CLAIM_SQL = f"""
@@ -38,7 +41,7 @@ WITH due AS MATERIALIZED (
       AND (lease_expires_at IS NULL OR lease_expires_at < clock_timestamp())
       AND ($4::text IS NULL OR thread_id = $4)
       AND ($5::timestamptz IS NULL OR updated_at <= $5)
-    ORDER BY created_at
+    ORDER BY not_before, created_at
     LIMIT $3
     FOR UPDATE SKIP LOCKED
 )

@@ -1,5 +1,7 @@
 'use client';
 
+import '@/lib/i18n/dictionaries/trajectorySteps';
+import '@/lib/i18n/dictionaries/conversationPage';
 import { useEffect, useMemo, useState } from 'react';
 import { JobComposer } from './JobComposer';
 import { JobDetailHeader } from './JobDetailHeader';

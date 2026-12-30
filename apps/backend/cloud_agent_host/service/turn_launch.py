@@ -41,7 +41,7 @@ from cloud_agent_host.service.runner_stop import STOPPING
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
 
-    from cloud_agent_host.runtime_qualification import HostQualification
+    from cloud_agent_host.service.runtime_qualification import HostQualification
 
 logger = get_logger(__name__)
 

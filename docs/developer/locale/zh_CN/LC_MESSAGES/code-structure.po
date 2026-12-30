@@ -320,16 +320,16 @@ msgid "`guard`"
 msgstr ""
 
 #: ../developer/code-structure.md
-msgid "The network guard, and the observers of a sandbox"
-msgstr "网络守卫，以及沙箱的观测程序"
+msgid "The network of a group, and the observers of a sandbox"
+msgstr "沙箱组的网络，以及沙箱的观测程序"
 
 #: ../developer/code-structure.md
 msgid "`engine`"
 msgstr ""
 
 #: ../developer/code-structure.md
-msgid "Docker and Kata, and facts about the host"
-msgstr "Docker 和 Kata，以及主机的各项事实"
+msgid "Docker and Kata, the host's network rules, and facts about the host"
+msgstr "Docker 和 Kata、主机的网络规则，以及主机的各项事实"
 
 #: ../developer/code-structure.md
 msgid "Helpers that need nothing else of the host"
@@ -1142,8 +1142,9 @@ msgstr ""
 #: ../developer/code-structure.md
 msgid ""
 "The long-lived host service: enrollment, heartbeats, the claim loop, "
-"draining, what the host advertises, and starting each turn's child"
-msgstr "常驻的主机服务：注册、心跳、认领循环、排空、主机对外声明的能力，以及为每个轮次启动子进程"
+"draining, what the host advertises, the proof of its Kata runtime, and "
+"starting each turn's child"
+msgstr "常驻的主机服务：注册、心跳、认领循环、排空、主机对外声明的能力、Kata 运行时的证明，以及为每个轮次启动子进程"
 
 #: ../developer/code-structure.md
 msgid "`turn/`"
@@ -1162,8 +1163,9 @@ msgstr ""
 #: ../developer/code-structure.md
 msgid ""
 "The Docker/Kata boundary: retained chat containers, their models and "
-"markers, the commands run in them, and the exact-container identity gate"
-msgstr "Docker/Kata 边界：保留的对话容器、它们的数据模型和标记、在容器里运行的命令，以及精确容器的身份关卡"
+"markers, the commands run in them, the images of downloaded CLI versions, "
+"and the exact-container identity gate"
+msgstr "Docker/Kata 边界：保留的对话容器、它们的数据模型和标记、在容器里运行的命令、已下载的 CLI 版本的镜像，以及精确容器的身份关卡"
 
 #: ../developer/code-structure.md
 msgid "`network/`"
@@ -1171,9 +1173,8 @@ msgstr ""
 
 #: ../developer/code-structure.md
 msgid ""
-"The sandbox network: this deployment's host rules, per-group bridges, and"
-" the workloads that depend on them"
-msgstr "沙箱网络：本部署的主机规则、每个沙箱组的网桥，以及依赖它们的工作负载"
+"The sandbox network: this deployment's host rules, and per-group bridges"
+msgstr "沙箱网络：本部署的主机规则，以及每个沙箱组的网桥"
 
 #: ../developer/code-structure.md
 msgid "`supervisor/`"
@@ -1182,9 +1183,10 @@ msgstr ""
 #: ../developer/code-structure.md
 msgid ""
 "The shared-session supervisor: one group's lifecycle, registration and "
-"reconciliation, its members and their native sessions, and the verified "
-"deletion of a stopped sandbox"
-msgstr "共享会话 supervisor：一个沙箱组的生命周期、注册与对账，组内成员和它们的原生会话，以及经过核实再删除已停止的沙箱"
+"reconciliation, its members and their native sessions, the check of every "
+"container behind the host rules, and the verified deletion of a stopped "
+"sandbox"
+msgstr "共享会话 supervisor：一个沙箱组的生命周期、注册与对账，组内成员和它们的原生会话，对依赖主机规则的每个容器的检查，以及经过核实再删除已停止的沙箱"
 
 #: ../developer/code-structure.md
 msgid "`archive/`"
@@ -1304,28 +1306,25 @@ msgid ""
 msgstr "runner 访问 Sandbox Manager 的客户端、Sandbox Manager 拒绝调用时的应答、它持有的性能剖析策略副本，以及调用测量数据及其投递"
 
 #: ../developer/code-structure.md
-msgid ""
-"`runtime_downloads`, `runtime_images`, `runtime_probe`, "
-"`runtime_probe_model`, `runtime_qualification`"
+msgid "`runtime_downloads`, `runtime_probe`, `runtime_probe_model`"
 msgstr ""
 
 #: ../developer/code-structure.md
-msgid ""
-"Agent CLI versions downloaded on demand and their checks, and the Kata "
-"proof"
-msgstr "按需下载的 Agent CLI 版本及其检查，以及 Kata 证明"
+msgid "Agent CLI versions downloaded on demand and their checks"
+msgstr "按需下载的 Agent CLI 版本及其检查"
 
 #: ../developer/code-structure.md
 msgid ""
-"`model_passthrough`, `protocol_translator`, `model_request_log`, "
-"`request_meter`"
-msgstr "`model_passthrough`、`protocol_translator`、`model_request_log`、`request_meter`"
+"`model_passthrough`, `protocol_translator`, `loopback_service`, "
+"`model_request_log`, `request_meter`"
+msgstr ""
+"`model_passthrough`、`protocol_translator`、`loopback_service`、`model_request_log`、`request_meter`"
 
 #: ../developer/code-structure.md
 msgid ""
-"The loopback services beside a member's CLI: the request meter and the "
-"protocol translator"
-msgstr "与成员的 CLI 一起运行的回环服务：请求计量器和协议转换器"
+"The loopback services beside a member's CLI: the request meter, the "
+"protocol translator and what they share"
+msgstr "与成员的 CLI 一起运行的回环服务：请求计量器、协议转换器，以及它们共用的部分"
 
 #: ../developer/code-structure.md
 msgid "`subscription_sign_in`, `kept_logins`, `github_relay_env`, `ssh_access`"
@@ -1378,6 +1377,14 @@ msgstr ""
 #: ../developer/code-structure.md
 msgid "Sandbox incidents, and refusing new sandboxes when storage is short"
 msgstr "沙箱异常事件，以及存储空间不足时拒绝新沙箱"
+
+#: ../developer/code-structure.md
+msgid "`host_credential`"
+msgstr ""
+
+#: ../developer/code-structure.md
+msgid "Where a host keeps the credential it enrolled with"
+msgstr "主机存放注册所得凭据的位置"
 
 #: ../developer/code-structure.md
 msgid "`loops`"
@@ -1596,10 +1603,10 @@ msgstr ""
 #: ../developer/code-structure.md:204
 msgid ""
 "`container/sandbox.py` owns the container and process boundary. "
-"`observe/sandbox_inventory.py` is the retained-container inventory the "
+"`container/sandbox_inventory.py` is the retained-container inventory the "
 "capacity report reads."
 msgstr ""
-"`container/sandbox.py` 负责容器与进程的边界。`observe/sandbox_inventory.py` "
+"`container/sandbox.py` 负责容器与进程的边界。`container/sandbox_inventory.py` "
 "是容量报告读取的保留容器清单。"
 
 #: ../developer/code-structure.md:208
@@ -2180,16 +2187,19 @@ msgstr ""
 #: ../developer/code-structure.md:326
 msgid ""
 "The English strings are in `lib/i18n/dictionaries/`. `shell.ts` lists the"
-" dictionaries that every page needs. Each of the others wraps its strings"
-" in `english()` and ships with the code that says them, which imports it,"
-" as in `import '@/lib/i18n/dictionaries/teams'`. `englishStrings.test.ts`"
-" names every string that a page could show without its dictionary. "
-"Chinese is one chunk that only its readers download."
+" dictionaries that every page needs, and `agents.ts` those that every page"
+" under `(agents)` needs. Each of the others wraps its strings in "
+"`english()` and ships with the code that says them, which imports it, as "
+"in `import '@/lib/i18n/dictionaries/teams'`. `englishStrings.test.ts` "
+"names every string that a page could show without its dictionary, which "
+"would appear as its key. Chinese is one chunk that only its readers "
+"download."
 msgstr ""
-"英文字符串在 `lib/i18n/dictionaries/`。`shell.ts` 列出每个页面都需要的字典。其余每个字典用 "
-"`english()` 包住自己的字符串，随用到它们的代码一起下载，由那段代码导入，例如 `import "
+"英文字符串在 `lib/i18n/dictionaries/`。`shell.ts` 列出每个页面都需要的字典，`agents.ts` 列出 "
+"`(agents)` 下每个页面都需要的字典。其余每个字典用 `english()` "
+"包住自己的字符串，随用到它们的代码一起下载，由那段代码导入，例如 `import "
 "'@/lib/i18n/dictionaries/teams'`。页面可能显示、却没有导入其字典的每个字符串，`englishStrings.test.ts`"
-" 都会指出。中文是单独一个 chunk，只有中文读者才下载。"
+" 都会指出；这样的字符串会以键名显示。中文是单独一个 chunk，只有中文读者才下载。"
 
 #: ../developer/code-structure.md:333
 msgid "Add a feature without losing the structure"

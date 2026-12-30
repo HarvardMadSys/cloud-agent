@@ -26,8 +26,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final, Literal
 
-from cloud_agent_host.logging_utils import get_logger
-from cloud_agent_host.observe.sandbox_inventory import (
+from cloud_agent_host.container.sandbox_inventory import (
     REASON_DOCKER_LINE_LIMIT,
     REASON_DOCKER_MALFORMED_OUTPUT,
     REASON_DOCKER_OUTPUT_LIMIT,
@@ -43,6 +42,7 @@ from cloud_agent_host.observe.sandbox_inventory import (
     run_bounded_command,
     unavailable_inventory,
 )
+from cloud_agent_host.logging_utils import get_logger
 from cloud_agent_shared.host_capacity import (
     CPU_MISSING_COUNTER_RESET,
     CPU_MISSING_INVALID_SAMPLE,

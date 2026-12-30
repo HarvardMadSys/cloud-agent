@@ -8,7 +8,7 @@ import math
 import random
 import threading
 import time
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 import httpx
 
@@ -30,10 +30,9 @@ from cloud_agent_shared.shared_protocol import ABANDON_DETAIL_MAX_CHARS
 from cloud_agent_shared.storable_text import storable_json
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping
+    from collections.abc import Callable, Mapping, Sequence
 
     from cloud_agent_host.ordered_sender import Batch
-    from cloud_agent_host.turn.restore_point import RestorePoint
 
 # Heartbeats must answer before the lease runs out.
 _HEARTBEAT_TIMEOUT_S = 10.0
@@ -193,6 +192,17 @@ def retry_with_backoff[Answer](
             if not pause(wait, exc):
                 raise
         delay = min(delay * 2, _RETRY_MAX_DELAY_S)
+
+
+class RestorePoint(NamedTuple):
+    """The point that puts a turn's files back to before it, or why it has none."""
+
+    point: str | None
+    reason: str | None
+    #: Restores of these files whose end the control plane may not know.
+    restores: Sequence[dict[str, Any]] = ()
+    #: The time that ``restores`` cover, if the host can tell.
+    heard: dict[str, Any] | None = None
 
 
 class ControlPlane:

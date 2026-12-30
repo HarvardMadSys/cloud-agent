@@ -613,7 +613,7 @@ describe('reordering after activity moved', () => {
     );
   });
 
-  it('replaces a page being loaded, which would not show the move', async () => {
+  it('replaces a page being loaded, which would not show the move, and reads its rows too', async () => {
     const server = pagedServer(
       Array.from({ length: 120 }, (_, index) => active(String(index), index)),
     );
@@ -632,16 +632,62 @@ describe('reordering after activity moved', () => {
     server.all = [active('30', -1), ...server.all.filter((item) => item.job.id !== '30')];
 
     rerender({ reorder: 1 });
+    // Whoever asked for the page still sees that it is on its way.
+    expect(result.current.showLoading).toBe(true);
     await waitFor(() => expect(result.current.rows[0]?.key).toBe('30'));
     await waitFor(() => expect(result.current.loading).toBe(false));
     expect(api.list).toHaveBeenLastCalledWith(
-      expect.objectContaining({ limit: 50, cursor: undefined }),
+      expect.objectContaining({ limit: 100, cursor: undefined }),
       expect.any(AbortSignal),
     );
-    expect(result.current.cursor).toBe('50');
+    expect(result.current.rows).toHaveLength(100);
+    expect(result.current.cursor).toBe('100');
     expect(result.current.error).toBeNull();
+
+    // The next one reads the loaded rows and no more.
+    server.all = [active('70', -2), ...server.all.filter((item) => item.job.id !== '70')];
+    api.list.mockClear();
+    rerender({ reorder: 2 });
+    expect(result.current.showLoading).toBe(false);
+    await waitFor(() => expect(result.current.rows[0]?.key).toBe('70'));
+    expect(api.list.mock.calls.map(([options]) => [options.limit, options.cursor])).toEqual([
+      [50, undefined],
+    ]);
+    expect(result.current.rows).toHaveLength(100);
+  });
+
+  it('still reads the page asked for once the server answers again', async () => {
+    pagedServer(Array.from({ length: 120 }, (_, index) => active(String(index), index)));
+    const { result, rerender } = renderHook(({ refresh }) => useConversationList({ refresh }), {
+      initialProps: { refresh: 0 },
+    });
+    await waitFor(() => expect(result.current.rows).toHaveLength(50));
+    api.list.mockImplementationOnce(() => new Promise(() => {}));
     act(() => result.current.loadMore());
+    api.list.mockRejectedValueOnce(new APIError('NETWORK_ERROR', 'Failed to fetch'));
+    rerender({ refresh: 1 });
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.rows).toHaveLength(50);
+    expect(result.current.error).toBeNull();
+
+    act(() => readAnswered());
     await waitFor(() => expect(result.current.rows).toHaveLength(100));
+  });
+
+  it('forgets a page asked for in a list that another took the place of', async () => {
+    pagedServer(Array.from({ length: 120 }, (_, index) => active(String(index), index)));
+    const { result, rerender } = renderHook(({ repo }) => useConversationList({ repo }), {
+      initialProps: { repo: 'owner/one' },
+    });
+    await waitFor(() => expect(result.current.rows).toHaveLength(50));
+    act(() => result.current.loadMore());
+    rerender({ repo: 'owner/two' });
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.rows).toHaveLength(50);
+    expect(api.list).toHaveBeenLastCalledWith(
+      expect.objectContaining({ repo: 'owner/two', limit: 50 }),
+      expect.any(AbortSignal),
+    );
   });
 
   it('reads every loaded page again when the last refresh failed', async () => {

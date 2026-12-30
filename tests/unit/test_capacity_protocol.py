@@ -26,7 +26,7 @@ from cloud_agent.schemas.capacity_protocol import (
     parse_capacity_block,
 )
 from cloud_agent.schemas.hosts import HostHeartbeatRequest
-from cloud_agent_host.observe.sandbox_inventory import OTHER_STATES
+from cloud_agent_host.container.sandbox_inventory import OTHER_STATES
 from cloud_agent_shared import host_capacity
 
 SAMPLE_ID = "00000000-0000-4000-8000-000000000001"

@@ -36,6 +36,7 @@ async function mount({ signedOut = false, fakeTimers = false } = {}) {
   const { LocaleProvider, SETTLE_LIMIT_MS, useLocale } =
     await import('@/components/providers/LocaleProvider');
   const { ProtectedRoute } = await import('./ProtectedRoute');
+  await import('@/lib/i18n/dictionaries/accounts');
   const seen: string[] = [];
   let mounts = 0;
   function Page() {

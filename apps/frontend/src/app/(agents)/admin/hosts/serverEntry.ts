@@ -40,3 +40,6 @@ export interface ServerEntry {
   /** Its machines, where it has several: `load` adds up their turns and is the busiest one's. */
   nodes?: ServerNodeEntry[];
 }
+
+/** The machine's key among the rows of the list, beside the servers' own ids. */
+export const nodeKey = (server: ServerEntry, node: ServerNodeEntry) => `${server.id}/${node.id}`;

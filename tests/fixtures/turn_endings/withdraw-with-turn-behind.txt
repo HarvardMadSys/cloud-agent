@@ -9,7 +9,7 @@ locks, in order
 rows
 agent_goal_wakeups #2: updated
   state: "pending" -> "processed"
-  detail: null -> "goal cleared"
+  detail: "waiting for the turn already in this conversation" -> "goal cleared"
   renewed updated_at
 agent_jobs turn-2: updated
   state: "queued" -> "cancelled"
