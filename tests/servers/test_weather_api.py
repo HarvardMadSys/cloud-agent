@@ -9,7 +9,7 @@ from unittest.mock import AsyncMock
 import httpx
 import pytest
 from fastapi import FastAPI
-from tests.support.owners import SESSIONS, use_session_secret
+from tests.support.owners import SESSIONS, DirectorySessions, use_session_secret
 from tests.support.saved_settings import adopt_settings
 
 from cloud_agent.api import weather
@@ -43,7 +43,9 @@ def app(monkeypatch: pytest.MonkeyPatch, read: AsyncMock) -> FastAPI:
     )
     reader = WeatherReader(read)
     application.dependency_overrides[get_owner_directory] = lambda: directory
-    application.dependency_overrides[get_storage] = lambda: SimpleNamespace(local_accounts=SESSIONS)
+    application.dependency_overrides[get_storage] = lambda: SimpleNamespace(
+        local_accounts=DirectorySessions(directory)
+    )
     application.dependency_overrides[weather.get_weather_reader] = lambda: reader
     return application
 
