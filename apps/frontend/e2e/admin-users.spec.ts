@@ -495,15 +495,13 @@ test.describe('at 1,024px', () => {
   test('every state is a whole word, and the headings are level', async ({ page }) => {
     await listed(page, { user_name: 'Person u001' });
     await page.route('**/api/v1/admin/accounts?*', (route) => {
+      const withdrawn = { ...applicant.waitlist, status: 'revoked' };
       const accounts = [
-        {
-          ...applicant,
-          status: 'suspended',
-          waitlist: { ...applicant.waitlist, status: 'revoked' },
-        },
+        { ...applicant, waitlist: withdrawn },
+        { ...applicant, id: 'paused', status: 'suspended', waitlist: withdrawn },
         { ...lead, teams: [{ id: 'team-1', name: 'Compilers', role: 'member' }] },
       ];
-      return route.fulfill({ json: { accounts, total: 2, counts: { all: 2 } } });
+      return route.fulfill({ json: { accounts, total: 3, counts: { all: 3 } } });
     });
     // The second is the narrowest with a column for each.
     for (const width of [1024, 932]) {

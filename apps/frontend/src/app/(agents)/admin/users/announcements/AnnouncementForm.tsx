@@ -387,7 +387,11 @@ function Preview({
         {waitsFor && t(waitsFor)}
       </MailFrame>
       {/* What arrives with the answer stands under the mail, which it would move down. */}
-      {shown?.delivery_problem && <Notice error>{shown.delivery_problem}</Notice>}
+      {shown?.delivery_problem && (
+        <Notice error className="mt-2">
+          {shown.delivery_problem}
+        </Notice>
+      )}
       {cause !== null && (
         <RetryNotice className="py-2 text-sm" message={getErrorMessage(cause)} onRetry={retry} />
       )}
