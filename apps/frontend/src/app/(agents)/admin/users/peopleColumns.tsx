@@ -1,4 +1,5 @@
 // The columns of Users › People. A row opens the account's own page.
+import { saysYear } from '@/components/features/admin/dates';
 import { RowLine, type ListColumn } from '@/components/features/admin/list/ListTable';
 import { useT } from '@/components/providers/LocaleProvider';
 import { Badge } from '@/components/ui/Badge';
@@ -100,10 +101,9 @@ function TeamsCell({ account: { teams } }: { account: AccountEntry }) {
 function When({ value, never }: { value: string | null | undefined; never: TranslationKey }) {
   const t = useT();
   if (!value) return <span className="text-muted">{t(never)}</span>;
-  // One of another year names it, and is too wide for one line of a narrow list.
-  const thisYear = new Date(value).getFullYear() === new Date().getFullYear();
+  // One with its year is too wide for one line of a narrow list.
   return (
-    <span className={thisYear ? 'whitespace-nowrap' : undefined}>
+    <span className={saysYear(new Date(value)) ? undefined : 'whitespace-nowrap'}>
       <ListedTime value={value} />
     </span>
   );

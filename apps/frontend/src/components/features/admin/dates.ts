@@ -44,20 +44,35 @@ const zoneOf = (at: Date, locale: Locale) =>
 const dayOf = (at: Date, back = 0) =>
   new Date(at.getFullYear(), at.getMonth(), at.getDate() - back).getTime();
 
-/** `27 Dec`, and with its year when that is another one; in Chinese `12月27日`. */
-export function listDay(at: Date, now = Date.now(), locale: Locale = 'en'): string {
-  const another = at.getFullYear() !== new Date(now).getFullYear();
+/**
+ * Whether a list says the year of a day: one of another year, six months away or more. In January
+ * `28 Dec` can only be the last one.
+ */
+export function saysYear(at: Date, now = Date.now()): boolean {
+  const today = new Date(now);
+  if (at.getFullYear() === today.getFullYear()) return false;
+  const away = (months: number) =>
+    new Date(today.getFullYear(), today.getMonth() + months, today.getDate()).getTime();
+  const day = dayOf(at);
+  return day <= away(-6) || day >= away(6);
+}
+
+function dayName(at: Date, year: boolean, locale: Locale = 'en'): string {
   if (locale !== 'en')
-    return cachedDateTimeFormat(locale, another ? 'list-day-year' : 'list-day', {
-      year: another ? 'numeric' : undefined,
+    return cachedDateTimeFormat(locale, year ? 'list-day-year' : 'list-day', {
+      year: year ? 'numeric' : undefined,
       month: 'long',
       day: 'numeric',
     }).format(at);
-  return `${at.getDate()} ${MONTHS[at.getMonth()]}${another ? ` ${at.getFullYear()}` : ''}`;
+  return `${at.getDate()} ${MONTHS[at.getMonth()]}${year ? ` ${at.getFullYear()}` : ''}`;
 }
 
+/** `27 Dec`, or `27 Dec 2025` where `saysYear`; in Chinese `12月27日`. */
+export const listDay = (at: Date, now?: number, locale?: Locale) =>
+  dayName(at, saysYear(at, now), locale);
+
 /** `30 Sep 2026`, also in that year: for a text that is kept, or that decides something. */
-export const fullDay = (at: Date, locale?: Locale) => listDay(at, 0, locale);
+export const fullDay = (at: Date, locale?: Locale) => dayName(at, true, locale);
 
 /** A moment as its day where it is the start of that day for the reader, else with its clock. */
 export function fullMoment(value: string, locale?: Locale): string {
@@ -87,8 +102,8 @@ const join = (day: string, clock: string, locale: Locale) =>
 
 /**
  * When a row's event was, in the reader's own time: `Today, 09:12`, `Yesterday, 18:20`,
- * `27 Dec, 18:20`, and with its year when that is another one. A page in the administrator's
- * language gives the words of its `ListWords`.
+ * `27 Dec, 18:20`, or `27 Dec 2025, 18:20` where `saysYear`. A page in the administrator's language
+ * gives the words of its `ListWords`.
  */
 export function listTime(
   value: string | number | null | undefined,
@@ -153,8 +168,8 @@ export function timeTitle(value: string | null | undefined, locale?: Locale): st
 export const utcClock = (value: string | number) => clockOf(new Date(value), { utc: true });
 
 /**
- * The UTC day of an instant, such as the days that Usage counts: `29 Dec`, and with its year when
- * that is another one. The names under a chart leave the year out.
+ * The UTC day of an instant, such as the days that Usage counts: `29 Dec`, or `29 Dec 2025` where
+ * `saysYear`. The names under a chart leave the year out.
  */
 export function utcDayName(
   value: string | number | null | undefined,
@@ -163,6 +178,5 @@ export function utcDayName(
   const at = new Date(value ?? NaN);
   if (!Number.isFinite(at.getTime())) return '—';
   const day = new Date(at.getUTCFullYear(), at.getUTCMonth(), at.getUTCDate());
-  if (year === 'always') return fullDay(day, locale);
-  return listDay(day, year === 'never' ? day.getTime() : undefined, locale);
+  return dayName(day, year ? year === 'always' : saysYear(day), locale);
 }

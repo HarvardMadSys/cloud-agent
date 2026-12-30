@@ -63,9 +63,37 @@ describe('the time of a row, in New York', () => {
     expect(clockTime(value, now, chinese)).toBe(inside);
   });
 
-  it('gives a day its year when that is another one', () => {
-    expect(listDay(new Date(2026, 10, 1), now)).toBe('1 Nov');
-    expect(listDay(new Date(2025, 10, 1), now)).toBe('1 Nov 2025');
+  it.each([
+    // The same year, however long ago.
+    ['2026-12-28', '2026-01-02T05:00:00Z', '2 Jan'],
+    ['2026-12-28', '2025-11-01T04:00:00Z', '1 Nov 2025'],
+    // Another year, just less than six months before, and six months before.
+    ['2027-01-05', '2026-12-29T04:59:00Z', '28 Dec'],
+    ['2027-01-05', '2026-07-06T04:00:00Z', '6 Jul'],
+    ['2027-01-05', '2026-07-06T03:59:00Z', '5 Jul 2026'],
+    // And after, such as the end of a lease.
+    ['2026-12-28', '2027-01-03T05:00:00Z', '3 Jan'],
+    ['2026-12-28', '2027-06-28T03:59:00Z', '27 Jun'],
+    ['2026-12-28', '2027-06-28T04:00:00Z', '28 Jun 2027'],
+  ])('on %s, %s is %s', (today, value, words) => {
+    const noon = Date.parse(`${today}T12:00:00-05:00`);
+    expect(listDay(new Date(value), noon)).toBe(words);
+    expect(listTime(value, noon)).toMatch(new RegExp(`^${words}, `));
+    expect(clockTime(value, noon)).toMatch(new RegExp(`^${words}, `));
+  });
+
+  it('is in full where it is a fact or on hover, also last week', () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.parse('2027-01-05T12:00:00Z') });
+    onTestFinished(() => void vi.useRealTimers());
+    const lastWeek = '2026-12-28T14:12:00Z';
+    expect(listTime(lastWeek)).toBe('28 Dec, 09:12');
+    expect(listTime(lastWeek, undefined, { locale: 'zh-CN', unavailable: '' })).toBe(
+      '12月28日 09:12',
+    );
+    expect(dateTime(lastWeek)).toBe('28 Dec 2026, 09:12');
+    expect(utcTime(lastWeek)).toBe('28 Dec 2026, 14:12 UTC');
+    expect(timeTitle(lastWeek)).toMatch(/^28 Dec 2026, 09:12:00 EST\n28 Dec 2026, /);
+    expect(fullDay(new Date(lastWeek))).toBe('28 Dec 2026');
   });
 });
 
@@ -130,13 +158,14 @@ describe('a moment', () => {
 describe('a UTC day', () => {
   inTimeZone('America/New_York');
 
-  it('is that of UTC, with its year only when that is another one', () => {
+  it('is that of UTC, with its year only when that is another one and far', () => {
     vi.useFakeTimers({ toFake: ['Date'], now: Date.parse('2026-12-30T12:00:00Z') });
     onTestFinished(() => void vi.useRealTimers());
     expect(utcDayName('2026-09-23')).toBe('23 Sep');
     // Still the 22nd in New York.
     expect(utcDayName('2026-09-23T00:30:00Z')).toBe('23 Sep');
     expect(utcDayName(Date.parse('2025-12-31T23:30:00Z'))).toBe('31 Dec 2025');
+    expect(utcDayName('2027-01-01')).toBe('1 Jan');
     expect(utcDayName('2025-12-31', { year: 'never' })).toBe('31 Dec');
     expect(utcDayName('2026-09-23', { year: 'always' })).toBe('23 Sep 2026');
     expect(utcDayName('2026-09-23', { locale: 'zh-CN' })).toBe('9月23日');

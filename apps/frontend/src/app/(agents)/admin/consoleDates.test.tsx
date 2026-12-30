@@ -71,6 +71,10 @@ describe('an English page', () => {
   it('says a day past a week in local days, not UTC ones', () => {
     // 1:00 UTC on the 2nd is still the 1st in New York.
     expect(ago('2026-12-02T01:00:00Z', Date.parse(NOON))).toBe('1 Dec');
+    // Of another year too, until it is half a year ago.
+    const january = Date.parse('2027-01-05T17:00:00Z');
+    expect(ago('2026-12-20T17:00:00Z', january)).toBe('20 Dec');
+    expect(ago('2026-06-20T17:00:00Z', january)).toBe('20 Jun 2026');
   });
 
   it('prints UTC below the local time in a details view, where no hover is needed', () => {
