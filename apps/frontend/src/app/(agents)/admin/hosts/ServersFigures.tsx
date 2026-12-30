@@ -28,7 +28,7 @@ const current = <T,>({ data, error }: PartRead<T>): PartRead<T> => ({
 });
 
 /** A read that is sent again as often as the hosts are read. */
-function useFigure<T>(view: AdminView<T>, onDenied: () => void): PartRead<T> {
+function useFigure<T>(view: AdminView<T>, onDenied: () => void) {
   const read = usePartRead(view, 0, onDenied);
   useReadPoll(read, POOL_REFRESH_MS, { everyReturn: true });
   return read;

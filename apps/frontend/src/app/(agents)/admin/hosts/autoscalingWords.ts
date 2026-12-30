@@ -187,6 +187,10 @@ export function lastDecision({ runtime }: CloudLabAutoscalingSnapshot): string {
   return action ? (DECIDED[action] ?? action.replaceAll('_', ' ')) : 'None yet';
 }
 
+/** Whether it adds no more servers since too many failed, until an administrator says so. */
+export const stoppedByFailures = ({ policy, runtime }: CloudLabAutoscalingSnapshot) =>
+  policy.enabled && runtime.blocker_code === 'failed_servers';
+
 /** The new servers that failed one after another, which the pool counts until one is ready. */
 interface FailedServers {
   count: number;

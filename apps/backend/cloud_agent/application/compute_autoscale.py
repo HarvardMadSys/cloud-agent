@@ -168,7 +168,7 @@ def _without_growth(plan: _Plan, failures: Mapping[str, Any]) -> tuple[str, str,
         f"{failed_servers(failures)} servers in a row failed before they were ready, and the pool "
         "adds no more. "
         + (f"Why the last one failed: {reason}. " if reason else "")
-        + "Check its account, node types and profile at the provider, then let it try again."
+        + "Check its account, node types and profile at the provider. Then choose Try again."
     )
     if plan.action == "grow" or plan.release is not None:
         plan = _Plan({"action": "blocked", "reason": FAILED_SERVERS})

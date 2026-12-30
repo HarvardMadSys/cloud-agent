@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { About } from '@/components/ui/About';
 import { buttonClass } from '@/components/ui/Button';
@@ -28,30 +28,45 @@ import {
   poolServers,
   poolState,
   serversByState,
+  stoppedByFailures,
   turnsTogether,
   type PoolServer,
 } from './autoscalingWords';
 import { AUTOSCALING_SETTINGS } from './ComputeCredentials';
+import { TryAutoscalingAgain } from './TryAutoscalingAgain';
 
 /** How the controller sizes a server: `desired_slots_v1`. */
 const TURNS_AT_ONCE =
   'What its servers run together now. One that is not ready, does not report or has no confirmed limit is not counted. Each runs 3 turns for every 8 logical cores, or 1 for every 4 GiB of memory after the first 8, whichever is fewer, and at most 128. One too small for 2 turns gets no limit.';
+
+/** The read of the pool, and the two ways to a newer answer. */
+export interface PoolRead extends PartRead<CloudLabAutoscalingSnapshot> {
+  /** Takes the answer of a change. */
+  replace: (pool: CloudLabAutoscalingSnapshot) => void;
+  /** Reads again. */
+  retry: () => void;
+}
 
 /**
  * What auto-scaling does and why, the servers it added, and what it gave up on. What it is set to
  * is in its settings.
  */
 export function AutoscalingDrawer({
-  read: { data: pool, error },
+  read: { data: pool, error, replace, retry },
   names,
   onClose,
 }: {
-  read: PartRead<CloudLabAutoscalingSnapshot>;
+  read: PoolRead;
   /** The names of the servers, also of removed ones, by their id. */
   names: Map<string, string>;
   onClose: () => void;
 }) {
   const observed = pool?.runtime.observed_at;
+  const body = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    // Try again goes once the pool has started, and had the focus.
+    if (document.activeElement === document.body) body.current?.focus();
+  }, [pool]);
   return (
     <Drawer
       title="Auto-scaling"
@@ -70,15 +85,25 @@ export function AutoscalingDrawer({
       onClose={onClose}
       lang="en"
     >
-      <div className="flex flex-col gap-6">
+      <div ref={body} tabIndex={-1} className="flex flex-col gap-6 outline-none">
         <ReadNotice error={error} stale={pool !== null} />
-        {pool && <Pool pool={pool} names={names} />}
+        {pool && <Pool pool={pool} names={names} onPool={replace} onAnswered={retry} />}
       </div>
     </Drawer>
   );
 }
 
-function Pool({ pool, names }: { pool: CloudLabAutoscalingSnapshot; names: Map<string, string> }) {
+function Pool({
+  pool,
+  names,
+  onPool,
+  onAnswered,
+}: {
+  pool: CloudLabAutoscalingSnapshot;
+  names: Map<string, string>;
+  onPool: PoolRead['replace'];
+  onAnswered: () => void;
+}) {
   const { policy, runtime } = pool;
   const { tone, state, why } = poolState(pool);
   const reasons = poolReasons(pool);
@@ -99,6 +124,7 @@ function Pool({ pool, names }: { pool: CloudLabAutoscalingSnapshot; names: Map<s
             {reason}
           </p>
         ))}
+        <TryAutoscalingAgain pool={pool} onPool={onPool} onAnswered={onAnswered} />
       </div>
       <Facts look="drawer" label="Now">
         <Fact label="Servers">{serversByState(servers)}</Fact>
@@ -158,7 +184,7 @@ function Under({ value }: { value: string }) {
 function Failures({ pool }: { pool: CloudLabAutoscalingSnapshot }) {
   const { count, unplaced, reason, failed_at: at } = failedServers(pool);
   // Once they have stopped the pool, its own sentence says why the last one failed.
-  const said = pool.policy.enabled && pool.runtime.blocker_code === 'failed_servers';
+  const said = stoppedByFailures(pool);
   return (
     <>
       {count > 0 && (

@@ -784,8 +784,8 @@ read the control plane's log, where each look that fails is a `compute_autoscale
   if the records show that the server never took work. After three in a row it adds no more,
   though it still releases idle servers; **Auto-scaling** says so and why the last
   one failed, and `compute_pool_failed_servers` alerts once. Check the account, the
-  node types and the profile at the provider, then let the pool try again: call
-  `POST /admin/agent/compute-autoscaling/retry` or save a change to its settings.
+  node types and the profile at the provider, then choose **Try again** in
+  **Auto-scaling** on the **Servers** page, or save a change to its settings.
   To look into a server that does not boot or register, add one with the same
   settings under **Add server**: that one is kept. A server that becomes ready
   starts the count again. One that got no node, usually because none was free,

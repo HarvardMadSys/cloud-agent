@@ -383,6 +383,9 @@ type UpdateCloudLabAutoscalingRequest = Omit<ApiSchemas['UpdateCloudLabAutoscali
 };
 export const getCloudLabAutoscaling = (signal?: AbortSignal) =>
   get<CloudLabAutoscalingSnapshot>('/compute-autoscaling/cloudlab', signal);
+/** Lets the pool add servers again after so many failed that it stopped. */
+export const retryAutoscaling = () =>
+  requestJson<CloudLabAutoscalingSnapshot>(`${ROOT}/compute-autoscaling/retry`, { method: 'POST' });
 export const getCloudLabPreferredNodes = (signal?: AbortSignal) =>
   get<CloudLabPreferredNodesSnapshot>('/compute-availability/cloudlab', signal);
 export const updateCloudLabAutoscaling = (body: UpdateCloudLabAutoscalingRequest) =>
