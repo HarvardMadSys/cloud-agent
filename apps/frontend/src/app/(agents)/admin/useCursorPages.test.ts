@@ -231,6 +231,73 @@ describe('useCursorPages', () => {
     expect(result.current).toMatchObject({ error: null, moreLoading: false });
   });
 
+  describe('read behind what is on screen', () => {
+    const { signal } = new AbortController();
+
+    it('takes every page again, and says nothing of reading', async () => {
+      const { result, next, onReading } = await mountWithPage(page(['a'], 'c1'));
+      next.mockResolvedValueOnce(page(['b'], 'c2'));
+      await act(() => result.current.loadMore());
+      onReading.mockClear();
+      const more = deferred<Page>();
+      next.mockReturnValueOnce(more.promise);
+      let read!: Promise<void>;
+      await act(async () => void (read = result.current.readBehind(signal)));
+      expect(result.current).toMatchObject({ page: page(['a', 'b'], 'c2'), reading: false });
+      await act(async () => more.resolve(page(['B'], 'c2')));
+      await read;
+      expect(result.current).toMatchObject({ page: page(['a', 'B'], 'c2'), later: 1 });
+      expect(onReading).not.toHaveBeenCalled();
+    });
+
+    it('gives way to a later page asked for meanwhile, and to other filters', async () => {
+      const slow = deferred<Page>();
+      const first = vi.fn().mockResolvedValueOnce(page(['a'], 'c1'));
+      const { result, next, select } = mount(first.mockReturnValue(slow.promise));
+      await waitFor(() => expect(result.current.page).toEqual(page(['a'], 'c1')));
+      let read!: Promise<void>;
+      await act(async () => void (read = result.current.readBehind(signal)));
+      next.mockResolvedValueOnce(page(['b'], 'c2'));
+      await act(() => result.current.loadMore());
+      await act(async () => slow.resolve(page(['A'], 'c1')));
+      await read;
+      expect(result.current.page).toEqual(page(['a', 'b'], 'c2'));
+
+      const slower = deferred<Page>();
+      first.mockReturnValue(slower.promise);
+      await act(async () => void (read = result.current.readBehind(signal)));
+      select(async () => page(['x']));
+      await waitFor(() => expect(result.current.page).toEqual(page(['x'])));
+      await act(async () => slower.resolve(page(['old'])));
+      await read;
+      expect(result.current.page).toEqual(page(['x']));
+    });
+
+    it('sends nothing while another read is under way', async () => {
+      const slow = deferred<Page>();
+      const first = vi
+        .fn()
+        .mockResolvedValueOnce(page(['a']))
+        .mockReturnValue(slow.promise);
+      const { result } = mount(first);
+      await waitFor(() => expect(result.current.page).toEqual(page(['a'])));
+      act(() => result.current.reload());
+      await result.current.readBehind(signal);
+      expect(first).toHaveBeenCalledTimes(2);
+    });
+
+    it('hands a refusal to onDenied', async () => {
+      const first = vi.fn().mockResolvedValueOnce(page(['a']));
+      const { result, onDenied } = mount(
+        first.mockRejectedValue(new APIError('INVALID_TOKEN', 'no', 403)),
+      );
+      await waitFor(() => expect(result.current.page).toEqual(page(['a'])));
+      await act(async () => void (await result.current.readBehind(signal)));
+      expect(onDenied).toHaveBeenCalledTimes(1);
+      expect(result.current.page).toBeNull();
+    });
+  });
+
   it('starts over when the first read changes and ignores the old response', async () => {
     const stale = deferred<Page>();
     const firstA = vi.fn().mockReturnValue(stale.promise);

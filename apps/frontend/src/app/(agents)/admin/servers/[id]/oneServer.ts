@@ -1,11 +1,12 @@
 import type { ComputeAllocation, ComputeServerSnapshot } from '@/lib/api/compute';
 
 import { serverInventory } from '../../hosts/format';
-import type { KnownHost } from '../../hosts/hostState';
+import type { KnownHost, KnownServers } from '../../hosts/hostState';
 import {
   allocationHosts,
   existingServers,
   existingServerStatus,
+  hostsStatus,
   isTerminalAllocation,
   serverStatus,
   type ComputeServerGroup,
@@ -109,4 +110,10 @@ export function serverNodes(server: OneServer, hosts: KnownHost[], profile: stri
     hosts.filter((host) => server.hosts.includes(host.host)),
     profile,
   ).filter((node): node is ServerNode => Boolean(node.host) && node.host.status !== 'disabled');
+}
+
+/** What the list of servers says of a machine, from its hosts in the inventory. */
+export function nodeStatus({ host, members }: ServerNode, servers: KnownServers | null): string {
+  const listed = servers?.hosts.filter((item) => members.some((own) => own.host === item.host));
+  return hostsStatus(listed?.length ? listed : [host]);
 }

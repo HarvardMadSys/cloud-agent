@@ -257,7 +257,45 @@ export function useCursorPages<Page extends CursorPage>({
         else setMoreError(getErrorMessage(e));
       }
     } finally {
+      if (moreRequest.current === controller) moreRequest.current = null;
       if (!controller.signal.aborted) setMoreLoading(false);
+    }
+  }
+
+  /**
+   * Reads every page on screen again, for a poll: nothing says that it reads, and its answer is
+   * dropped where another read has begun or more rows have come meanwhile. One that fails is read
+   * as by `retry`, which says why.
+   */
+  async function readBehind(signal: AbortSignal): Promise<void> {
+    const { first: view, shown: before } = latest.current;
+    const last = sent.current;
+    const isAlone = () =>
+      !signal.aborted &&
+      sent.current === last &&
+      latest.current.shown === before &&
+      firstRead.current === null &&
+      moreRequest.current === null;
+    if (before === null || !isAlone()) return;
+    const changesSeen = adminChangesSeen();
+    try {
+      let all = await view.read();
+      let count = 0;
+      while (count < before.later && all.next_cursor != null && isAlone()) {
+        const more = await following.current.next(all.next_cursor, all, signal);
+        all = following.current.merge(all, more);
+        count += 1;
+      }
+      if (!isAlone()) return;
+      asked.current = changesSeen;
+      setShown({ page: all, later: count });
+      setError(null);
+    } catch (e) {
+      if (!isAlone()) return;
+      if (accessDenied(e)) {
+        setShown(null);
+        onDenied(e);
+      } else if (error === null) readAgain();
     }
   }
 
@@ -274,6 +312,7 @@ export function useCursorPages<Page extends CursorPage>({
     stale: error !== null && page !== null,
     /** Reads every page on screen again. Without it there is nothing a retry could change. */
     retry: unreadable ? undefined : readAgain,
+    readBehind,
     /** Starts over from the newest rows. */
     reload: () => setRevision((value) => value + 1),
     hasMore: page?.next_cursor != null,
