@@ -40,7 +40,7 @@ const UNDER = {
   row: SETTING_FIELD_ROW,
   control: 'items-end max-[899px]:items-start',
   controls: 'justify-end max-[899px]:justify-start',
-  refusal: 'max-w-full',
+  refusal: 'max-w-full max-[899px]:text-left',
 };
 
 /** The word that does something in the line under a name. A finger gets 44px over it. */

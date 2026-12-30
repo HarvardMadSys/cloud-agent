@@ -188,8 +188,9 @@ export function hasConsequence(
   const when = field.consequence?.when;
   if (!when || sameValue(from, after)) return false;
   if (when === 'lowered') {
-    // The number that it has without a value is not known here, and may be the higher or the lower.
-    return isEmpty(from) || isEmpty(after) || Number(after) < Number(from);
+    const before = isEmpty(from) ? field.usedWithout : Number(from);
+    // A number that is not known may be the higher or the lower.
+    return before === undefined || isEmpty(after) || Number(after) < before;
   }
   // Secrets say only whether they were set, and a new one is another one.
   if (when === 'changed') {

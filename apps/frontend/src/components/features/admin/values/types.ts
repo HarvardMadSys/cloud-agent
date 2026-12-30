@@ -149,6 +149,8 @@ export interface SettingField extends ValueRef {
    * Its default is `''` then, and so is its value while it has none.
    */
   unset?: string;
+  /** The number that is used now while it has no value, where that is known. */
+  usedWithout?: number;
   /**
    * What the deployment has for it, which is used while nothing is saved: the value, or of a secret
    * where it is, and a sentence that says where that is set and how to use another one.

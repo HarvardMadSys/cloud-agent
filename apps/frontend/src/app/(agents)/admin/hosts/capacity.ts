@@ -245,7 +245,7 @@ export function executionSlotsCell(host: SlotsHost): CapacityCell {
   if (facts.state === 'offline') notes.push(`${facts.requested} not applied`);
   if (facts.finishing > 0) notes.push(`${facts.finishing} finishing`);
   if (facts.launchError !== null) notes.push('not claiming');
-  else if (facts.newSandboxError !== null) notes.push('no new chats');
+  else if (facts.newSandboxError !== null) notes.push('no new tasks');
   return {
     text: `${facts.running} / ${facts.enforced} in use`,
     note: notes.join(' · '),

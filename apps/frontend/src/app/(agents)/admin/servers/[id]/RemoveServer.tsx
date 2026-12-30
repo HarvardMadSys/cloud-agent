@@ -195,7 +195,7 @@ function Says({
       {now && (
         <p>
           It is being removed, and waits for what it still runs. Removed now, its turns end: their
-          work is started once more, or a chat whose turn may already have run is marked lost.
+          work is started once more, or a task whose turn may already have run is marked lost.
           Environment tests and prebuilds fail. Sandboxes not yet moved stay on it.
         </p>
       )}

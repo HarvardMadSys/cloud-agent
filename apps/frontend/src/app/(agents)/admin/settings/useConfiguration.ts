@@ -30,7 +30,7 @@ import {
 } from './catalogue';
 import type { ConfigurationStore } from './configurationSave';
 import { domainsRefused } from './domainEntries';
-import { accountWith, keepsDefaults, poolField, unfitPool } from './poolRules';
+import { accountWith, keepsDefaults, poolField, unfitTogether } from './poolRules';
 import { setupConfiguration } from './setupReads';
 
 const POLL_MS = 30_000;
@@ -266,7 +266,7 @@ export function useConfiguration({
       ...domainsRefused(changes, catalogue),
       ...(configuration &&
         secretsToEnterAgain(new Set(changes.map(idOf)), configuration, catalogue)),
-      ...unfitPool(changes, valueOf),
+      ...unfitTogether(changes, catalogue, valueOf),
     }),
     onShow: show,
   });

@@ -5,6 +5,7 @@ import type { HostSettingDefinition } from '@/lib/api/admin';
 import { SETTINGS_PAGES } from '@/test/settings';
 
 import { auditChanges, changeField, changeValue, type NamedSetting } from './changes';
+import { recordNames, withSetups } from './recordNames';
 
 /** Every setting of the pages, with the title of its group, as the page names them. */
 const PUBLISHED: NamedSetting[] = SETTINGS_PAGES.flatMap(({ groups }) =>
@@ -172,10 +173,7 @@ describe('a change as the page shows it', () => {
     expect(changeValue(['a', 'b'], 'x', [])).toBe('a, b');
     expect(changeValue([], 'x', [])).toBe('Not set');
     const setups = { key: 'deployment_profiles', label: 'Server setups', unset: 'None' };
-    const names = {
-      known: new Map([['setup-1', { name: 'Setup 1', kind: 'setup' as const }]]),
-      gone: new Set<string>(),
-    };
+    const names = withSetups(recordNames(new Map(), []), [{ id: 'setup-1', label: 'Setup 1' }]);
     expect(changeValue(['setup-1', 'setup-2'], setups.key, [setups], names)).toBe(
       'Setup 1, setup-2',
     );

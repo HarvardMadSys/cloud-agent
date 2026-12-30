@@ -7,7 +7,7 @@ import { connectionFields } from '@/test/compute';
 import { configurationOf } from '@/test/settings';
 
 import { catalogueOf, savedIn, type ServerChoices } from './catalogue';
-import { accountWith, keepsDefaults, keepTheirs, poolField, unfitPool } from './poolRules';
+import { accountWith, keepsDefaults, keepTheirs, poolField, unfitTogether } from './poolRules';
 
 const account = (id: string, provider_id: string, rest: Partial<ComputeConnection> = {}) =>
   ({
@@ -57,6 +57,7 @@ function pool(
   };
   const resolve = poolField(catalogue, servers, savedOf);
   return {
+    catalogue,
     valueOf,
     fieldOf,
     resolved: (key: string) => resolve(fieldOf(key), valueOf),
@@ -105,10 +106,13 @@ describe('a setting of the pool', () => {
     for (const on of [true, false]) {
       const states = { 'autoscaling/max_hosts': 2, 'autoscaling/enabled': on };
       const { warn, note } = pool(states).resolved('deployment_profiles');
-      expect(warn?.(['one'])).toBe('Up to 2 servers need 2 setups, and the list has 1.');
-      expect(note?.(['one'])).toBe('In use now: One (elm).');
-      expect(warn?.(['one', 'two'])).toBeNull();
+      expect(warn).toBeUndefined();
       expect(note?.(['one', 'two'])).toBe('2 chosen, 2 needed. In use now: One (elm).');
+      expect(note?.([])).toBe('0 chosen, 2 needed. In use now: One (elm).');
+      // The refusal at the list says it, since the number of servers is as it was.
+      expect(note?.(['one'])).toBe('In use now: One (elm).');
+      const more = pool(states, { 'autoscaling/max_hosts': 3 }).resolved('deployment_profiles');
+      expect(more.note?.(['one'])).toBe('1 chosen, 3 needed. In use now: One (elm).');
     }
     const none = pool({}, {}, { setups: null }).resolved('deployment_profiles');
     expect(none.note?.([])).toBe('0 chosen, 0 needed.');
@@ -164,17 +168,19 @@ describe('what does not fit together', () => {
   const refused = (entered: Record<string, SettingValue>) => {
     const changes = Object.entries(entered).map(([key, value]) => change(key, value));
     const named = Object.entries(entered).map(([key, value]) => [`autoscaling/${key}`, value]);
-    return unfitPool(changes, pool({}, Object.fromEntries(named)).valueOf);
+    const { catalogue, valueOf } = pool({}, Object.fromEntries(named));
+    return unfitTogether(changes, catalogue, valueOf);
   };
   const at = (key: string) => idOf({ document: 'autoscaling', key });
 
   it('is said at the setting to correct', () => {
     expect(refused({ min_hosts: 2 })).toEqual({
-      [at('min_hosts')]: 'Fewest servers must not be more than Most servers.',
+      [at('min_hosts')]: 'Must not be more than Most servers, which is 0.',
     });
-    expect(Object.keys(refused({ 'renewal_policy.stop_claims_before_seconds': 7200 }))).toEqual([
-      at('renewal_policy.stop_claims_before_seconds'),
-    ]);
+    expect(refused({ 'renewal_policy.stop_claims_before_seconds': 7200 })).toEqual({
+      [at('renewal_policy.stop_claims_before_seconds')]:
+        'Must not be longer than Refuse sandboxes before the end, which is 30 minutes.',
+    });
     expect(refused({ 'renewal_policy.enabled': true })).toEqual({
       [at('renewal_policy.reason')]: 'Enter the reason given to the provider.',
     });
@@ -182,10 +188,10 @@ describe('what does not fit together', () => {
   });
 
   it('is said of more servers than there are setups, on or off', () => {
-    const message = 'Each server of the pool needs a server setup of its own.';
     expect(refused({ max_hosts: 2, deployment_profiles: ['one'] })).toEqual({
-      [at('max_hosts')]: message,
+      [at('max_hosts')]: 'Needs 2 server setups.',
     });
+    expect(refused({ max_hosts: 1 })).toEqual({ [at('max_hosts')]: 'Needs 1 server setup.' });
   });
 
   it('is nothing where all fits', () => {

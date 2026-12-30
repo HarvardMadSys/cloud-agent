@@ -9,6 +9,7 @@ import type {
 } from '@/components/features/admin/values/types';
 import { idOf } from '@/components/features/admin/values/words';
 
+import { outOfOrder, renewalOrders } from '../../settings/inOrder';
 import type { ServerSettings } from './serverSettings';
 
 export const SAVING_THE_LEASE =
@@ -47,20 +48,11 @@ export function changesWith(
 
 /**
  * Why the control plane refuses values of the lease that do not go together, by the setting it says
- * it at, in its words (`RenewalPolicy` and `LeaseDocument`).
+ * it at, in its words (`RenewalPolicy` and `LeaseDocument`). The order of the times is in
+ * `settings/inOrder.ts`.
  */
 export function leaseRefusals(value: (key: string) => SettingValue | undefined) {
   const refused: Record<string, string> = {};
-  const seconds = (key: string) => Number(value(key));
-  const inOrder =
-    seconds('extend_to_horizon_seconds') > seconds('renew_before_seconds') &&
-    seconds('renew_before_seconds') > seconds('stop_new_groups_before_seconds') &&
-    seconds('stop_new_groups_before_seconds') >= seconds('stop_claims_before_seconds');
-  if (!inOrder) {
-    refused.renew_before_seconds =
-      'Extend by must be longer than Ask before the end, that longer than Refuse sandboxes before ' +
-      'the end, and that not shorter than Refuse turns before the end.';
-  }
   if (value('enabled')) {
     if (!String(value('reason') ?? '').trim()) {
       refused.reason = 'Enter the reason given to the provider.';
@@ -92,16 +84,19 @@ export function refusedTogether(
     fields.filter(({ document }) => document === 'lease').map((field) => [field.key, field]),
   );
   if (![...ofLease.values()].some((field) => entered.has(idOf(field)))) return {};
-  const refused = leaseRefusals((key) => {
+  const valueOf = (key: string) => {
     const field = ofLease.get(key);
     if (!field) return undefined;
     const change = entered.get(idOf(field));
     return change ? (change.to ?? field.default) : saved.get(idOf(field))?.value;
+  };
+  const refused = Object.entries(leaseRefusals(valueOf)).flatMap(([key, message]) => {
+    const field = ofLease.get(key);
+    return field ? [[idOf(field), message]] : [];
   });
-  return Object.fromEntries(
-    Object.entries(refused).flatMap(([key, message]) => {
-      const field = ofLease.get(key);
-      return field ? [[idOf(field), message]] : [];
-    }),
-  );
+  const orders = renewalOrders((key) => ofLease.get(key) ?? { document: 'lease', key });
+  return {
+    ...Object.fromEntries(refused),
+    ...outOfOrder(orders, changes, fields, ({ key }) => valueOf(key)),
+  };
 }

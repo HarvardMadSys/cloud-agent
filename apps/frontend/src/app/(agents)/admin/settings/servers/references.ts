@@ -69,17 +69,16 @@ export function setupChoices(
   ];
 }
 
-/** How many setups are chosen and needed, while they are enough, and those that servers use. */
-export function setupsInWords(
-  chosen: readonly string[],
-  servers: number,
-  setups: readonly ComputeSetup[] | null,
-): string | null {
-  const enough = servers > chosen.length ? '' : `${chosen.length} chosen, ${servers} needed.`;
+/** How many setups are chosen and needed. */
+export const setupsInWords = (chosen: readonly string[], servers: number) =>
+  `${chosen.length} chosen, ${servers} needed.`;
+
+/** Those that servers of the pool use. */
+export function setupsInUse(setups: readonly ComputeSetup[] | null): string | null {
   const inUse = (setups ?? [])
     .filter((one) => one.autoscaling && one.servers.length)
     .map((one) => `${one.label} (${one.servers.map(({ name }) => name).join(', ')})`);
-  return [enough, inUse.length ? `In use now: ${inUse.join(', ')}.` : ''].filter(Boolean).join(' ');
+  return inUse.length ? `In use now: ${inUse.join(', ')}.` : null;
 }
 
 /** What to know about a list with fewer setups than the servers that the pool may have. */

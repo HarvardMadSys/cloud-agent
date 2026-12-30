@@ -266,7 +266,7 @@ describe("a server's row", () => {
     expect(columns).toEqual(['Server', 'Status', 'Turns', 'CPU', 'Memory', 'Sandboxes', 'Lease']);
     expect(cells.getByRole('rowheader')).toHaveTextContent('node-b');
     expect(cells.getByRole('rowheader')).toHaveTextContent('cloudlab');
-    expect(cells.getByRole('rowheader')).toHaveTextContent('Current target');
+    expect(cells.getByRole('rowheader')).toHaveTextContent('New sandboxes start here');
     expect(cells.getByText('Online')).toBeInTheDocument();
     expect(cells.getByRole('cell', { name: '1 / 8' })).toBeInTheDocument();
     expect(cells.getByRole('cell', { name: '12%' })).toBeInTheDocument();
@@ -340,7 +340,7 @@ describe("a server's row", () => {
     }));
     const card = screen.getByRole('listitem', { name: 'node-b' });
     expect(card).toHaveTextContent('2 nodes');
-    expect(card).not.toHaveTextContent('Current target');
+    expect(card).not.toHaveTextContent('New sandboxes start here');
     const line = (name: string) => within(card).getByRole('listitem', { name });
     expect(line('host-d')).toHaveTextContent('2 sandboxes running · 1 stopped');
     // The free places of a machine that is offline are not on offer.

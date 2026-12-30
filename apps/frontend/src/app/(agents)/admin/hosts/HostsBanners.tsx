@@ -41,7 +41,7 @@ export default function HostsBanners({
       <Notice error={notice?.error}>{notice?.text}</Notice>
       {quiet && (
         <p className={WARNING_TEXT}>
-          {quiet.host} last reported <QuietAge {...quiet} />. New chats may be unavailable.
+          {quiet.host} last reported <QuietAge {...quiet} />. New tasks may not start.
         </p>
       )}
     </>

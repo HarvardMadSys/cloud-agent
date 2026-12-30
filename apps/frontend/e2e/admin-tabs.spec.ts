@@ -127,7 +127,7 @@ test('no page shows what was there before a change, even while the change is bei
     return route.fallback();
   });
   await open(page, 'Servers');
-  await workspace(page).getByRole('combobox', { name: 'New sandbox location' }).click();
+  await workspace(page).getByRole('combobox', { name: 'New sandboxes start on' }).click();
   await page.getByRole('option').last().click();
   await open(page, 'Audit log');
   await expect(workspace(page).getByRole('heading', { level: 1, name: 'Audit log' })).toBeVisible();

@@ -120,6 +120,19 @@ describe('the settings of one server', () => {
     expect(screen.getByText('Not in use yet: Turns at once, Terminals per server.')).toBeVisible();
   });
 
+  it.each([
+    ['3', true],
+    ['5', false],
+  ])('go from 4 turns to %s, and those above finish first: %s', async (turns, finish) => {
+    answerSettings({ hosts: [settledHost({ slots_desired: null, slots_total: 4 })] });
+    await openSettings();
+    type('Turns at once', turns);
+    const review = await openReview();
+    expect(review).toHaveTextContent('Turns at once');
+    const warning = within(review).queryByText(/Turns above the new limit finish first/);
+    expect(warning !== null).toBe(finish);
+  });
+
   it('go back to what every server has, which is saved as no value', async () => {
     answerSettings({
       hosts: [settledHost({ settings_desired: { sandbox_cpu_millicores: 1250 } })],

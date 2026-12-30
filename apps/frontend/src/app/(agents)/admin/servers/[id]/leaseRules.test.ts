@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
-import type { SettingField, SettingValue } from '@/components/features/admin/values/types';
+import type { SavedAt, SettingField, SettingValue } from '@/components/features/admin/values/types';
+import { idOf } from '@/components/features/admin/values/words';
 import { renewalPolicy } from '@/test/compute';
+import { SERVER_SETTINGS } from '@/test/settings';
 
-import { changesWith, leaseRefusals } from './leaseRules';
+import { toField } from '../../settings/catalogue';
+import { changesWith, leaseRefusals, refusedTogether } from './leaseRules';
 
 type Values = Record<string, SettingValue>;
 
@@ -53,22 +56,6 @@ describe('values that do not go together', () => {
   it.each<[string, Values, string[]]>([
     ['the defaults', {}, []],
     ['renewed with a reason', RENEWED, []],
-    [
-      'asking at the end that is asked for',
-      { extend_to_horizon_seconds: 3600 },
-      ['renew_before_seconds'],
-    ],
-    [
-      'refusing sandboxes before asking',
-      { stop_new_groups_before_seconds: 3600 },
-      ['renew_before_seconds'],
-    ],
-    [
-      'refusing turns before sandboxes',
-      { stop_claims_before_seconds: 1801 },
-      ['renew_before_seconds'],
-    ],
-    ['refusing both at once', { stop_claims_before_seconds: 1800 }, []],
     ['no reason', { enabled: true, reason: '  ' }, ['reason']],
     ['a lease that is watched', { ...RENEWED, management_mode: 'observe' }, ['enabled']],
     ['a replacement without a type', { ...RENEWED, rotation_enabled: true }, ['rotation_enabled']],
@@ -81,5 +68,25 @@ describe('values that do not go together', () => {
     ['a type twice', { node_types: ['r6615', 'r6615'] }, ['node_types']],
   ])('%s', (_what, values, refused) => {
     expect(Object.keys(leaseRefusals(reader(values)))).toEqual(refused);
+  });
+
+  it('say the time that does not fit at the one that was changed', () => {
+    const place = { document: 'lease', allocation: 'allocation-1' };
+    const fields = SERVER_SETTINGS.lease
+      .flatMap(({ settings }) => settings)
+      .map((definition) => ({ ...toField(definition, []), ...place }));
+    const saved = new Map(
+      fields.map((one) => [idOf(one), { value: one.default, revision: 1 } as SavedAt]),
+    );
+    const refused = (key: string, to: number | null) =>
+      refusedTogether(
+        { catalogue: { fields, when: new Map() }, saved, nodes: new Map(), lease: [] },
+        [{ ...place, key, from: 0, to, revision: 1 }],
+      );
+    expect(refused('stop_new_groups_before_seconds', 14_400)).toEqual({
+      [idOf({ ...place, key: 'stop_new_groups_before_seconds' })]:
+        'Must be shorter than Ask before the end, which is 1 hour.',
+    });
+    expect(refused('stop_new_groups_before_seconds', null)).toEqual({});
   });
 });

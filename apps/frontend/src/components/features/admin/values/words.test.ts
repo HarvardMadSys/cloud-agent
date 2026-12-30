@@ -140,6 +140,10 @@ describe('a change', () => {
     // Whichever of the two is not known here may be the higher one.
     expect(hasConsequence(installed, change(8, null), '')).toBe(true);
     expect(hasConsequence(installed, change('', 8), 8)).toBe(true);
+    const inUse = { ...installed, usedWithout: 2 };
+    expect(hasConsequence(inUse, change('', 3), 3)).toBe(false);
+    expect(hasConsequence(inUse, change('', 1), 1)).toBe(true);
+    expect(hasConsequence(inUse, change(8, null), '')).toBe(true);
     const off = field({ kind: 'boolean', consequence: { when: { to: false }, text: 'Off.' } });
     expect(hasConsequence(off, change(true, false), false)).toBe(true);
     expect(hasConsequence(off, change(false, true), true)).toBe(false);

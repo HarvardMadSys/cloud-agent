@@ -67,8 +67,8 @@ describe('a recent change', () => {
 
   it('says the unit of an amount, and which setting where two have one name', () => {
     const definitions = [
-      { key: 'email.region', label: 'Region' },
-      { key: 'sms.region', label: 'Region' },
+      { key: 'accounts.tencent_ses_region', label: 'Region' },
+      { key: 'accounts.tencent_sms_region', label: 'Region' },
       { key: 'accounts.session_ttl_days', label: 'Sign in again after', unit: 'days' },
     ];
     const changed = (key: string, previous: unknown, value: unknown) =>
@@ -80,8 +80,8 @@ describe('a recent change', () => {
         }),
         { ...NAMES, definitions },
       );
-    expect(changed('sms.region', 'us-east-1', 'us-west-2').text).toBe(
-      'Changed Region (sms.region)',
+    expect(changed('accounts.tencent_sms_region', 'us-east-1', 'us-west-2').text).toBe(
+      'Changed Tencent SMS region',
     );
     expect(changed('accounts.session_ttl_days', 30, 1).detail).toBe('30 days → 1 day');
   });

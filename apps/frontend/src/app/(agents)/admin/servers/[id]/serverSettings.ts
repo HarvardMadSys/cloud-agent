@@ -173,6 +173,7 @@ export function settingsOf(
               ...toField(definition, path),
               ...place,
               unset: turnsUnset(definition, host),
+              usedWithout: (host.slots_desired === null && host.slots_total) || undefined,
               readOnly: fixed ? BY_AUTOSCALING : undefined,
             },
             savedTurns(host, fixed),

@@ -19,7 +19,7 @@ export default function InventoryUnread({
           Last updated <Time value={readAt} fallback="Not observed" />.
         </>
       }
-      label="Refresh resource state"
+      label="Try again"
       onRetry={() => void refresh()}
     />
   );

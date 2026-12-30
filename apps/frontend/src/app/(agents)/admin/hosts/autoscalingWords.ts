@@ -90,7 +90,7 @@ export const REFUSED: Record<string, [string, string]> = {
   ],
   autoscaling_placement_pinned: [
     'One server is chosen',
-    'It cannot add or remove a server while new sandboxes go to one chosen server. Set New sandbox location to Any server.',
+    'It cannot add or remove a server while new sandboxes start on one chosen server. Let them start on any server.',
   ],
   autoscaling_profile_unavailable: [
     'No free server setup',

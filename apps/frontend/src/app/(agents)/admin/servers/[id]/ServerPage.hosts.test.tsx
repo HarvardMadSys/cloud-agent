@@ -332,7 +332,7 @@ describe('what a server runs and how full it is', () => {
 
   it.each([
     ['not claiming', { launch_error: '3 turns in a row could not be started (image is broken)' }],
-    ['no new chats', { new_sandbox_error: 'sandbox storage has 900 MiB available' }],
+    ['no new tasks', { new_sandbox_error: 'sandbox storage has 900 MiB available' }],
   ])('shows why a host with room is %s', async (note, reported) => {
     answerPool(pool([host({ slots_total: 3, slots_used: 0, ...reported })]));
     openServer();

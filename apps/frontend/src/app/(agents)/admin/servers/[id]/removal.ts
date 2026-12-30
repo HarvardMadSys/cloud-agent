@@ -173,7 +173,7 @@ export function goneStatement(
     // Only the end of a managed server marks its sandboxes lost.
     follows.push(
       allocation
-        ? 'Their chats’ queued messages fail.'
+        ? 'The queued messages of their tasks fail.'
         : 'If there are any, its record stays among the removed servers until you delete those sandboxes.',
     );
   } else follows.push('It goes off the list with its settings and history.');
@@ -200,7 +200,7 @@ export interface Refusal {
 }
 
 const LEAVE: Refusal['agree'] = {
-  label: 'Leave them on it. Their chats cannot continue until it is set up again.',
+  label: 'Leave them on it. Their tasks cannot continue until it is set up again.',
   as: 'leave',
 };
 
@@ -209,10 +209,10 @@ const REFUSALS: Record<string, (source: string) => Refusal> = {
   no_move_target: () => ({
     words:
       'No other server can take its sandboxes now, or the ones that wait for a server. Add another ' +
-      'server first: chats whose sandbox has a checkpoint continue there.',
+      'server first: tasks whose sandbox has a checkpoint continue there.',
     agree: {
       label:
-        'Remove it now. Chats with a checkpoint wait until another server joins, and the others ' +
+        'Remove it now. Tasks with a checkpoint wait until another server joins, and the others ' +
         'until this one is set up again.',
       as: 'leave',
     },
@@ -222,7 +222,7 @@ const REFUSALS: Record<string, (source: string) => Refusal> = {
       'Checkpoints are off, so its sandboxes cannot move to another server. Turn them on first.',
     agree: {
       label:
-        'Remove it now. Some chats wait until this server is set up again, the others until ' +
+        'Remove it now. Some tasks wait until this server is set up again, the others until ' +
         'checkpoints are on and another server is there.',
       as: 'leave',
     },
