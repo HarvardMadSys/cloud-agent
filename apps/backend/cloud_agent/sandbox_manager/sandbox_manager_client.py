@@ -7,7 +7,7 @@ import json
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, NamedTuple, overload
-from urllib.parse import quote, urlsplit
+from urllib.parse import urlsplit
 
 import httpx
 from pydantic import ValidationError
@@ -21,6 +21,7 @@ from cloud_agent.outbound.tls import shared_tls_context
 from cloud_agent.sandbox_manager.manager_address import manager_transport
 from cloud_agent_shared import log_context
 from cloud_agent_shared.contract.call import REFUSAL_HEADER, wrong_fields
+from cloud_agent_shared.contract.manager_host import READ_INVENTORY
 from cloud_agent_shared.contract.manager_members import WORKSPACE_MISSING
 from cloud_agent_shared.contract.manager_workspaces import RUNS_NOT_ENDED
 from cloud_agent_shared.operation_profiling import (
@@ -28,13 +29,8 @@ from cloud_agent_shared.operation_profiling import (
     PROFILING_CONTEXT_HEADER,
     answer_from_headers,
 )
-from cloud_agent_shared.sandbox_manager_wire import member_manifest
 from cloud_agent_shared.sandbox_restore import START_FENCE_HEADER
-from cloud_agent_shared.shared_protocol import (
-    FORK_FILES_MARGIN_S,
-    FORK_FILES_S,
-    SANDBOX_MANAGER_REFUSAL,
-)
+from cloud_agent_shared.shared_protocol import SANDBOX_MANAGER_REFUSAL
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
@@ -43,28 +39,12 @@ if TYPE_CHECKING:
     from pydantic import BaseModel
 
     from cloud_agent_shared.contract.call import Bytes, Call, Refusal
-    from cloud_agent_shared.fork_prompt import ForkPrompt
-    from cloud_agent_shared.interrupted_runs import NumberedTurns
 
 logger = get_logger(__name__)
-
-SHARED_SESSION_FORK_TIMEOUT_S = 180.0
-# A new member can install its selected plugins before opening the native CLI.
-SHARED_PLUGIN_SESSION_FORK_TIMEOUT_S = 960.0
-#: How long a shared-sandbox request that names no timeout waits, such as a registration.
-SHARED_SANDBOX_TIMEOUT_S = 60.0
-#: How long a host has to end a Fork that failed.
-SHARED_FORK_END_TIMEOUT_S = 20.0
 
 #: The most this process buffers from a reply, unless its call allows more. Native questions are
 #: the largest of these, at most 8 MiB.
 MAX_SANDBOX_MANAGER_CONTROL_BYTES = 16 * 1024 * 1024
-
-
-def shared_fork_timeout_s(*, plugins: bool, own_files: bool) -> float:
-    """How long a request to fork a session waits: longer than its host may work on it."""
-    session = SHARED_PLUGIN_SESSION_FORK_TIMEOUT_S if plugins else SHARED_SESSION_FORK_TIMEOUT_S
-    return session + (FORK_FILES_S + FORK_FILES_MARGIN_S if own_files else 0.0)
 
 
 class _Words(NamedTuple):
@@ -73,6 +53,8 @@ class _Words(NamedTuple):
     unavailable: str
     oversized: str
     invalid: str
+    #: In place of what the host says when it refuses, and of its status, which is 503 then.
+    refused: str | None = None
 
 
 _WORKSPACE = _Words(
@@ -85,6 +67,21 @@ _CHAT_SANDBOX = _Words(
     "The chat's sandbox returned more data than the control plane accepts.",
     "The chat's sandbox gave an answer that could not be read. Try again.",
 )
+
+
+#: Of the list of a host's sandboxes, which administrators read.
+_INVENTORY = _Words(
+    "The sandbox manager inventory is unavailable.",
+    "The sandbox manager inventory exceeds the size limit.",
+    "The sandbox manager inventory is invalid.",
+    refused="The sandbox manager refused the inventory request.",
+)
+
+
+def _words(path: str) -> _Words:
+    if path.startswith("/shared-sandboxes/"):
+        return _CHAT_SANDBOX
+    return _INVENTORY if path == READ_INVENTORY.path else _WORKSPACE
 
 
 #: What an owner reads while a host still refuses the control plane's credential.
@@ -445,7 +442,7 @@ class SandboxManagerClient:
             SandboxManagerError: A failure in words that the chat's owner may read.
         """
         path = call.url_path(**path_values)
-        words = _CHAT_SANDBOX if path.startswith("/shared-sandboxes/") else _WORKSPACE
+        words = _words(path)
         body = await self._answer(
             call.method,
             path,
@@ -507,15 +504,6 @@ class SandboxManagerClient:
             content_length=int(stated) if stated.isdigit() else None,
         )
 
-    async def _call(
-        self, method: str, path: str, *, words: _Words, **request: Any
-    ) -> dict[str, Any]:
-        """Exchange one request for its JSON object, or raise an owner-safe failure."""
-        decoded = _json_object(await self._answer(method, path, words=words, **request))
-        if decoded is None:
-            raise SandboxManagerError(502, words.invalid)
-        return decoded
-
     async def _answer(self, method: str, path: str, *, words: _Words, **request: Any) -> bytes:
         """Exchange one request for its whole answer, or raise an owner-safe failure."""
         try:
@@ -523,33 +511,12 @@ class SandboxManagerClient:
         except httpx.HTTPError as exc:
             raise self._unanswered(words.unavailable, exc) from exc
         if reply.status_code >= 400:
+            if words.refused is not None:
+                raise SandboxManagerError(503, words.refused)
             raise self._response_error(*reply)
         if reply.body is None:
             raise SandboxManagerError(502, words.oversized)
         return reply.body
-
-    async def _shared_sandbox_request(
-        self,
-        method: str,
-        thread_id: str,
-        suffix: str = "",
-        *,
-        params: dict[str, Any] | None = None,
-        json: dict[str, Any] | None = None,
-        timeout: float = SHARED_SANDBOX_TIMEOUT_S,
-        places: str | None = None,
-    ) -> dict[str, Any]:
-        """Call the private shared-live supervisor for one membership."""
-        path = f"/shared-sandboxes/{quote(thread_id, safe='')}"
-        return await self._call(
-            method,
-            f"{path}/{suffix}" if suffix else path,
-            words=_CHAT_SANDBOX,
-            params=params,
-            json=json,
-            timeout=timeout,
-            places=places,
-        )
 
     async def require_reachable(self) -> None:
         """Require the authenticated manager to answer its health check, within five seconds.
@@ -575,44 +542,6 @@ class SandboxManagerClient:
             raise self._unanswered(f"unreachable: {exc}", exc) from exc
         if reply.status_code >= 400:
             raise self._response_error(*reply)
-
-    async def list_sandboxes(
-        self, *, timeout: float = 10, thread_id: str | None = None
-    ) -> list[dict[str, Any]]:
-        """Read retained-container inventory, optionally scoped to one shared group.
-
-        Raises while the host holds a container Docker cannot read: the rows are then not all of
-        what it holds, and releasing a server asks for them to learn that it holds nothing.
-        A container whose files a move could only set aside counts as a stopped one: deleting it
-        deletes those files.
-        """
-        try:
-            status_code, raw, _ = await self._exchange(
-                "GET",
-                "/sandboxes",
-                timeout=timeout,
-                params={"thread_id": thread_id} if thread_id is not None else None,
-            )
-        except httpx.HTTPError as exc:
-            raise self._unanswered("The sandbox manager inventory is unavailable.", exc) from None
-        if status_code >= 400:
-            raise SandboxManagerError(503, "The sandbox manager refused the inventory request.")
-        if raw is None:
-            raise SandboxManagerError(502, "The sandbox manager inventory exceeds the size limit.")
-        try:
-            body = json.loads(raw)
-        except ValueError:
-            raise SandboxManagerError(502, "The sandbox manager inventory is invalid.") from None
-        if not isinstance(body, dict) or not isinstance(body.get("sandboxes"), list):
-            raise SandboxManagerError(502, "The sandbox manager inventory is incomplete.")
-        if body.get("unreadable"):
-            raise SandboxManagerError(
-                503, "The server holds a sandbox container that Docker cannot read."
-            )
-        rows = body["sandboxes"] + (body.get("aside") or [])
-        if not all(isinstance(row, dict) and row.get("sandbox_id") for row in rows):
-            raise SandboxManagerError(502, "The sandbox manager inventory is invalid.")
-        return rows
 
     def _profiling_headers(self, context: Mapping[str, Any] | None) -> dict[str, str]:
         """This request's headers, carrying the inherited measurement selection.
@@ -663,212 +592,3 @@ class SandboxManagerClient:
                         await response.aclose()
                 finally:
                     await client.aclose()
-
-    async def shared_chat_sandbox_status(
-        self, thread_id: str, *, timeout: float = 60
-    ) -> dict[str, Any]:
-        """Inspect one membership in its shared retained container."""
-        return await self._shared_sandbox_request("GET", thread_id, timeout=timeout)
-
-    async def prepare_sandbox_deletion(
-        self, thread_id: str, payload: dict[str, Any]
-    ) -> dict[str, Any]:
-        """Export the exact stopped container behind a durable host barrier.
-
-        The host allows the export an hour, then reads it again for its checksums.
-        """
-        return await self._shared_sandbox_request(
-            "POST", thread_id, "admin-delete/prepare", json=payload, timeout=7200
-        )
-
-    async def upload_sandbox_deletion_archive(
-        self, thread_id: str, payload: dict[str, Any]
-    ) -> dict[str, Any]:
-        """Send some parts of a prepared archive using only their checksum-bound S3 URLs."""
-        return await self._shared_sandbox_request(
-            "POST", thread_id, "admin-delete/upload", json=payload, timeout=1800
-        )
-
-    async def commit_sandbox_deletion(
-        self, thread_id: str, payload: dict[str, Any]
-    ) -> dict[str, Any]:
-        """Remove a stopped container after its verified receipt is durable."""
-        return await self._shared_sandbox_request(
-            "POST", thread_id, "admin-delete/commit", json=payload, timeout=120
-        )
-
-    async def abort_sandbox_deletion(
-        self, thread_id: str, payload: dict[str, Any]
-    ) -> dict[str, Any]:
-        """Release an uncommitted host archive barrier after a failed upload."""
-        return await self._shared_sandbox_request(
-            "POST", thread_id, "admin-delete/abort", json=payload, timeout=120
-        )
-
-    async def discard_sandbox_deletion(
-        self, thread_id: str, payload: dict[str, Any]
-    ) -> dict[str, Any]:
-        """Remove a stopped container without exporting or uploading an archive."""
-        return await self._shared_sandbox_request(
-            "POST", thread_id, "admin-delete/discard", json=payload, timeout=120
-        )
-
-    async def discard_absent_sandbox(
-        self, thread_id: str, payload: dict[str, Any]
-    ) -> dict[str, Any]:
-        """Have the host prove it holds no container of a sandbox and never create one.
-
-        A host too old for this answers 404: it could not refuse a late creation.
-        """
-        return await self._shared_sandbox_request(
-            "POST", thread_id, "admin-delete/discard-absent", json=payload, timeout=120
-        )
-
-    async def register_shared_sandbox(self, sandbox: dict[str, Any]) -> dict[str, Any]:
-        """Rehydrate durable member aliases after a sandbox manager process restart.
-
-        Docker labels identify the group and its origin chat, but forked chat aliases live
-        in the control plane's ledger.
-        """
-        origin_thread_id = str(sandbox.get("origin_thread_id") or "")
-        members = member_manifest(
-            raw for raw in sandbox.get("group_members") or [] if isinstance(raw, dict)
-        )
-        if not origin_thread_id or not members:
-            raise SandboxManagerError(502, "The shared sandbox manifest is incomplete.")
-        return await self._shared_sandbox_request(
-            "POST",
-            origin_thread_id,
-            "register",
-            json={
-                **identity_from_row(sandbox, members=members),
-                "origin_thread_id": origin_thread_id,
-            },
-        )
-
-    async def inject_shared_input(
-        self, thread_id: str, *, owner: str, message_id: str, text: str
-    ) -> dict[str, Any]:
-        """Give one member's turn the owner's message for the model's next step.
-
-        Answers ``{"accepted": bool, "reason": str | None}``: a turn that cannot have it is
-        an answer, not an error. ``owner`` names the activation the caller saw
-        (``attempt:<id>``), so a later one never receives it.
-        """
-        return await self._shared_sandbox_request(
-            "POST",
-            thread_id,
-            "input",
-            json={"owner": owner, "message_id": message_id, "text": text},
-            timeout=30,
-        )
-
-    async def stop_shared_turn(self, thread_id: str, *, owner: str) -> dict[str, Any]:
-        """Interrupt the running turn of ``owner`` (``attempt:<id>``) on the owner's Stop.
-
-        A later attempt's turn is never interrupted.
-        """
-        return await self._shared_sandbox_request(
-            "POST", thread_id, "stop-turn", json={"owner": owner}, timeout=5
-        )
-
-    async def pending_shared_questions(self, thread_id: str, *, owner: str) -> dict[str, Any]:
-        """Read native requests waiting on one exact activation owner."""
-        return await self._shared_sandbox_request(
-            "GET", thread_id, "questions", params={"owner": owner}, timeout=30
-        )
-
-    async def answer_shared_question(
-        self,
-        thread_id: str,
-        *,
-        owner: str,
-        request_id: str,
-        answers: dict[str, list[str]],
-        reject: bool = False,
-    ) -> dict[str, Any]:
-        """Answer a native request without retaining a reply for later turns."""
-        return await self._shared_sandbox_request(
-            "POST",
-            thread_id,
-            "questions",
-            json={
-                "owner": owner,
-                "request_id": request_id,
-                "answers": answers,
-                "reject": reject,
-            },
-            timeout=30,
-        )
-
-    async def shared_residency_lost(self, thread_id: str, *, generation: int) -> dict[str, Any]:
-        """Close one exact shared member process generation."""
-        return await self._shared_sandbox_request(
-            "POST",
-            thread_id,
-            "residency-lost",
-            json={"generation": generation},
-        )
-
-    async def fork_shared_session(
-        self,
-        source_thread_id: str,
-        *,
-        identity: dict[str, Any],
-        operation_id: str,
-        source_native_session_id: str,
-        source_native_turn_no: int,
-        numbered: NumberedTurns | None,
-        prompt: ForkPrompt | None,
-        target_thread_id: str,
-        target_slot_id: int,
-        source_launch: dict[str, Any],
-        target_launch: dict[str, Any],
-        copy_to: dict[str, Any] | None = None,
-    ) -> dict[str, Any]:
-        """Materialize a prompt-free native child, in the same sandbox or in one of its own.
-
-        ``identity`` carries the start fence the Fork took, as it may start the source. ``copy_to``
-        names the new sandbox, which gets a copy of the files (the host's ``SharedForkCopy``).
-        """
-        return await self._shared_sandbox_request(
-            "POST",
-            source_thread_id,
-            "fork",
-            json={
-                **identity,
-                "operation_id": operation_id,
-                "source_native_session_id": source_native_session_id,
-                "source_native_turn_no": source_native_turn_no,
-                "latest_native_turn_no": numbered and numbered.latest,
-                "interrupted_to": numbered.interrupted_to if numbered else 0,
-                "interrupted_after": numbered.interrupted_after if numbered else 0,
-                "prompt": prompt and prompt._asdict(),
-                "target_thread_id": target_thread_id,
-                "target_slot_id": target_slot_id,
-                "source_launch": source_launch,
-                "target_launch": target_launch,
-                **({} if copy_to is None else {"copy_to": copy_to}),
-            },
-            timeout=shared_fork_timeout_s(
-                plugins=bool(source_launch.get("plugins") or target_launch.get("plugins")),
-                own_files=copy_to is not None,
-            ),
-        )
-
-    async def end_shared_fork(
-        self, source_thread_id: str, *, operation_id: str, target_thread_id: str
-    ) -> bool:
-        """Have the host end a Fork that failed; False while a request of it still runs there.
-
-        Once it is ended, the host refuses every request of it, one that arrives late too, and
-        keeps no process of its child.
-        """
-        answer = await self._shared_sandbox_request(
-            "POST",
-            source_thread_id,
-            "fork/end",
-            json={"operation_id": operation_id, "target_thread_id": target_thread_id},
-            timeout=SHARED_FORK_END_TIMEOUT_S,
-        )
-        return answer.get("ended") is True

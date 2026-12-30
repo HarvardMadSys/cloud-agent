@@ -74,6 +74,13 @@ from cloud_agent.workers.job_event_signal import (  # noqa: TC001 — FastAPI re
     JobEventSignal,
 )
 from cloud_agent_shared import log_context
+from cloud_agent_shared.contract.manager_sessions import (
+    ANSWER_QUESTION,
+    READ_QUESTIONS,
+    SaidOfInput,
+    SharedQuestionAnswerRequest,
+    SharedQuestionsRequest,
+)
 from cloud_agent_shared.storable_fields import DbInteger
 
 if TYPE_CHECKING:
@@ -121,6 +128,12 @@ def _question_unreachable() -> HTTPException:
     )
 
 
+def _invalid_question() -> HTTPException:
+    return typed_error(
+        502, "invalid_question_response", "The agent returned an invalid question. Try again."
+    )
+
+
 @router.get("/threads/{thread_id}/questions", response_model=AgentThreadQuestionsResponse)
 async def get_thread_questions(
     thread_id: str,
@@ -138,19 +151,16 @@ async def get_thread_questions(
     if sandbox_manager is None:
         raise _question_unreachable()
     try:
-        pending = await sandbox_manager.pending_shared_questions(
-            thread_id, owner=f"attempt:{attempt_id}"
-        )
+        asking = SharedQuestionsRequest.model_construct(owner=f"attempt:{attempt_id}")
+        pending = await sandbox_manager.send(READ_QUESTIONS, asking, thread_id=thread_id)
     except SandboxManagerError as exc:
-        raise _question_unreachable() from exc
+        raise (_invalid_question() if exc.unreadable else _question_unreachable()) from exc
     try:
         return AgentThreadQuestionsResponse.model_validate(
-            {"job_id": result.job_id, "attempt_id": attempt_id, "questions": pending["questions"]}
+            {"job_id": result.job_id, "attempt_id": attempt_id, "questions": pending.questions}
         )
-    except (KeyError, TypeError, ValidationError) as exc:
-        raise typed_error(
-            502, "invalid_question_response", "The agent returned an invalid question. Try again."
-        ) from exc
+    except ValidationError as exc:
+        raise _invalid_question() from exc
 
 
 @router.post("/threads/{thread_id}/questions", response_model=AgentQuestionAnswerResponse)
@@ -178,18 +188,21 @@ async def answer_thread_question(
     if sandbox_manager is None:
         raise _question_unreachable()
     try:
-        answer = await sandbox_manager.answer_shared_question(
-            thread_id,
-            owner=f"attempt:{body.attempt_id}",
-            request_id=body.request_id,
-            answers=body.answers,
-            reject=body.reject,
+        answer = await sandbox_manager.send(
+            ANSWER_QUESTION,
+            SharedQuestionAnswerRequest.model_construct(
+                owner=f"attempt:{body.attempt_id}",
+                request_id=body.request_id,
+                answers=body.answers,
+                reject=body.reject,
+            ),
+            reading=SaidOfInput,
+            thread_id=thread_id,
         )
     except SandboxManagerError as exc:
         raise _question_unreachable() from exc
     return AgentQuestionAnswerResponse(
-        accepted=answer.get("accepted") is True,
-        reason=answer.get("reason") if answer.get("accepted") is not True else None,
+        accepted=answer.accepted is True, reason=None if answer.accepted else answer.reason
     )
 
 
@@ -205,9 +218,7 @@ async def _queue_result(
 ) -> AgentThreadMessageResult:
     """What a queue action left behind: the turn it started and the message still waiting."""
     job = (
-        _job_response(
-            await _owned_job(job_store.conversation_queries, str(outcome.job["id"]), user)
-        )
+        _job_response(await _owned_job(job_store, str(outcome.job["id"]), user))
         if outcome.job is not None
         else None
     )
@@ -229,9 +240,7 @@ async def _queue_result(
             # The message was accepted; this only looks for what it became.
             replayed = None
         if replayed is not None:
-            job = _job_response(
-                await _owned_job(job_store.conversation_queries, str(replayed["id"]), user)
-            )
+            job = _job_response(await _owned_job(job_store, str(replayed["id"]), user))
     return AgentThreadMessageResult(
         pending=_pending_response(pending) if pending is not None else None,
         job=job,
@@ -265,9 +274,7 @@ async def _made_by_key(
             return None
         made = {"job_id": job["id"]}
     return AgentThreadMessageResult(
-        job=_job_response(
-            await _owned_job(job_store.conversation_queries, str(made["job_id"]), user)
-        )
+        job=_job_response(await _owned_job(job_store, str(made["job_id"]), user))
     )
 
 
@@ -350,7 +357,7 @@ async def _same_message_under_key(
         if same and sorted(pending.attachment_ids or []) == files:
             return AgentThreadMessageResult(pending=pending)
         return None
-    job = _job_response(await _owned_job(job_store.conversation_queries, held["job_id"], user))
+    job = _job_response(await _owned_job(job_store, held["job_id"], user))
     if "inputs" in held:
         # Only a message without files goes into a running turn.
         same = body.prompt in held["inputs"] and not files
@@ -431,9 +438,7 @@ async def _submit_message(
         # A guarded action created its turn atomically, or a concurrent send with this key got
         # there first.
         return AgentThreadMessageResult(
-            job=_job_response(
-                await _owned_job(job_store.conversation_queries, str(submitted["job_id"]), user)
-            )
+            job=_job_response(await _owned_job(job_store, str(submitted["job_id"]), user))
         )
     message = submitted["message"]
     logger.info(
@@ -808,7 +813,7 @@ async def fork_agent_job(
     is titled as an Edit & rewind. A replay of an ``Idempotency-Key`` returns the child that key made.
     """
     job_store = require_store(store)
-    job = await _owned_job(job_store.conversation_queries, job_id, user)
+    job = await _owned_job(job_store, job_id, user)
     asked = body or AgentForkRequest.model_validate({})
 
     async def fork(report: ReportProgress | None) -> AgentForkResponse:

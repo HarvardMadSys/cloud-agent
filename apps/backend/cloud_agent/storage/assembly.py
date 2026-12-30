@@ -89,15 +89,10 @@ if TYPE_CHECKING:
     from cloud_agent.ports import (
         AttemptCommands,
         ComputeResourceRepository,
-        ConversationQueries,
-        ExecutionQueries,
-        GoalWakeupRepository,
         LocalAccountRepository,
-        PendingMessageRepository,
         SubscriptionLoginRepository,
     )
     from cloud_agent.ports.change_wakes import ChangeWakes
-    from cloud_agent.ports.metrics import MetricsQueries
 
 
 class Storage:
@@ -120,11 +115,11 @@ class Storage:
         self.compute_resources: ComputeResourceRepository = PostgresComputeResourceRepository(pool)
         self._conversations(pool)
         self.credential_queries = PostgresCredentialQueries(pool)
-        self.execution_queries: ExecutionQueries = PostgresExecutionQueries(pool)
+        self.execution_queries = PostgresExecutionQueries(pool)
         self.file_restores = PostgresFileRestoreRepository(pool)
         self.github_relay = PostgresGitHubRelayRepository(pool)
         self.goals = PostgresGoalRepository(pool)
-        self.goal_wakeups: GoalWakeupRepository = PostgresGoalWakeupRepository(pool)
+        self.goal_wakeups = PostgresGoalWakeupRepository(pool)
         self.host_capacity = PostgresHostCapacityRepository(pool)
         self.host_pool = PostgresHostPoolRepository(pool)
         self.mcp = PostgresMcpConnectionRepository(pool)
@@ -166,8 +161,8 @@ class Storage:
     def _conversations(self, pool: asyncpg.Pool) -> None:
         """Conversations, their waiting messages, and the named projects that group them."""
         self.conversation_commands = PostgresConversationCommands(pool)
-        self.conversation_queries: ConversationQueries = PostgresConversationQueries(pool)
-        self.pending_messages: PendingMessageRepository = PostgresPendingMessageRepository(pool)
+        self.conversation_queries = PostgresConversationQueries(pool)
+        self.pending_messages = PostgresPendingMessageRepository(pool)
         self.projects = PostgresProjectRepository(pool)
 
     def _admin_access(self, pool: asyncpg.Pool) -> None:
@@ -199,4 +194,4 @@ class Storage:
         self.admin_sandboxes = PostgresAdminSandboxQueries(pool)
         self.admin_startups = PostgresAdminStartupQueries(pool)
         self.admin_usage = PostgresAdminUsageQueries(pool)
-        self.metrics: MetricsQueries = PostgresMetricsQueries(pool)
+        self.metrics = PostgresMetricsQueries(pool)

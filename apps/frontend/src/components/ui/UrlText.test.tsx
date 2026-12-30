@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, render } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
-import { UrlText } from './UrlText';
+import { EmailText, UrlText } from './UrlText';
 
 afterEach(cleanup);
 
@@ -31,5 +31,19 @@ describe('UrlText', () => {
   it('keeps every character of an address, repeated separators included', () => {
     for (const text of ['', 'No address.', 'http://', 'https://a..b//c/?q=1.2#x', 'https:///x'])
       expect(shown(text).copied).toBe(text);
+  });
+});
+
+describe('EmailText', () => {
+  it('lets an address break after its @ and its dots, and keeps every character', () => {
+    for (const [text, breaks] of [
+      ['ada.marsh@example.edu', 'ada.|marsh@|example.|edu'],
+      ['no address', 'no address'],
+      ['', ''],
+    ]) {
+      const { container } = render(<EmailText>{text}</EmailText>);
+      expect(container.innerHTML.replaceAll('<wbr>', '|')).toBe(breaks);
+      expect(container.textContent).toBe(text);
+    }
   });
 });

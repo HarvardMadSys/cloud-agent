@@ -10,7 +10,7 @@ from dataclasses import KW_ONLY, dataclass
 from typing import TYPE_CHECKING, Annotated, Any, Final, Literal, Self
 from urllib.parse import quote
 
-from pydantic import BaseModel, ConfigDict, ValidationError, WrapValidator
+from pydantic import BaseModel, ConfigDict, Strict, ValidationError, WrapValidator
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -34,9 +34,10 @@ class Unread(BaseModel):
 
 
 def readable_or[Default](default: Callable[[], Default]) -> WrapValidator:
-    """Has a field that nobody acts on hold ``default`` where its value breaks its type.
+    """Has a field hold ``default`` where its value breaks its type.
 
-    It must not decide what becomes of the rest of the answer.
+    For one that nobody acts on, or whose reader takes ``default`` for no proof. It must not decide
+    what becomes of the rest of the answer.
     """
 
     def read(value: Any, valid: Callable[[Any], Any]) -> Any:
@@ -52,6 +53,12 @@ def readable_or[Default](default: Callable[[], Default]) -> WrapValidator:
 MeasuredText = Annotated[str | None, readable_or(lambda: None)]
 MeasuredFlag = Annotated[bool, readable_or(lambda: False)]
 MeasuredStages = Annotated[list[dict[str, Any]], readable_or(list)]
+
+#: What a caller compares before it removes something. A value that is absent or breaks its type is
+#: none, and proves nothing. Strict, since Pydantic would read ``false`` as a zero, and 1 as true.
+ProvedText = Annotated[str | None, Strict(), readable_or(lambda: None)]
+ProvedCount = Annotated[int | None, Strict(), readable_or(lambda: None)]
+ProvedFlag = Annotated[bool | None, Strict(), readable_or(lambda: None)]
 
 
 class Lines(BaseModel):

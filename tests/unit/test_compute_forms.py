@@ -2,11 +2,27 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import pytest
+from tests.support.saved_settings import adopt_settings
 
 from cloud_agent.application.configuration import checked_edits
-from cloud_agent.domain.compute_forms import COMPUTE_FORMS, SSH_KEY, flattened, nested
+from cloud_agent.domain.compute_forms import (
+    COMPUTE_FORMS,
+    POOL,
+    POOL_GROUP,
+    POOL_PARAMETERS,
+    SSH_KEY,
+    flattened,
+    flattened_pool,
+    nested,
+    nested_pool,
+    provider_of,
+)
+from cloud_agent.domain.compute_values import PROVIDER_DEFAULTS, CloudLabAutoscalingPolicy
 from cloud_agent.domain.configuration import Edit
+from cloud_agent.providers.compute.compute_registry import build_registry
 from cloud_agent.settings_pages import settings_of
 
 SETUP = {
@@ -79,3 +95,59 @@ def test_a_form_is_checked_and_written_by_its_model() -> None:
     }
     refused = COMPUTE_FORMS["cloudlab"].check({"node_types": ["r650", "a b"]})[1]
     assert refused.keys() == {"node_types"}
+
+
+def test_each_value_of_the_pool_has_a_setting(monkeypatch) -> None:
+    adopt_settings(monkeypatch, {"compute.cloudlab_api_url": "https://portal.example.org"})
+    registry = build_registry(resolver=SimpleNamespace(), transport=SimpleNamespace())
+    declared = settings_of("autoscaling")
+    of_providers = {key for key in declared if provider_of(key) is not None}
+    assert declared.keys() - of_providers == POOL.fields.keys()
+    offered = {
+        f"{provider}.{field['key']}"
+        for provider in PROVIDER_DEFAULTS
+        for field in registry.get(provider).fields
+        if "provision" in field.get("modes", ("provision",))
+    }
+    # A pool names each server itself, and its servers always register.
+    assert offered - of_providers == {
+        f"{provider}.{key}" for provider in PROVIDER_DEFAULTS for key in ("name", "host_key_source")
+    }
+    assert of_providers <= offered
+
+
+def test_the_pool_can_use_every_provider_that_rents_servers(monkeypatch) -> None:
+    """Under the name the provider has everywhere."""
+    adopt_settings(monkeypatch, {"compute.cloudlab_api_url": "https://portal.example.org"})
+    registry = build_registry(resolver=SimpleNamespace(), transport=SimpleNamespace())
+    assert settings_of("autoscaling")["provider_id"].choices == {
+        entry.id: entry.label
+        for entry in registry.entries.values()
+        if "provision" in entry.provider.capabilities().acquisition_modes
+    }
+
+
+def test_the_pool_starts_from_the_same_settings_as_a_new_server() -> None:
+    compute, pool = settings_of("compute"), settings_of("autoscaling")
+    shared = {key for key, setting in pool.items() if setting.default_from == "compute"}
+    assert {key for key in pool if provider_of(key)} - shared == {POOL_GROUP, POOL_PARAMETERS}
+    assert shared == {key for key in compute if provider_of(key)}
+    for key in shared:
+        ours, theirs = (
+            (one.kind, one.minimum, one.maximum, one.maximum_length, one.comma_separated, one.unit)
+            for one in (pool[key], compute[key])
+        )
+        assert ours == theirs, key
+
+
+def test_a_policy_is_the_same_after_it_was_taken_apart() -> None:
+    policy = CloudLabAutoscalingPolicy(
+        provider_id="chameleon",
+        connection_id="chi",
+        configuration={"duration": 5, "node_types": [], "host_key_source": "registration"},
+    ).model_dump(mode="json")
+    flat = flattened_pool(policy)
+    assert (flat["chameleon.duration"], flat["chameleon.node_types"]) == (5, [])
+    assert CloudLabAutoscalingPolicy(**nested_pool(flat)).model_dump(mode="json") == policy
+    # Only the provider in use has a place.
+    assert nested_pool({**flat, "provider_id": "cloudlab"})["configuration"] == {}

@@ -230,6 +230,7 @@ def test_the_list_has_access_settings_and_what_is_rented() -> None:
         "compute.allocation.extend",
         "compute.allocation.rotate",
         "compute.allocation.policy",
+        "compute.autoscaling.retry",
         "runner_host.remove",
         "runner_host.set_active",
         "runner_host.set_slots",

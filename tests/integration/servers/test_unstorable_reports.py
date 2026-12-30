@@ -24,6 +24,7 @@ from tests.integration.servers.test_pending_message_queue import (
 )
 from tests.support.agent_jobs import job_events
 from tests.support.host_calls import terminal as terminal_answer
+from tests.support.session_requests import REGISTERED
 
 from cloud_agent.api import environments
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerClient
@@ -334,7 +335,7 @@ async def test_a_preparation_that_printed_a_nul_is_recorded(api: Api, monkeypatc
         {
             "/health": {"ok": True},
             # Told of the group before the preparation's fence is taken.
-            "/register": {},
+            "/register": REGISTERED,
             "environment/prepare": receipt,
         }
     )

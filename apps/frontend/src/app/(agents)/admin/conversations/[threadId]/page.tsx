@@ -250,7 +250,7 @@ function TaskFacts({ conversation }: { conversation: AdminConversationDetail['co
   return (
     <Facts look="columns">
       <Fact label="User">
-        <AccountName id={conversation.user_id} />
+        <AccountName id={conversation.user_id} stacked />
       </Fact>
       <Fact label="Repository">
         <WorkplaceFact of={conversation} />

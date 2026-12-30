@@ -66,12 +66,22 @@ function MemberState({ member }: { member: AdminTeamMember }) {
  * Someone in the team. Until the account is read, the name the team has for them stands in.
  * `withState` is off where the page says why they cannot act itself.
  */
-function Person({ person, withState = true }: { person: AdminTeamPerson; withState?: boolean }) {
+function Person({
+  person,
+  withState = true,
+  stacked = false,
+}: {
+  person: AdminTeamPerson;
+  withState?: boolean;
+  /** See `AccountName`. */
+  stacked?: boolean;
+}) {
   return (
     <AccountName
       id={person.user_id}
       recorded={personName(person) ?? person.email}
       withState={withState}
+      stacked={stacked}
       reach={REACH}
       localized
     />
@@ -283,7 +293,7 @@ function TeamFacts({ detail: { team, invitations } }: { detail: AdminTeamDetail 
     <Facts look="columns" label={t('adminTeams.summary')}>
       <Fact label={t('adminTeams.owner')}>
         <span className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-          <Person person={team.owner} withState={team.state !== 'active'} />
+          <Person person={team.owner} withState={team.state !== 'active'} stacked />
           <OwnerStanding team={team} />
         </span>
       </Fact>

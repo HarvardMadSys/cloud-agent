@@ -28,12 +28,12 @@ from cloud_agent_host.archive.sandbox_archive_presigned import (
     ARCHIVE_RELAY_PATH,
     ARCHIVE_RELAY_PORT,
     MANAGER_TOKEN_HEADER,
-    MAX_SIGNED_OPERATIONS,
 )
 from cloud_agent_host.control_plane_answers import is_passing_refusal
 from cloud_agent_host.logging_utils import configure_process_logging, get_logger
 from cloud_agent_host.service import enrollment
 from cloud_agent_shared.log_context import RequestLogContext
+from cloud_agent_shared.sandbox_archive_settings import MAX_SIGNED_OPERATIONS
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Callable

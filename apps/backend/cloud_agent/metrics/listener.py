@@ -33,7 +33,7 @@ if TYPE_CHECKING:
     from fastapi import FastAPI
     from starlette.types import ASGIApp, Receive, Scope, Send
 
-    from cloud_agent.ports.metrics import MetricsQueries
+    from cloud_agent.storage.assembly import Storage
     from cloud_agent.workers.process_services import BackgroundLoopStates
 
 logger = get_logger(__name__)
@@ -43,7 +43,7 @@ METRICS_PORT = 9464
 
 
 def build_registry(
-    source: MetricsQueries,
+    store: Storage,
     loops: BackgroundLoopStates | None,
     certificate_end: datetime | None = None,
 ) -> tuple[CollectorRegistry, DeploymentMetrics | None]:
@@ -60,10 +60,10 @@ def build_registry(
     if certificate_end is not None:
         register_certificate_end(certificate_end, registry)
     if loops is None:
-        registry.register(PoolGauges(source))
+        registry.register(PoolGauges(store))
         return registry, None
     BackgroundLoopMetrics(loops, registry)
-    return registry, DeploymentMetrics(source, registry)
+    return registry, DeploymentMetrics(store, registry)
 
 
 def metrics_app(registry: CollectorRegistry, deployment: DeploymentMetrics | None) -> ASGIApp:
@@ -107,7 +107,7 @@ class _Server(uvicorn.Server):
 
 @asynccontextmanager
 async def serve_metrics(
-    source: MetricsQueries,
+    store: Storage,
     loops: BackgroundLoopStates | None,
     *,
     host: str,
@@ -118,7 +118,7 @@ async def serve_metrics(
 
     A port that cannot be opened is logged and leaves the application running without metrics.
     """
-    registry, deployment = build_registry(source, loops, certificate_end)
+    registry, deployment = build_registry(store, loops, certificate_end)
     try:
         listening = socket.create_server((host, port))
     except OSError:
@@ -175,7 +175,7 @@ def install_metrics(
         async with application_lifespan(running) as state:
             services = services_of(app, ListenerServices)
             async with serve_metrics(
-                services.storage.metrics,
+                services.storage,
                 services.background_loops if deployment_values else None,
                 host=host,
                 port=port,

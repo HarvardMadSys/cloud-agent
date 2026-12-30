@@ -4,9 +4,26 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from tests.support.deletions import ABSENT, DELETION, DISCARD, PACKED, PART, DeletionSteps
+from tests.support.session_requests import IDENTITY, RUNNING, SENT_FORK
 from tests.support.sign_ins import SIGN_IN
 from tests.support.workspace_manager import BASE, CHAT, SHELL, asks
 
+from cloud_agent_shared.contract.manager_deletion import (
+    ABORT_DELETION,
+    DELETE_ARCHIVED,
+    DISCARD_ABSENT,
+    DISCARD_SANDBOX,
+    PREPARE_ARCHIVE,
+    READ_SANDBOX,
+    SEND_ARCHIVE,
+    SandboxAbsentDiscardRequest,
+    SandboxArchiveCommitRequest,
+    SandboxArchiveDiscardRequest,
+    SandboxArchivePartRequest,
+    SandboxArchivePrepareRequest,
+    SandboxArchiveUploadRequest,
+)
 from cloud_agent_shared.contract.manager_environment import (
     APPLY_SSH_ACCESS,
     PREPARE_ENVIRONMENT,
@@ -34,6 +51,23 @@ from cloud_agent_shared.contract.manager_files import (
     WorkspaceFileRequest,
     WorkspacePathRequest,
 )
+from cloud_agent_shared.contract.manager_host import READ_INVENTORY, InventoryRequest
+from cloud_agent_shared.contract.manager_members import RESIDENCY_LOST, SharedResidencyLostRequest
+from cloud_agent_shared.contract.manager_sessions import (
+    ANSWER_QUESTION,
+    END_FORK,
+    FORK_SESSION,
+    GIVE_INPUT,
+    READ_QUESTIONS,
+    REGISTER_GROUP,
+    STOP_TURN,
+    SharedForkEndRequest,
+    SharedForkRequest,
+    SharedInputRequest,
+    SharedQuestionAnswerRequest,
+    SharedQuestionsRequest,
+    SharedStopTurnRequest,
+)
 from cloud_agent_shared.contract.manager_terminals import (
     CANCEL_SIGN_IN,
     CLOSE_TERMINAL,
@@ -59,6 +93,7 @@ from cloud_agent_shared.contract.manager_terminals import (
     TerminalResizeRequest,
 )
 from cloud_agent_shared.environment import BoundEnvironment
+from cloud_agent_shared.sandbox_manager_wire import SharedGroupIdentity
 from cloud_agent_shared.ssh_access import SshAccess
 
 if TYPE_CHECKING:
@@ -121,6 +156,41 @@ SENT: dict[Call[Any, Any], Send] = {
     TAKE_NEW_SIGN_IN: asks(
         TAKE_NEW_SIGN_IN, SharedNewSignInRequest(runtime_id="codex", slot_id=2), thread_id=CHAT
     ),
+    READ_INVENTORY: asks(READ_INVENTORY, InventoryRequest()),
+    READ_SANDBOX: asks(READ_SANDBOX, thread_id=CHAT),
+    PREPARE_ARCHIVE: asks(
+        PREPARE_ARCHIVE, SandboxArchivePrepareRequest(**DELETION), thread_id=CHAT
+    ),
+    SEND_ARCHIVE: asks(
+        SEND_ARCHIVE,
+        SandboxArchiveUploadRequest(
+            **DELETION, **PACKED, upload_id="upload-1", parts=[SandboxArchivePartRequest(**PART)]
+        ),
+        thread_id=CHAT,
+    ),
+    DELETE_ARCHIVED: asks(
+        DELETE_ARCHIVED, SandboxArchiveCommitRequest(**DELETION, **PACKED), thread_id=CHAT
+    ),
+    ABORT_DELETION: asks(ABORT_DELETION, SandboxArchivePrepareRequest(**DELETION), thread_id=CHAT),
+    DISCARD_SANDBOX: asks(DISCARD_SANDBOX, SandboxArchiveDiscardRequest(**DISCARD), thread_id=CHAT),
+    DISCARD_ABSENT: asks(DISCARD_ABSENT, SandboxAbsentDiscardRequest(**ABSENT), thread_id=CHAT),
+    REGISTER_GROUP: asks(REGISTER_GROUP, SharedGroupIdentity.model_construct(**IDENTITY)),
+    RESIDENCY_LOST: asks(RESIDENCY_LOST, SharedResidencyLostRequest(generation=7)),
+    STOP_TURN: asks(STOP_TURN, SharedStopTurnRequest(owner=RUNNING)),
+    GIVE_INPUT: asks(
+        GIVE_INPUT, SharedInputRequest(owner=RUNNING, message_id="msg-1", text="Now „this“.")
+    ),
+    READ_QUESTIONS: asks(READ_QUESTIONS, SharedQuestionsRequest(owner=RUNNING)),
+    ANSWER_QUESTION: asks(
+        ANSWER_QUESTION,
+        SharedQuestionAnswerRequest(
+            owner=RUNNING, request_id="request-one", answers={"approach": ["First", "Grün"]}
+        ),
+    ),
+    FORK_SESSION: asks(FORK_SESSION, SharedForkRequest.model_construct(**SENT_FORK)),
+    END_FORK: asks(
+        END_FORK, SharedForkEndRequest(operation_id="fork-1", target_thread_id="athr_child")
+    ),
 }
 
 
@@ -137,4 +207,6 @@ async def make_ready(manager: WorkspaceManager, call: Call[Any, Any]) -> None:
         await manager.shell_ends()
     if call in (FOLLOW_SIGN_IN, HARVEST_SIGN_IN):
         manager.login_ends()
+    if "/admin-delete/" in call.path:
+        manager.context.deletion_backup = DeletionSteps()  # type: ignore[assignment]
     manager.wire.exchanges.clear()

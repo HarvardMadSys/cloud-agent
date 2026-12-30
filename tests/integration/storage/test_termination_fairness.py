@@ -8,12 +8,13 @@ from contextlib import suppress
 from typing import Any
 
 import pytest
-from tests.support.host_calls import TERMINAL_LIMITS, AnswersCalls, Asked, answers
+from tests.support.host_calls import TERMINAL_LIMITS, AnswersCalls, Asked, answers, member_state
 from tests.support.local_accounts import LOCAL_SECRET, act, make_account
 
 from cloud_agent.accounts import config
 from cloud_agent.application import detached_work, owner_termination, residency
 from cloud_agent.application.owner_termination import enforce_ended_access, terminate_owner_access
+from cloud_agent_shared.contract.manager_members import RESIDENCY_LOST
 from cloud_agent_shared.contract.manager_terminals import (
     LIST_TERMINALS,
     RESUME_TERMINALS,
@@ -34,8 +35,10 @@ class _Manager(AnswersCalls):
         if self.hung:
             await self.hosts.hang()
 
-    async def shared_residency_lost(self, thread_id: str, *, generation: int) -> None:
+    @answers(RESIDENCY_LOST)
+    async def close_residency(self, _asked: Asked) -> dict[str, Any]:
         await self._answer()
+        return member_state()
 
     @answers(SUSPEND_TERMINALS)
     async def suspend_terminals(self, _asked: Asked) -> dict[str, Any]:

@@ -16,15 +16,6 @@ export interface StepOutcome {
   toolErrors: number;
 }
 
-/** The host's count of failed calls. "N tool call(s) failed" is from older stored runs. */
-const TOOL_ERROR_COUNT = /^(\d+) tool call(?:s|\(s\))? failed$/;
-
-/** The number of failed calls an error record counts, or null for any other error. */
-export function toolErrorCount(text: string): number | null {
-  const match = TOOL_ERROR_COUNT.exec(text);
-  return match ? Number(match[1]) : null;
-}
-
 const OUTCOME_BY_STATE: Record<string, RunOutcome> = {
   succeeded: 'completed',
   failed: 'failed',
