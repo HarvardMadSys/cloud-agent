@@ -10,18 +10,18 @@ from typing import Any
 from unittest.mock import Mock
 
 import pytest
+from tests.support.session_requests import forked_child
 from tests.unit.test_native_fork_helpers import _claude_script
 
 from cloud_agent_host.manager_api import shared_sessions
-from cloud_agent_host.manager_api.models import (
+from cloud_agent_host.resident_transport import ResidentTransportFactory
+from cloud_agent_host.runtimes.claude import member as claude_member
+from cloud_agent_host.runtimes.claude.late_messages import SENT_INTO_TURN
+from cloud_agent_shared.contract.manager_sessions import (
     SharedForkPrompt,
     SharedForkRequest,
     SharedResidentLaunchConfig,
 )
-from cloud_agent_host.resident_transport import ResidentTransportFactory
-from cloud_agent_host.runtimes.claude import member as claude_member
-from cloud_agent_host.runtimes.claude.late_messages import SENT_INTO_TURN
-from cloud_agent_host.supervisor.workspace_copy import CopyRequest
 from cloud_agent_shared.fork_prompt import WHITESPACE, fork_prompt
 
 
@@ -307,7 +307,7 @@ async def test_the_prompt_reaches_the_helper_from_the_request(monkeypatch):
     asked: dict[str, Any] = {}
     supervisor = SimpleNamespace(
         register_manifest=lambda *_args, **_kwargs: None,
-        fork_native=lambda _source, **kwargs: asked.update(kwargs) or CopyRequest("asbx", 1),
+        fork_native=lambda _source, **kwargs: asked.update(kwargs) or forked_child(),
     )
 
     async def supervisor_call(call, *_translated, **_kwargs):

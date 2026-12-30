@@ -49,6 +49,12 @@ from cloud_agent_host.session_lifecycle import (
 from cloud_agent_host.supervisor.member_sessions import SharedTurnBoundaryError
 from cloud_agent_host.turn import shared_live_attempt, turn_stream
 from cloud_agent_host.turn.run_failure import SANDBOX_FAILED, SANDBOX_SERVICE_SILENT
+from cloud_agent_shared.contract.manager_sessions import (
+    GIVE_INPUT,
+    STOP_TURN,
+    SharedInputRequest,
+    SharedStopTurnRequest,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping
@@ -434,6 +440,11 @@ def test_a_stop_while_a_turn_runs(wire, supervisor):
     assert [step for step, *_ in supervisor.calls] == ["start_turn", "interrupt", "complete_turn"]
 
 
+async def _sent(host: ControlPlanesClient, call: Any, request: Any) -> dict[str, Any]:
+    answer = await host.send(call, request, thread_id="athr_source")
+    return answer.model_dump()
+
+
 def test_a_stop_that_the_control_plane_sends(wire, supervisor):
     """It names the attempt, and the runner learns of it from the turn's own result."""
     control_plane = ControlPlanesClient(wire.address, TOKEN)
@@ -441,7 +452,7 @@ def test_a_stop_that_the_control_plane_sends(wire, supervisor):
 
     def stop(_heart: Any) -> None:
         answers.append(
-            asyncio.run(control_plane.stop_shared_turn("athr_source", owner="attempt:1"))
+            asyncio.run(_sent(control_plane, STOP_TURN, SharedStopTurnRequest(owner="attempt:1")))
         )
 
     supervisor.turn.say(HELLO)
@@ -459,10 +470,8 @@ def test_a_message_sent_into_a_turn(wire, supervisor):
     answers: list[dict[str, Any]] = []
 
     def send(_heart: Any) -> None:
-        said = control_plane.inject_shared_input(
-            "athr_source", owner="attempt:1", message_id="amsg_1", text="use “uv”"
-        )
-        answers.append(asyncio.run(said))
+        said = SharedInputRequest(owner="attempt:1", message_id="amsg_1", text="use “uv”")
+        answers.append(asyncio.run(_sent(control_plane, GIVE_INPUT, said)))
 
     supervisor.turn.say(HELLO)
     relayed = relay(

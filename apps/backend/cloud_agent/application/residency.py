@@ -7,12 +7,22 @@ from typing import TYPE_CHECKING, Any
 
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.settings import number_setting
+from cloud_agent_shared.contract.call import Unread
+from cloud_agent_shared.contract.manager_members import RESIDENCY_LOST, SharedResidencyLostRequest
+from cloud_agent_shared.contract.manager_sessions import (
+    STOP_TURN,
+    LeftOfMember,
+    SharedStopTurnRequest,
+)
 from cloud_agent_shared.log_context import bind
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Iterable, Mapping
+
+    from pydantic import BaseModel
 
     from cloud_agent.domain.residency import EndedResidencies
+    from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerClient
     from cloud_agent.storage.assembly import Storage
 
 logger = get_logger("cloud_agent.api.hosts")
@@ -36,9 +46,8 @@ async def _interrupt(store: Storage, turn: dict[str, Any]) -> None:
         host = await store.host_pool.get_host(host=str(turn["host"]))
         manager = sandbox_manager_for_host(host) if host is not None else None
         if manager is not None:
-            await manager.stop_shared_turn(
-                str(turn["thread_id"]), owner=f"attempt:{turn['attempt_id']}"
-            )
+            stop = SharedStopTurnRequest.model_construct(owner=f"attempt:{turn['attempt_id']}")
+            await manager.send(STOP_TURN, stop, reading=Unread, thread_id=str(turn["thread_id"]))
     except Exception as exc:
         logger.warning(
             "agent_stopping_turn_interrupt_failed",
@@ -49,6 +58,16 @@ async def _interrupt(store: Storage, turn: dict[str, Any]) -> None:
                 "error_type": type(exc).__name__,
             },
         )
+
+
+async def close_residency[Part: BaseModel](
+    host: SandboxManagerClient, member: Mapping[str, Any], reading: type[Part]
+) -> Part:
+    """Have the host close the member's process of the residency ``generation``, and no later one."""
+    lost = SharedResidencyLostRequest.model_construct(generation=int(member["generation"]))
+    return await host.send(
+        RESIDENCY_LOST, lost, reading=reading, thread_id=str(member["thread_id"])
+    )
 
 
 async def close_released_residencies(
@@ -76,9 +95,7 @@ async def close_released_residencies(
                     host = await store.host_pool.get_host(host=str(row["host"]))
                     manager = sandbox_manager_for_host(host) if host is not None else None
                     if manager is not None:
-                        await manager.shared_residency_lost(
-                            str(row["thread_id"]), generation=int(row["generation"])
-                        )
+                        await close_residency(manager, row, Unread)
                 except Exception:
                     logger.warning(
                         "agent_released_residency_close_failed",
@@ -121,9 +138,9 @@ async def free_deleted_places(store: Storage, *, job_id: str) -> bool:
     from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
     from cloud_agent.sandbox_manager.sandbox_manager_routing import sandbox_manager_for_host
 
-    async def ended(manager: Any, thread_id: str, generation: int) -> bool:
+    async def ended(manager: SandboxManagerClient, member: dict[str, Any]) -> bool:
         try:
-            left = await manager.shared_residency_lost(thread_id, generation=generation)
+            left = await close_residency(manager, member, LeftOfMember)
         except SandboxManagerError as exc:
             # A manager that was restarted knows only the chats it was given since, and so has no
             # process of this one. What its CLI may have left in the sandbox ends as the next chat's
@@ -132,14 +149,14 @@ async def free_deleted_places(store: Storage, *, job_id: str) -> bool:
                 return True
             raise
         # Zero once closed; a process of another residency is not the one asked about.
-        return not (left["residency_generation"] or left["busy"] or left["terminal_count"])
+        return (left.residency_generation, left.busy, left.terminal_count) == (0, False, 0)
 
     async def close(member: dict[str, Any]) -> bool:
-        thread_id, generation = str(member["thread_id"]), int(member["generation"])
+        thread_id = str(member["thread_id"])
         try:
             host = await store.host_pool.get_host(host=str(member["host"]))
             manager = sandbox_manager_for_host(host) if host is not None else None
-            if manager is None or not await ended(manager, thread_id, generation):
+            if manager is None or not await ended(manager, member):
                 return False
         except Exception as exc:
             logger.warning(
@@ -151,7 +168,9 @@ async def free_deleted_places(store: Storage, *, job_id: str) -> bool:
                 },
             )
             return False
-        await store.residency.deleted_member_closed(thread_id=thread_id, generation=generation)
+        await store.residency.deleted_member_closed(
+            thread_id=thread_id, generation=int(member["generation"])
+        )
         return True
 
     async def close_one(member: dict[str, Any]) -> bool:

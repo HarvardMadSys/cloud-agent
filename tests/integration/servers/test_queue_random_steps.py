@@ -21,10 +21,12 @@ from tests.integration.servers.test_pending_message_queue import (
     api as api,
 )
 from tests.support.due_chats import advance_due
+from tests.support.host_calls import AnswersCalls, Asked, answers
 
 from cloud_agent.application import send_now as send_now_delivery
 from cloud_agent.application.detached_work import finish_detached_work
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
+from cloud_agent_shared.contract.manager_sessions import GIVE_INPUT, STOP_TURN
 from cloud_agent_shared.shared_protocol import (
     FORK_HELPER,
     SHARED_SANDBOX_CAPABILITY,
@@ -92,28 +94,30 @@ STILL_MOVING = f"""
     WHERE state = 'pending' AND waiting_job_id IS NULL"""
 
 
-class _Host:
+class _Host(AnswersCalls):
     """Holds a message for the attempt it names until that attempt's agent takes it."""
 
     def __init__(self, rng: random.Random) -> None:
         self.rng = rng
         self.held: dict[int, dict[str, str]] = {}
 
-    async def stop_shared_turn(self, _thread_id: str, **_: Any) -> dict[str, Any]:
+    @answers(STOP_TURN)
+    async def stop(self, _asked: Asked) -> dict[str, Any]:
         return {"interrupted": True}
 
-    async def inject_shared_input(
-        self, _thread_id: str, *, owner: str, message_id: str, text: str
-    ) -> dict[str, Any]:
+    @answers(GIVE_INPUT)
+    async def take(self, asked: Asked) -> dict[str, Any]:
+        attempt = int(asked.request.owner.removeprefix("attempt:"))
+        message_id = asked.request.message_id
         await asyncio.sleep(self.rng.choice([0, 0.01]))
-        if message_id in self.held.get(int(owner.removeprefix("attempt:")), {}):
+        if message_id in self.held.get(attempt, {}):
             return {"accepted": True, "reason": None}
         roll = self.rng.random()
         if roll < 0.2:
             return {"accepted": False, "reason": self.rng.choice(["turn_ended", "process_gone"])}
         if roll < 0.3:
             raise SandboxManagerError(503, "refused before it arrived")
-        self.held.setdefault(int(owner.removeprefix("attempt:")), {})[message_id] = text
+        self.held.setdefault(attempt, {})[message_id] = asked.request.text
         if roll < 0.45:
             raise SandboxManagerError(503, "answer lost")
         return {"accepted": True, "reason": None}

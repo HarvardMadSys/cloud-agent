@@ -212,7 +212,7 @@ const week = (size: Size) => {
 
 const hostId = (index: number) => `compute-${pad(index)}`;
 
-const leasePolicy = {
+export const leasePolicy = {
   enabled: false,
   renew_before_seconds: 3600,
   extend_to_horizon_seconds: 14400,
@@ -274,7 +274,10 @@ const AT_MAXIMUM = {
 
 /** Off without servers, on with a few, and at its maximum with many. */
 const autoScaling = (size: Size) => ({
-  ...autoscalingPool({ enabled: size !== 'none', max_hosts: 3 }, size === 'many' ? AT_MAXIMUM : {}),
+  ...autoscalingPool(
+    { enabled: size !== 'none', max_hosts: 3 },
+    { observed_at: iso(0), ...(size === 'many' ? AT_MAXIMUM : {}) },
+  ),
   members: rows(size, 1, 3, (index) => autoscalingMember(`alloc-${index}`)),
 });
 

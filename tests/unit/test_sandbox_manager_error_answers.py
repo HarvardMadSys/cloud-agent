@@ -56,6 +56,7 @@ from cloud_agent_shared.contract import (
     manager_files,
     manager_host,
     manager_members,
+    manager_sessions,
     manager_start,
     manager_terminals,
 )
@@ -398,6 +399,7 @@ _CALLS = {
         manager_files,
         manager_host,
         manager_members,
+        manager_sessions,
         manager_start,
         manager_terminals,
     )

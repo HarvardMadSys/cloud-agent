@@ -52,9 +52,6 @@ class _Manager(AnswersCalls):
     def with_start_fence(self, count_start: Any) -> Any:
         return fenced(self, count_start)
 
-    async def register_shared_sandbox(self, _sandbox: Any) -> None:
-        return None
-
     @answers(OPEN_PATH)
     async def files(self, asked: Asked):
         path = asked.request.path
