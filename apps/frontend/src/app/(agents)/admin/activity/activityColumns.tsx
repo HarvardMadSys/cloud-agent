@@ -32,9 +32,10 @@ export function Agent({ runtime, model }: { runtime: string; model: string }) {
   );
 }
 
-export function Age({ at }: { at: string }) {
+/** The age in a column, or `inline` in a line of small text. */
+export function Age({ at, inline = false }: { at: string; inline?: boolean }) {
   return (
-    <Time value={at} className={`${timeWrap(at)} text-muted`}>
+    <Time value={at} className={`${inline ? 'whitespace-nowrap' : timeWrap(at)} text-muted`}>
       <LiveText read={() => ago(at)} />
     </Time>
   );
@@ -79,7 +80,7 @@ function TaskResult({ task, asked = '' }: { task: AdminConversationMatch; asked?
       <RunStatus state={taskState(task)} />
       {MATCHED[asked] && task.latest_turn_state !== asked ? (
         <RowLine>
-          {MATCHED[asked]} turn <Age at={task.last_matching_turn_at} />
+          {MATCHED[asked]} turn <Age at={task.last_matching_turn_at} inline />
         </RowLine>
       ) : null}
     </>
