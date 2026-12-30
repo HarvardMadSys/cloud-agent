@@ -159,8 +159,11 @@ jobs:
             backend=false
           fi
 
-          # The app, and the OpenAPI snapshot its client tests check against.
-          if matches '^(apps/frontend/|apps/backend/openapi.json$)'; then
+          # The app, and the files outside it that its tests and scripts read:
+          # the OpenAPI snapshot, the catalog, and examples the server is held to
+          # as well (READ_BY_WEB in scripts/ci_affected.py).
+          if matches '^(apps/frontend/|apps/backend/openapi.json$|deploy/release/artifact_catalog.json$)' \
+             || matches '^tests/fixtures/((edit_line_counts|goal_reports|side_chat_job_receipt)\.json$|trajectory(_events)?/)'; then
             web=true
           else
             web=false
@@ -1002,8 +1005,9 @@ jobs:
           echo "Web: green"
 
   # A pull request skips these when its web changes are only unit tests,
-  # Markdown, the ESLint ratchets or the OpenAPI snapshot (`changes`), which
-  # neither the builds nor the browser tests read.
+  # Markdown, the ESLint ratchets, the OpenAPI snapshot or the examples in
+  # tests/fixtures/ (`changes`), which neither the builds nor the browser tests
+  # read.
   #
   # Four runners, each with a quarter of the browser suite (Playwright's
   # --shard), because this job finished last in most web pull requests. The first
