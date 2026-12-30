@@ -1,6 +1,6 @@
 // The reads behind Admin's tables, answered with none, a few or many rows, and held until a spec
 // lets each one go; and the layout shifts that follow.
-import type { Page } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 import { capacity, GIB, host } from '../src/app/(agents)/admin/hosts/capacityTestFixtures';
 import type { AgentHostCapacityHistory } from '../src/lib/api/admin';
 import { autoscalingMember, autoscalingPool } from '../src/test/autoscaling';
@@ -857,6 +857,13 @@ export async function watchShifts(page: Page) {
         });
     }).observe({ type: 'layout-shift', buffered: true });
   });
+}
+
+/** Nothing has moved since then, with what did in the message. */
+export async function expectStill(page: Page) {
+  const shifts = await page.evaluate(() => window.layoutShifts);
+  const total = shifts.reduce((sum, { value }) => sum + value, 0);
+  expect(total, JSON.stringify(shifts, null, 1)).toBeLessThan(0.01);
 }
 
 /** Names the step the shifts after it are filed under, once what came before is painted. */

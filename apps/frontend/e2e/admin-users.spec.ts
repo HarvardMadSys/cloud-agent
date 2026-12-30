@@ -1,5 +1,5 @@
 import type { Locator, Page } from '@playwright/test';
-import { step, watchShifts } from './adminPages';
+import { expectStill, step, watchShifts } from './adminPages';
 import { settled } from './motion';
 import { expect, test } from './network-change';
 
@@ -768,10 +768,7 @@ test.describe('on a phone', () => {
       }
       if (answers.length > 1) await expect(page.getByText('1 of 3 waiting')).toBeVisible();
       await step(page, 'end');
-      const head = await page.evaluate(() => window.layoutShifts);
-      expect(head.flatMap(({ after, moved }) => moved.map((one) => `${after}: ${one}`))).toEqual(
-        [],
-      );
+      await expectStill(page);
     });
 
   test('a long name leaves Change access beside it, whole', async ({ page }) => {

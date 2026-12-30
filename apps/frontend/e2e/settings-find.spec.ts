@@ -1,5 +1,5 @@
 import { type Page } from '@playwright/test';
-import { heldAdministrator, readsOf, settings, watchShifts } from './adminPages';
+import { expectStill, heldAdministrator, readsOf, settings, watchShifts } from './adminPages';
 import { noUnknownCalls } from './fixture';
 import { settled } from './motion';
 import { expect, test } from './network-change';
@@ -94,5 +94,5 @@ for (const width of [390, 1440])
     await expect(found.getByRole('button', { name: 'Add' })).toBeFocused();
     await expect(found).toBeInViewport();
     await settled(page.locator('body'));
-    expect(await page.evaluate(() => window.layoutShifts)).toEqual([]);
+    await expectStill(page);
   });

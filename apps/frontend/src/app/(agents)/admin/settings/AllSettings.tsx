@@ -61,7 +61,10 @@ function SubjectRow({
         className="ui-focus-ring group grid min-h-[49px] grid-cols-[168px_minmax(0,1fr)_auto] items-center gap-x-4 border-b border-border/60 py-2 text-sm leading-5 max-[899px]:grid-cols-[minmax(0,1fr)_auto] max-[899px]:gap-x-3"
       >
         <span className="font-medium group-hover:underline">{title}</span>
-        <span className="min-h-5 truncate text-secondary max-[899px]:col-span-full max-[899px]:row-start-2">
+        <span
+          title={summary ?? undefined}
+          className="min-h-5 truncate text-secondary max-[899px]:col-span-full max-[899px]:row-start-2"
+        >
           {summary ?? <Bone className="my-1 h-3 w-48" />}
         </span>
         <span className="flex items-center gap-2 whitespace-nowrap text-xs text-muted">

@@ -137,7 +137,7 @@ export function AmountField({
         />
       )}
       {sizes.length > 1 ? (
-        <div className={`shrink-0 ${other ? 'w-[128px]' : 'w-[108px] max-[899px]:w-[104px]'}`}>
+        <div className={`shrink-0 ${other ? 'w-[128px]' : 'w-[108px] max-[899px]:w-[112px]'}`}>
           <Select
             aria-label={`Unit of ${label}`}
             value={other?.chosen ? OTHER : (shown.size?.name ?? '')}
@@ -157,7 +157,7 @@ export function AmountField({
           />
         </div>
       ) : sizes.length === 1 ? (
-        <span className="w-[108px] shrink-0 pl-[11px] text-left text-sm text-secondary max-[899px]:w-[104px]">
+        <span className="w-[108px] shrink-0 pl-[11px] text-left text-sm text-secondary max-[899px]:w-[112px]">
           {sizes[0].name}
         </span>
       ) : null}
