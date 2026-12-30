@@ -9,12 +9,7 @@ import type {
 } from '@/components/features/admin/values/types';
 import type { ValueReader } from '@/components/features/admin/values/useValueEditor';
 import { idOf, sameValue } from '@/components/features/admin/values/words';
-import type {
-  Configuration,
-  SettingDefinition,
-  SettingState,
-  SettingsPageView,
-} from '@/lib/api/adminConfiguration';
+import type { Configuration, SettingDefinition, SettingState } from '@/lib/api/adminConfiguration';
 
 import { SETTINGS, subjectHref } from './subjects';
 import { WEB_APP_URL, webAppUrlWarning } from './webAppUrl';
@@ -68,8 +63,10 @@ const stateOf = ({ documents }: Configuration, document: string, key: string) =>
 /** `value` as the server sends it, as the control of `definition` takes it. */
 export function valueFrom(definition: SettingDefinition, value: unknown): SettingValue {
   if (definition.secret) return Boolean(value);
-  if (!definition.comma_separated) return (value ?? definition.default) as SettingValue;
-  const entries = String(value ?? definition.default).split(',');
+  // One that says what it is while it has no value has no default either.
+  const saved = value ?? definition.default ?? '';
+  if (!definition.comma_separated) return saved as SettingValue;
+  const entries = String(saved).split(',');
   return entries.map((entry) => entry.trim()).filter(Boolean);
 }
 
@@ -118,11 +115,12 @@ const KEYS_SUBJECT = 'security';
 
 const given = <Value>(value: Value | null | undefined) => value ?? undefined;
 
-function toField(
+/** The field of `definition`, whose place `path` names. */
+export function toField(
   definition: SettingDefinition,
-  [subject, group]: [SettingsPageView, string],
-  state: SettingState | undefined,
-  servers: ServerChoices,
+  path: string[],
+  state?: SettingState,
+  servers: ServerChoices = { names: new Map(), available: null },
 ): SettingField {
   const { document, key, choices, refers_to } = definition;
   return {
@@ -131,11 +129,13 @@ function toField(
     label: definition.label,
     former: given(definition.former_label),
     searchWords: given(definition.search_words),
-    path: [subject.title, group],
+    path,
     kind: kindOf(definition),
     default: definition.secret ? false : valueFrom(definition, definition.default),
+    unset: given(definition.unset),
     description: given(definition.description),
     guide: given(definition.guide),
+    ordered: definition.ordered,
     choices:
       refers_to === 'server' ? serverChoices(servers, String(state?.value ?? '')) : given(choices),
     unit: given(definition.unit),
@@ -149,7 +149,6 @@ function toField(
     appliesTo: given(definition.applies_to),
     consequence: consequenceOf(definition),
     readOnly: given(state?.read_only),
-    creates: subject.key === KEYS_SUBJECT && definition.secret === true,
     warn: warningOf(definition, servers),
   };
 }
@@ -166,7 +165,10 @@ export function catalogueOf(configuration: Configuration, servers: ServerChoices
         definitions.set(id, definition);
         if (published.when.length) when.set(id, published.when as When);
         const state = stateOf(configuration, definition.document, definition.key);
-        return toField(definition, [page, published.title], state, servers);
+        return {
+          ...toField(definition, [page.title, published.title], state, servers),
+          creates: page.key === KEYS_SUBJECT && definition.secret === true,
+        };
       });
       all.push(...fields);
       const rows = fields.filter(({ document }) => !IN_FORMS.has(document));
