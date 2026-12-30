@@ -4,7 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentJob } from '@/components/features/agents/types';
 import { useConversationReadState } from '@/components/features/agents/sidebar/useConversationReadState';
-import { showTurn } from '@/components/features/agents/conversation/turnAddress';
+import { showTurn } from '@/components/features/agents/turnAddress';
 import { openTask, resetTaskOpenings } from '@/components/features/agents/taskOpening';
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
@@ -42,7 +42,7 @@ vi.mock('@/components/providers', async () => ({
   // A task opened by Run draws its first message as the transcript does.
   useT: (await import('@/components/providers/LocaleProvider')).useT,
 }));
-vi.mock('@/components/features/agents/useAgentJob', () => ({
+vi.mock('@/components/features/agents/reading/useAgentJob', () => ({
   useAgentJob: (_jobId: string, options?: { onNewerTurn?: (jobId: string) => void }) => {
     fixture.options = options;
     return {

@@ -22,9 +22,9 @@ import { getAgentJobGitMetadata, type AgentThreadMessageApi } from '@/lib/api/ag
 import { PREFETCH_FRESH_MS, type AgentReadScope } from '@/lib/api/agentReadScope';
 import { readAnswered } from '@/lib/api/serverReach';
 import { APIError } from '@/lib/utils/errors';
-import { AgentReadProvider, useAgentReads } from './AgentReadProvider';
-import { openTask, resetTaskOpenings } from './taskOpening';
-import type { AgentEvent, AgentJob } from './types';
+import { AgentReadProvider, useAgentReads } from '@/components/features/agents/AgentReadProvider';
+import { openTask, resetTaskOpenings } from '@/components/features/agents/taskOpening';
+import type { AgentEvent, AgentJob } from '@/components/features/agents/types';
 import { STEPS_WAIT_MS, useAgentJob } from './useAgentJob';
 
 // What a page asks for when it opens a conversation, and what it draws of it when.

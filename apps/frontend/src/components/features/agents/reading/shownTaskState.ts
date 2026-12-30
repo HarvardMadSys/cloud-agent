@@ -4,10 +4,10 @@ import type { AgentReadScope } from '@/lib/api/agentReadScope';
 import type { ShownTask } from '@/lib/api/shownTasks';
 import type { Trajectory } from '@/lib/api/agents/spans';
 import { NO_TRAJECTORY } from '@/lib/trajectory/trajectory';
-import { overlayPushed } from './agentPush';
-import { isActiveJobState } from './conversationJob';
-import { isForbidden, isMissing } from './readFailures';
-import type { TurnGitRead } from './workspace/useTurnGitMetadata';
+import { overlayPushed } from '@/components/features/agents/agentPush';
+import { isActiveJobState } from '@/components/features/agents/conversationJob';
+import { isForbidden, isMissing } from '@/components/features/agents/readFailures';
+import type { TurnGitRead } from './useTurnGitMetadata';
 
 /**
  * What stands behind the task on screen: only the copy kept when it was left, this page's own

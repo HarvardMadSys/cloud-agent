@@ -26,11 +26,14 @@ import {
 import { APIError } from '@/lib/utils/errors';
 import { deferred } from '@/test/deferred';
 import { setPageHidden } from '@/test/pageVisibility';
-import { GitPanel } from './job-detail/GitPanel';
+import { GitPanel } from '@/components/features/agents/job-detail/GitPanel';
 import { useAgentJob } from './useAgentJob';
-import { shownChangeCount, type ShownChangeCount } from './workspace/changeCount';
-import { workspaceMayHaveChanged } from './workspace/workspaceGitNews';
-import { clearWorkspaceGitCache } from './workspace/workspaceGitCache';
+import {
+  shownChangeCount,
+  type ShownChangeCount,
+} from '@/components/features/agents/workspace/changeCount';
+import { workspaceMayHaveChanged } from '@/components/features/agents/workspaceGitNews';
+import { clearWorkspaceGitCache } from '@/components/features/agents/workspace/workspaceGitCache';
 import { gitStatus, gitView } from '@/test/workspace';
 
 // The Changes count in the task header and the Git panel beside it are of one workspace.

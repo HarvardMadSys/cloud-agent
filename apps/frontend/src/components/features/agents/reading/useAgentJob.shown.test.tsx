@@ -27,12 +27,23 @@ import { getAgentJobGitMetadata } from '@/lib/api/agents';
 import type { AgentReadScope } from '@/lib/api/agentReadScope';
 import { announceAgentSessionsChanged } from '@/lib/api/agentSessionEvents';
 import { gitStatus } from '@/test/workspace';
-import { AgentReadProvider, useAgentReads } from './AgentReadProvider';
-import { PUSH_BATCH_MS, receiveThreadChange, resetAgentPush } from './agentPush';
-import { STREAM_BATCH_MS } from './useTrajectoryLog';
-import { openTask, QUICK_MOVE_REST_MS, resetTaskOpenings } from './taskOpening';
+import { AgentReadProvider, useAgentReads } from '@/components/features/agents/AgentReadProvider';
+import {
+  PUSH_BATCH_MS,
+  receiveThreadChange,
+  resetAgentPush,
+} from '@/components/features/agents/agentPush';
+import { STREAM_BATCH_MS } from '@/components/features/agents/useTrajectoryLog';
+import {
+  openTask,
+  QUICK_MOVE_REST_MS,
+  resetTaskOpenings,
+} from '@/components/features/agents/taskOpening';
 import { STEPS_WAIT_MS, useAgentJob } from './useAgentJob';
-import { shownChangeCount, type ShownChangeCount } from './workspace/changeCount';
+import {
+  shownChangeCount,
+  type ShownChangeCount,
+} from '@/components/features/agents/workspace/changeCount';
 
 // A task that is left and opened again: what its page shows before any answer, what it reads then,
 // and when the copy kept of it is dropped.

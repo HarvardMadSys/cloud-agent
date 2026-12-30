@@ -11,7 +11,7 @@ import { formatDuration } from '@/lib/metricFormat';
 import { useNow } from '@/lib/useNow';
 import { lifecyclePhaseLabel } from '../adapt/events';
 import { runClock } from '../runState';
-import { useChanged } from './useArrivals';
+import { useChanged } from '@/components/features/agents/useArrivals';
 import type { AgentEvent } from '../types';
 import {
   lifecycleNeedsAttention,

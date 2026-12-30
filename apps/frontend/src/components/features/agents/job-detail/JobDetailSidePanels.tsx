@@ -18,7 +18,7 @@ import type { SideChatTab, WorkspaceTab } from '../workspace/useWorkspaceTabs';
 import { SideChatsMenu } from '../conversation/LazySideChatsMenu';
 import { shownChangeCount } from '../workspace/changeCount';
 import { changedFileCount } from '../workspace/workspaceGitMetadata';
-import { workspaceMayHaveChanged } from '../workspace/workspaceGitNews';
+import { workspaceMayHaveChanged } from '@/components/features/agents/workspaceGitNews';
 import { WorkspaceTabBar } from '../workspace/WorkspaceTabBar';
 import {
   FOOT_SHEET,
