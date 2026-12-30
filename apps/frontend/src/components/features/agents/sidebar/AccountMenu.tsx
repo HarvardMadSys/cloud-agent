@@ -3,8 +3,9 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import toast from 'react-hot-toast';
-import { useOpenAbout } from '@/components/AboutDialog';
+import { useOpenAbout } from '@/components/AboutProvider';
 import { useAuth, useT } from '@/components/providers';
+import { preloadLandingPage } from '@/components/features/landing/preloadLandingPage';
 import { AvatarImage } from '@/components/features/profile/AvatarImage';
 import { accountDisplayName } from '@/components/features/profile/accountName';
 import { useUserProfile } from '@/components/features/profile/useUserProfile';
@@ -190,6 +191,9 @@ export function AccountMenu({ variant }: { variant: 'sidebar' | 'header' }) {
             menuRef={menu}
             submenuRef={submenu}
             showAbout={showAbout}
+            // From here, for the same files as the layout needs to show it. In the menu's own code,
+            // what About brought would count as there, and the rest would come after signing out.
+            preloadLandingPage={preloadLandingPage}
             {...{ style, onKeyDown, signedInAs, close }}
           />,
           document.body,

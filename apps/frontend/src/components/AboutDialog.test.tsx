@@ -47,7 +47,7 @@ function Opener({ config }: { config?: RuntimeSiteConfig }) {
       <button ref={opener} type="button" onClick={() => setOpen(true)}>
         Open About
       </button>
-      <AboutDialog open={open} onClose={() => setOpen(false)} returnFocus={opener} />
+      {open ? <AboutDialog onClose={() => setOpen(false)} returnFocus={opener} /> : null}
     </>
   );
   return config ? <SiteConfigProvider config={config}>{dialog}</SiteConfigProvider> : dialog;
