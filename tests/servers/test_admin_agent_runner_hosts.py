@@ -133,12 +133,6 @@ class FakeHostStore(AllCapabilities):
     async def host_settings(self) -> tuple[int, dict[str, Any]]:
         return 7, dict(self.global_settings)
 
-    async def set_host_settings(
-        self, *, changes: dict[str, int | None], actor_id: str, admin_ip: str
-    ) -> None:
-        self.global_settings = _changed(self.global_settings, changes)
-        self.recorded.append(("host settings", actor_id, admin_ip))
-
     async def set_runner_host_settings(
         self, *, host: str, changes: dict[str, int | None], actor_id: str, admin_ip: str
     ) -> bool:
@@ -437,7 +431,7 @@ async def test_sizing_an_autoscaling_managed_host_is_refused(admin_client):
 
 
 @pytest.mark.asyncio
-async def test_container_sizes_can_be_set_globally_overridden_and_reset(admin_client):
+async def test_container_sizes_of_every_server_can_be_overridden_and_reset(admin_client):
     client, store = admin_client
     store.seed("runner-a")
     sizes = {
@@ -445,11 +439,7 @@ async def test_container_sizes_can_be_set_globally_overridden_and_reset(admin_cl
         "sandbox_memory_mib": 8192,
         "sandbox_disk_mib": 20480,
     }
-    response = await client.put(
-        "/admin/agent/host-settings", json={"settings": sizes}, headers=ADMIN
-    )
-    assert response.status_code == 200
-    assert response.json()["host_settings"] == sizes
+    store.global_settings = sizes
 
     response = await client.put(
         "/admin/agent/runner-hosts/runner-a/settings",
@@ -488,11 +478,11 @@ async def test_a_setting_outside_its_bounds_is_refused_and_nothing_is_stored(
     client, store = admin_client
     store.seed("runner-a")
 
-    for path in ("/admin/agent/host-settings", "/admin/agent/runner-hosts/runner-a/settings"):
-        response = await client.put(path, json={"settings": settings}, headers=ADMIN)
-        assert response.status_code == 422
+    response = await client.put(
+        "/admin/agent/runner-hosts/runner-a/settings", json={"settings": settings}, headers=ADMIN
+    )
+    assert response.status_code == 422
 
-    assert store.global_settings == {}
     assert not store.rows["runner-a"].get("settings_desired")
     assert store.recorded == []
 
@@ -557,22 +547,14 @@ async def test_setting_changes_are_saved_in_the_administrators_name(admin_client
     store.rows["runner-a"]["settings_desired"] = {"terminal_max_sessions": 8}
 
     await client.put(
-        "/admin/agent/host-settings",
-        json={"settings": {"agent_timeout_s": 900, "chat_idle_timeout_s": 600}},
-        headers=ADMIN,
-    )
-    await client.put(
         "/admin/agent/runner-hosts/runner-a/settings",
         json={"settings": {"terminal_max_sessions": None}},
         headers=ADMIN,
     )
 
-    assert store.global_settings == {"agent_timeout_s": 900, "chat_idle_timeout_s": 600}
+    assert store.global_settings == {"agent_timeout_s": 7200}
     assert store.rows["runner-a"]["settings_desired"] == {}
-    assert store.recorded == [
-        ("host settings", "admin-token", "127.0.0.1"),
-        ("one host's settings", "admin-token", "127.0.0.1"),
-    ]
+    assert store.recorded == [("one host's settings", "admin-token", "127.0.0.1")]
     assert len(store.audit) == 0
 
 

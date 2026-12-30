@@ -138,17 +138,6 @@ async def set_agent_runtime_version(
     return await pool_snapshot(change.store)
 
 
-@router.put("/agent/host-settings", response_model=ListAgentRunnerHostsResponse)
-async def set_agent_host_settings(
-    payload: SetHostSettingsRequest, change: _PoolChange = Depends()
-) -> ListAgentRunnerHostsResponse:
-    """Set or clear runtime settings for every server; each applies them from its next heartbeat."""
-    await change.store.host_pool.set_host_settings(
-        changes=payload.settings, actor_id=change.actor, admin_ip=change.admin_ip
-    )
-    return await pool_snapshot(change.store)
-
-
 @router.put("/agent/runner-hosts/{host}/settings", response_model=ListAgentRunnerHostsResponse)
 async def set_agent_runner_host_settings(
     host: str, payload: SetHostSettingsRequest, change: _PoolChange = Depends()

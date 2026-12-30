@@ -1206,7 +1206,7 @@ async def test_native_fork_ordinal_counts_settlement_even_if_job_finalization_fa
     assert (await job_store.conversation_queries.get_job(first["id"]))["native_turn_no"] == 1
     assert (await job_store.conversation_queries.get_job(second["id"]))["state"] == "queued"
 
-    await job_store.host_pool.set_host_settings(changes={"sandbox_disk_mib": 32768}, **BY_ADMIN)
+    await save_settings(job_store, "servers", {"sandbox_disk_mib": 32768}, reviewed=0)
     assert (await job_store.host_pool.host_settings())[1]["sandbox_disk_mib"] == 32768
     second_claim = await _claim(
         job_store,

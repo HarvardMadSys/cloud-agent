@@ -3003,13 +3003,28 @@ kept_) and an ordinary removal finishes once that clears.
 for every server: turn time limit, repository size limit, container CPU, memory
 and disk, idle timeout, sessions per sandbox, workspace command and file limits,
 and terminal limits (the less common ones under Advanced). The **Sandbox** table
-in a server's settings overrides them for that server. The API
-is `PUT /admin/agent/host-settings` and
-`PUT /admin/agent/runner-hosts/<host>/settings` with
-`{"settings": {"<key>": N}}`; `null` clears a key. A server's value wins over the
-global one, and otherwise the built-in default applies. `ENVIRONMENT.md`
-§_Sandbox settings from the admin pages_ lists the precedence and initial
-variables; once imported, `.env` edits have no effect.
+in a server's settings overrides them for that server. A server's value wins over
+the global one, and otherwise the built-in default applies. `ENVIRONMENT.md`
+§_Sandbox settings from the admin pages_ lists the keys, the precedence and the
+initial variables; once imported, `.env` edits have no effect.
+
+The API for every server is `GET` and `PUT` `/admin/agent/configuration`, with the
+document `servers`. A save names the keys that it changes, where `null` clears one,
+and the revision that was read:
+
+```sh
+api=https://agent.example.org/api/admin/agent/configuration
+auth="Authorization: Bearer $ADMIN_TOKEN"
+revision=$(curl -fsS -H "$auth" "$api" | jq .documents.servers.revision)
+curl -fsS -X PUT -H "$auth" -H "Content-Type: application/json" "$api" -d '{
+  "documents": [{"document": "servers", "reviewed_revision": '"$revision"',
+    "changes": {"agent_timeout_s": 10800, "terminal_max_sessions": null}}]}'
+```
+
+A key that somebody else changed since that revision is answered with 409, and
+nothing is saved. One server's own values are saved with
+`PUT /admin/agent/runner-hosts/<host>/settings` and `{"settings": {"<key>": N}}`,
+where `null` clears a key too.
 
 Settings travel in the heartbeat answer. Until every online server uses the saved
 values, the page says how many do. Nothing running is cut short: a turn keeps its time limit,

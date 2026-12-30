@@ -5738,7 +5738,7 @@ export interface ApiSchemas {
     /** A host in the pool, or null to unpin. */
     host?: string | null;
   };
-  /** Set or clear runtime settings, for every server or for one. */
+  /** Set or clear runtime settings for one server. */
   SetHostSettingsRequest: {
     /** The settings to change, by key; null clears one. Settings not named are kept. */
     settings: Record<string, number | null>;

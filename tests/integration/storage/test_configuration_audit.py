@@ -49,8 +49,8 @@ _CHANGES: dict[str, tuple[str, dict[str, Any], str, dict[str, Any]]] = {
         },
     ),
     "settings for every server": (
-        "/admin/agent/host-settings",
-        {"settings": {"agent_timeout_s": 7200, "lease_ttl_s": None}},
+        "/admin/agent/configuration",
+        _reviewed("servers", 0, {"agent_timeout_s": 7200, "lease_ttl_s": None}),
         "agent.host_settings.set",
         {"revision": 1, "changes": {"agent_timeout_s": {"previous": 3600, "value": 7200}}},
     ),

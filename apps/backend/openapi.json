@@ -32516,7 +32516,7 @@
         "type": "object"
       },
       "SetHostSettingsRequest": {
-        "description": "Set or clear runtime settings, for every server or for one.",
+        "description": "Set or clear runtime settings for one server.",
         "properties": {
           "settings": {
             "additionalProperties": {
@@ -44595,63 +44595,6 @@
         "tags": [
           "admin-database-browser"
         ]
-      }
-    },
-    "/admin/agent/host-settings": {
-      "put": {
-        "description": "Set or clear runtime settings for every server; each applies them from its next heartbeat.",
-        "operationId": "set_agent_host_settings_admin_agent_host_settings_put",
-        "parameters": [
-          {
-            "in": "header",
-            "name": "authorization",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/SetHostSettingsRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ListAgentRunnerHostsResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Set Agent Host Settings"
       }
     },
     "/admin/agent/measurement-writer": {

@@ -1083,14 +1083,15 @@ async def test_global_host_settings_change_one_key_at_a_time(
     """Setting one value leaves the others; None clears only the one named."""
     assert await hosts.host_settings() == (0, {})
 
-    await hosts.set_host_settings(changes={"agent_timeout_s": 7200}, **BY_ADMIN)
+    async def save(reviewed: int, **changes) -> int:
+        return await save_settings(host_pool_store, "servers", changes, reviewed=reviewed)
+
+    await save(0, agent_timeout_s=7200)
     assert await hosts.host_settings() == (1, {"agent_timeout_s": 7200})
-    await hosts.set_host_settings(
-        changes={"terminal_max_sessions": 32, "agent_timeout_s": 900}, **BY_ADMIN
-    )
+    await save(1, terminal_max_sessions=32, agent_timeout_s=900)
     assert (await hosts.host_settings())[1] == {"agent_timeout_s": 900, "terminal_max_sessions": 32}
 
-    await hosts.set_host_settings(changes={"agent_timeout_s": None}, **BY_ADMIN)
+    await save(2, agent_timeout_s=None)
     assert await hosts.host_settings() == (3, {"terminal_max_sessions": 32})
 
 
@@ -1101,7 +1102,7 @@ async def test_global_host_settings_survive_a_missing_policy_row(
     async with host_pool_db.acquire() as conn:
         await conn.execute("DELETE FROM agent_runner_policy")
 
-    await hosts.set_host_settings(changes={"chat_idle_timeout_s": 600}, **BY_ADMIN)
+    await save_settings(host_pool_store, "servers", {"chat_idle_timeout_s": 600}, reviewed=0)
 
     assert (await hosts.host_settings())[1] == {"chat_idle_timeout_s": 600}
 
