@@ -9,7 +9,7 @@ from pydantic import AwareDatetime  # noqa: TC002 — FastAPI resolves annotatio
 
 from cloud_agent.api._admin_router import admin_router
 from cloud_agent.api.deps import get_owner_directory, get_required_storage
-from cloud_agent.application.turn_wait import turn_wait
+from cloud_agent.application.turns.turn_wait import turn_wait
 from cloud_agent.domain.cursors import cursor_scope, decode_cursor
 from cloud_agent.schemas.admin_conversations import (
     AdminConversationDetail,

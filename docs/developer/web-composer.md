@@ -355,4 +355,4 @@ fields). No response echoes the draft.
 
 Sources: [`PromptRewrite.tsx`](../../apps/frontend/src/components/features/agents/composer/PromptRewrite.tsx),
 [`usePromptRewrite.ts`](../../apps/frontend/src/components/features/agents/composer/usePromptRewrite.ts)
-and [`prompt_rewrite.py`](../../apps/backend/cloud_agent/application/prompt_rewrite.py).
+and [`prompt_rewrite.py`](../../apps/backend/cloud_agent/application/messages/prompt_rewrite.py).

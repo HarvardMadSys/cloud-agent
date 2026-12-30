@@ -22,7 +22,7 @@ if TYPE_CHECKING:
     from cloud_agent.domain.account_records import ErasureResult
     from cloud_agent.storage.assembly import Storage
 
-logger = get_logger(__name__)
+logger = get_logger("cloud_agent.application.account_erasure")
 
 #: How long one erasure waits for its servers. A removal cut off is finished by the next try.
 SERVERS_TIMEOUT_S = 45.0

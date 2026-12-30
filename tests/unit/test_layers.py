@@ -46,6 +46,35 @@ def _circle(pairs: Iterable[Pair]) -> list[str]:
     return []
 
 
+def _circle_found(pairs: Iterable[Pair], place: str) -> list[str]:
+    """One sentence about a circle between packages of one place, if there is one."""
+    pairs = sorted(pairs)
+    circle = _circle(pairs)
+    if not circle:
+        return []
+    steps = set(pairwise(circle))
+    closing = [
+        f"{importer} -> {imported}"
+        for importer, imported in pairs
+        if (_package(importer), _package(imported)) in steps
+    ]
+    return [
+        f"{' -> '.join(circle)} is a circle inside {place}: remove one of its steps, "
+        f"which are {', '.join(closing)}, and run this test again, since there may be more."
+    ]
+
+
+def _within(folder: str, pairs: Iterable[Pair]) -> set[Pair]:
+    """The imports between the packages and modules directly in a folder, named from there."""
+    start = f"{folder}."
+    inside = {
+        (importer.removeprefix(start), imported.removeprefix(start))
+        for importer, imported in pairs
+        if importer.startswith(start) and imported.startswith(start)
+    }
+    return {pair for pair in inside if _package(pair[0]) != _package(pair[1])}
+
+
 def _place(layers: list[dict[str, Any]], modules: Iterable[str]) -> tuple[dict[str, int], list]:
     """The depth of each module, 0 at the top, and what is wrong with the names of the layers."""
     depths: dict[str, int] = {}
@@ -113,17 +142,12 @@ def problems(program: dict[str, Any], imports: dict[str, dict[str, bool]]) -> li
         if depth[pair[0]] == depth[pair[1]] and _package(pair[0]) != _package(pair[1])
     }
     kept = beside - set(listed)
-    if circle := _circle(kept):
-        steps = set(pairwise(circle))
-        closing = [
-            f"{importer} -> {imported}"
-            for importer, imported in sorted(kept)
-            if (_package(importer), _package(imported)) in steps
-        ]
-        wrong.append(
-            f"{' -> '.join(circle)} is a circle inside one layer: remove one of its steps, "
-            f"which are {', '.join(closing)}, and run this test again, since there may be more."
-        )
+    wrong += _circle_found(kept, "one layer")
+    for folder in program.get("no_circle_in", []):
+        inside = _within(folder, pairs)
+        if not inside:
+            wrong.append(f"no_circle_in in {MAP} names {folder}, which has no packages: delete it.")
+        wrong += _circle_found(inside, folder)
 
     for pair, (layer, line) in listed.items():
         types_only = imports[pair[0]][pair[1]]
@@ -222,6 +246,37 @@ def test_each_break_is_reported(
         "exceptions": exceptions,
     }
     wrong = problems(program, ALLOWED | added)
+    if expected is None:
+        assert wrong == []
+    else:
+        assert len(wrong) == 1
+        assert expected in wrong[0]
+
+
+@pytest.mark.parametrize(
+    ("added", "expected"),
+    [
+        ({}, None),
+        ({"flows.b.y": {"flows.a.x": True}}, "is a circle inside flows"),
+        ({"flows.a.x": {}}, "names flows, which has no packages"),
+    ],
+)
+def test_a_circle_inside_a_named_folder_is_reported(
+    added: dict[str, dict[str, bool]], expected: str | None
+) -> None:
+    """The packages of a folder that the map names import each other in one direction."""
+    program = {
+        "layers": [{"name": "only", "modules": ["flows"]}],
+        "package": "program",
+        "max_exceptions": 0,
+        "no_circle_in": ["flows"],
+        "exceptions": {},
+    }
+    imports = {
+        "flows.a.x": {"flows.b": False, "flows.a.z": False},
+        "flows.a.z": {"flows.a.x": False},
+    }
+    wrong = problems(program, imports | {"flows.b": {}} | added)
     if expected is None:
         assert wrong == []
     else:

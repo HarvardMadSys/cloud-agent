@@ -22,7 +22,7 @@ if TYPE_CHECKING:
     from cloud_agent.domain.execution import JobRow
     from cloud_agent.storage.assembly import Storage
 
-logger = get_logger(__name__)
+logger = get_logger("cloud_agent.application.turn_stop")
 
 
 async def interrupt_stopped_turn(store: Storage, job: JobRow) -> bool:
