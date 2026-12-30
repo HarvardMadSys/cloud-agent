@@ -1,9 +1,10 @@
 'use client';
 
 import Link from 'next/link';
-import { memo, type KeyboardEvent, type ReactNode } from 'react';
+import { memo, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 
 import { ErrorText } from '@/components/ui/ErrorText';
+import { ShowMore } from '@/components/ui/ShowMore';
 import { isComposingText } from '@/lib/keyboardShortcuts';
 
 import { NeededSettings } from './NeededSettings';
@@ -263,7 +264,10 @@ function useRow(row: SettingRowProps) {
   };
 }
 
-/** A value without a control. It can be reached by the address of its setting. */
+/**
+ * A value without a control, the first lines of it where it is long. It can be reached by the
+ * address of its setting.
+ */
 function FixedValue({
   id,
   children,
@@ -273,17 +277,39 @@ function FixedValue({
   'aria-describedby'?: string;
   children: string;
 }) {
+  const { showAll, showLess } = useValueWords();
+  const box = useRef<HTMLSpanElement>(null);
+  const [open, setOpen] = useState(false);
+  const [cut, setCut] = useState(false);
+  useLayoutEffect(() => {
+    const text = box.current;
+    if (!text || open) return undefined;
+    const measure = () => setCut(text.scrollHeight > text.clientHeight + 1);
+    measure();
+    if (typeof ResizeObserver === 'undefined') return undefined;
+    const observer = new ResizeObserver(measure);
+    observer.observe(text);
+    return () => observer.disconnect();
+  }, [open, children]);
   return (
-    <span
-      {...said}
-      id={id}
-      role="group"
-      aria-labelledby={`${id}-name`}
-      tabIndex={-1}
-      className="ui-focus-ring min-w-0 whitespace-pre-wrap rounded text-right [overflow-wrap:anywhere] max-[899px]:text-left"
-    >
-      {children}
-    </span>
+    <div className="flex min-w-0 flex-col items-end gap-1 max-[899px]:items-start">
+      <span
+        {...said}
+        ref={box}
+        id={id}
+        role="group"
+        aria-labelledby={`${id}-name`}
+        tabIndex={-1}
+        className={`ui-focus-ring min-w-0 whitespace-pre-wrap rounded [overflow-wrap:anywhere] max-[899px]:text-left ${cut ? '' : 'text-right'} ${open ? '' : 'line-clamp-3'}`}
+      >
+        {children}
+      </span>
+      {cut ? (
+        <ShowMore open={open} controls={id} onClick={() => setOpen(!open)}>
+          {open ? showLess : showAll}
+        </ShowMore>
+      ) : null}
+    </div>
   );
 }
 
