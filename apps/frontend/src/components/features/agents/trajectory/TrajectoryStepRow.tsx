@@ -11,7 +11,7 @@ import { ToolCallRowText } from '../conversation/ToolCallReadingView';
 import { ActivityTimer } from '../conversation/LiveAgentStatus';
 import { InlineCode } from './inlineCode';
 import { SetupDuration } from './SetupStepDetails';
-import { SteerBadge } from './SteerBadge';
+import { SteerBadge } from '../SteerBadge';
 import { taskStepText } from './taskStepText';
 import { rowResultText, rowShowsResult, stepReading } from './toolStepReading';
 import type { TrajectoryRow } from './trajectoryRows';

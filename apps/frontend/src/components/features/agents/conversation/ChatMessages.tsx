@@ -38,8 +38,8 @@ import { TurnPrompt } from './TurnPrompt';
 import { TurnSection, type TurnParts } from './TurnSection';
 import { NoReplyNotice } from './NoReplyNotice';
 import { endedWithoutReply } from './turnReply';
-import { useSteerStep } from '../job-detail/conversationMetrics';
-import { SteerBadge } from '../trajectory/SteerBadge';
+import { SteerBadge } from '../SteerBadge';
+import { useSteerStep } from '../steerStep';
 
 /** The job of the running turn. Without `run`, its status is only what the live note says. */
 export interface RunningTurn {
