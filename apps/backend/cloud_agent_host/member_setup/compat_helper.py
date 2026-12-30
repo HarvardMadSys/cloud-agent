@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import cloud_agent_host
+import cloud_agent_host.loopback_service as loopback_service
 import cloud_agent_host.model_passthrough as model_passthrough
 import cloud_agent_host.model_request_log as model_request_log
 import cloud_agent_host.protocol_translator as protocol_translator
@@ -25,9 +26,9 @@ import cloud_agent_shared.model_request as model_request
 import cloud_agent_shared.protocol_compat as protocol_compat
 import cloud_agent_shared.request_prefix as request_prefix
 import cloud_agent_shared.text_tokens as text_tokens
+from cloud_agent_host.cli_connection import COMPAT_LAUNCHER
 from cloud_agent_host.container.chat_sandbox_exec import install_once
 from cloud_agent_host.member_setup.trusted_files import install_trusted_file
-from cloud_agent_host.runtimes.base import COMPAT_LAUNCHER
 
 if TYPE_CHECKING:
     from cloud_agent_host.container.chat_sandbox_models import ChatSandboxSpec
@@ -61,6 +62,7 @@ def _sources() -> list[tuple[str, Path]]:
     )
     return [
         ("cloud_agent_host/__init__.py", Path(cloud_agent_host.__file__)),
+        ("cloud_agent_host/loopback_service.py", Path(loopback_service.__file__)),
         ("cloud_agent_host/model_passthrough.py", Path(model_passthrough.__file__)),
         ("cloud_agent_host/model_request_log.py", Path(model_request_log.__file__)),
         ("cloud_agent_host/protocol_translator.py", Path(protocol_translator.__file__)),

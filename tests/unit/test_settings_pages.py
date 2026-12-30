@@ -7,13 +7,17 @@ import re
 from collections import Counter
 from functools import cache
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 from fastapi.testclient import TestClient
 from tests.support.services import use_services
+from tests.support.storage import partial_storage
 
 from cloud_agent import settings
 from cloud_agent.app import create_app
+from cloud_agent.domain.configuration import CurrentDocument
 from cloud_agent.setting_definition import Setting, SettingGroup
 from cloud_agent.settings import SettingsEncryptionError
 from cloud_agent.settings_pages import SETTINGS_PAGES
@@ -220,12 +224,12 @@ def _refusals_of_saved_values() -> list[tuple[str, str]]:
     """What is said of each setting's value that cannot be used or saved, with its key."""
     texts = []
     for setting in settings.SETTINGS:
-        problems: list[str] = []
+        problems: dict[str, str] = {}
         settings._decode({setting.key: []}, problems)
-        texts += [(setting.key, problem) for problem in problems]
+        texts += problems.items()
         for unreadable in ("as entered", {"ciphertext": "not one"}) if setting.secret else ():
             with pytest.raises((ValueError, SettingsEncryptionError)) as refused:
-                settings._decode({setting.key: unreadable}, [])
+                settings._decode({setting.key: unreadable}, {})
             texts.append((setting.key, str(refused.value)))
     for host_setting in HOST_SETTINGS:
         with pytest.raises(ValueError) as refused:
@@ -330,7 +334,13 @@ def test_the_web_app_names_no_setting_outside_the_list() -> None:
 def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
     monkeypatch.setenv("ADMIN_TOKEN", "settings-pages-admin-token")
     app = create_app()
-    use_services(app)
+    current = [
+        CurrentDocument("application", 1, settings.initial_settings(), {}),
+        CurrentDocument("servers", 0, {}, {}),
+        CurrentDocument("sandbox-archive", 0, {}, {}),
+    ]
+    configuration = SimpleNamespace(read=AsyncMock(return_value=(current, [])))
+    use_services(app, storage=partial_storage(configuration=configuration))
     return TestClient(app)
 
 
@@ -342,6 +352,7 @@ def test_the_published_pages_say_all_that_is_declared(client: TestClient) -> Non
     assert answer.status_code == 200
     assert answer.headers["cache-control"] == "no-store"
     pages = answer.json()["pages"]
+    documents = answer.json()["documents"]
     assert [
         (page["key"], group["title"], setting["document"], setting["key"])
         for page in pages
@@ -353,6 +364,9 @@ def test_the_published_pages_say_all_that_is_declared(client: TestClient) -> Non
         for group in page.groups
         for setting in group.settings
     ]
+    assert {
+        (name, key) for name, document in documents.items() for key in document["settings"]
+    } == {(setting.document, setting.key) for setting in PLACED}
     published = {
         setting["key"]: setting
         for page in pages

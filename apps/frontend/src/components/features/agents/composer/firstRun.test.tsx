@@ -12,7 +12,7 @@ import {
   type AgentJobApi,
 } from '@/lib/api/agents';
 
-import { agentConfig, providedSource } from '@/test/connectionConfig';
+import { agentConfig, offering, providedSource } from '@/test/connectionConfig';
 
 import { MODEL_CONNECTIONS_CHANGED } from '@/lib/api/modelConnectionEvents';
 import { FirstRunProvider, firstRunSteps, useFirstRun, useFirstRunSteps } from './firstRun';
@@ -51,8 +51,8 @@ function page(conversations: AgentConversationApi[]) {
 }
 
 function Reader({ name }: { name: string }) {
-  const { newcomer, onlyThreadId, step } = useFirstRun();
-  return <p data-testid={name}>{JSON.stringify({ newcomer, onlyThreadId, step })}</p>;
+  const { newcomer, asking, onlyThreadId, step } = useFirstRun();
+  return <p data-testid={name}>{JSON.stringify({ newcomer, asking, onlyThreadId, step })}</p>;
 }
 
 function app() {
@@ -88,6 +88,11 @@ function withSwitch() {
   );
 }
 
+function Steps() {
+  const steps = useFirstRunSteps();
+  return <p data-testid="steps">{JSON.stringify(steps)}</p>;
+}
+
 describe('FirstRunProvider', () => {
   beforeEach(() => {
     localStorage.clear();
@@ -107,7 +112,7 @@ describe('FirstRunProvider', () => {
     const view = render(app());
     await waitFor(() => expect(screen.getByTestId('page')).toHaveTextContent('"newcomer":true'));
     await waitFor(() =>
-      expect(screen.getByTestId('sidebar')).toHaveTextContent('"next":"connect","done":0'),
+      expect(screen.getByTestId('sidebar')).toHaveTextContent('"next":"task","done":0'),
     );
     expect(screen.getByTestId('sidebar')).toHaveTextContent('"newcomer":true');
     expect(screen.getByTestId('page')).toHaveTextContent(
@@ -122,7 +127,8 @@ describe('FirstRunProvider', () => {
     await waitFor(() =>
       expect(screen.getByTestId('page')).toHaveTextContent('"onlyThreadId":"thread_1"'),
     );
-    expect(screen.getByTestId('sidebar')).toHaveTextContent('"step":null');
+    // The first task is done; the way to the owner's own code is not.
+    expect(screen.getByTestId('sidebar')).toHaveTextContent('"next":"connect","done":1');
 
     nav.pathname = '/';
     view.rerender(app());
@@ -137,15 +143,16 @@ describe('FirstRunProvider', () => {
     expect(listAgentConversations).toHaveBeenCalledTimes(3);
   });
 
-  it('asks nothing more of an owner who has a conversation', async () => {
-    vi.mocked(listAgentConversations).mockResolvedValue(page([conversation('thread_1')]));
+  it('asks nothing more of an owner who has two conversations', async () => {
+    vi.mocked(listAgentConversations).mockResolvedValue(
+      page([conversation('thread_2'), conversation('thread_1')]),
+    );
 
     render(app());
 
-    await waitFor(() =>
-      expect(screen.getByTestId('page')).toHaveTextContent('"onlyThreadId":"thread_1"'),
-    );
+    await waitFor(() => expect(screen.getByTestId('page')).toHaveTextContent('"asking":false'));
     expect(screen.getByTestId('page')).toHaveTextContent('"newcomer":false');
+    expect(screen.getByTestId('page')).toHaveTextContent('"step":null');
     expect(getAgentConfig).not.toHaveBeenCalled();
   });
 
@@ -168,7 +175,7 @@ describe('FirstRunProvider', () => {
     vi.mocked(listAgentConversations).mockResolvedValue(page([]));
     const view = render(withSwitch());
     await waitFor(() =>
-      expect(screen.getByTestId('row')).toHaveTextContent('{"hidden":false,"next":"connect"}'),
+      expect(screen.getByTestId('row')).toHaveTextContent('{"hidden":false,"next":"task"}'),
     );
 
     fireEvent.click(screen.getByRole('button', { name: 'Skip' }));
@@ -182,20 +189,31 @@ describe('FirstRunProvider', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Show again' }));
     await waitFor(() =>
-      expect(screen.getByTestId('row')).toHaveTextContent('{"hidden":false,"next":"connect"}'),
+      expect(screen.getByTestId('row')).toHaveTextContent('{"hidden":false,"next":"task"}'),
     );
     expect(localStorage.getItem('agents.gettingStarted.skipped.alice')).toBe('0');
   });
 
-  it('has nothing hidden from someone who is no longer new', async () => {
+  it('keeps Skip after the first task, and has nothing hidden after the second', async () => {
     localStorage.setItem('agents.gettingStarted.skipped.alice', '1');
     vi.mocked(listAgentConversations).mockResolvedValue(page([conversation('thread_1')]));
-
-    render(withSwitch());
-
-    await waitFor(() =>
-      expect(screen.getByTestId('page')).toHaveTextContent('"onlyThreadId":"thread_1"'),
+    const skipped = () => (
+      <FirstRunProvider userId="alice">
+        <Switch />
+        <Steps />
+      </FirstRunProvider>
     );
+    const view = render(skipped());
+    await waitFor(() =>
+      expect(screen.getByTestId('row')).toHaveTextContent('{"hidden":true,"next":null}'),
+    );
+
+    view.unmount();
+    vi.mocked(listAgentConversations).mockResolvedValue(
+      page([conversation('thread_2'), conversation('thread_1')]),
+    );
+    render(skipped());
+    await waitFor(() => expect(screen.getByTestId('steps')).not.toHaveTextContent('null'));
     expect(screen.getByTestId('row')).toHaveTextContent('{"hidden":false,"next":null}');
   });
 
@@ -214,7 +232,7 @@ describe('FirstRunProvider', () => {
     // The page's JSON drops a key set to undefined; a strict comparison does not.
     const view = render(probe());
     await waitFor(() => expect(steps.at(-1)).not.toBeNull());
-    expect(steps.at(-1)).toStrictEqual({ next: 'connect', done: 0, total: 3 });
+    expect(steps.at(-1)).toStrictEqual({ next: 'task', done: 0, total: 3 });
 
     view.unmount();
     vi.mocked(getAgentConfig).mockResolvedValue(
@@ -229,7 +247,7 @@ describe('FirstRunProvider', () => {
     expect(steps.at(-1)).toStrictEqual({ next: 'model', done: 0, total: 4, enable: true });
   });
 
-  it('counts a model the deployment provides as the model connection', async () => {
+  it('has no model step for an owner the deployment provides a model to', async () => {
     vi.mocked(listAgentConversations).mockResolvedValue(page([]));
     // No connection of the owner's own: the provided model is what runs.
     vi.mocked(getAgentConfig).mockResolvedValue(
@@ -245,7 +263,7 @@ describe('FirstRunProvider', () => {
 
     await waitFor(() =>
       expect(screen.getByTestId('page')).toHaveTextContent(
-        '"step":{"next":"connect","done":1,"total":4}',
+        '"step":{"next":"task","done":0,"total":3}',
       ),
     );
   });
@@ -262,34 +280,22 @@ describe('FirstRunProvider', () => {
       ),
     );
 
-    vi.mocked(getAgentConfig).mockResolvedValue(
-      config({ model_connections_enabled: true, model_connection_required: false }),
-    );
+    vi.mocked(getAgentConfig).mockResolvedValue(config(offering(['mine'])));
     window.dispatchEvent(new Event(MODEL_CONNECTIONS_CHANGED));
 
     await waitFor(() =>
       expect(screen.getByTestId('page')).toHaveTextContent(
-        '"step":{"next":"connect","done":1,"total":4}',
+        '"step":{"next":"task","done":1,"total":4}',
       ),
     );
     expect(getAgentConfig).toHaveBeenCalledTimes(2);
   });
 
   describe('for a page that shows every step', () => {
-    function Steps() {
-      const steps = useFirstRunSteps();
-      return <p data-testid="steps">{JSON.stringify(steps)}</p>;
-    }
-
     it('ticks a connected model, GitHub and the first task for an owner with a task', async () => {
       vi.mocked(listAgentConversations).mockResolvedValue(page([conversation('thread_1')]));
       vi.mocked(getAgentConfig).mockResolvedValue(
-        config({
-          model_connections_enabled: true,
-          model_connection_required: false,
-          github_connected: true,
-          repos: ['owner/repository'],
-        }),
+        config({ ...offering(['mine']), github_connected: true, repos: ['owner/repository'] }),
       );
 
       render(
@@ -301,9 +307,9 @@ describe('FirstRunProvider', () => {
       await waitFor(() =>
         expect(JSON.parse(screen.getByTestId('steps').textContent ?? 'null')).toEqual([
           { id: 'model', done: true },
+          { id: 'task', done: true },
           { id: 'connect', done: true },
           { id: 'repository', done: true },
-          { id: 'task', done: true },
         ]),
       );
     });
@@ -322,14 +328,12 @@ describe('FirstRunProvider', () => {
       );
       await waitFor(() =>
         expect(screen.getByTestId('steps')).toHaveTextContent(
-          '[{"id":"model","done":false},{"id":"connect","done":false},{"id":"repository","done":false},{"id":"task","done":false}]',
+          '[{"id":"model","done":false},{"id":"task","done":false},{"id":"connect","done":false},{"id":"repository","done":false}]',
         ),
       );
       expect(screen.getByTestId('row')).toHaveTextContent('"step":null');
 
-      vi.mocked(getAgentConfig).mockResolvedValue(
-        config({ model_connections_enabled: true, model_connection_required: false }),
-      );
+      vi.mocked(getAgentConfig).mockResolvedValue(config(offering(['mine'])));
       window.dispatchEvent(new Event(MODEL_CONNECTIONS_CHANGED));
 
       await waitFor(() =>
@@ -353,7 +357,9 @@ describe('FirstRunProvider', () => {
     });
 
     it('stops asking once no page shows them', async () => {
-      vi.mocked(listAgentConversations).mockResolvedValue(page([conversation('thread_1')]));
+      vi.mocked(listAgentConversations).mockResolvedValue(
+        page([conversation('thread_2'), conversation('thread_1')]),
+      );
       const view = render(
         <FirstRunProvider userId="alice">
           <Steps />
@@ -375,7 +381,7 @@ describe('FirstRunProvider', () => {
 
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(screen.getByTestId('page')).toHaveTextContent(
-      '{"newcomer":false,"onlyThreadId":null,"step":null}',
+      '{"newcomer":false,"asking":true,"onlyThreadId":null,"step":null}',
     );
   });
 });
@@ -392,12 +398,12 @@ describe('firstRunSteps', () => {
   const ids = (overrides: Partial<AgentConfigApi>) =>
     firstRunSteps(config(overrides)).map(({ id, done }) => `${id}${done ? ' (done)' : ''}`);
 
-  it('lists GitHub and the first task where model connections are not offered', () => {
-    expect(ids({})).toEqual(['connect', 'repository', 'task']);
+  it('lists the first task and GitHub where model connections are not offered', () => {
+    expect(ids({})).toEqual(['task', 'connect', 'repository']);
     expect(ids({ model_connections_enabled: false, model_connection_required: true })).toEqual([
+      'task',
       'connect',
       'repository',
-      'task',
     ]);
   });
 
@@ -407,15 +413,15 @@ describe('firstRunSteps', () => {
     expect(ids({ ...model, github_load_status: 'unavailable' })).toEqual(['model', 'task']);
   });
 
-  it('has nothing to set up without a model step or GitHub', () => {
-    expect(ids({ github_install_url: null })).toEqual([]);
+  it('has the first task alone without a model step or GitHub', () => {
+    expect(ids({ github_install_url: null })).toEqual(['task']);
   });
 
-  it('puts the model step behind an owner with only a provided model', () => {
+  it('has no model step for an owner with only a provided model, who never connected one', () => {
     const provided = [providedSource(['house-fast'])];
     expect(
       ids({ model_connections_enabled: true, model_connections: [], provided_sources: provided }),
-    ).toEqual(['model (done)', 'connect', 'repository', 'task']);
+    ).toEqual(['task', 'connect', 'repository']);
   });
 
   it('asks to enable a disabled connection that could run, rather than to add one', () => {
@@ -432,8 +438,7 @@ describe('firstRunSteps', () => {
     expect(
       firstRunSteps(
         config({
-          model_connections_enabled: true,
-          model_connection_required: false,
+          ...offering(['mine']),
           disabled_model_connections: 1,
         }),
       )[0],
@@ -447,7 +452,7 @@ describe('firstRunSteps', () => {
         model_connection_required: true,
         provided_sources: [providedSource([])],
       }),
-    ).toEqual(['model', 'connect', 'repository', 'task']);
+    ).toEqual(['model', 'task', 'connect', 'repository']);
   });
 
   it('counts the owner’s own plan as the model once their newest task ran on it', () => {
@@ -460,23 +465,22 @@ describe('firstRunSteps', () => {
 
   it('ticks the first task once the owner has a conversation', () => {
     expect(ids({ github_connected: true, repos: ['owner/repository'] })).toEqual([
+      'task',
       'connect (done)',
       'repository (done)',
-      'task',
     ]);
     expect(
-      firstRunSteps(config({ github_connected: true, repos: ['owner/repository'] }), true).at(-1),
+      firstRunSteps(config({ github_connected: true, repos: ['owner/repository'] }), true)[0],
     ).toEqual({ id: 'task', done: true });
   });
 
   it('marks each step behind the owner as done', () => {
     expect(
       ids({
-        model_connections_enabled: true,
-        model_connection_required: false,
+        ...offering(['mine']),
         github_connected: true,
         repos: ['owner/repository'],
       }),
-    ).toEqual(['model (done)', 'connect (done)', 'repository (done)', 'task']);
+    ).toEqual(['model (done)', 'task', 'connect (done)', 'repository (done)']);
   });
 });

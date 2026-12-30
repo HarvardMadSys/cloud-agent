@@ -12,10 +12,10 @@ from fastapi import FastAPI
 from tests.support.owners import SESSIONS, use_session_secret
 from tests.support.saved_settings import adopt_settings
 
-from cloud_agent.accounts.agent_access import AgentAccess
 from cloud_agent.api import weather
 from cloud_agent.api.deps import get_owner_directory, get_storage
 from cloud_agent.application.weather import WEATHER_SETTING, WeatherReader
+from cloud_agent.domain.agent_access import AgentAccess
 from cloud_agent.providers.weather import WeatherUnavailable
 from cloud_agent.schemas.weather import Weather
 

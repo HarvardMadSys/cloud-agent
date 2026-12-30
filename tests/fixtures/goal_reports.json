@@ -1,5 +1,5 @@
 {
-  "about": "Final messages of a turn under a goal, and the report that both cloud_agent/goals/report.py and the web app's goal/goalReport.ts read at their end, or null. <x*3> stands for xxx.",
+  "about": "Final messages of a turn under a goal, and the report that both cloud_agent/application/goals/report.py and the web app's goal/goalReport.ts read at their end, or null. <x*3> stands for xxx.",
   "cases": [
     {
       "name": "a report after some words",

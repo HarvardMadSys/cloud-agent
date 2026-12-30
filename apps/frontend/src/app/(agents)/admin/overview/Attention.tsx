@@ -61,7 +61,8 @@ function Item({ item }: { item: AttentionItem }) {
     <li className={ROW}>
       {/* The dot is level with the first line, however many there are. */}
       <StatusText
-        tone={item.tone}
+        // People who wait for approval wait for the reader, so they are amber.
+        tone={item.tone === 'info' ? 'warning' : item.tone}
         className="min-w-0 flex-1 [&>:first-child]:mt-[7px] [&>:first-child]:self-start"
       >
         <span className="min-w-0 break-words text-foreground">

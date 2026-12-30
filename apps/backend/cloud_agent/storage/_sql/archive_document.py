@@ -3,22 +3,32 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any, ClassVar, override
 
+from cloud_agent.domain.audited_changes import RecordedChange
 from cloud_agent.domain.sandbox_group import DeletionState, GroupState
-from cloud_agent.sandbox_archive.archive_values import ARCHIVE_SETTINGS, unfit_archive_values
-from cloud_agent.sandbox_archive.sandbox_archive_credentials import (
-    open_archive_secret,
-    stored_archive_policy,
+from cloud_agent.sandbox_archive.archive_values import (
+    ARCHIVE_SETTINGS,
+    archive_problems,
+    stored_bucket,
+    unfit_archive_values,
 )
+from cloud_agent.sandbox_archive.sandbox_archive_credentials import open_archive_secret
 from cloud_agent.storage._sql.configuration import Document
 from cloud_agent.storage._sql.hosts import CONTINUABLE_GROUP_SQL
 from cloud_agent.storage._sql.rows import load_json
-from cloud_agent_shared.sandbox_archive_settings import SandboxArchivePolicy
+from cloud_agent_shared.sandbox_archive_settings import SANDBOX_ARCHIVE_PREFIX, SandboxArchivePolicy
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from cloud_agent.domain.configuration import SettingRefusal
 
+_ARCHIVE_SQL = """
+SELECT sandbox_archive_settings, sandbox_archive_revision FROM agent_runner_policy WHERE id"""
+
+_SAVED = "agent.sandbox_archive_settings.set"
 _KEY_ID = "aws_access_key_id"
 _SECRET = "aws_secret_access_key"
 
@@ -49,7 +59,7 @@ def _counted(count: int, one: str, many: str) -> str:
     return f"1 {one}" if count == 1 else f"{count} {many}"
 
 
-async def _bucket_in_use(conn: Any, current: SandboxArchivePolicy) -> str | None:
+async def _bucket_in_use(conn: Any, bucket: str) -> str | None:
     """Why the bucket stays, or ``None`` while nothing is read back from it.
 
     The bucket is set once (#1014). Checkpoint and snapshot rows record a key
@@ -83,7 +93,7 @@ async def _bucket_in_use(conn: Any, current: SandboxArchivePolicy) -> str | None
     held = " and ".join(_counted(*named) for named in counts if named[0])
     return (
         f"The archive bucket cannot be changed: {held} "
-        f"{'is' if total == 1 else 'are'} stored in {current.s3_uri} "
+        f"{'is' if total == 1 else 'are'} stored in s3://{bucket}/{SANDBOX_ARCHIVE_PREFIX} "
         "and can be read back or deleted only in that bucket. "
         "Moving a deployment to another bucket is not supported."
     )
@@ -94,7 +104,11 @@ class ArchiveDocument(Document):
 
     order = 2
     changes_policy = True
-    actions = ("agent.sandbox_archive_settings.set",)
+    actions = (_SAVED,)
+    former_names: ClassVar = {
+        (_SAVED, "s3_uri"): "bucket",
+        (_SAVED, "aws_secret_access_key_configured"): _SECRET,
+    }
     target_id = "sandbox_archive"
     unset: ClassVar = {
         setting.key: setting.default for setting in ARCHIVE_SETTINGS.values() if not setting.secret
@@ -108,32 +122,68 @@ class ArchiveDocument(Document):
         return key in ARCHIVE_SETTINGS
 
     @override
-    async def hold(self, conn: Any) -> None:
-        row = await conn.fetchrow(
-            "SELECT sandbox_archive_settings, sandbox_archive_revision "
-            "FROM agent_runner_policy WHERE id FOR UPDATE"
-        )
-        self._policy = stored_archive_policy(row)
-        self.revision = self._policy.revision
-        stored = dict(load_json(row["sandbox_archive_settings"]) or {}) if row else {}
-        # As stored, not as the policy reads: it calls checkpoints off while archives are.
+    @classmethod
+    def recorded(cls, action: str, details: Mapping[str, Any]) -> list[RecordedChange]:
+        changes = [
+            replace(one, previous=stored_bucket(one.previous), value=stored_bucket(one.value))
+            if one.key == "bucket"
+            else one
+            for one in super().recorded(action, details)
+        ]
+        if not changes and "new_settings" in details:
+            # The whole policy but for the secret, of a save that changed something.
+            return [RecordedChange(_SECRET, True, True, True, secret=True)]
+        return changes
+
+    @override
+    async def load(self, conn: Any, *, lock: bool = False) -> None:
+        row = await conn.fetchrow(f"{_ARCHIVE_SQL} FOR UPDATE" if lock else _ARCHIVE_SQL)
+        if row is None:
+            return
+        self.revision = row["sandbox_archive_revision"]
+        stored = dict(load_json(row["sandbox_archive_settings"]) or {})
+        # Not through the policy: it calls checkpoints off while archives are, and does not say
+        # which of its values cannot be read.
         self.before = {key: value for key, value in stored.items() if key in ARCHIVE_SETTINGS}
-        self.before["bucket"] = self._policy.bucket
-        self.after = self.merged()
+        if "s3_uri" in stored:
+            self.before["bucket"] = stored_bucket(stored["s3_uri"])
+        self.problems = archive_problems(self.before)
+
+    @override
+    async def fixed(self, conn: Any) -> dict[str, str]:
+        in_use = await self._bucket_in_use(conn)
+        return {} if in_use is None else {"bucket": in_use}
+
+    async def _bucket_in_use(self, conn: Any) -> str | None:
+        # A bucket that cannot be read holds nothing that can be.
+        if "bucket" in self.problems:
+            return None
+        return await _bucket_in_use(conn, self.current("bucket"))
+
+    @override
+    async def hold(self, conn: Any) -> None:
+        await super().hold(conn)
+        if _SECRET in self.problems or _SECRET not in self.before:
+            return
         if open_archive_secret(self.after) == open_archive_secret(self.before):
             # The same key was entered again, under another ciphertext.
-            self.after.update({key: self.before[key] for key in self.secrets if key in self.before})
+            self.after[_SECRET] = self.before[_SECRET]
 
     @override
     async def refusals(self, conn: Any) -> list[SettingRefusal]:
         refused = {refusal.key for refusal in self.refused}
-        unfit = unfit_archive_values({**self.unset, **self.after}, refused)
+        # The policy is stored whole, so what cannot be used has to be replaced with any change.
+        kept_broken = self.problems.keys() - self.edit.changes.keys() - refused
+        usable = {key: value for key, value in self.after.items() if key not in kept_broken}
+        unfit = unfit_archive_values({**self.unset, **usable}, refused | kept_broken)
+        for key in kept_broken:
+            unfit.setdefault(key, self.problems[key])
         kept = _SECRET not in self.edit.changes and _SECRET not in refused and _SECRET in self.after
         if kept and _KEY_ID in self.changes and self.after.get(_KEY_ID):
             unfit[_SECRET] = "Enter the secret access key of the new access key ID."
         refusals = [self.refusal(key, message) for key, message in unfit.items()]
         if "bucket" in self.changes:
-            in_use = await _bucket_in_use(conn, self._policy)
+            in_use = await self._bucket_in_use(conn)
             if in_use is not None:
                 refusals.append(self.refusal("bucket", in_use, "bucket_in_use"))
         return refusals

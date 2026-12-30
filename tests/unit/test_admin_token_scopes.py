@@ -118,6 +118,7 @@ def test_account_administration_is_among_the_served_routes_refused(admin_routes)
         ("POST", "/v1/admin/accounts/{account_id}/erase"),
         ("POST", "/v1/admin/accounts/{account_id}/teams/{team_id}/transfer"),
         ("PATCH", "/v1/admin/accounts/{account_id}/notes"),
+        ("PATCH", "/v1/admin/accounts/{account_id}/values"),
         ("GET", "/v1/admin/accounts"),
         ("GET", "/v1/admin/accounts/{account_id}/impact"),
         ("GET", "/v1/admin/accounts/provider-links"),
@@ -149,11 +150,17 @@ _ACCOUNT_NAME_FIELDS = frozenset(
     }
 )
 
-#: Reads open to a token although they name an account: the audit trail's rows, and the
-#: administrator who added a cloud account or SSH key, which the ``servers`` scope lists to use.
+#: Reads open to a token although they name an account: the audit trail's rows, also as the history
+#: of the configuration, and the administrator who added a cloud account or SSH key, which the
+#: ``servers`` scope lists to use.
 #: The Overview names who waits for approval, but not to a token (``test_admin_overview.py``).
 _READS_THAT_NAME_ACCOUNTS = frozenset(
-    {"/admin/agent/audit-log", "/admin/agent/overview", "/admin/agent/compute-connections"}
+    {
+        "/admin/agent/audit-log",
+        "/admin/agent/configuration/history",
+        "/admin/agent/overview",
+        "/admin/agent/compute-connections",
+    }
 )
 
 #: Reads whose response model declares no fields, looked through by hand: none looks an account up.

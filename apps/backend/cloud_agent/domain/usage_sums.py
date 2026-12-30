@@ -1,7 +1,8 @@
-"""What usage adds up to: the token metrics it is told in, and the sums of many turns."""
+"""What usage adds up to: the token metrics it is told in, and the sums of many turns, by group and day."""
 
 from __future__ import annotations
 
+from datetime import datetime  # noqa: TC003 — Pydantic resolves annotations at runtime.
 from typing import Final, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, NonNegativeInt
@@ -10,6 +11,8 @@ USAGE_METRICS: Final = ("tokens_in", "tokens_out", "cache_read", "cache_write", 
 
 #: What a chart of usage has one bar for.
 BucketSize = Literal["day", "week", "month"]
+#: Whose connection a turn used: its owner's (``personal``), or one the deployment pays for.
+UsageSource = Literal["personal", "provided"]
 UsageStatus = Literal["pending", "available", "partial", "unavailable"]
 _STATUS_ORDER: Final[tuple[UsageStatus, ...]] = ("available", "partial", "pending", "unavailable")
 
@@ -50,3 +53,36 @@ class AdminUsageAggregate(BaseModel):
         default_factory=lambda: dict.fromkeys(_STATUS_ORDER, 0)
     )
     active_runs: int = Field(default=0, ge=0)
+
+
+class AdminUsageGroup(BaseModel):
+    """One breakdown row; its key is the complete stored identity."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    key: str | None = None
+    usage: AdminUsageAggregate
+
+
+class AdminUsageBreakdown(BaseModel):
+    """The largest groups by reported tokens and the remainder as one row."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    group_count: int = Field(ge=0)
+    groups: list[AdminUsageGroup]
+    other: AdminUsageGroup | None = None
+
+
+class AdminUsageDay(BaseModel):
+    """One UTC creation day, clipped to the selected window.
+
+    A run counts here in full by its creation time, whenever its usage happened.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    date: str
+    since: datetime
+    until: datetime
+    usage: AdminUsageAggregate

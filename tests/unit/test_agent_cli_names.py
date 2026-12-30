@@ -80,6 +80,7 @@ KEPT: dict[str, dict[str, set[str]]] = {
         "cloud_agent_shared/event_payloads.py": {CODEX},
     },
     "answers the client of an API, inside the member's request meter or translator": {
+        "cloud_agent_host/loopback_service.py": {CODEX},
         "cloud_agent_host/model_passthrough.py": {CODEX, PI},
         "cloud_agent_host/protocol_translator.py": {CODEX},
         "cloud_agent_shared/protocol_compat/gate.py": {CODEX},
@@ -127,7 +128,7 @@ TO_MOVE: dict[str, dict[str, set[str]]] = {
         "cloud_agent_host/launch/inference.py": {KILO, OPENCODE, PI},
         "cloud_agent_host/member_setup/mcp_helpers.py": {KILO, OPENCODE, PI},
         "cloud_agent_host/member_setup/member_homes.py": {CODEX, KILO, OPENCODE},
-        "cloud_agent_host/member_setup/member_preparation.py": {CLAUDE},
+        "cloud_agent_host/container/member_preparation.py": {CLAUDE},
         "cloud_agent_host/member_setup/other_plugins.py": {KILO, OPENCODE, PI},
         "cloud_agent_host/resident_transport.py": {CODEX, KILO, OPENCODE},
         "cloud_agent_host/runtimes/__init__.py": {CLAUDE, CODEX, GROK, KILO, OPENCODE, PI},
@@ -302,8 +303,8 @@ from cloud_agent.context.context_events import event_capabilities
 from cloud_agent.context.context_request import SNAPSHOT_RUNTIMES
 from cloud_agent.domain.execution_profiles import SHARED_SANDBOX_RUNTIME_PINS
 from cloud_agent.domain.execution import ReportedEvent
+from cloud_agent.domain.goals import GOAL_REPORT_RUNTIMES
 from cloud_agent.domain.trajectory_events import EventReader
-from cloud_agent.goals.models import GOAL_REPORT_RUNTIMES
 from cloud_agent.storage._sql import command_executions as command_sql
 from cloud_agent_shared.environment import INFERENCE_NAMES, RESERVED_PREFIXES
 from cloud_agent_shared.model_connections import protocol_plan, runtime_plans

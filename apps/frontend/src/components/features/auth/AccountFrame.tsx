@@ -1,4 +1,5 @@
 'use client';
+import '@/lib/i18n/dictionaries/accounts';
 import type { ReactNode } from 'react';
 import Link from 'next/link';
 import { useDocumentTitle } from '@/components/ui/DocumentTitle';
@@ -64,7 +65,7 @@ export function AccountNotice({ error, children }: { error?: boolean; children: 
   return (
     <p
       role={error ? 'alert' : 'status'}
-      className={`rounded-lg border p-3 text-sm leading-6 ${error ? 'border-red-300 bg-red-50 text-red-800 dark:border-red-900 dark:bg-red-950 dark:text-red-200' : 'border-border bg-surface-muted text-secondary'}`}
+      className={`rounded-lg border p-3 text-sm leading-6 ${error ? 'border-status-error/30 bg-status-error-tint text-status-error' : 'border-border bg-surface-muted text-secondary'}`}
     >
       {error ? <ErrorIcon className="mr-1.5 align-[-0.15em]" /> : null}
       {children}

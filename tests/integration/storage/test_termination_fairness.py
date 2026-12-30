@@ -20,13 +20,13 @@ pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 class _Manager:
     """One host's sandbox manager; a hung one accepts a request and never answers."""
 
-    def __init__(self, host: str, cleaned: list[str]) -> None:
+    def __init__(self, host: str, hosts: _Hosts) -> None:
         self.hung = host.startswith("hung")
-        self.cleaned = cleaned
+        self.hosts = hosts
 
     async def _answer(self) -> None:
         if self.hung:
-            await asyncio.Event().wait()
+            await self.hosts.hang()
 
     async def shared_residency_lost(self, thread_id: str, *, generation: int) -> None:
         await self._answer()
@@ -38,7 +38,7 @@ class _Manager:
         return {"terminals": []}
 
     async def resume_terminals(self, workspace: str, *, job_id: str) -> None:
-        self.cleaned.append(workspace)
+        self.hosts.cleaned.append(workspace)
 
 
 class _Hosts:
@@ -48,6 +48,9 @@ class _Hosts:
         self.groups: dict[str, list[str]] = {}
         self.residencies: dict[str, list[dict[str, Any]]] = defaultdict(list)
         self.cleaned: list[str] = []
+
+    async def hang(self) -> None:
+        await asyncio.Event().wait()
 
     async def end_owner_work(self, user_id: str) -> dict[str, Any]:
         return {
@@ -76,7 +79,7 @@ def hosts(storage, monkeypatch) -> _Hosts:
     monkeypatch.setattr(storage.host_pool, "get_host", get_host)
     monkeypatch.setattr(
         "cloud_agent.sandbox_manager.sandbox_manager_routing.sandbox_manager_for_host",
-        lambda row: _Manager(row["host"], fake.cleaned),
+        lambda row: _Manager(row["host"], fake),
     )
     return fake
 
@@ -97,6 +100,24 @@ async def _pass(storage, deadline: float) -> None:
 def _host_timeout(monkeypatch, seconds: float) -> None:
     monkeypatch.setattr(owner_termination, "HOST_TIMEOUT_S", seconds)
     monkeypatch.setattr(residency, "RELEASED_RESIDENCY_CLOSE_TIMEOUT_S", seconds)
+
+
+def _hung_hosts_alone_take_time(hosts: _Hosts, monkeypatch) -> None:
+    """Let a second pass on the loop's clock, and none for real, each time a hung host is awaited.
+
+    The limits of a pass can then be so long that what the database takes for real is nothing.
+    """
+    loop = asyncio.get_running_loop()
+    real_time, waited = loop.time, 0.0
+
+    async def hang() -> None:
+        nonlocal waited
+        while True:
+            waited += 1
+            await asyncio.sleep(0)
+
+    monkeypatch.setattr(loop, "time", lambda: real_time() + waited)
+    monkeypatch.setattr(hosts, "hang", hang)
 
 
 async def test_a_hung_host_holds_up_only_its_own_account(storage, hosts, monkeypatch):
@@ -147,12 +168,14 @@ async def test_a_hung_host_does_not_hold_up_the_accounts_other_hosts(storage, ho
 
 async def test_hosts_that_stay_away_use_up_no_pass(storage, hosts, monkeypatch):
     """Each pass ends by itself, so it counts as a success, and leaves nobody out for good."""
-    monkeypatch.setattr(owner_termination, "ACCOUNTS_START_FOR_S", 0.3)
-    monkeypatch.setattr(owner_termination, "ACCOUNT_DEADLINE_S", 0.2)
+    monkeypatch.setattr(owner_termination, "ACCOUNTS_START_FOR_S", 30)
+    monkeypatch.setattr(owner_termination, "ACCOUNT_DEADLINE_S", 20)
+    _host_timeout(monkeypatch, 1000)
+    _hung_hosts_alone_take_time(hosts, monkeypatch)
     hung = [await _revoked(storage, hosts, f"hung-{n}", "hung-host") for n in range(5)]
     later, _generation = await _revoked(storage, hosts, "later", "healthy")
     for _ in range(3):
-        async with asyncio.timeout(5):
+        async with asyncio.timeout(owner_termination.ENFORCEMENT_DEADLINE_S):
             await enforce_ended_access(storage)
     assert hosts.cleaned == [f"{later}@healthy"]
     assert sorted(await storage.local_accounts.open_terminations(limit=10)) == sorted(hung)
@@ -183,7 +206,7 @@ async def test_a_cleanup_that_stays_open_is_reported_until_that_is_delivered(
         if away:
             raise OSError("the webhook is away")
 
-    monkeypatch.setattr("cloud_agent.deployment.operational_health.deliver_event", deliver)
+    monkeypatch.setattr("cloud_agent.application.owner_termination.deliver_event", deliver)
     account_id, _generation = await _revoked(storage, hosts, "hung", "hung-host")
 
     async def told_by_a_pass(opened: str) -> int:

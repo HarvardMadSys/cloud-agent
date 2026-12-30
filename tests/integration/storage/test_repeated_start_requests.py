@@ -180,6 +180,7 @@ async def test_a_reservation_the_host_never_heard_of_goes_back_with_its_claim(
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
         reason="control_plane_unavailable",
+        retry_after_seconds=0,
     )
 
     again = await _claim(job_store)
@@ -222,6 +223,7 @@ async def _release(store: Storage, claim: dict, reason: str) -> None:
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
         reason=reason,
+        retry_after_seconds=0,
     )
 
 

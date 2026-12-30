@@ -30,6 +30,7 @@ import type { TranscriptPresentation } from './transcriptPresentation';
 import { formatDuration } from '@/lib/metricFormat';
 import { IconButton } from '@/components/ui/IconButton';
 import { useFollowEnd } from '@/lib/useFollowEnd';
+import { SUBAGENT_INK } from '@/design/colors/trajectory';
 
 /** The element the pane is, which its toggle and resizer control. */
 export const SUBAGENT_PANE_ID = 'job-subagent-pane';
@@ -91,16 +92,16 @@ function SubagentBox({
       aria-labelledby={titleId}
       aria-current={current || undefined}
       className={`flex min-w-0 flex-col rounded-lg border bg-surface ${
-        current ? 'border-border-strong' : 'border-gray-200 dark:border-white/10'
+        current ? 'border-border-strong' : 'border-border'
       }`}
     >
-      <header className="flex min-w-0 items-start gap-2 border-b border-gray-200 px-3.5 py-2 dark:border-white/10">
-        <ToolIcon kind="subagent" className="mt-px text-violet-600 dark:text-violet-400" />
+      <header className="flex min-w-0 items-start gap-2 border-b border-border px-3.5 py-2">
+        <ToolIcon kind="subagent" className={`mt-px ${SUBAGENT_INK}`} />
         <div className="min-w-0 flex-1">
           <h3 id={titleId} className="break-words text-[13px] font-semibold text-foreground">
             {title}
           </h3>
-          <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-gray-500 dark:text-gray-400">
+          <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-muted">
             {status ? <Status value={status} /> : null}
             {duration ? <span className="tabular-nums">{duration}</span> : null}
             {calls ? (
@@ -141,7 +142,7 @@ function SubagentBox({
               <DisclosureChevron />
               {t('subagent.instructions')}
             </summary>
-            <div className="mt-1 text-gray-700 dark:text-gray-300">
+            <div className="mt-1 text-secondary">
               <Markdown text={activity.prompt} />
             </div>
           </details>
@@ -203,7 +204,7 @@ export function SubagentPane({
         role="region"
         aria-label={t('subagentPane.region')}
         style={{ '--job-subagent-width': `${pane.width}px` } as CSSProperties}
-        className="flex h-full min-h-0 w-[var(--job-subagent-width)] min-w-0 shrink-0 flex-col overflow-hidden bg-gray-50 dark:bg-gray-950"
+        className="flex h-full min-h-0 w-[var(--job-subagent-width)] min-w-0 shrink-0 flex-col overflow-hidden bg-surface-muted"
       >
         <PaneHeader
           title={t('subagentPane.title')}
@@ -276,8 +277,8 @@ export function SubagentPaneToggle({
         aria-controls={SUBAGENT_PANE_ID}
         className={`ui-focus-ring inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border px-2 text-[13px] font-medium tabular-nums ui-press [@media(pointer:coarse)]:h-11 ${
           open
-            ? 'border-gray-300 bg-gray-100 text-foreground dark:border-white/20 dark:bg-white/10'
-            : 'border-gray-200 bg-surface text-gray-500 hover:bg-gray-100 dark:border-white/10 dark:text-gray-400 dark:hover:bg-white/5'
+            ? 'border-border-strong bg-surface-hover text-foreground'
+            : 'border-border bg-surface text-muted hover:bg-surface-hover'
         }`}
       >
         <BoxesIcon />

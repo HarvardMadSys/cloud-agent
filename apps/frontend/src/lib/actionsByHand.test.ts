@@ -1,6 +1,6 @@
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
-import { read, sources } from '@/styles/colorTestSupport';
+import { read, sources } from '@/design/tests/colorTestSupport';
 
 /**
  * What a button sends goes through `useAction`: one request at a time, an error that follows the
@@ -15,7 +15,6 @@ const ALLOWED: Record<string, string[]> = {
     'app/(agents)/admin/database/DatabaseBackup.tsx',
     'app/(agents)/admin/database/DatabaseExplorer.tsx',
     'app/(agents)/admin/database/PgAdminTools.tsx',
-    'app/(agents)/admin/measurements/MeasurementControlPanel.tsx',
     'app/(agents)/admin/sandboxes/useSandboxReview.ts',
     'app/(agents)/admin/settings/ApplicationSettings.tsx',
     'components/features/settings/MemoryScopePanel.tsx',

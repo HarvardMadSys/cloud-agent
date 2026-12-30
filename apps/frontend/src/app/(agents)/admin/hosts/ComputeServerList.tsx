@@ -13,18 +13,20 @@ import { Bone } from '@/components/ui/Bone';
 import { DATA_ROW, DATA_TABLE, DATA_TD, DATA_TH, NUMERIC } from '@/components/ui/dataTable';
 import { TableScroll } from '@/components/ui/TableScroll';
 
+import { useListPlace } from '@/components/features/admin/list/openedRow';
+
 import { FILTER_ROW, Meter } from '../console';
 import { Outlined, TableOutline } from '../outlines';
 import { serverHref } from '../serverName';
 import { inputClass } from './compute-ui';
 import { Lease, LiveState, State } from './serverCells';
 import { ServerDials, ServerDialsOutline } from './ServerDials';
-import type { ServerEntry, ServerNodeEntry } from './serverEntry';
+import { nodeKey, type ServerEntry, type ServerNodeEntry } from './serverEntry';
 import type { LoadCell, ServerLoad } from './serverLoad';
 import { useServersAsTable } from './serversView';
 import {
   allocationHosts,
-  existingServers as listExistingServers,
+  existingServersInUse,
   existingServerStatus,
   hostsStatus,
   isBeingCreated,
@@ -44,8 +46,21 @@ const VIEWS = [
 
 const QUIET = 'text-muted';
 
+/** The servers in either view. Back from the page of one returns to it. */
+const Shown = ({ children }: { children: ReactNode }) => (
+  <div {...useListPlace('admin:servers')}>{children}</div>
+);
+
 /** A measured share: a thin meter and the figure, or why there is no figure. */
-function Load({ cell, stale }: { cell: LoadCell | undefined; stale: boolean }) {
+function Load({
+  cell,
+  of,
+  stale,
+}: {
+  cell: LoadCell | undefined;
+  of: 'cpu' | 'memory';
+  stale: boolean;
+}) {
   if (!cell || cell.share === null) {
     return (
       <span className={QUIET} title={cell?.title ?? undefined}>
@@ -58,7 +73,7 @@ function Load({ cell, stale }: { cell: LoadCell | undefined; stale: boolean }) {
       className={`inline-flex items-baseline gap-2 whitespace-nowrap tabular-nums ${stale ? QUIET : ''}`}
       title={cell.title ?? undefined}
     >
-      <Meter share={cell.share} className="w-14 self-center" />
+      <Meter share={cell.share} of={of} className="w-14 self-center" />
       {cell.text}
     </span>
   );
@@ -74,10 +89,10 @@ function LoadCells({ load }: { load: ServerLoad | null }) {
         {load ? load.slots.text : <span className={QUIET}>None</span>}
       </td>
       <td className={DATA_TD}>
-        <Load cell={load?.cpu} stale={load?.stale ?? false} />
+        <Load cell={load?.cpu} of="cpu" stale={load?.stale ?? false} />
       </td>
       <td className={DATA_TD}>
-        <Load cell={load?.memory} stale={load?.stale ?? false} />
+        <Load cell={load?.memory} of="memory" stale={load?.stale ?? false} />
       </td>
     </>
   );
@@ -87,10 +102,11 @@ function ServerRow({ server }: { server: ServerEntry }) {
   const { id, name, source, status, selected, sandboxes, load, lease, warning } = server;
   const href = serverHref(id);
   return (
-    <tr aria-label={name} className={DATA_ROW}>
+    <tr aria-label={name} data-row={id} className={DATA_ROW}>
       <th scope="row" className={`${DATA_TD} font-normal`}>
         <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
           <Link
+            data-row-opener=""
             href={href}
             className="ui-focus-ring break-words rounded-sm text-sm font-medium text-foreground underline-offset-2 hover:text-accent hover:underline"
           >
@@ -102,7 +118,11 @@ function ServerRow({ server }: { server: ServerEntry }) {
         {warning && (
           <p className="mt-1 text-xs text-status-warning">
             {warning}{' '}
-            <Link href={href} className="ui-focus-ring rounded-sm underline underline-offset-2">
+            <Link
+              data-row-opener=""
+              href={href}
+              className="ui-focus-ring rounded-sm underline underline-offset-2"
+            >
               Review
             </Link>
           </p>
@@ -124,9 +144,14 @@ function ServerRow({ server }: { server: ServerEntry }) {
 function NodeRow({ node, server }: { node: ServerNodeEntry; server: ServerEntry }) {
   const { name, status, load, sandboxes } = node;
   return (
-    <tr aria-label={`${name}, ${server.name}`} className={DATA_ROW}>
+    <tr
+      aria-label={`${name}, ${server.name}`}
+      data-row={nodeKey(server, node)}
+      className={DATA_ROW}
+    >
       <th scope="row" className={`${DATA_TD} !pl-8 font-normal`}>
         <Link
+          data-row-opener=""
           href={serverHref(node.host ?? server.id)}
           className="ui-focus-ring break-words rounded-sm text-sm text-secondary underline-offset-2 hover:text-accent hover:underline"
         >
@@ -336,7 +361,7 @@ function listedServers({
         nodes: groupNodes(allocation, hosts, loadOf),
       };
     }),
-    ...listExistingServers(current, inventory, serverGroups).map((server) => ({
+    ...existingServersInUse(current, inventory, serverGroups).map((server) => ({
       provider: 'unmanaged',
       words: [server.name, ...server.members.map((member) => member.host)].join(' '),
       id: server.host,
@@ -423,33 +448,35 @@ export default function ComputeServerList({
           </>
         )}
       </ListControls>
-      {shown.length === 0 ? (
-        <EmptyState className="border-y border-border/60 py-10 text-center text-sm">
-          {search || providerFilter
-            ? 'No matching servers.'
-            : removed
-              ? 'No servers in use.'
-              : 'Add your first server to run sandboxes.'}
-        </EmptyState>
-      ) : asTable ? (
-        <TableScroll label="Servers table">
-          <table aria-label="Server inventory" className={`${DATA_TABLE} min-w-[880px]`}>
-            <ServerTableHead />
-            <tbody>
-              {shown.map((server) => (
-                <Fragment key={server.id}>
-                  <ServerRow server={server} />
-                  {server.nodes?.map((node) => (
-                    <NodeRow key={node.id} node={node} server={server} />
-                  ))}
-                </Fragment>
-              ))}
-            </tbody>
-          </table>
-        </TableScroll>
-      ) : (
-        <ServerDials servers={shown} />
-      )}
+      <Shown>
+        {shown.length === 0 ? (
+          <EmptyState className="border-y border-border/60 py-10 text-center text-sm">
+            {search || providerFilter
+              ? 'No matching servers.'
+              : removed
+                ? 'No servers in use.'
+                : 'Add your first server to run sandboxes.'}
+          </EmptyState>
+        ) : asTable ? (
+          <TableScroll label="Servers table">
+            <table aria-label="Server inventory" className={`${DATA_TABLE} min-w-[880px]`}>
+              <ServerTableHead />
+              <tbody>
+                {shown.map((server) => (
+                  <Fragment key={server.id}>
+                    <ServerRow server={server} />
+                    {server.nodes?.map((node) => (
+                      <NodeRow key={node.id} node={node} server={server} />
+                    ))}
+                  </Fragment>
+                ))}
+              </tbody>
+            </table>
+          </TableScroll>
+        ) : (
+          <ServerDials servers={shown} />
+        )}
+      </Shown>
     </Outlined>
   );
 }

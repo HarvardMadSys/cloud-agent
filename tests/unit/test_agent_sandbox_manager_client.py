@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import json
+from dataclasses import replace
+from typing import TYPE_CHECKING, Any
 from unittest.mock import AsyncMock
 
 import httpx
@@ -16,11 +18,24 @@ from cloud_agent.sandbox_manager.sandbox_manager_client import (
     SandboxManagerError,
     identity_from_row,
 )
+from cloud_agent_shared.contract.call import NoFields
+from cloud_agent_shared.contract.manager_files import (
+    DOWNLOAD_WORKSPACE,
+    OPEN_PATH,
+    READ_BASE_FILE,
+    READ_GIT,
+    GitRequest,
+)
 from cloud_agent_shared.environment import BoundEnvironment
 from cloud_agent_shared.fork_prompt import fork_prompt
 from cloud_agent_shared.host_settings import HOST_SETTINGS_BY_KEY
 from cloud_agent_shared.interrupted_runs import NumberedTurns
 from cloud_agent_shared.sandbox_restore import START_FENCE_HEADER
+
+if TYPE_CHECKING:
+    from collections.abc import Awaitable
+
+    from cloud_agent_shared.contract.call import Call
 
 
 @pytest.mark.asyncio
@@ -367,6 +382,11 @@ def _counting_body(chunks: int, size: int = 64 * 1024):
     return body, pulled
 
 
+def _ask(client: SandboxManagerClient, call: Call[Any, Any], **options: Any) -> Awaitable[Any]:
+    """A request of ``call`` that says nothing but the chat."""
+    return client.send(call, call.request(), workspace_id="athr_one", **options)
+
+
 def _broker(handler) -> SandboxManagerClient:
     return SandboxManagerClient(
         "http://broker",
@@ -377,22 +397,17 @@ def _broker(handler) -> SandboxManagerClient:
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("call", "limit_name"),
+    "call",
     [
-        (lambda broker: broker.files("athr_one", "src"), "MAX_SANDBOX_MANAGER_CONTENT_BYTES"),
-        (lambda broker: broker.list_terminals("athr_one"), "MAX_SANDBOX_MANAGER_CONTROL_BYTES"),
-        (lambda broker: broker.git("athr_one"), "MAX_SANDBOX_MANAGER_CONTENT_BYTES"),
-        (
-            lambda broker: broker.shared_chat_sandbox_status("athr_origin"),
-            "MAX_SANDBOX_MANAGER_CONTROL_BYTES",
-        ),
+        lambda broker: _ask(broker, replace(OPEN_PATH, largest_answer=1024 * 1024)),
+        lambda broker: broker.list_terminals("athr_one"),
+        lambda broker: _ask(broker, replace(READ_GIT, largest_answer=1024 * 1024)),
+        lambda broker: broker.shared_chat_sandbox_status("athr_origin"),
     ],
 )
-async def test_an_oversized_broker_reply_is_refused_before_it_is_buffered(
-    monkeypatch, call, limit_name
-):
+async def test_an_oversized_broker_reply_is_refused_before_it_is_buffered(monkeypatch, call):
     """The host decides how much it sends; this process decides how much it keeps."""
-    monkeypatch.setattr(sandbox_manager_client, limit_name, 1024 * 1024)
+    monkeypatch.setattr(sandbox_manager_client, "MAX_SANDBOX_MANAGER_CONTROL_BYTES", 1024 * 1024)
     body, pulled = _counting_body(64)
 
     def respond(request):
@@ -481,19 +496,21 @@ async def test_a_compressed_broker_reply_is_refused_before_decoding():
     )
 
     with pytest.raises(SandboxManagerError) as refused:
-        await broker.files("athr_one", "src")
+        await _ask(broker, OPEN_PATH)
     assert refused.value.status_code == 503
 
 
 @pytest.mark.asyncio
 async def test_a_bounded_reply_still_decodes_and_errors_keep_their_detail():
+    folder = {"path": "", "kind": "directory", "entries": []}
+
     def respond(request):
         if request.url.path.endswith("/files"):
-            return httpx.Response(200, json={"kind": "directory", "entries": []})
+            return httpx.Response(200, json=folder)
         return httpx.Response(404, json={"detail": "terminal not found"})
 
     broker = _broker(respond)
-    assert await broker.files("athr_one", "") == {"kind": "directory", "entries": []}
+    assert (await _ask(broker, OPEN_PATH)).model_dump(exclude_unset=True) == folder
     with pytest.raises(SandboxManagerError) as missing:
         await broker.list_terminals("athr_one")
     assert (missing.value.status_code, missing.value.message) == (404, "terminal not found")
@@ -509,9 +526,11 @@ async def test_git_metadata_uses_the_bounded_private_git_route() -> None:
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(answer)) as http:
         client = SandboxManagerClient("http://manager.test", "token", client=http)
-        await client.git_metadata("athr_one", base_sha="a" * 40)
-
-        await client.git_metadata("athr_one", changes_limit=0)
+        for asked in (
+            GitRequest(metadata=True, base_sha="a" * 40),
+            GitRequest(metadata=True, changes_limit=0),
+        ):
+            await client.send(READ_GIT, asked, workspace_id="athr_one")
 
     assert requests[0].url.path == "/workspaces/athr_one/git"
     assert dict(requests[0].url.params) == {"metadata": "true", "base_sha": "a" * 40}
@@ -524,13 +543,13 @@ async def test_a_fenced_client_names_its_fence_on_every_workspace_request() -> N
 
     def answer(request: httpx.Request) -> httpx.Response:
         seen.append(request.headers.get(START_FENCE_HEADER))
-        return httpx.Response(200, json={"ok": True})
+        return httpx.Response(200, json={"available": True})
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(answer)) as http:
         client = SandboxManagerClient("http://manager.test", "token", client=http)
 
-        await client.with_start_seq(27).git("athr_one")
-        await client.git("athr_one")
+        await _ask(client.with_start_seq(27), READ_GIT)
+        await _ask(client, READ_GIT)
 
     # The shared client is left as it was: the fence belongs to one request.
     assert seen == ["27", None]
@@ -549,7 +568,8 @@ async def test_a_start_is_counted_by_the_first_request_that_may_start_the_contai
 
     def answer(request: httpx.Request) -> httpx.Response:
         seen.append((request.url.path, request.headers.get(START_FENCE_HEADER)))
-        return httpx.Response(200, json={"ok": True})
+        # What the types of these answers need, together.
+        return httpx.Response(200, json={"path": "", "kind": "directory", "available": True})
 
     def http() -> httpx.AsyncClient:
         return httpx.AsyncClient(transport=httpx.MockTransport(answer))
@@ -563,11 +583,14 @@ async def test_a_start_is_counted_by_the_first_request_that_may_start_the_contai
         await fenced.require_reachable()
         await fenced.list_terminals("athr_one", profiling={"operation": "terminal.list"})
         count_start.assert_not_awaited()
-        await fenced.files("athr_one", "", profiling={"operation": "files.list"})
+        await _ask(fenced, OPEN_PATH, profiling={"operation": "files.list"})
         await fenced.delete_terminal("athr_one", "term_a")
         await (await fenced.stream_terminal("athr_one", "term_a", after=0)).aclose()
-        await (await client.with_start_fence(count_start).workspace_archive("athr_one")).aclose()
-        await client.git("athr_one")
+        archive = await client.with_start_fence(count_start).open_stream(
+            DOWNLOAD_WORKSPACE, NoFields(), workspace_id="athr_one"
+        )
+        await archive.aclose()
+        await _ask(client, READ_GIT)
 
     assert seen == [
         ("/health", None),
@@ -608,7 +631,7 @@ async def test_a_shared_chat_failure_names_the_chat_sandbox_not_the_host_process
     "call",
     [
         lambda manager: manager.shared_chat_sandbox_status("athr_one"),
-        lambda manager: manager.git("athr_one"),
+        lambda manager: _ask(manager, READ_GIT),
         lambda manager: manager.require_reachable(),
         lambda manager: manager.health(),
         lambda manager: manager.list_sandboxes(),
@@ -634,7 +657,7 @@ async def test_only_a_missing_answer_goes_without_its_traceback():
 
     for answer in (undecodable, lambda _request: httpx.Response(500, json={"detail": "failed"})):
         with pytest.raises(SandboxManagerError) as failure:
-            await _broker(answer).git("athr_one")
+            await _ask(_broker(answer), READ_GIT)
         assert failure.value.log_reason is None
 
 
@@ -657,14 +680,6 @@ async def test_a_terminal_waits_for_the_environments_scripts_it_first_runs(
     assert request.await_args.kwargs["timeout"] == timeout
 
 
-@pytest.mark.asyncio
-@pytest.mark.parametrize("read", ["git", "git_metadata"])
-async def test_a_git_read_outlasts_the_longest_time_limit_a_host_may_have(monkeypatch, read):
-    sandbox_manager = SandboxManagerClient("http://sandbox_manager", "secret")
-    request = AsyncMock(return_value={"available": True})
-    monkeypatch.setattr(sandbox_manager, "_request", request)
-
-    await getattr(sandbox_manager, read)("athr_1")
-
+def test_a_git_read_outlasts_the_longest_time_limit_a_host_may_have():
     longest = HOST_SETTINGS_BY_KEY["workspace_command_timeout_s"].maximum
-    assert request.await_args.kwargs["timeout"] == longest + 10
+    assert (READ_GIT.timeout_s, READ_BASE_FILE.timeout_s) == (longest + 10, longest + 10)

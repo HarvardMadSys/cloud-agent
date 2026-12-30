@@ -21,9 +21,8 @@ from tests.support.goal_wakeups import (
 )
 from tests.support.session_forks import forked, materialized
 
-from cloud_agent.accounts.agent_access import AgentAccess
-from cloud_agent.domain.goals import GoalAction, GoalReportEnvelope
-from cloud_agent.goals.models import GoalConflict
+from cloud_agent.domain.agent_access import AgentAccess
+from cloud_agent.domain.goals import GoalAction, GoalConflict, GoalReportEnvelope
 from cloud_agent.schemas.goals import GoalInput
 from cloud_agent.settings import integer_setting, number_setting
 from cloud_agent.storage._sql.goals import arm_finish_wakeup, insert_goal_wakeup
@@ -395,6 +394,7 @@ async def test_a_round_whose_attempt_was_aborted_costs_nothing(job_store, job_po
         job_id=claimed["id"],
         attempt_id=claimed["attempt_id"],
         lease_generation=claimed["lease_generation"],
+        retry_after_seconds=0,
     )
     assert await _rounds_used(job_store, job["thread_id"]) == 0
 
@@ -448,7 +448,7 @@ async def test_a_resume_that_lands_after_the_chat_is_deleted_starts_nothing(
     job_store, job_pool, monkeypatch: pytest.MonkeyPatch
 ):
     """A Resume racing the chat's deletion cannot restart its goal."""
-    from cloud_agent.goals.controller import run_goal_wakeups
+    from cloud_agent.application.goals.controller import run_goal_wakeups
 
     monkeypatch.setenv("AGENT_REPO_ALLOWLIST", "example-org/example-repo")
     job, first, goal = await _live_goal_job(job_store)
@@ -772,6 +772,23 @@ async def test_a_backoff_defers_a_wakeup_without_holding_its_lease(job_pool, job
     assert await job_store.goal_wakeups.claim_wakeups() == []
 
 
+@pytest.mark.parametrize("per_user", [0, 5])
+async def test_goals_put_back_in_every_pass_leave_one_its_place(job_pool, job_store, per_user):
+    """As many as a pass takes are due again each time, and were armed before the last one."""
+    armed = [await _arm_test_wakeup(job_pool, job=await _create_job(job_store)) for _ in range(3)]
+    options = {"limit": 2, "max_queued_turns_per_user": per_user}
+
+    first = await job_store.goal_wakeups.claim_wakeups(**options)
+    assert {row["id"] for row in first} == set(armed[:2])
+    for row in first:
+        await job_store.goal_wakeups.release_wakeup(
+            wakeup_id=row["id"], retry_in_seconds=0, restore_attempt=True
+        )
+
+    second = await job_store.goal_wakeups.claim_wakeups(**options)
+    assert armed[2] in {row["id"] for row in second}
+
+
 async def test_a_claim_for_one_conversation_leaves_the_others_due(job_pool, job_store):
     """A finish claims its own conversation's wakeups; the reaper's claim takes any."""
     elsewhere = await _create_job(job_store)
@@ -784,7 +801,7 @@ async def test_a_claim_for_one_conversation_leaves_the_others_due(job_pool, job_
     assert [row["id"] for row in claimed] == [own]
     untouched = await _pending_wakeup(job_pool, elsewhere["thread_id"])
     assert (untouched["id"], untouched["attempts"], untouched["lease_owner"]) == (older, 0, None)
-    # Named for no conversation, the claim takes the oldest due wherever it is.
+    # Named for no conversation, the claim takes the longest due wherever it is.
     assert [row["id"] for row in await job_store.goal_wakeups.claim_wakeups()] == [older]
 
 
@@ -816,7 +833,7 @@ async def test_claims_of_one_pass_take_one_each_and_only_what_was_due_when_it_be
 
 async def test_waiting_behind_turns_leaves_the_retry_budget_for_a_real_failure(job_store, job_pool):
     """A wakeup that parked behind its owner's turns still gets its retries."""
-    from cloud_agent.goals.controller import _retry_or_pause
+    from cloud_agent.application.goals.controller import _retry_or_pause
 
     job, _ = await _goal_job(job_store)
     thread_id = str(job["thread_id"])
@@ -989,7 +1006,7 @@ async def test_a_round_stopped_while_its_claim_was_handed_back_pauses_the_goal(
     job_store, job_pool, monkeypatch
 ):
     """A round the owner stopped before it began ends as one cancelled in the queue does."""
-    from cloud_agent.goals.controller import run_goal_wakeups
+    from cloud_agent.application.goals.controller import run_goal_wakeups
 
     monkeypatch.setenv("AGENT_REPO_ALLOWLIST", "example-org/example-repo")
     job, first, goal = await _live_goal_job(job_store)
@@ -1184,7 +1201,8 @@ async def test_a_goal_created_with_the_first_message_queues_its_first_round(
     job_store, job_pool, monkeypatch: pytest.MonkeyPatch
 ):
     """The whole first-round path, on the rows a real conversation writes."""
-    from cloud_agent.goals.controller import consume_wakeup, continue_after_finish
+    from cloud_agent.application.goals.controller import consume_wakeup
+    from cloud_agent.application.turns.advance import advance
 
     # The consumer checks the repository's entitlement before it schedules, so
     # this deployment has to allow the repository the case runs against.
@@ -1217,12 +1235,10 @@ async def test_a_goal_created_with_the_first_message_queues_its_first_round(
         lease_generation=claim["lease_generation"],
         to_state="cancelled",
     )
-    assert (
-        await continue_after_finish(
-            store=job_store, owners=_GATEWAY, job_id=str(job["id"]), thread_id=thread_id
-        )
-        >= 1
+    await advance(
+        job_store, thread_id=thread_id, owners=_GATEWAY, github_app=None, wait_for_goal=True
     )
+    assert await _pending_wakeup(job_pool, thread_id) is None
 
     turns = await _thread_turns(job_store, job_pool, thread_id)
     rounds = [row for row in turns if row["turn_source"] == "goal"]
@@ -1239,7 +1255,8 @@ async def test_an_unloaded_github_app_leaves_the_goal_waiting_on_its_rows(
     job_store, job_pool, monkeypatch: pytest.MonkeyPatch
 ):
     """Issue #47 on real rows: an outage spends nothing and pauses nothing."""
-    from cloud_agent.goals.controller import consume_wakeup, continue_after_finish, run_goal_wakeups
+    from cloud_agent.application.goals.controller import consume_wakeup, run_goal_wakeups
+    from cloud_agent.application.turns.advance import advance
     from cloud_agent.source_control.source_control_runtime import SourceControlUnavailable
 
     class RecoveringApp:
@@ -1268,16 +1285,10 @@ async def test_an_unloaded_github_app_leaves_the_goal_waiting_on_its_rows(
     attempts_before = due["attempts"]
 
     app = RecoveringApp()
-    assert (
-        await continue_after_finish(
-            store=job_store,
-            owners=_GATEWAY,
-            job_id=str(job["id"]),
-            thread_id=thread_id,
-            github_app=app,
-        )
-        == 0
+    await advance(
+        job_store, thread_id=thread_id, owners=_GATEWAY, github_app=app, wait_for_goal=True
     )
+    assert await _pending_wakeup(job_pool, thread_id) == due
     for _ in range(MAX_WAKEUP_ATTEMPTS + 1):
         assert await run_goal_wakeups(store=job_store, owners=_GATEWAY, github_app=app) == 0
     # Old enough to be stalled, were it not for the obligation still pending.
@@ -1360,7 +1371,7 @@ async def test_a_resume_on_a_conversation_with_no_repository_access_pauses(
     job_store, job_pool, monkeypatch: pytest.MonkeyPatch
 ):
     """An owner trigger ignores the last turn's result, not the conversation's state."""
-    from cloud_agent.goals.controller import consume_wakeup
+    from cloud_agent.application.goals.controller import consume_wakeup
 
     job, first, goal = await _live_goal_job(job_store)
     await _finish(job_pool, first)
@@ -1393,7 +1404,7 @@ async def test_latest_turn_reports_the_conversations_real_state(
     job_store, job_pool, monkeypatch: pytest.MonkeyPatch
 ):
     """The eligibility read has to see archiving and a lost session."""
-    from cloud_agent.goals.controller import consume_wakeup
+    from cloud_agent.application.goals.controller import consume_wakeup
 
     job, first, goal = await _live_goal_job(job_store)
     thread_id = str(job["thread_id"])
@@ -1437,7 +1448,7 @@ async def test_a_resume_on_a_lost_session_pauses(
     job_store, job_pool, monkeypatch: pytest.MonkeyPatch
 ):
     """A session that is gone stops a resume, and says which condition stopped it."""
-    from cloud_agent.goals.controller import consume_wakeup
+    from cloud_agent.application.goals.controller import consume_wakeup
 
     job, first, goal = await _live_goal_job(job_store)
     thread_id = str(job["thread_id"])
@@ -1468,7 +1479,7 @@ async def test_a_goal_at_its_own_bound_pauses_until_its_owner_resumes_it(
     job_store, job_pool, monkeypatch
 ):
     """Removing the platform's ceiling is not removing the owner's own number."""
-    from cloud_agent.goals.controller import consume_wakeup
+    from cloud_agent.application.goals.controller import consume_wakeup
 
     monkeypatch.setenv("AGENT_REPO_ALLOWLIST", "example-org/example-repo")
     job, first, _ = await _live_goal_job(job_store)
@@ -1519,7 +1530,7 @@ async def test_a_message_that_overtakes_a_completion_keeps_the_goal_scheduled(
 ):
     """A message accepted while a completion is decided is still followed by the goal."""
     from cloud_agent.application import conversation_access
-    from cloud_agent.goals.controller import consume_wakeup, run_goal_wakeups
+    from cloud_agent.application.goals.controller import consume_wakeup, run_goal_wakeups
 
     monkeypatch.setenv("AGENT_REPO_ALLOWLIST", "example-org/example-repo")
     job, first, goal = await _live_goal_job(job_store)
@@ -1614,7 +1625,7 @@ async def test_stale_exhausted_wakeup_cannot_pause_a_successfully_recovered_goal
     monkeypatch,
 ):
     """Lease recovery on real rows leaves the successful worker's round intact."""
-    from cloud_agent.goals.controller import _retry_or_pause, consume_wakeup
+    from cloud_agent.application.goals.controller import _retry_or_pause, consume_wakeup
 
     monkeypatch.setenv("AGENT_REPO_ALLOWLIST", "example-org/example-repo")
     job, first, _ = await _live_goal_job(job_store)
@@ -1695,7 +1706,7 @@ async def test_repository_lookup_outages_do_not_exhaust_real_goal_wakeups(
     """Temporary access-service failures stay pending until the provider recovers."""
     from unittest.mock import AsyncMock
 
-    from cloud_agent.goals.controller import run_goal_wakeups
+    from cloud_agent.application.goals.controller import run_goal_wakeups
     from cloud_agent.source_control.entitlement import RepoAccessUnavailable
 
     job, first, _ = await _live_goal_job(job_store)

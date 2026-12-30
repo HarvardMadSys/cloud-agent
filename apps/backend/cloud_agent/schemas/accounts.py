@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime  # noqa: TC003 — Pydantic resolves annotations at runtime.
-from typing import Annotated, Literal, Self
+from typing import Annotated, Literal, Self, override
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -11,11 +11,15 @@ from cloud_agent.domain.accounts import (
     MAX_PURPOSE_CHARS,
     MAX_REASON_CHARS,
     MAX_RUNNING_TURNS,
+    AccountValues,
     AdminAction,
     PhonePurpose,
 )
 from cloud_agent.schemas._datetimes import (
     UtcDatetime,  # noqa: TC001 — Pydantic resolves annotations at runtime.
+)
+from cloud_agent_shared.storable_fields import (
+    StorableName,
 )
 
 #: Longer than any address RFC 5321 allows, and than an emailed token; the password
@@ -242,6 +246,14 @@ class ProviderRedirectResponse(BaseModel):
     authorization_url: str
 
 
+class ProviderAccountResponse(BaseModel):
+    """What the linked provider account is for, besides signing in."""
+
+    #: ``given``: it serves the owner's models. ``needed``: they have yet to allow that.
+    #: ``off``: linking says nothing about models here.
+    models: Literal["given", "needed", "off"]
+
+
 class BindEmailResponse(BaseModel):
     """Whether a link was sent, or the address is already the account's."""
 
@@ -389,6 +401,8 @@ class AccountEntry(BaseModel):
     email_verified: bool
     status: Literal["active", "suspended", "deleted"]
     is_admin: bool
+    #: Its proven email is in ``accounts.admin_emails``: each sign-in makes it an administrator.
+    admin_by_setting: bool = False
     waitlist: WaitlistEntry
     created_at: datetime
     identity: AccountIdentity | None = None
@@ -415,6 +429,13 @@ class AdminAccountsResponse(BaseModel):
     counts: dict[str, int] = Field(default_factory=dict)
 
 
+class ListedAdministratorsResponse(BaseModel):
+    """Who is in ``accounts.admin_emails`` and is no administrator yet."""
+
+    accounts: list[AccountEntry]
+    without_account: int = Field(description="How many of the addresses no account has.")
+
+
 class AccountLookupResponse(BaseModel):
     """The accounts that exist among the ids asked for, so a page can name them."""
 
@@ -436,19 +457,57 @@ class AccountNotesRequest(_Request):
     suspension_message: str | None = Field(default=None, max_length=MAX_REASON_CHARS)
     expected_version: int = Field(ge=1, le=2**62)
 
+    def values(self) -> AccountValues:
+        """What it sets. An omitted field stays as it is; ``null`` or an empty text clears it."""
+        values: AccountValues = {}
+        if "admin_note" in self.model_fields_set:
+            values["admin_note"] = (self.admin_note or "").strip() or None
+        if "suspension_message" in self.model_fields_set:
+            values["suspension_message"] = (self.suspension_message or "").strip() or None
+        return values
 
-class AccountRunningTurnsRequest(_Request):
-    """The account's cap on running turns: the deployment's, none, or a number of its own."""
+
+class RunningTurnsCap(_Request):
+    """An account's cap on running turns: the deployment's, none, or a number of its own."""
 
     mode: RunningTurnsMode
     limit: int | None = Field(default=None, ge=1, le=MAX_RUNNING_TURNS)
-    expected_version: int = Field(ge=1, le=2**62)
 
     @model_validator(mode="after")
     def _limit_belongs_to_limited(self) -> Self:
         if (self.mode == "limited") != (self.limit is not None):
             raise ValueError("limit is required with mode 'limited' and refused with any other")
         return self
+
+    def values(self) -> AccountValues:
+        """The cap as the account keeps it."""
+        return {
+            "max_running_turns": {"default": None, "unlimited": 0, "limited": self.limit}[self.mode]
+        }
+
+
+class AccountRunningTurnsRequest(RunningTurnsCap):
+    """A new cap on running turns, at the version the administrator read."""
+
+    expected_version: int = Field(ge=1, le=2**62)
+
+
+class AccountValuesRequest(AccountNotesRequest):
+    """An account's limit and notes, saved together or not at all.
+
+    One left out stays. ``null`` clears it, which for the limit is the deployment's.
+    """
+
+    running_turns: RunningTurnsCap | None = None
+    note: StorableName | None = Field(None, max_length=300, description="Why, for the audit record")
+
+    @override
+    def values(self) -> AccountValues:
+        values = super().values()
+        if "running_turns" in self.model_fields_set:
+            cap = self.running_turns or RunningTurnsCap(mode="default")
+            values.update(cap.values())
+        return values
 
 
 class LoginEventEntry(BaseModel):
@@ -548,6 +607,16 @@ class ProviderLinksResponse(BaseModel):
     administrators: int
     provider_only: int = Field(description="Accounts with no other way to sign in.")
     includes_you: bool = Field(description="The administrator asking is one of the accounts.")
+
+
+class LoginEventsBeforeResponse(BaseModel):
+    """What a purge of everyone's sign-in events up to one moment would delete."""
+
+    before: datetime = Field(description="The moment asked about: events older than it count.")
+    count: int
+    oldest_at: datetime | None = Field(
+        description="The oldest sign-in event of all, whether or not it is among the counted."
+    )
 
 
 class PurgedResponse(BaseModel):

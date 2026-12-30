@@ -3,6 +3,7 @@
 import { memo } from 'react';
 
 import { useT } from '@/components/providers';
+import { ACTOR_INK, SUBAGENT_INK, TOOL_INK } from '@/design/colors/trajectory';
 import { formatDuration } from '@/lib/metricFormat';
 import type { Translator } from '@/lib/i18n/translate';
 import { ToolCallRowText } from '../conversation/ToolCallReadingView';
@@ -18,8 +19,8 @@ import type { TrajectoryStep } from './trajectorySteps';
 import { isProse, stepDetail, stepLabel } from './trajectoryStepText';
 
 const STATUS_TONE: Partial<Record<TrajectoryStep['status'], string>> = {
-  failed: 'text-rose-600 dark:text-rose-400',
-  waiting: 'text-amber-600 dark:text-amber-400',
+  failed: 'text-status-error',
+  waiting: 'text-status-info',
   not_recorded: 'text-muted',
 };
 
@@ -30,11 +31,7 @@ const STATUS_TONE: Partial<Record<TrajectoryStep['status'], string>> = {
 function stateNote(step: TrajectoryStep, t: Translator) {
   if (step.runOutcome) return null;
   if (step.status === 'failed') {
-    return (
-      <span className="shrink-0 text-[12px] text-rose-600 dark:text-rose-400">
-        {t('trajectory.failed')}
-      </span>
-    );
+    return <span className="shrink-0 text-[12px] text-status-error">{t('trajectory.failed')}</span>;
   }
   if (step.status === 'skipped') {
     return <span className="shrink-0 text-[12px] text-muted">{t('trajectory.skipped')}</span>;
@@ -42,7 +39,7 @@ function stateNote(step: TrajectoryStep, t: Translator) {
   // A setup's own line says how far it is.
   if (step.status !== 'waiting' || step.setup) return null;
   return (
-    <span className="shrink-0 text-[12px] text-amber-600 dark:text-amber-400">
+    <span className="shrink-0 text-[12px] text-status-info">
       {t(step.kind === 'assistant' ? 'trajectory.generating' : 'trajectory.waiting')}
     </span>
   );
@@ -83,8 +80,8 @@ function rowTone(step: TrajectoryStep, open: boolean): string {
   if (step.status !== 'failed') {
     return `hover:bg-surface-hover ${open ? 'bg-surface-hover' : ''}`;
   }
-  return `shadow-[inset_3px_0_0_0_theme(colors.rose.500)] hover:bg-rose-100/70 dark:hover:bg-rose-500/15 ${
-    open ? 'bg-rose-100 dark:bg-rose-500/20' : 'bg-rose-50/70 dark:bg-rose-500/[0.07]'
+  return `shadow-[inset_3px_0_0_0_rgb(var(--ui-status-error-mark))] ${
+    open ? 'bg-status-error-tint' : 'bg-status-error-tint/60 hover:bg-status-error-tint'
   }`;
 }
 
@@ -98,7 +95,7 @@ function RowText({ step, wrap }: { step: TrajectoryStep; wrap: boolean }) {
   const task = taskStepText(t, step);
   if (task) {
     return (
-      <span className="font-sans text-gray-700 dark:text-gray-300">
+      <span className="font-sans text-secondary">
         <InlineCode text={task} />
       </span>
     );
@@ -158,21 +155,6 @@ function frameTone(grouped: boolean, range?: 'inside' | 'outside'): string {
 }
 
 /**
- * Each clears AA on the page and on a hovered row, which amber-700 does not: a tool's name is
- * orange-700.
- */
-const ACTOR_INK: Record<TrajectoryStep['actor'], string> = {
-  user: 'text-sky-700 dark:text-sky-400',
-  assistant: 'text-violet-700 dark:text-violet-400',
-  tool: 'text-orange-700 dark:text-amber-400',
-  system: 'text-muted',
-  runtime: 'text-muted',
-  workspace: 'text-muted',
-};
-
-export const TOOL_INK = ACTOR_INK.tool;
-
-/**
  * A call is named by its tool, so its role is for screen readers and the column stays empty: calls
  * read as indented under the message that made them.
  */
@@ -195,14 +177,13 @@ function StepRole({ step }: { step: TrajectoryStep }) {
 function StepName({ step }: { step: TrajectoryStep }) {
   const t = useT();
   const labelTone =
-    STATUS_TONE[step.status] ??
-    (step.kind === 'tool' ? TOOL_INK : 'text-gray-800 dark:text-gray-200');
+    STATUS_TONE[step.status] ?? (step.kind === 'tool' ? TOOL_INK : 'text-foreground');
   return (
     <>
       <SteerBadge steer={step.steer} shrinks />
       {step.delegationParentKey ? (
         <span
-          className="shrink-0 text-[12px] text-violet-700 dark:text-violet-300"
+          className={`shrink-0 text-[12px] ${SUBAGENT_INK}`}
           title={t('trajectory.delegatedTitle')}
         >
           {t('trajectory.delegated')}
@@ -282,7 +263,7 @@ function StepRowView({
         <span className={half}>
           <StepName step={step} />
           <span
-            className={`min-w-0 flex-1 [@container(min-width:36rem)]:min-w-16 ${wrap ? 'line-clamp-3 break-words' : 'truncate'} ${step.kind === 'tool' || step.kind === 'event' ? 'font-mono text-secondary' : 'text-gray-700 dark:text-gray-300'}`}
+            className={`min-w-0 flex-1 text-secondary [@container(min-width:36rem)]:min-w-16 ${wrap ? 'line-clamp-3 break-words' : 'truncate'} ${step.kind === 'tool' || step.kind === 'event' ? 'font-mono' : ''}`}
           >
             {reading ? <ToolCallRowText reading={reading} /> : null}
             {reading ? null : <RowText step={step} wrap={wrap} />}

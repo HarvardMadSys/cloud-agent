@@ -1,5 +1,6 @@
 'use client';
 
+import '@/lib/i18n/dictionaries/metrics';
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 
 import type { AgentJobUsageApi } from '@/lib/api/agents';
@@ -118,7 +119,7 @@ export function useLedgerUsage(job: AgentJob): LoadedUsage | null {
   return loaded?.jobId === job.id ? loaded : null;
 }
 
-const USAGE_CLASS = 'text-xs leading-5 text-gray-500 dark:text-gray-400';
+const USAGE_CLASS = 'text-xs leading-5 text-muted';
 
 /** The shown turn's usage, read once for the page (`useLedgerUsage`). */
 const RunUsage = createContext<LoadedUsage | null>(null);
@@ -163,7 +164,7 @@ export function LedgerUsage({ usage, turnNo }: { usage: LoadedUsage | null; turn
       aria-label={t('conversationPage.usage')}
       className={`flex flex-wrap items-center gap-x-2 gap-y-1 ${USAGE_CLASS}`}
     >
-      <span className="flex items-center gap-1 font-medium text-gray-700 dark:text-gray-300">
+      <span className="flex items-center gap-1 font-medium text-secondary">
         {title}
         {hasValues ? (
           <About name={title}>

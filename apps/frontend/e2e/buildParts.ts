@@ -12,10 +12,13 @@ function manifest<T>(name: string): T {
   return JSON.parse(readFileSync(join(BUILD, name), 'utf8')) as T;
 }
 
+const inApp = (page: string) => page.startsWith('/(agents)/');
+
 /** The scripts of a page and of the layouts around it. */
 function scripts(page: string): string[] {
   const { pages } = manifest<{ pages: Record<string, string[]> }>('app-build-manifest.json');
-  const files = ['/layout', '/(agents)/layout', page].flatMap((entry) => pages[entry]);
+  const layouts = inApp(page) ? ['/layout', '/(agents)/layout'] : ['/layout'];
+  const files = [...layouts, page].flatMap((entry) => pages[entry]);
   return [...new Set(files)].filter((file) => file.endsWith('.js'));
 }
 
@@ -28,7 +31,7 @@ function sizeOf(files: string[]): number {
   return sent.reduce((total, bytes) => total + bytes, 0);
 }
 
-/** What Next downloads with every page of the app, for what stands in its place. */
+/** What Next downloads with every page, for what stands in its place. The last is the app's own. */
 const STAND_INS = ['/error', '/global-error', '/not-found', '/(agents)/error'];
 
 /**
@@ -36,7 +39,8 @@ const STAND_INS = ['/error', '/global-error', '/not-found', '/(agents)/error'];
  * build without VS Code (`next.config.js`), so a page is as large there as on `dev`.
  */
 export function firstLoad(page: string): number {
-  const files = new Set([page, ...STAND_INS].flatMap(scripts));
+  const standIns = STAND_INS.filter((screen) => inApp(page) || !inApp(screen));
+  const files = new Set([page, ...standIns].flatMap(scripts));
   return sizeOf([...files].filter((file) => !isFileList(file)));
 }
 

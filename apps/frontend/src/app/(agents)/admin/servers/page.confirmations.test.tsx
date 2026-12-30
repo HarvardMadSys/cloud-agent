@@ -15,6 +15,8 @@ vi.mock('@/components/providers', () => ({
   useAuth: () => ({ state: { user: { id: 'admin' } } }),
 }));
 
+// Its figures have their own tests.
+vi.mock('../hosts/ServersFigures', () => ({ ServersFigures: () => null }));
 vi.mock('@/lib/api/admin', { spy: true });
 vi.mock('@/lib/api/compute', { spy: true });
 

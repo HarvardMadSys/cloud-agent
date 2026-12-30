@@ -27,7 +27,10 @@ class PostgresSandboxRepository(
     CheckpointMixin,
     ObservationMixin,
 ):
-    """One chat, one restartable sandbox: reserve, admit, settle, abandon."""
+    """One chat, one restartable sandbox: reserve, admit, settle, abandon.
+
+    Also the fencing a terminal workspace needs. The most stateful surface in the control plane.
+    """
 
     def __init__(self, pool: asyncpg.Pool, wakes: ChangeWakes) -> None:
         """Wrap the pool the control plane already owns; ``wakes`` hears what a commit changed."""

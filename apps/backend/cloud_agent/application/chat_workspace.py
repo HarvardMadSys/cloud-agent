@@ -13,7 +13,7 @@ from __future__ import annotations
 import asyncio
 from dataclasses import dataclass
 from functools import partial
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any
 
 from cloud_agent.application.workspace_repositories import (
     WorkspaceRepositories,
@@ -37,18 +37,13 @@ from cloud_agent_shared.owner_requests import WorkspaceGate
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
+    from pydantic import BaseModel
+
     from cloud_agent.domain.errors import RefusalKind
     from cloud_agent.domain.execution import JobRow
-    from cloud_agent.ports import SandboxRepository, SourceControlRepository
     from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerClient
-
-
-class _SandboxStorage(Protocol):
-    sandbox: SandboxRepository
-
-
-class _WorkspaceStorage(_SandboxStorage, Protocol):
-    source_control: SourceControlRepository
+    from cloud_agent.storage.assembly import Storage
+    from cloud_agent_shared.contract.call import Call
 
 
 #: Groups held only by a checkpoint until a turn recreates them; a workspace request could
@@ -140,7 +135,7 @@ def host_failure(exc: SandboxManagerError) -> Refused | Unavailable:
     return Refused(kind, "workspace_unavailable", exc.message)
 
 
-async def fence_workspace_start(store: _SandboxStorage, job: JobRow) -> int | None:
+async def fence_workspace_start(store: Storage, job: JobRow) -> int | None:
     """Fence a request that may start the chat's stopped container.
 
     Counting the start before the request leaves stops the last checkpoint from covering a group
@@ -182,7 +177,7 @@ def chat_workspace_id(job: Mapping[str, Any]) -> str:
     return str(thread_id)
 
 
-async def registered_host(store: _SandboxStorage, job: JobRow) -> SandboxManagerClient | None:
+async def registered_host(store: Storage, job: JobRow) -> SandboxManagerClient | None:
     """The chat's host, once it answered and knows the chat's group.
 
     Its client counts no start, so it is only for a request that cannot start the container: a
@@ -254,7 +249,7 @@ def require_workspace_sandbox(job: JobRow) -> None:
         raise WorkspaceNotReady
 
 
-async def require_files_ready(job: JobRow, store: _SandboxStorage) -> None:
+async def require_files_ready(job: JobRow, store: Storage) -> None:
     """Refuse a change of the files while the chat's sandbox prepares, stops, moves or forks."""
     require_workspace_sandbox(job)
     thread_id = job.get("thread_id")
@@ -279,7 +274,7 @@ class ChatWorkspace:
         job: JobRow,
         user: dict[str, Any],
         *,
-        store: _WorkspaceStorage,
+        store: Storage,
         app_credentials: Any | None,
         path: str | None = None,
         whole: bool = False,
@@ -303,7 +298,7 @@ class ChatWorkspace:
 
     @classmethod
     async def at_host(
-        cls, job: JobRow, repositories: WorkspaceRepositories, store: _SandboxStorage
+        cls, job: JobRow, repositories: WorkspaceRepositories, store: Storage
     ) -> ChatWorkspace:
         """The second half of :meth:`open`, for a request that checked the access itself."""
         host = await registered_host(store, job)
@@ -314,3 +309,23 @@ class ChatWorkspace:
             host.with_start_fence(partial(fence_workspace_start, store, job)),
             repositories,
         )
+
+    async def ask[Request: BaseModel](
+        self,
+        call: Call[Request, Any],
+        request: Request,
+        *,
+        in_query: BaseModel | None = None,
+        profiling: Mapping[str, Any] | None = None,
+        **path_values: str,
+    ) -> dict[str, Any]:
+        """What the chat's host answers to ``request``: the fields that it sent."""
+        answer = await self.host.send(
+            call,
+            request,
+            in_query=in_query,
+            profiling=profiling,
+            workspace_id=self.id,
+            **path_values,
+        )
+        return answer.model_dump(exclude_unset=True)

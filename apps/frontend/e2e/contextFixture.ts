@@ -332,6 +332,7 @@ function telemetry() {
   const attempt = {
     attempt_id: 1,
     attempt_no: 1,
+    status: 'finished',
     continuity_mode: null,
     context_status: null,
     duration_ms: Math.round(timing().active_ms * 1.06),

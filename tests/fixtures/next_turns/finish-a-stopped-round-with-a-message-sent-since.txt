@@ -1,0 +1,62 @@
+A round that the owner stopped ends, and they have sent a message after the Stop.
+
+starts turn-3
+
+locks, in order
+  - agent_threads chat-1: no key update
+  - agent_jobs turn-2: no key update
+  - agent_pending_messages #1: update
+
+locks, in order
+  - agent_threads chat-1: no key update
+  - agent_jobs turn-2: no key update
+  - agent_pending_messages #1: update
+  - agent_thread_sandbox_memberships chat-1: update
+  - agent_sandboxes #1: update
+  - advisory lock: exclusive
+  - agent_environment_bindings #1: key share
+
+locks, in order
+  - agent_threads chat-1: no key update
+  - agent_goal_wakeups #2: update
+
+rows
+agent_goal_wakeups #2: updated
+  state: "pending" -> "processed"
+  waiting_job_id: "turn-2" -> null
+  attempts: 0 -> 1
+  detail: "waiting for the turn already in this conversation" -> "goal paused"
+  renewed updated_at
+agent_jobs turn-2: updated
+  state: "running" -> "cancelled"
+  detail: null -> "ended cancelled"
+  goal_report_parse: null -> "absent"
+  renewed updated_at, revision
+agent_jobs turn-3: inserted
+  id: "turn-3"
+  thread_id: "chat-1"
+  user_id: "01KA0000000000000000000001"
+  parent_job_id: "turn-2"
+  turn_no: 3
+  base_sha: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  task_prompt: "and the docs"
+  runtime: "claude-code"
+  model: "glm-5.1"
+  state: "queued"
+  cancel_requested: false
+  terminal_resume_pending: false
+  metadata: {}
+  turn_source: "human"
+  goal_id: "goal-1"
+  input_seq_at_create: 2
+  revision: 1
+  model_connection_id: "model_connections #1"
+  now: created_at, updated_at
+agent_pending_messages #1: deleted
+agent_threads chat-1: updated
+  goal_state: "active" -> "paused"
+  goal_pause_reason: null -> "cancelled"
+  goal_revision: 1 -> 2
+  goal_pause_detail: null -> "the turn was stopped"
+  user_input_seq: 1 -> 2
+  renewed updated_at, goal_updated_at, revision, last_activity_at

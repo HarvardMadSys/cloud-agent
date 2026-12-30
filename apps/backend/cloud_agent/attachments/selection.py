@@ -5,15 +5,15 @@ from __future__ import annotations
 import json
 from typing import Any, Protocol
 
-from cloud_agent.attachments.models import (
+from cloud_agent.domain.attachments import (
     SANDBOX_UPLOAD_DIR,
     AttachmentError,
-    AttachmentRef,
     attachment_max_files,
     attachment_max_total_bytes,
     attachment_size_label,
     check_paths,
 )
+from cloud_agent.schemas.attachments import AttachmentRef
 
 
 def check_selection(rows: list[dict[str, Any]]) -> None:

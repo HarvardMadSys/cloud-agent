@@ -1,9 +1,10 @@
 'use client';
 
+import '@/lib/i18n/dictionaries/workspacePanes';
 import { useT } from '@/components/providers';
 import { Button } from '@/components/ui/Button';
 import type { RecordedFileSelection } from '../conversation/recordedTurnOutputs';
-import { DIFF_LINE } from '../changeInks';
+import { DIFF_LINE } from '@/design/colors/changes';
 import { DiffFileFacts } from './DiffFileFacts';
 import { diffDisplay } from './diffDisplay';
 

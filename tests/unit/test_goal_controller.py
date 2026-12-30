@@ -9,14 +9,14 @@ from uuid import uuid4
 
 import pytest
 
-from cloud_agent.accounts.agent_access import AgentAccess
-from cloud_agent.domain.pending_messages import SettleOutcome
-from cloud_agent.goals.controller import (
+from cloud_agent.application.goals.controller import (
     consume_wakeup,
-    continue_after_finish,
     run_goal_wakeups,
 )
-from cloud_agent.goals.retry_policy import wakeup_backoff
+from cloud_agent.application.goals.retry_policy import wakeup_backoff
+from cloud_agent.application.turns.advance import advance
+from cloud_agent.domain.agent_access import AgentAccess
+from cloud_agent.domain.pending_messages import SettleOutcome
 from cloud_agent.settings import integer_setting
 from cloud_agent.storage.repositories.goals import _action_columns
 
@@ -271,15 +271,12 @@ class FakeGoals:
     async def has_pending_turn(self, *, thread_id: str, conn: Any | None = None) -> bool:
         return self._store.live_turn() is not None
 
+    async def has_due_message(self, *, thread_id: str, conn: Any) -> bool:
+        return False
+
     async def live_turn_id(self, *, thread_id: str, conn: Any | None = None) -> str | None:
         live = self._store.live_turn()
-        if live is not None:
-            # The read succeeded; whether the turn is still live for the *next*
-            # write is the race this models.
-            self._store.settle_live_turn()
-            return str(live["id"])
-        self._store.settle_live_turn()
-        return None
+        return None if live is None else str(live["id"])
 
     async def apply_action(
         self,
@@ -432,7 +429,12 @@ class FakePendingMessages:
     async def settle_queue(
         self, *, thread_id: str, prepared: Any = None, max_queued_turns_per_user: int = 0
     ) -> SettleOutcome:
-        if not self.waiting or self._store.live_turn() is not None:
+        if self._store.live_turn() is not None:
+            # The settlement found a turn live. Whether it still is for the write that follows is
+            # the race this models.
+            self._store.settle_live_turn()
+            return SettleOutcome(live=True)
+        if not self.waiting:
             return SettleOutcome()
         prompt = self.waiting.pop(0)
         self._store.input_seq += 1
@@ -463,10 +465,9 @@ class FakeStore:
         self.input_seq = input_seq
         #: How many automatic-round inserts fail before they are allowed through.
         self.fail_rounds = 0
-        #: The race that used to attach a wait to a job that had already ended:
-        #: the first read that finds a turn live settles it, so the read the
-        #: parking write makes finds nothing to wait for.
-        self.settle_live_turn_after_reads = 0
+        #: Whether the turn that a settlement finds live ends right after it, before the wakeup
+        #: is parked behind it.
+        self.live_turn_ends_next = False
         self.goal_wakeups = FakeWakeups(self)
         self.goals = FakeGoals(self)
         self.conversation_commands = FakeConversationCommands(self)
@@ -494,14 +495,10 @@ class FakeStore:
         )
 
     def settle_live_turn(self) -> None:
-        """Let the turn the last live read found settle, if a race was asked for."""
-        if not self.settle_live_turn_after_reads:
-            return
-        self.settle_live_turn_after_reads -= 1
-        if self.settle_live_turn_after_reads:
-            return
-        live = next((row for row in self.turns if row["state"] in ("queued", "running")), None)
-        if live is not None:
+        """Let the turn that was just found live end, if a race was asked for."""
+        live = self.live_turn()
+        if self.live_turn_ends_next and live is not None:
+            self.live_turn_ends_next = False
             live["state"] = "succeeded"
 
     def rounds(self) -> list[dict[str, Any]]:
@@ -526,7 +523,7 @@ async def _consume(store: FakeStore) -> str:
 
 async def test_an_expired_exhausted_worker_cannot_cancel_a_recovered_round():
     """A later successful lease holder wins over the old holder's failure cleanup."""
-    from cloud_agent.goals.controller import _retry_or_pause
+    from cloud_agent.application.goals.controller import _retry_or_pause
 
     store = FakeStore(goal=goal_row(), turns=[turn(id="job-1")])
     row = store.goal_wakeups.arm(trigger="owner", trigger_ref="set:1")
@@ -548,7 +545,7 @@ async def test_an_expired_exhausted_worker_cannot_cancel_a_recovered_round():
 
 async def test_an_expired_worker_cannot_release_or_finish_the_current_wakeup():
     """Both failure backoff and simple completion respect the lease owner."""
-    from cloud_agent.goals.controller import _retry_or_pause
+    from cloud_agent.application.goals.controller import _retry_or_pause
 
     store = FakeStore(goal=goal_row(), turns=[turn(id="job-1")])
     row = store.goal_wakeups.arm(trigger="owner", trigger_ref="set:1")
@@ -934,10 +931,14 @@ async def test_a_failing_consumer_backs_off_and_then_pauses_with_scheduling_fail
     assert store.rounds() == []
 
 
-async def _finish_drain(store: FakeStore) -> int:
-    """A finished turn's drain, over its own conversation."""
-    return await continue_after_finish(
-        store=store, job_id="job-1", thread_id=THREAD_ID, owners=store.owners
+async def _advance(store: FakeStore) -> None:
+    """What follows a finished turn, in its own conversation."""
+    await advance(
+        store,  # type: ignore[arg-type]
+        thread_id=THREAD_ID,
+        owners=store.owners,
+        github_app=None,
+        wait_for_goal=True,
     )
 
 
@@ -988,7 +989,7 @@ async def test_an_exhausted_scheduling_failure_preserves_a_new_goal_authorizatio
 
     monkeypatch.setattr(store.conversation_commands, "create_goal_round", fail_after_owner_write)
 
-    assert await _finish_drain(store) == 1
+    await _advance(store)
 
     assert store.goal == current_goal
     assert [row["id"] for row in store.queued_rounds()] == ["current-round"]
@@ -1037,8 +1038,8 @@ async def test_an_unloaded_github_app_leaves_the_wakeup_unclaimed_until_it_loads
     assert len(store.rounds()) == 1
 
 
-async def test_a_finish_drains_its_own_conversation_and_no_one_elses():
-    """The finish request decides this conversation's goal and leaves the rest queued."""
+async def test_a_chat_is_advanced_and_no_one_elses():
+    """The request that ends a turn decides this conversation's goal and leaves the rest queued."""
     store, own = _finished_round_store()
     others = [
         store.goal_wakeups.arm(
@@ -1052,12 +1053,7 @@ async def test_a_finish_drains_its_own_conversation_and_no_one_elses():
     # Every one of them has been due for longer than this turn's own.
     store.goal_wakeups.rows = [*others, own]
 
-    assert (
-        await continue_after_finish(
-            store=store, job_id="job-2", thread_id=THREAD_ID, owners=store.owners
-        )
-        == 1
-    )
+    await _advance(store)
 
     assert store.wakeup(own["id"])["state"] == "processed"
     assert len(store.queued_rounds()) == 1
@@ -1072,7 +1068,7 @@ async def test_a_finish_drains_its_own_conversation_and_no_one_elses():
 
 async def test_a_pass_cut_short_spends_nothing_of_the_wakeups_it_never_reached(monkeypatch):
     """The first wakeup uses up the pass's deadline; the rest stay due, unleased and unspent."""
-    from cloud_agent.goals import controller
+    from cloud_agent.application.goals import controller
 
     store = FakeStore(goal=goal_row(), turns=[turn(id="job-1")])
     rows = [
@@ -1101,17 +1097,6 @@ async def test_a_pass_consumes_at_most_eight_wakeups():
     assert await run_goal_wakeups(store=store, owners=store.owners) == 8
     assert await run_goal_wakeups(store=store, owners=store.owners) == 1
     assert await run_goal_wakeups(store=store, owners=store.owners) == 0
-
-
-async def test_a_finish_without_a_conversation_drains_nothing():
-    """No conversation, no goal: nothing to claim, and no attempt spent."""
-    store, row = _finished_round_store()
-
-    assert (
-        await continue_after_finish(store=store, job_id="job-2", thread_id=None, owners=None) == 0
-    )
-
-    assert (row["state"], row["attempts"], row["lease_owner"]) == ("pending", 0, None)
 
 
 async def test_an_owner_wakeup_does_not_re_judge_the_turn_that_paused_the_goal():
@@ -1175,8 +1160,13 @@ async def test_a_stopped_round_is_judged_before_the_message_sent_after_it(
     assert store.queued_rounds() == []
 
 
-async def test_a_wakeup_is_not_parked_behind_a_turn_that_already_finished():
-    """The registration can lose its race, and the loss must not be permanent."""
+@pytest.mark.parametrize(
+    ("waiting", "next_turn"), [([], "goal"), (["also update the changelog"], "human")]
+)
+async def test_a_turn_that_ends_before_the_goal_waits_for_it_is_followed_at_once(
+    waiting: list[str], next_turn: str
+):
+    """The end freed no wakeup, since none waited yet, so nothing would look at the goal again."""
     store = FakeStore(
         goal=goal_row(),
         turns=[
@@ -1185,15 +1175,21 @@ async def test_a_wakeup_is_not_parked_behind_a_turn_that_already_finished():
         ],
         input_seq=2,
     )
+    store.pending_messages.waiting += waiting
     wakeup = store.goal_wakeups.arm(trigger="owner", trigger_ref="resume:2")
-    # The turn is live for the read that chooses it, and finished by the read
-    # the parking write makes.
-    store.settle_live_turn_after_reads = 1
+    store.live_turn_ends_next = True
 
-    assert await _consume(store) in ("wait", "queue_work_round")
+    decided = await _consume(store)
 
+    sent = store.latest_turn()
+    assert sent is not None
+    assert (sent["turn_source"], sent["state"], sent["turn_no"]) == (next_turn, "queued", 3)
     held = store.wakeup(wakeup["id"])
-    assert held["waiting_job_id"] is None, "a wakeup is never parked behind a finished turn"
+    if waiting:
+        # A person's message goes before the goal, which waits behind it.
+        assert (decided, held["waiting_job_id"]) == ("wait", sent["id"])
+    else:
+        assert (decided, held["state"]) == ("queue_work_round", "processed")
 
 
 async def test_a_completion_is_refused_when_a_person_spoke_while_it_was_decided():

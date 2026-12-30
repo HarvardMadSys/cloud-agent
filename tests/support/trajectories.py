@@ -39,6 +39,7 @@ def attempt(**known: Any) -> Attempt:
         "context_status": "new",
         "started_at": NOON,
         "finished_at": NOON + timedelta(seconds=1),
+        "whole": True,
         "totals": None,
     }
     return Attempt(**usual | known)

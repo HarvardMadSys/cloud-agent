@@ -7,12 +7,8 @@ from typing import Any
 import pytest
 from tests.support.model_urls import connection_url
 
-from cloud_agent_host.runtimes import (
-    EMPTY_RUNTIME_MCP_CONFIG,
-    get_runtime,
-    registered_runtimes,
-)
-from cloud_agent_host.runtimes.base import SubscriptionBaseUrl
+from cloud_agent_host.cli_connection import EMPTY_RUNTIME_MCP_CONFIG, SubscriptionBaseUrl
+from cloud_agent_host.runtimes import get_runtime, registered_runtimes
 
 #: Where each ACP CLI's owner signs in: the only source it runs on.
 _ACP_ORIGINS = {

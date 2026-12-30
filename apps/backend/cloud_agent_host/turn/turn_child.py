@@ -19,7 +19,6 @@ from cloud_agent_host.container.sandbox import (
 from cloud_agent_host.control_plane_client import ControlPlane, _log_control_failure
 from cloud_agent_host.logging_utils import get_logger
 from cloud_agent_host.measurement_delivery import DELIVERY_DRAIN_S
-from cloud_agent_host.runtime_qualification import VERDICT_KEY, adopt_verdict
 from cloud_agent_host.runtimes import get_runtime
 from cloud_agent_host.sandbox_manager_client import sandbox_manager_from_env
 from cloud_agent_host.service.attempt_lease import (
@@ -36,9 +35,10 @@ from cloud_agent_host.service.host_runtime import (
 from cloud_agent_host.service.local_settings import _new_sandbox_storage_error, host_setting
 from cloud_agent_host.service.measurement_sender import enqueue_delivery
 from cloud_agent_host.service.runner_stop import drain_on_sigterm as _drain_on_sigterm
+from cloud_agent_host.service.runtime_qualification import VERDICT_KEY, adopt_verdict
 from cloud_agent_host.service.turn_launch import CLAIM_KEY, handed_worker_id, read_turn_input
 from cloud_agent_host.turn.shared_live_attempt import _run_shared_live_attempt
-from cloud_agent_host.turn.startup_requests import fails_instead, release_to_queue, unserved
+from cloud_agent_host.turn.startup_requests import ask_next_try, release_to_queue, unserved
 from cloud_agent_host.turn.startup_stages import StartupStages
 from cloud_agent_shared import operation_profiling
 from cloud_agent_shared.host_settings import (
@@ -116,8 +116,12 @@ def run_turn(
         # outcome before renewal stops, or the attempt reads as a lost lease.
         _log_control_failure("attempt_dispatch", job.job_id, exc)
         startup.fail(stopped=heart.cancel_requested)
-        if _returned_to_queue(exc, job, control, heart):
-            return 0
+        try:
+            if _returned_to_queue(exc, job, control, heart):
+                return 0
+        except LeaseLost as lost:
+            _log_control_failure("attempt_dispatch_fenced", job.job_id, lost)
+            return 3
         failure = f"attempt dispatch failed ({type(exc).__name__})"
         send_failure(job.job_id, control.finish, failure, heart=heart)
         return 2
@@ -134,17 +138,22 @@ def run_turn(
 def _returned_to_queue(
     exc: Exception, job: ClaimedJob, control: ControlPlane, heart: Heartbeater
 ) -> bool:
-    """Hand a turn back that failed before its sandbox because the sandbox manager was away."""
+    """Hand a turn back that failed before its sandbox because the sandbox manager was away.
+
+    Raises:
+        LeaseLost: The turn is no longer this attempt's to end.
+    """
     if control.admission_asked:
         return False
     try:
         with contextlib.closing(sandbox_manager_from_env()) as manager:
-            back = unserved(exc, job, manager)
+            back = unserved(exc, manager)
     except SandboxError:
         return False  # this host has none
-    if back is None or fails_instead(job, back):
+    if back is None:
         return False
-    return release_to_queue(control, job, back.reason, heart=heart)
+    next_try = ask_next_try(control, job, back.reason, heart=heart)
+    return next_try.goes_back and release_to_queue(control, job, next_try, heart=heart)
 
 
 def _turn_host_settings(raw: Any) -> dict[str, float]:

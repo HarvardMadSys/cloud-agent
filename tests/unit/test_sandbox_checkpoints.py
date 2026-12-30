@@ -30,7 +30,6 @@ from cloud_agent_host.archive.sandbox_checkpoint_oci import (
     read_base_layers,
 )
 from cloud_agent_host.archive.sandbox_checkpoints import (
-    CHECKPOINT_IMAGE_REPOSITORY,
     ContainerdContentStore,
     SandboxCheckpointCapture,
     SandboxCheckpointError,
@@ -39,6 +38,7 @@ from cloud_agent_host.archive.sandbox_checkpoints import (
 )
 from cloud_agent_host.container.chat_sandbox_models import (
     CHAT_NAMESPACE_LABEL,
+    CHECKPOINT_IMAGE_REPOSITORY,
     ArchiveExportTooLarge,
 )
 from cloud_agent_shared.sandbox_archive_keys import checkpoint_object_key

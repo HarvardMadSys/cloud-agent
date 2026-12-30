@@ -15,7 +15,7 @@ from tests.support import agent_jobs
 from tests.support.agent_jobs import claim_job, reserve_shared_chat, shared_claim_attestation
 from tests.support.follow_ups import append_follow_up
 
-from cloud_agent.ports.session_fork import ForkRefusalCode, ForkRefused
+from cloud_agent.domain.session_fork import ForkRefusalCode, ForkRefused
 from cloud_agent.storage.repositories import session_fork as session_fork_module
 from cloud_agent_shared.shared_protocol import WORKSPACE_COPY_CAPABILITY, chat_container_name
 

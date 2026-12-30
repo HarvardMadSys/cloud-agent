@@ -11,9 +11,11 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from tests.support.model_urls import connection_url
 from tests.support.native_answers import answer_question
+from tests.support.runner_fakes import settlements
 from tests.support.sandbox_manager_stand_ins import SharedSupervisor, manager_app
 from tests.unit.test_agent_runner import _run_shared_boundary_case
 
+from cloud_agent_host.cli_connection import EMPTY_RUNTIME_MCP_CONFIG
 from cloud_agent_host.drivers import (
     TURN_COMPLETED,
     USER_MESSAGE_EVENT,
@@ -25,13 +27,13 @@ from cloud_agent_host.drivers import (
     TurnResult,
 )
 from cloud_agent_host.observe.guest_observer import GuestObservation
-from cloud_agent_host.runtimes import EMPTY_RUNTIME_MCP_CONFIG, ClaudeCodeRuntime
+from cloud_agent_host.observe.turn_recorder import SharedTurnTelemetry
+from cloud_agent_host.runtimes import ClaudeCodeRuntime
 from cloud_agent_host.runtimes.claude import background as claude_background
 from cloud_agent_host.runtimes.claude.background import notified_tasks
 from cloud_agent_host.runtimes.claude.session import ClaudeCodeLiveSession
 from cloud_agent_host.runtimes.live import driver_for
 from cloud_agent_host.sandbox_manager_client import SandboxManagerClient
-from cloud_agent_host.supervisor.member_sessions import SharedTurnTelemetry
 from cloud_agent_host.turn import shared_live_attempt, turn_stream
 
 if TYPE_CHECKING:
@@ -1260,7 +1262,7 @@ def test_a_completed_resident_turn_finishes_the_platform_attempt(resident, monke
     assert frame["final_output"] == "All 214 tests pass."
     assert owner.completed == [owner.turn] and owner.aborted == []
     assert exit_code == 0
-    supervisor.send_step.assert_called_once()
+    assert len(settlements(supervisor)) == 1
     supervisor.abandon_shared.assert_not_called()
     supervisor.interrupt_shared.assert_not_called()
     finish.assert_called_once()

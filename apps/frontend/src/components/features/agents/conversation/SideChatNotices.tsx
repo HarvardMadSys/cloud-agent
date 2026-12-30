@@ -1,7 +1,10 @@
 'use client';
 
+import '@/lib/i18n/dictionaries/sideChats';
 import { useT } from '@/components/providers/LocaleProvider';
 import type { useAttachments } from '../attachments/useAttachments';
+import type { WaitingSend } from '../composer/useMessageSend';
+import { WaitingInBox } from '../composer/WaitingToSend';
 import type { AgentJob } from '../types';
 import { RetryNotice } from '@/components/ui/RetryNotice';
 
@@ -9,6 +12,7 @@ import { RetryNotice } from '@/components/ui/RetryNotice';
 export function SideChatNotices({
   status,
   sendWhenReady,
+  waiting,
   unavailable,
   current,
   draft,
@@ -26,6 +30,8 @@ export function SideChatNotices({
   status: string;
   /** A message waits for the side chat to be ready, and is sent then. */
   sendWhenReady: boolean;
+  /** A message waits for the server to be back. */
+  waiting: WaitingSend | null;
   unavailable: boolean;
   current: Pick<AgentJob, 'archivedAt'> | null;
   draft: string;
@@ -46,6 +52,7 @@ export function SideChatNotices({
   return (
     <>
       <SideChatProgress status={status} sendWhenReady={sendWhenReady} />
+      <WaitingInBox waiting={waiting} />
       {unavailable ? (
         <p className="mt-2 text-xs text-secondary">
           {current?.archivedAt ? t('sideChat.archived') : t('sideChat.lost')}

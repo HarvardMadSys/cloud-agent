@@ -14,8 +14,7 @@ from tests.unit.test_chat_group_network import (
 )
 
 from cloud_agent_host.container.chat_sandbox import CHAT_NAMESPACE_LABEL
-from cloud_agent_host.container.chat_sandbox_listing import SandboxListing
-from cloud_agent_host.container.chat_sandbox_models import CHAT_NETWORK_LABEL
+from cloud_agent_host.container.chat_sandbox_models import CHAT_NETWORK_LABEL, SandboxListing
 from cloud_agent_host.environment_tests import environment_run_spec
 
 

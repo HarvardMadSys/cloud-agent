@@ -1,8 +1,9 @@
 'use client';
 
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type RefObject } from 'react';
 
 import type { AgentJobApi } from '@/lib/api/agents';
+import { TakenBack } from '@/lib/api/serverReach';
 import { useT } from '@/components/providers';
 import type { Action } from '@/lib/useAction';
 import type { useAttachments } from '../attachments/useAttachments';
@@ -24,6 +25,7 @@ interface SideChatSendOptions {
   modelUnavailable: boolean;
   canFixReview: boolean;
   draft: ComposerDraftStore;
+  box: RefObject<HTMLTextAreaElement | null>;
   /** What the draft says now. */
   text: string;
   model: ModelChoice;
@@ -48,6 +50,7 @@ export function useSideChatSend({
   modelUnavailable,
   canFixReview,
   draft,
+  box,
   text,
   model,
   effort,
@@ -62,7 +65,11 @@ export function useSideChatSend({
   const [sendWhenReady, setSendWhenReady] = useState(false);
   // What disables Send also holds the message, rather than dropping it unsent.
   const sendBlocked = attachments.uploading || modelUnavailable;
-  const { send: sendDraft, sendOwn } = useMessageSend<'fix'>({
+  const {
+    send: sendDraft,
+    sendOwn,
+    waiting,
+  } = useMessageSend<'fix'>({
     action,
     threadId: current?.threadId ?? '',
     queue,
@@ -83,9 +90,12 @@ export function useSideChatSend({
       }
       scroll.followLatest();
     },
-    // An earlier send that had arrived is shown where it waits or runs.
+    // An earlier send that had arrived is shown where it waits or runs. One taken back may have
+    // arrived too, with only its answer lost.
     onFailed: (cause) => {
-      if (alreadyArrivedText(cause, t)) reload();
+      const takenBack = cause instanceof TakenBack;
+      if (takenBack || alreadyArrivedText(cause, t)) reload();
+      if (takenBack) box.current?.focus();
     },
   });
 
@@ -125,5 +135,5 @@ export function useSideChatSend({
     await sendOwn('fix', message, `review-fix-${current.id}`);
   }
 
-  return { send, fixReview, sendWhenReady };
+  return { send, fixReview, sendWhenReady, waiting };
 }

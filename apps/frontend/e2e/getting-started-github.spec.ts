@@ -69,25 +69,25 @@ test('a GitHub step opens from the keyboard, and only its own button goes to Git
 }) => {
   await page.setViewportSize({ width: 884, height: 685 });
   await page.goto('/');
-  const checklist = page.getByRole('region', { name: 'Getting started' });
-  const step = checklist.getByRole('button', { name: 'Connect GitHub', exact: true });
+  const guide = page.getByRole('region', { name: /^Try one in Scratch/ });
+  const step = guide.getByRole('button', { name: 'Connect GitHub to use your code' });
   await expect(step).toHaveAttribute('aria-expanded', 'false');
 
   await step.focus();
   await page.keyboard.press('Enter');
   await expect(step).toHaveAttribute('aria-expanded', 'true');
   await expect(step).toBeFocused();
-  await expect(checklist.getByText(CONNECT_ABOUT)).toBeVisible();
+  await expect(guide.getByText(CONNECT_ABOUT)).toBeVisible();
   expect(new URL(page.url()).hostname).not.toBe('github.com');
 
   await page.keyboard.press('Space');
   await expect(step).toHaveAttribute('aria-expanded', 'false');
-  await expect(checklist.getByText(CONNECT_ABOUT)).toBeHidden();
+  await expect(guide.getByText(CONNECT_ABOUT)).toBeHidden();
   await page.keyboard.press('Space');
   await expect(step).toHaveAttribute('aria-expanded', 'true');
 
   await page.keyboard.press('Tab');
-  const go = checklist.getByRole('button', { name: 'Continue to GitHub' });
+  const go = guide.getByRole('button', { name: 'Continue to GitHub' });
   await expect(go).toBeFocused();
   await expect(go).toHaveAccessibleDescription(CONNECT_ABOUT);
   await page.keyboard.press('Enter');
@@ -100,11 +100,11 @@ test.describe('on a phone', () => {
   test('an opened GitHub step fits the screen on Settings → Getting started', async ({ page }) => {
     await page.goto('/settings/getting-started');
     const steps = page.getByRole('list', { name: 'Getting started' });
-    const step = steps.getByRole('button', { name: 'Grant a repository', exact: true });
+    const step = steps.getByRole('button', { name: 'Connect GitHub', exact: true });
     await step.tap();
     await expect(step).toHaveAttribute('aria-expanded', 'true');
 
-    const about = steps.getByText(/may work on\. You can change the choice there at any time\.$/);
+    const about = steps.getByText(CONNECT_ABOUT);
     const go = steps.getByRole('button', { name: 'Continue to GitHub' });
     for (const part of [about, go]) {
       await expect(part).toBeInViewport({ ratio: 1 });

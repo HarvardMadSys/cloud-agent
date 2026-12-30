@@ -16,6 +16,15 @@ import { hasPrimaryModifier, isComposingText } from '@/lib/keyboardShortcuts';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { CheckIcon } from '@/components/ui/icons';
 
+type GoalKind = 'active' | 'waiting' | 'paused' | 'complete';
+
+const KIND_TONE: Record<GoalKind, string> = {
+  active: 'bg-status-info-tint text-status-info',
+  waiting: 'bg-surface-hover text-secondary',
+  paused: 'bg-status-warning-tint text-status-warning',
+  complete: 'bg-status-success-tint text-status-success',
+};
+
 interface GoalBandState {
   live: boolean;
 }
@@ -75,6 +84,7 @@ export function GoalBar({
   const can = offeredActions(goal, unsupported);
   const needsInput = paused && goal.pauseReason === 'needs_input';
   const waiting = goal.state === 'active' && !state.live;
+  const kind = waiting ? 'waiting' : goal.state;
   const activeStatus = waiting ? 'goal.activeWaiting' : 'goal.active';
   const status = complete
     ? t('goal.complete')
@@ -95,10 +105,8 @@ export function GoalBar({
   return (
     <section
       aria-label={t('goal.region')}
-      className={`bg-gray-50/80 px-3 py-2 text-gray-600 dark:bg-gray-950/40 dark:text-gray-300 ${
-        attached
-          ? 'rounded-t-2xl border-b border-gray-200/80 dark:border-white/10'
-          : 'mb-2 rounded-xl border border-gray-200 dark:border-white/10'
+      className={`bg-surface-muted px-3 py-2 text-secondary ${
+        attached ? 'rounded-t-2xl border-b border-border' : 'mb-2 rounded-xl border border-border'
       }`}
     >
       <div className="flex items-start gap-2.5">
@@ -122,33 +130,23 @@ export function GoalBar({
               className={`flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs ${editing ? 'pt-1' : 'mt-1.5'}`}
             >
               <span
-                className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 ${
-                  paused
-                    ? 'bg-amber-50 text-amber-800 dark:bg-amber-400/10 dark:text-amber-200'
-                    : waiting
-                      ? 'bg-gray-100 text-gray-600 dark:bg-white/5 dark:text-gray-300'
-                      : 'bg-emerald-50 text-emerald-800 dark:bg-emerald-400/10 dark:text-emerald-200'
-                }`}
+                className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 ${KIND_TONE[kind]}`}
               >
-                <StatusIcon
-                  kind={complete ? 'complete' : paused ? 'paused' : waiting ? 'waiting' : 'active'}
-                />
+                <StatusIcon kind={kind} />
                 {status}
               </span>
-              <span className="text-gray-500 dark:text-gray-400">{rounds}</span>
+              <span className="text-muted">{rounds}</span>
             </div>
             {reason ? (
-              <p className="mt-2 break-words text-xs leading-relaxed text-gray-600 dark:text-gray-400">
-                {reason}
-              </p>
+              <p className="mt-2 break-words text-xs leading-relaxed text-secondary">{reason}</p>
             ) : null}
             {can.liftLimit ? (
-              <p className="mt-2 text-xs leading-relaxed text-gray-600 dark:text-gray-400">
+              <p className="mt-2 text-xs leading-relaxed text-secondary">
                 {t('goal.limitResumeLifts', { max: goal.maxRounds ?? 0 })}
               </p>
             ) : null}
             {paused && state.live ? (
-              <p className="mt-2 text-xs leading-relaxed text-gray-600 dark:text-gray-400">
+              <p className="mt-2 text-xs leading-relaxed text-secondary">
                 {t('goal.pausedRunning')}
               </p>
             ) : null}
@@ -201,10 +199,7 @@ export function GoalBar({
           }}
           className="mt-2 flex flex-wrap items-center justify-end gap-2 sm:ml-[26px]"
         >
-          <p
-            id={clearPrompt}
-            className="mr-auto text-xs leading-relaxed text-gray-600 dark:text-gray-300"
-          >
+          <p id={clearPrompt} className="mr-auto text-xs leading-relaxed text-secondary">
             {t('goal.clearConfirm')}
           </p>
           <Button look="ghost" size="sm" autoFocus disabled={busy} onClick={cancelClear}>
@@ -432,7 +427,7 @@ function ResumeIcon() {
   );
 }
 
-function StatusIcon({ kind }: { kind: 'active' | 'waiting' | 'paused' | 'complete' }) {
+function StatusIcon({ kind }: { kind: GoalKind }) {
   if (kind === 'complete') return <CheckIcon size={12} />;
   return (
     <svg

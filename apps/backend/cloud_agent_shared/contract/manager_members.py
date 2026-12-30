@@ -88,6 +88,12 @@ class SharedAbandonRequest(SharedLeaseRequest):
     interrupted_job_id: str | None = None
 
 
+class SharedSuspensionRequest(SharedLeaseRequest):
+    """The turn whose workspace is being prepared, and the lease it is prepared under."""
+
+    job_id: str = Field(..., min_length=1, max_length=256)
+
+
 class SharedIdleStopRequest(BaseModel):
     """Durable control-plane fence authorizing one shared-container stop."""
 
@@ -237,6 +243,26 @@ ABANDON: Final = Call(
     refusals=_STEP_REFUSALS,
     timeout_s=180,
     # The first one ends the lease, so a second is refused.
+    repeatable=False,
+)
+#: Freezes the terminals of the member's whole group, until the turn resumes them or is over.
+SUSPEND_UNDER_LEASE: Final = Call(
+    "POST",
+    "/shared-sandboxes/{thread_id}/suspend-terminals",
+    request=SharedSuspensionRequest,
+    answer=Done,
+    refusals=_STEP_REFUSALS,
+    timeout_s=60,
+    repeatable=False,
+)
+#: Ends that turn's suspension. The terminals go on once no other turn of the group holds them.
+RESUME_UNDER_LEASE: Final = Call(
+    "POST",
+    "/shared-sandboxes/{thread_id}/resume-terminals",
+    request=SharedSuspensionRequest,
+    answer=Done,
+    refusals=_STEP_REFUSALS,
+    timeout_s=60,
     repeatable=False,
 )
 INTERRUPT: Final = Call(

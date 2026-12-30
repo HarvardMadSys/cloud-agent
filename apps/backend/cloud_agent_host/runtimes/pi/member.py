@@ -9,7 +9,7 @@ from cloud_agent_host.runtimes.member_launch import MemberLaunch, append_system_
 
 if TYPE_CHECKING:
     from cloud_agent_host.container.chat_sandbox import ChatSandboxManager, ChatSandboxSpec
-    from cloud_agent_host.resident_transport import ResidentLaunch
+    from cloud_agent_host.launch_record import LaunchRecord
 
 
 class PiMember(MemberLaunch):
@@ -25,7 +25,7 @@ class PiMember(MemberLaunch):
         self,
         manager: ChatSandboxManager,
         spec: ChatSandboxSpec,
-        launch: ResidentLaunch,
+        launch: LaunchRecord,
         *,
         state_dir: str,
         env: dict[str, str],

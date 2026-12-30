@@ -33,10 +33,10 @@ from cloud_agent_host import archive_relay, sandbox_manager
 from cloud_agent_host.drivers import LaunchContext, TurnInput
 from cloud_agent_host.logging_utils import configure_process_logging
 from cloud_agent_host.observe.guest_observer import GuestObservation
+from cloud_agent_host.observe.turn_recorder import SharedTurnTelemetry
 from cloud_agent_host.runtimes import ClaudeCodeRuntime
 from cloud_agent_host.runtimes.live import driver_for
 from cloud_agent_host.sandbox_manager_client import SandboxManagerClient, SandboxManagerError
-from cloud_agent_host.supervisor.member_sessions import SharedTurnTelemetry
 from cloud_agent_shared.log_context import LOG_CONTEXT_HEADER, LogIds, bind
 
 if TYPE_CHECKING:

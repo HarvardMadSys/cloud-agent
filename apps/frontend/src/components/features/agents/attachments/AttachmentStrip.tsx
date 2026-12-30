@@ -100,25 +100,23 @@ function FileChip({
       data-attachment-key={group.key}
       className={`inline-flex max-w-full items-center gap-1.5 rounded-md border px-2 py-1 ${
         rejected
-          ? 'border-amber-300 bg-amber-50 dark:border-amber-500/40 dark:bg-amber-500/10'
-          : 'border-gray-200 bg-gray-50 dark:border-white/10 dark:bg-white/5'
+          ? 'border-status-warning/30 bg-status-warning-tint'
+          : 'border-border bg-surface-hover/60'
       }`}
     >
-      <span className={rejected ? 'text-amber-700 dark:text-amber-400' : 'text-muted'}>
+      <span className={rejected ? 'text-status-warning' : 'text-muted'}>
         {group.folder ? <FolderIcon size={14} /> : <FileIcon />}
       </span>
       <span
         title={group.label}
         className={`truncate font-mono text-[12px] ${
-          rejected ? 'text-status-warning' : 'text-gray-700 dark:text-gray-200'
+          rejected ? 'text-status-warning' : 'text-secondary'
         }`}
       >
         {group.label}
       </span>
       <span
-        className={`shrink-0 text-[12px] ${
-          rejected ? 'text-amber-700 dark:text-amber-400' : 'text-secondary'
-        }`}
+        className={`shrink-0 text-[12px] ${rejected ? 'text-status-warning' : 'text-secondary'}`}
       >
         {rejected
           ? `${group.folder ? `${fileCountText(t, count)} · ` : ''}${entry.error}`
@@ -189,7 +187,7 @@ function ImageThumb({
         aria-label={t('attach.remove', { name: entry.path })}
         data-attachment-remove=""
         onClick={(event) => onRemove(group, event.currentTarget)}
-        className="ui-focus-ring absolute right-1.5 top-1.5 flex h-6 w-6 items-center justify-center rounded-full bg-gray-900/70 text-white shadow-sm ring-1 ring-white/40 transition-colors hover:bg-gray-900/90 disabled:opacity-50 [@media(pointer:coarse)]:h-8 [@media(pointer:coarse)]:w-8"
+        className="ui-focus-ring absolute right-1.5 top-1.5 flex h-6 w-6 items-center justify-center rounded-full bg-black/60 text-white shadow-sm ring-1 ring-white/40 transition-colors hover:bg-black/80 disabled:opacity-50 [@media(pointer:coarse)]:h-8 [@media(pointer:coarse)]:w-8"
       >
         <CloseIcon size={14} />
       </button>

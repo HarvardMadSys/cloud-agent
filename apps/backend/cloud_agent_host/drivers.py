@@ -23,6 +23,12 @@ from enum import Enum
 from typing import TYPE_CHECKING, Any, Generic, Literal, Protocol, TypeVar
 
 from cloud_agent_host.bounded_output import HeldOutput
+from cloud_agent_host.cli_connection import (
+    EMPTY_RUNTIME_MCP_CONFIG,
+    ExactBaseUrl,
+    RuntimeMCPConfig,
+    SubscriptionBaseUrl,
+)
 from cloud_agent_host.container.sandbox import STATE_MOUNT_TARGET
 from cloud_agent_host.driver_errors import (
     DriverError,
@@ -32,22 +38,11 @@ from cloud_agent_host.driver_errors import (
 from cloud_agent_host.harness_event import LINE, HarnessEvent
 from cloud_agent_host.line_guard import events_or_raw_line
 from cloud_agent_host.native_process_input import NativeProcessInput
+from cloud_agent_host.reply_preview import ReplyPreview
 from cloud_agent_host.request_meter import MeterRecord, TurnMeter
-from cloud_agent_host.runtimes import (
-    EMPTY_RUNTIME_MCP_CONFIG,
-    ERROR,
-    LIFECYCLE,
-    MESSAGE,
-    RAW,
-    ExactBaseUrl,
-    NormalizedEvent,
-    ReplyPreview,
-    RuntimeMCPConfig,
-    SubscriptionBaseUrl,
-    one_of,
-)
-from cloud_agent_host.runtimes.unreadable import unreadable_text
+from cloud_agent_host.runtimes import ERROR, LIFECYCLE, MESSAGE, RAW, NormalizedEvent, one_of
 from cloud_agent_host.stream_deltas import DeltaBatcher, StreamDelta
+from cloud_agent_host.unreadable_fields import unreadable_text
 from cloud_agent_shared.event_payloads import parsed_cli_line, subagent_owned
 from cloud_agent_shared.log_context import LogIds
 from cloud_agent_shared.secret_redaction import SecretRedactor

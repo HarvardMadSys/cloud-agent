@@ -19,7 +19,7 @@ from tests.support.jobs import (  # noqa: F401 - shared pytest fixtures
 )
 from tests.support.owners import on_connection
 
-from cloud_agent.goals.controller import client_request_id_for
+from cloud_agent.application.goals.controller import client_request_id_for
 
 if TYPE_CHECKING:
     from httpx import AsyncClient

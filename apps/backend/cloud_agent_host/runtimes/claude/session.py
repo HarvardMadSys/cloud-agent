@@ -53,9 +53,9 @@ from cloud_agent_host.runtimes.claude.background import (
 )
 from cloud_agent_host.runtimes.claude.late_messages import id_in_turn, id_sent_again
 from cloud_agent_host.runtimes.claude.usage import SessionUsage
-from cloud_agent_host.runtimes.unreadable import OPTIONAL_TEXT, unreadable, unreadable_text
 from cloud_agent_host.shortened_record import SHORTENED
 from cloud_agent_host.subscription_sign_in import refused_sign_in
+from cloud_agent_host.unreadable_fields import OPTIONAL_TEXT, unreadable, unreadable_text
 from cloud_agent_shared.log_context import bind
 from cloud_agent_shared.shared_protocol import (
     INPUT_PROCESS_GONE,

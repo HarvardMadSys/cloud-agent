@@ -59,12 +59,10 @@ export function WorkspaceFilesEmpty({
   const t = useT();
   return (
     <div className="flex min-h-0 flex-1 flex-col items-center justify-center px-6 py-10 text-center">
-      <span className="mb-3 rounded-lg border border-gray-200 p-2 text-gray-500 dark:border-white/10 dark:text-gray-400">
+      <span className="mb-3 rounded-lg border border-border p-2 text-muted">
         <FolderIcon size={20} />
       </span>
-      <p className="text-sm font-medium text-gray-800 dark:text-gray-200">
-        {t('workspaceFiles.emptyTitle')}
-      </p>
+      <p className="text-sm font-medium text-foreground">{t('workspaceFiles.emptyTitle')}</p>
       {/* Not `disabled` while it reads: Chromium would move focus off the button. */}
       <Button
         size="sm"

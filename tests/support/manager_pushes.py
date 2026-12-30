@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any
 
 from tests.support.manager_snapshots import SnapshotController
 
-from cloud_agent_host.container.chat_sandbox_listing import UnreadableSandbox
+from cloud_agent_host.container.chat_sandbox_models import UnreadableSandbox
 
 if TYPE_CHECKING:
     from fastapi import FastAPI

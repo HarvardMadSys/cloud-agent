@@ -72,7 +72,7 @@ function DeviceCodePanel({
             text={code}
             label={t('subscription.guidedCopy')}
             copiedLabel={t('subscription.guidedCopied')}
-            className="ui-button ui-button-secondary h-8 px-2.5 text-xs"
+            className={`${buttonClass('secondary')} h-8 px-2.5 text-xs`}
           />
         </div>
       ) : null}
@@ -256,11 +256,11 @@ export function GuidedSignInCard({
     return (
       <div
         role="status"
-        className="flex items-center gap-2.5 rounded-xl border border-emerald-500/30 bg-emerald-500/5 px-4 py-3 text-sm text-foreground"
+        className="flex items-center gap-2.5 rounded-xl border border-status-success/30 bg-status-success-tint px-4 py-3 text-sm text-foreground"
       >
         <span
           aria-hidden="true"
-          className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-emerald-500/15 text-xs font-semibold text-status-success"
+          className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-status-success/15 text-xs font-semibold text-status-success"
         >
           ✓
         </span>

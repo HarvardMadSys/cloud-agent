@@ -11,5 +11,7 @@
     {"no": 0, "kind": "attempt", "name": null, "parent": 0, "agent": null, "state": "open", "started_at": null, "duration_ms": null, "clock": "read", "facts": {}, "opened": 0, "ended": null},
     {"no": 1, "kind": "text", "name": null, "parent": 0, "agent": null, "state": "done", "started_at": "2026-12-29T10:00:00.000000+00:00", "duration_ms": 1000, "clock": "read", "facts": {}, "opened": 1, "ended": 5}
   ],
-  "outputs": {"1": "Hello world"}
+  "contents": {
+    "1": {"output": "Hello world"}
+  }
 }

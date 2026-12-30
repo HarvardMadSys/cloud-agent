@@ -21,6 +21,7 @@ export interface ApiSchemas {
   };
   /** One account as the administration page lists it. */
   AccountEntry: {
+    admin_by_setting?: boolean;
     admin_note?: string | null;
     created_at: string;
     deleted_at?: string | null;
@@ -115,7 +116,7 @@ export interface ApiSchemas {
     limit: number | null;
     mode: 'default' | 'unlimited' | 'limited';
   };
-  /** The account's cap on running turns: the deployment's, none, or a number of its own. */
+  /** A new cap on running turns, at the version the administrator read. */
   AccountRunningTurnsRequest: {
     expected_version: number;
     limit?: number | null;
@@ -126,6 +127,19 @@ export interface ApiSchemas {
     id: string;
     name: string;
     role: 'owner' | 'admin' | 'member';
+  };
+  /**
+   * An account's limit and notes, saved together or not at all.
+   *
+   * One left out stays. ``null`` clears it, which for the limit is the deployment's.
+   */
+  AccountValuesRequest: {
+    admin_note?: string | null;
+    expected_version: number;
+    /** Why, for the audit record */
+    note?: string | null;
+    running_turns?: ApiSchemas['RunningTurnsCap'] | null;
+    suspension_message?: string | null;
   };
   /** Atomically replace the expected drain owner with a new opaque owner. */
   AcquireHostDrainFenceRequest: {
@@ -193,7 +207,7 @@ export interface ApiSchemas {
     started_at: string;
     status: string;
   };
-  /** An attempt's tool calls and processes, and what the sandbox measured of them together. */
+  /** An attempt with the spans asked for, and what the sandbox measured of its processes. */
   AdminAttemptTrajectory: {
     attempt_id: number;
     attempt_no: number;
@@ -204,8 +218,27 @@ export interface ApiSchemas {
     spans: ApiSchemas['SpanView'][];
     spans_cut?: boolean;
     started_at?: string | null;
+    status: string;
     tool_time_ms?: number | null;
     tool_timing_exact?: boolean;
+    whole: boolean;
+  };
+  /** Who acted, as a recorded row and the present state of the account tell it. */
+  AdminAuditActor: {
+    /** The acting account, for ``admin`` and ``user`` actors. */
+    actor_account_id?: string | null;
+    /** The acting account has since been deleted. */
+    actor_deleted?: boolean;
+    /** The acting account has since been erased; ``actor_deleted`` is then true too. */
+    actor_erased?: boolean;
+    /** ``admin:<account id>``, ``token:<token id>``, ``admin-token`` ... */
+    actor_id?: string | null;
+    /** The acting account's name when the row was written. */
+    actor_label?: string | null;
+    /** The named admin token that acted, for ``named_token`` actors. */
+    actor_token?: ApiSchemas['AuditActorToken'] | null;
+    /** ``break_glass`` is access belonging to no account, such as ADMIN_TOKEN. */
+    actor_type: 'admin' | 'named_token' | 'break_glass' | 'service' | 'system' | 'user' | 'anonymous';
   };
   /** One recorded action, as the Audit log page shows it. */
   AdminAuditLogEntry: {
@@ -229,6 +262,8 @@ export interface ApiSchemas {
     admin_ip: string;
     /** The Audit log filter this action falls under, or null for none. */
     category?: 'accounts' | 'settings' | 'servers' | 'sandboxes' | 'measurements' | 'sensitive_access' | 'access_control' | 'admin_access' | null;
+    /** What ``details`` say was changed, whichever release wrote them. */
+    changes?: ApiSchemas['AuditedChange'][];
     created_at: string;
     details?: Record<string, unknown> | null;
     id: number;
@@ -293,6 +328,8 @@ export interface ApiSchemas {
     conversation: ApiSchemas['AdminConversation'];
     next_cursor?: string | null;
     turns: ApiSchemas['AdminConversationTurn'][];
+    /** Why the newest turn has not begun, as its own page says it. Null when it does not wait, and on every page of turns but the first. */
+    wait?: ApiSchemas['AdminTurnWait'] | null;
   };
   /** Conversations ordered by their newest matching turn, then identity. */
   AdminConversationList: {
@@ -352,6 +389,12 @@ export interface ApiSchemas {
     turn_no: number;
     updated_at: string;
     user_id: string;
+  };
+  /** The unfinished turn of the same task that runs first. */
+  AdminEarlierTurn: {
+    id: string;
+    state: string;
+    turn_no: number;
   };
   /** The admin Overview's counts. */
   AdminOverview: {
@@ -427,6 +470,8 @@ export interface ApiSchemas {
     sandbox_id?: string | null;
     session_statistics?: ApiSchemas['SessionStatistics'] | null;
     usage: ApiSchemas['JobUsageResponse'];
+    /** Why the turn has not begun; null once its agent has the message, or it ended. */
+    wait?: ApiSchemas['AdminTurnWait'] | null;
   };
   /** Why a failed turn ended, as a fixed reason, never the stored message, which can quote content. */
   AdminRunFailure: {
@@ -640,10 +685,114 @@ export interface ApiSchemas {
     generation: number;
     last_activity_at: string;
   };
-  /** The checklist, in the order the Overview lists it. */
+  /** The checks, in the order Admin lists them. */
   AdminSecurityChecks: {
     checks: (ApiSchemas['SignupSecurityCheck'] | ApiSchemas['CaptchaSecurityCheck'] | ApiSchemas['SettingSecurityCheck'] | ApiSchemas['AdminTokenSecurityCheck'] | ApiSchemas['WeakCredentialsSecurityCheck'])[];
     generated_at: string;
+  };
+  /** The startup of one attempt of a turn. */
+  AdminStartup: {
+    attempt_id: number;
+    attempt_no: number;
+    container_action: string | null;
+    /** Null for one that did not end. */
+    duration_ms: number | null;
+    execution_profile: string;
+    host: string | null;
+    job_id: string;
+    path: string | null;
+    /** The host's physical server name, else its ID; null when no host claimed it. */
+    physical_host: string | null;
+    resident_action: string | null;
+    runtime: string;
+    runtime_version: string | null;
+    /** When the turn was claimed. */
+    started_at: string;
+    /** `open` is still under way. `lost` was cut off with its attempt. */
+    state: 'open' | 'done' | 'failed' | 'stopped' | 'lost';
+    thread_id: string;
+    turn_no: number;
+    workspace_action: string | null;
+  };
+  /** The startups of one agent version, in one execution profile, that took one path. */
+  AdminStartupGroup: {
+    count: number;
+    execution_profile: string;
+    failed: number;
+    /** Of those that are done; null when none is. */
+    max_ms: number | null;
+    /** Of those that are done; null when none is. */
+    min_ms: number | null;
+    /** Of those that are done; null when none is. */
+    p50_ms: number | null;
+    /** Of those that are done; null when none is. */
+    p95_ms: number | null;
+    /** What the start had to do for a running agent, from `new_group` to `reuse_live`. Null when it ended before that was known. */
+    path: string | null;
+    runtime: string;
+    /** Null when it was not recorded. */
+    runtime_version: string | null;
+  };
+  /** A stable window of startups, newest first, and a keyset page within it. */
+  AdminStartupList: {
+    /** Null on the last page. One page looks at a bounded number of attempts, so it can have fewer startups than asked for, or none, and still have a next one. */
+    next_cursor?: string | null;
+    /** Null when all of a turn's startups are listed. */
+    since: string | null;
+    startups: ApiSchemas['AdminStartup'][];
+    until: string;
+  };
+  /** One stage of the startups. Stages can overlap, so they add up to nothing. */
+  AdminStartupStage: {
+    count: number;
+    failed: number;
+    /** Null for a stage that this release does not know. */
+    name: string | null;
+    /** Of those that are done; null when none is. */
+    p50_ms: number | null;
+    /** Of those that are done; null when none is. */
+    p95_ms: number | null;
+    /** Which part of a host ran it. */
+    part: 'runner' | 'sandbox_manager';
+    /** The runner's stage it ran inside, if any. */
+    within: string | null;
+  };
+  /** How the turns of a time window started. */
+  AdminStartupSummary: {
+    /** The attempts of turns in the window, whatever the filters, since stages are recorded. */
+    attempts: number;
+    /** Those with most startups first. */
+    groups: ApiSchemas['AdminStartupGroup'][];
+    /** Attempts that ended without a startup, since their process never started. `attempts` counts them too, and no other figure does. */
+    never_started: number;
+    /** When stages were first recorded; null if none are. Nothing is counted from before then. */
+    recorded_since: string | null;
+    since: string;
+    /** In about the order they run, each followed by those that ran inside it. */
+    stages: ApiSchemas['AdminStartupStage'][];
+    /** The stages are those of one startup in this many. 1 means every startup, as for all but very many. Every other figure is of them all. */
+    stages_one_in: number;
+    startups: ApiSchemas['AdminStartupTotals'];
+    until: string;
+  };
+  /** All the startups, by how each stands. */
+  AdminStartupTotals: {
+    count: number;
+    done: number;
+    failed: number;
+    /** Cut off with its attempt: a process died or a lease ran out. */
+    lost: number;
+    /** Of those that are done; null when none is. */
+    max_ms: number | null;
+    /** Of those that are done; null when none is. */
+    min_ms: number | null;
+    /** Still under way. */
+    open: number;
+    /** Of those that are done; null when none is. */
+    p50_ms: number | null;
+    /** Of those that are done; null when none is. */
+    p95_ms: number | null;
+    stopped: number;
   };
   /** One audit event with the people it names. */
   AdminTeamAuditEvent: {
@@ -766,6 +915,35 @@ export interface ApiSchemas {
     /** The deployment's environment sets ``ADMIN_TOKEN``. */
     token_set: boolean;
   };
+  /** The one cause a turn that has not begun waits for, and what it is about. */
+  AdminTurnWait: {
+    /** The first cause in the order that servers are handed turns; `said_of` says which servers a cause about servers means. `unknown` when nothing that is known keeps it, or that could not be read. */
+    cause: 'not_set_up' | 'account_out_of_use' | 'handed_back' | 'earlier_turn' | 'account_limit' | 'server_removed' | 'server_without_isolation' | 'server_offline' | 'server_outdated' | 'server_held' | 'server_provider_not_ready' | 'server_provider_not_read' | 'server_draining' | 'server_not_ready' | 'server_short_of_room' | 'server_full' | 'sandbox_left_server' | 'sandbox_busy' | 'archives_off' | 'restore_failed' | 'sign_in' | 'restoring' | 'starting' | 'unknown';
+    /** With `earlier_turn`: that turn. */
+    earlier: ApiSchemas['AdminEarlierTurn'] | null;
+    /** The server it waits for, that starts it, that had it when it was given back, or that its sandbox left. */
+    host: string | null;
+    /** With `account_limit`: whether the limit was set for this account alone. */
+    own_limit: boolean | null;
+    /** That server's physical server name, else its ID. */
+    physical_host: string | null;
+    /** With `handed_back`: the code of the reason, which a server or the control plane gave. */
+    reason: string | null;
+    /** With `handed_back`: when it is offered to a server again, if not yet. */
+    retry_at: string | null;
+    /** With `account_limit`: how many turns the account runs. */
+    running_turns: number | null;
+    /** Which servers the cause is about: `host`, the `only` one that can run the turn; `every` one that could; or, where their causes differ, `host`, the `nearest` to taking it. */
+    said_of: 'only' | 'every' | 'nearest' | null;
+    /** The turn's sandbox, with `sandbox_busy`, `sandbox_left_server`, `archives_off`, `restore_failed` and `restoring`. */
+    sandbox_id: string | null;
+    /** With `server_full`: how many slots there are. */
+    slots: number | null;
+    /** With `server_full`: the slots in use on that server, or on all of them. */
+    slots_used: number | null;
+    /** With `account_limit`: how many it may run at once. */
+    turn_limit: number | null;
+  };
   /** The two states of an account a user breakdown ranks, as People shows them. */
   AdminUsageAccount: {
     admission: 'not_applied' | 'pending' | 'approved' | 'rejected' | 'revoked';
@@ -856,6 +1034,29 @@ export interface ApiSchemas {
     allowed: boolean;
     permissions: ('agent.use' | 'agent.admin')[];
   };
+  /** An attempt and its spans as they were when its log ended at ``seq``. */
+  AgentAttemptLog: {
+    attempt_id: number;
+    attempt_no: number;
+    context_status?: 'new' | 'live' | 'restored' | 'lost' | null;
+    continuity_mode?: 'hot' | 'warm_native' | null;
+    duration_ms?: number | null;
+    job_id: string;
+    seq: number;
+    spans: ApiSchemas['ToldSpanView'][];
+    started_at?: string | null;
+    status: string;
+    tool_time_ms?: number | null;
+    tool_timing_exact?: boolean;
+    turn_no: number;
+    whole: boolean;
+  };
+  /** A page of an attempt's log, oldest first. */
+  AgentAttemptRecords: {
+    has_more: boolean;
+    records: (ApiSchemas['OpenedView'] | ApiSchemas['GrownView'] | ApiSchemas['NotedView'] | ApiSchemas['EndedView'])[];
+    whole: boolean;
+  };
   /** Identity, continuity and duration without unselected resource details. */
   AgentAttemptSummary: {
     attempt_id: number;
@@ -875,8 +1076,10 @@ export interface ApiSchemas {
     spans: ApiSchemas['SpanView'][];
     spans_cut?: boolean;
     started_at?: string | null;
+    status: string;
     tool_time_ms?: number | null;
     tool_timing_exact?: boolean;
+    whole: boolean;
   };
   /** What this deployment will actually accept, for the task composer. */
   AgentConfigResponse: {
@@ -1808,6 +2011,11 @@ export interface ApiSchemas {
     title: string;
     updated_at?: string | null;
   };
+  /** A page of a conversation's attempts, the newest first. */
+  AgentThreadTrajectory: {
+    attempts: ApiSchemas['AgentAttemptLog'][];
+    next: string | null;
+  };
   /** When an attempt ran, and how long at least one of its tool calls did. */
   AgentTrajectoryAttemptTiming: {
     attempt_id: number;
@@ -1816,8 +2024,10 @@ export interface ApiSchemas {
     continuity_mode?: 'hot' | 'warm_native' | null;
     duration_ms?: number | null;
     started_at?: string | null;
+    status: string;
     tool_time_ms?: number | null;
     tool_timing_exact?: boolean;
+    whole: boolean;
   };
   /** The attempts of one requested turn; a queued one has none yet. */
   AgentTrajectoryJobTiming: {
@@ -1949,6 +2159,16 @@ export interface ApiSchemas {
     /** Failed writes in the last seven days. */
     count: number;
     latest_at?: string | null;
+  };
+  /** A field that a recorded action changed. */
+  AuditedChange: {
+    /** A row of an earlier release may not say it. */
+    has_previous: boolean;
+    key: string;
+    previous: unknown;
+    /** Then the values say only whether there was one. */
+    secret: boolean;
+    value: unknown;
   };
   /** Whether this deployment offers sign-up, and its sign-in provider. Public; no secret. */
   AuthConfigResponse: {
@@ -2203,6 +2423,7 @@ export interface ApiSchemas {
   ClaimTestInput: {
     attestation?: Record<string, unknown>;
   };
+  Clock: 'exact' | 'read' | 'stored';
   /** Desired singleton policy; provider secrets remain connection references. */
   CloudLabAutoscalingPolicy: {
     configuration?: Record<string, unknown>;
@@ -2677,8 +2898,16 @@ export interface ApiSchemas {
     settings: ApiSchemas['ChangedSetting'][];
     type: 'configuration_changed';
   };
-  /** What administrators can configure, in the order the admin pages show it. */
+  /** Changes of the configuration, newest first. */
+  ConfigurationHistoryResponse: {
+    changes: ApiSchemas['SettingChange'][];
+    /** Pass it as before for the changes that follow. null at the end. */
+    next_before?: number | null;
+  };
+  /** What administrators can configure, in the order the admin pages show it, and its values. */
   ConfigurationResponse: {
+    /** All but server: one server's values are in the answer of the pool. */
+    documents: Partial<Record<'application' | 'servers' | 'server' | 'sandbox-archive', ApiSchemas['DocumentState']>>;
     pages: ApiSchemas['SettingsPageView'][];
   };
   /** The state of an authorization whose connect answer did not arrive. */
@@ -3100,6 +3329,14 @@ export interface ApiSchemas {
     /** The revision the changes were reviewed against. */
     reviewed_revision: number;
   };
+  /** The settings that are saved together, and the revision to save changes against. */
+  DocumentState: {
+    revision: number;
+    /** For the sandbox archive, which servers use this revision. */
+    servers?: ApiSchemas['ServersUsing'] | null;
+    /** Every setting, by its key. */
+    settings: Record<string, ApiSchemas['SettingState']>;
+  };
   /**
    * What the provider's listings declared about one API's reasoning levels for a model.
    *
@@ -3144,6 +3381,20 @@ export interface ApiSchemas {
     /** Files that something kept writing to. */
     unequal?: string[];
   };
+  /** A span ended. */
+  EndedView: {
+    at?: string | null;
+    attempt_id: number;
+    data?: Record<string, unknown>;
+    facts?: ApiSchemas['SpanFacts'];
+    no: number;
+    output?: unknown;
+    record: 'end';
+    seq: number;
+    state?: ApiSchemas['Ending'];
+    stored_at?: string | null;
+  };
+  Ending: 'done' | 'failed' | 'stopped';
   /** A stable named command executed through the owner terminal surface. */
   EnvironmentAction: {
     command: string;
@@ -3583,6 +3834,17 @@ export interface ApiSchemas {
     state: 'active' | 'paused' | 'complete';
     updated_at?: string | null;
   };
+  /** A piece of a span's text. */
+  GrownView: {
+    at?: string | null;
+    attempt_id: number;
+    no: number;
+    record: 'grow';
+    reset?: boolean;
+    seq: number;
+    stored_at?: string | null;
+    text: string;
+  };
   HTTPValidationError: {
     detail?: ApiSchemas['ValidationError'][];
   };
@@ -4013,6 +4275,12 @@ export interface ApiSchemas {
     /** The deployment's chosen CLI version per runtime id. */
     runtime_versions?: Record<string, string>;
   };
+  /** Who is in ``accounts.admin_emails`` and is no administrator yet. */
+  ListedAdministratorsResponse: {
+    accounts: ApiSchemas['AccountEntry'][];
+    /** How many of the addresses no account has. */
+    without_account: number;
+  };
   /** The snapshot images one host holds, by snapshot id. */
   LocalSnapshotImages: {
     snapshot_ids: string[];
@@ -4036,6 +4304,14 @@ export interface ApiSchemas {
     method: string;
     outcome: string;
     user_agent: string | null;
+  };
+  /** What a purge of everyone's sign-in events up to one moment would delete. */
+  LoginEventsBeforeResponse: {
+    /** The moment asked about: events older than it count. */
+    before: string;
+    count: number;
+    /** The oldest sign-in event of all, whether or not it is among the counted. */
+    oldest_at: string | null;
   };
   /** An account's most recent sign-in attempts. */
   LoginEventsResponse: {
@@ -4381,6 +4657,18 @@ export interface ApiSchemas {
     host_keys: string[];
     token: string;
   };
+  /** Something that was learned of a span. */
+  NotedView: {
+    at?: string | null;
+    attempt_id: number;
+    data?: Record<string, unknown>;
+    facts?: ApiSchemas['SpanFacts'];
+    no: number;
+    record: 'note';
+    seq: number;
+    stored_at?: string | null;
+    window?: ApiSchemas['WindowView'] | null;
+  };
   /** Authorization callback values supplied by GitHub or GitLab. */
   OAuthConnectRequest: {
     code: string;
@@ -4389,6 +4677,26 @@ export interface ApiSchemas {
   /** The same answer whatever happened, where saying more would leak. */
   OkResponse: {
     ok?: true;
+  };
+  /** A span began. One that was over by then has its end too. */
+  OpenedView: {
+    agent?: number | null;
+    at?: string | null;
+    attempt_id: number;
+    clock?: ApiSchemas['Clock'];
+    data?: Record<string, unknown>;
+    duration_ms?: number | null;
+    facts?: ApiSchemas['SpanFacts'];
+    input?: unknown;
+    kind: ApiSchemas['Kind'];
+    name?: string | null;
+    no: number;
+    output?: unknown;
+    parent?: number;
+    record: 'open';
+    seq: number;
+    state?: ApiSchemas['State'];
+    stored_at?: string | null;
   };
   /** A new provided connection: its models are what the provider lists for the key. */
   OperatorModelConnectionCreate: {
@@ -4890,6 +5198,10 @@ export interface ApiSchemas {
     models: string[];
     name: string;
   };
+  /** What the linked provider account is for, besides signing in. */
+  ProviderAccountResponse: {
+    models: 'given' | 'needed' | 'off';
+  };
   /** What the provider sent back to the web app's callback page. */
   ProviderFinishRequest: {
     code: string;
@@ -5145,6 +5457,11 @@ export interface ApiSchemas {
     state: 'collecting' | 'final' | 'interrupted';
     storage_io: ApiSchemas['ResourceMetricBrief'];
   };
+  /** An account's cap on running turns: the deployment's, none, or a number of its own. */
+  RunningTurnsCap: {
+    limit?: number | null;
+    mode: 'default' | 'unlimited' | 'limited';
+  };
   /** Compare-and-swap the current runtime selection. */
   RuntimeRefreshInput: {
     runtime_revision: number;
@@ -5396,6 +5713,17 @@ export interface ApiSchemas {
     name: string;
     revision: number;
   };
+  /** How far a saved value has reached the servers that are connected. */
+  ServersUsing: {
+    /** Those that should use it and have not said so. */
+    not_yet?: string[];
+    /** Servers that are connected. */
+    online: number;
+    /** Those with a value of their own, which wins. */
+    own?: string[];
+    /** Servers that say they use the value for every server. */
+    using: number;
+  };
   /** Whether a task started now would start as usual. */
   ServiceLoadResponse: {
     /** `normal`; `busy` (most of the servers' places for tasks are taken, so a new task may start slower); or `full` (none is free, so a new task waits for one). `normal` too when the load could not be measured, and when no server takes new tasks at all, which `GET /v1/agent/queue-status` reports. It changes at most every half minute and falls back only after the load has stayed lower. */
@@ -5477,6 +5805,33 @@ export interface ApiSchemas {
     expected_revision: number;
     role: 'admin' | 'member';
   };
+  /** A value that one setting got, and who gave it, from the audit trail. */
+  SettingChange: {
+    at?: string | null;
+    by?: ApiSchemas['AdminAuditActor'] | null;
+    document: 'application' | 'servers' | 'server' | 'sandbox-archive';
+    /** Why previous cannot be saved again. Absent when it can. */
+    final?: string | null;
+    /** The server, for the document server. */
+    host?: string | null;
+    /** Of the record, which all changes of a save share. */
+    id?: number | null;
+    /** Whether it is the value now. Only the history of one setting says so. */
+    in_use?: boolean | null;
+    key: string;
+    note?: string | null;
+    /** save has a record, which says who and when. In the history of one setting, two values may have none. earlier was there before the first record: it was saved before changes were recorded, or came from the environment. unrecorded is in use although the last record says another value: its record was lost, or it came with an update or from the site files. */
+    origin?: 'save' | 'earlier' | 'unrecorded';
+    /** null is the default, on one server the value for every server, or a value that was not recorded, as final says. */
+    previous: string | number | boolean | null;
+    /** Of the document after the save. A record of an earlier release has none. */
+    revision?: number | null;
+    /** Then the values say only whether it was set: false and true is set, true and true replaced, true and false removed. */
+    secret: boolean;
+    value: string | number | boolean | null;
+    /** Why value cannot be saved again. null when it can. */
+    value_final?: string | null;
+  };
   /** One text a setting takes, and its name on the admin pages. */
   SettingChoice: {
     label: string;
@@ -5549,6 +5904,19 @@ export interface ApiSchemas {
     /** The setting's key in Admin → Settings. */
     setting: string;
     status: 'passed' | 'warning' | 'failed';
+  };
+  /** What a setting is now. */
+  SettingState: {
+    /** Of a secret, whether it is set. */
+    configured?: boolean | null;
+    /** Why the stored value cannot be used; value is then the default. */
+    problem?: string | null;
+    /** Why it cannot be changed now. */
+    read_only?: string | null;
+    /** For a setting of every server. */
+    servers?: ApiSchemas['ServersUsing'] | null;
+    /** The saved value or the default. Absent for a secret. */
+    value?: string | number | boolean | null;
   };
   /** One page of Admin → Settings. */
   SettingsPageView: {
@@ -5801,7 +6169,7 @@ export interface ApiSchemas {
   /** One thing that happened in an attempt, without its texts. */
   SpanView: {
     agent?: number | null;
-    clock: 'exact' | 'read' | 'stored';
+    clock: ApiSchemas['Clock'];
     duration_ms?: number | null;
     facts: ApiSchemas['SpanFacts'];
     kind: ApiSchemas['Kind'];
@@ -5809,7 +6177,7 @@ export interface ApiSchemas {
     no: number;
     parent?: number;
     started_at?: string | null;
-    state: 'open' | 'done' | 'failed' | 'stopped' | 'left' | 'lost';
+    state: ApiSchemas['State'];
   };
   /** A sandbox group's whole SSH state at one revision. */
   SshAccess: {
@@ -5916,6 +6284,7 @@ export interface ApiSchemas {
   StartSkipped: {
     skip_start_next_turn: boolean;
   };
+  State: 'open' | 'done' | 'failed' | 'stopped';
   /**
    * An agent this deployment lets an owner run on their own vendor subscription.
    *
@@ -6109,6 +6478,22 @@ export interface ApiSchemas {
   TokenRequest: {
     password?: string | null;
     token: string;
+  };
+  /** A span with what went into it and what came out of it. */
+  ToldSpanView: {
+    agent?: number | null;
+    clock: ApiSchemas['Clock'];
+    data: Record<string, unknown>;
+    duration_ms?: number | null;
+    facts: ApiSchemas['SpanFacts'];
+    input?: unknown;
+    kind: ApiSchemas['Kind'];
+    name?: string | null;
+    no: number;
+    output?: unknown;
+    parent?: number;
+    started_at?: string | null;
+    state: ApiSchemas['State'];
   };
   /** What happens when an agent calls one tool on one connection. */
   ToolPolicy: 'deny' | 'confirm' | 'allow';
@@ -6351,6 +6736,12 @@ export interface ApiSchemas {
     /** Null while the deployment has weather turned off, when the proxy in front estimates no place, when the weather service gave no usable answer, and when a limit on asking it was reached. */
     weather: ApiSchemas['Weather'] | null;
   };
+  /** A start and a length known better than the times of the records. */
+  WindowView: {
+    clock?: 'exact' | 'read';
+    duration_ms: number;
+    started_at: string;
+  };
   /** An organization that keeps its repositories from the user until something changes there. */
   WithheldRepositories: {
     organization?: string | null;
@@ -6588,7 +6979,7 @@ export interface ApiSchemas {
   WorkerReleaseRequest: {
     /** Why the turn never started. An admitted turn's release is refused. */
     reason: string;
-    /** How long no host claims the turn again; null leaves it to the control plane. */
+    /** How long no host claims the turn again, from a host of the release before; null leaves it to the control plane. */
     retry_after_seconds?: number | null;
   };
   /**
@@ -6720,6 +7111,16 @@ export interface ApiSchemas {
   WorkerSettledOutcome: {
     detail?: string | null;
     state: 'succeeded' | 'failed' | 'cancelled';
+  };
+  /** A claimed turn that its host could not start. */
+  WorkerStartFailedRequest: {
+    /** Why the turn never started, as its release would say. */
+    reason: string;
+  };
+  /** What the host does with a turn that it could not start. */
+  WorkerStartFailedResponse: {
+    /** Whether it releases the turn to the queue. Otherwise it finishes it as failed. */
+    goes_back: boolean;
   };
   /** Protected workspace phase that requires every owner PTY to pause. */
   WorkerTerminalSuspendRequest: {

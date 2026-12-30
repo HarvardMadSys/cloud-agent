@@ -55,7 +55,7 @@ export function RunningDot() {
   return (
     <span
       aria-hidden="true"
-      className="inline-block h-1.5 w-1.5 shrink-0 ui-pulse rounded-full bg-blue-500 motion-reduce:animate-none"
+      className="inline-block h-1.5 w-1.5 shrink-0 ui-pulse rounded-full bg-status-info motion-reduce:animate-none"
     />
   );
 }
@@ -70,7 +70,7 @@ export function TrajectoryLiveRow({
 }) {
   const { said, agent, tool, startedAt, activity } = status;
   // Under its step's row it covers that row's border: the list's edge follows.
-  const look = onStepRow ? '-mt-px' : 'py-1.5 leading-5 text-gray-600 dark:text-gray-300';
+  const look = onStepRow ? '-mt-px' : 'py-1.5 leading-5 text-secondary';
   return (
     <div
       data-list-row=""

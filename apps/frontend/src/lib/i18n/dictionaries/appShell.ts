@@ -19,6 +19,7 @@ export const appShellEn = {
   'nav.resizeAdminSections': 'Resize admin sections',
 
   'shell.reconnecting': 'Reconnecting…',
+  'shell.offline': 'Offline',
 
   'shell.renderError.title': 'This page could not be displayed',
   'shell.renderError.body':

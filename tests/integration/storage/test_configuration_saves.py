@@ -531,6 +531,85 @@ async def test_null_returns_each_document_to_its_default(saves):
     assert await saves.db.fetchval("SELECT active_host FROM agent_runner_policy") is None
 
 
+async def test_a_secret_that_no_longer_decrypts_is_replaced_but_not_an_encryption_key(saves):
+    await saves.save(_application(1, serper_api_key="first", compute_encryption_key="k" * 40))
+    broken = '"broken"'
+    await saves.db.execute(
+        f"""UPDATE agent_settings SET "values" =
+            jsonb_set("values", '{{serper_api_key,ciphertext}}', '{broken}')"""
+    )
+    # Another setting is not saved with it: no process would take the settings over.
+    assert await saves.refused(_application(2, apps=7)) == {
+        (
+            "application",
+            "serper_api_key",
+        ): "Stored secret for Serper API key (serper_api_key) could "
+        "not be decrypted. Enter it again, or clear it."
+    }
+    assert await saves.save(_application(2, apps=7, serper_api_key="second")) == {"application": 3}
+    await saves.db.execute(
+        f"""UPDATE agent_settings SET "values" =
+            jsonb_set("values", '{{compute_encryption_key,ciphertext}}', '{broken}')"""
+    )
+    refused = await saves.refused(_application(3, compute_encryption_key="n" * 40))
+    assert set(refused) == {("application", "compute_encryption_key")}
+    with pytest.raises(settings.SettingsEncryptionError):
+        await saves.save(_application(3, apps=8))
+
+
+async def test_a_saved_value_outside_the_limits_is_a_problem(saves):
+    await saves.db.execute(
+        """UPDATE agent_runner_policy SET host_settings = '{"sandbox_memory_mib": -5}'"""
+    )
+    documents, _ = await saves.store.configuration.read()
+    assert set(documents[1].problems) == {"sandbox_memory_mib"}
+
+
+async def test_a_draining_server_that_went_silent_is_not_connected(saves):
+    await saves.db.execute("UPDATE agent_runner_hosts SET status = 'draining'")
+    await saves.db.execute(
+        "UPDATE agent_runner_hosts SET last_heartbeat_at = NOW() - INTERVAL '2 minutes' "
+        "WHERE host = 'cedar'"
+    )
+    _, servers = await saves.store.configuration.read()
+    assert [one.host for one in servers] == ["birch"]
+
+
+async def test_what_is_saved_is_read_with_what_each_server_uses(saves):
+    await saves.hosts.record_host_heartbeat(
+        host="birch",
+        settings_applied={"sandbox_memory_mib": 1024},
+        sandbox_archive_settings_applied_revision=0,
+    )
+    await saves.save(
+        _application(1, apps=7),
+        _servers(0, sandbox_memory_mib=1024, active_host="birch"),
+        _server("cedar", await saves.revision("cedar"), sandbox_memory_mib=2048),
+    )
+    await saves.db.execute("UPDATE agent_runner_hosts SET status = 'offline' WHERE host = 'cedar'")
+
+    documents, servers = await saves.store.configuration.read()
+
+    assert [(one.document, one.revision) for one in documents] == [
+        ("application", 2),
+        ("servers", 1),
+        ("sandbox-archive", 0),
+    ]
+    assert documents[0].values["accounts.signup_per_hour"] == 7
+    assert documents[1].values == {"sandbox_memory_mib": 1024, "active_host": "birch"}
+    assert [(one.host, one.own, one.applied, one.archive_revision) for one in servers] == [
+        ("birch", {}, {"sandbox_memory_mib": 1024}, 0)
+    ]
+
+
+async def test_an_encryption_key_that_is_in_use_is_said_to_stay(saves):
+    documents, _ = await saves.store.configuration.read()
+    assert "compute_encryption_key" not in documents[0].fixed
+    await saves.save(_application(1, compute_encryption_key="k" * 40))
+    documents, _ = await saves.store.configuration.read()
+    assert "compute_encryption_key" in documents[0].fixed
+
+
 async def test_a_stored_default_is_forgotten_without_a_change(saves):
     """A first start stores every setting, and the next release may have another default."""
     apps, name = "accounts.signup_per_hour", "site.app_name"

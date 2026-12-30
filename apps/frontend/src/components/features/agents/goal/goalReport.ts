@@ -1,5 +1,5 @@
 // The report at the end of the last message of a turn under a goal. It is for the platform, which
-// reads it out of the message (`goals/report.py`), so Chat shows the message without it.
+// reads it out of the message (`application/goals/report.py`). Chat shows the message without it.
 
 import { isActiveJobState, isSuccessfulState } from '../conversationJob';
 import type {

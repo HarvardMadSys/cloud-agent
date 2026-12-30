@@ -23,7 +23,7 @@ from tests.support.follow_ups import append_follow_up
 from tests.support.session_forks import fork_of, materialized
 
 from cloud_agent.application.session_fork import _numbers_to_count
-from cloud_agent.ports.session_fork import ForkRefused
+from cloud_agent.domain.session_fork import ForkRefused
 from cloud_agent_shared.interrupted_runs import (
     MAX_INTERRUPTED_IN_A_ROW,
     MESSAGE_NOT_SENT_GUIDANCE,
@@ -278,6 +278,7 @@ async def _release(store: Any, job: Any, claim: Any) -> bool:
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
         reason="control_plane_unavailable",
+        retry_after_seconds=0,
     )
 
 

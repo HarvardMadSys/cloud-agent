@@ -80,7 +80,7 @@ export function SkillSelectionDialog({
           </Button>
         </>
       ) : (
-        <div className="divide-y divide-gray-100 dark:divide-white/5">
+        <div className="divide-y divide-border/60">
           {listed.map((skill) => (
             <div key={skill.id} className="flex items-center justify-between gap-4 py-1.5">
               <div className="min-w-0">

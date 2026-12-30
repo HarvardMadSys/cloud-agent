@@ -29,8 +29,8 @@ from cloud_agent.api.deps import (
     bearer_token,
     credentials_unverifiable,
     get_agent_app_credentials,
+    get_github_app,
     get_owner_directory,
-    get_source_control,
     get_storage,
     get_work_signal,
     require_store,
@@ -40,19 +40,22 @@ from cloud_agent.api.hosts import authenticate_host
 from cloud_agent.api.workspace_errors import _sandbox_manager_http_error
 from cloud_agent.application.chat_workspace import WorkspaceNotReady, chat_workspace_id
 from cloud_agent.application.file_restores import record_ended_restore
+from cloud_agent.application.goals.report import parse_goal_report, unavailable
 from cloud_agent.application.model_connections import residency_credential
-from cloud_agent.application.pending_messages import settle_queue_when_possible
 from cloud_agent.application.residency import close_due_residencies, residency_ttl_s
 from cloud_agent.application.ssh_servers import push_ssh_access
 from cloud_agent.application.turn_claim import hand_over_claim
-from cloud_agent.attachments.models import AttachmentView
+from cloud_agent.application.turns.advance import advance
 from cloud_agent.domain.errors import Refused, Unavailable
-from cloud_agent.domain.execution import FAILED, QUEUED, TERMINAL_STATES, LeaseLost
+from cloud_agent.domain.execution import QUEUED, TERMINAL_STATES, LeaseLost
 from cloud_agent.domain.goals import GoalReportEnvelope
 from cloud_agent.domain.reservation_refusals import ReservationDeferred
-from cloud_agent.domain.turn_endings import SettledOutcome
-from cloud_agent.goals.controller import continue_after_finish
-from cloud_agent.goals.report import parse_goal_report, unavailable
+from cloud_agent.domain.turn_endings import (
+    SettledOutcome,
+    fails_instead,
+    how_far,
+    left_to_its_lease,
+)
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.measurement.measurement_ingest import Owner
 from cloud_agent.measurement.measurement_persistence import persist_measurement
@@ -62,6 +65,7 @@ from cloud_agent.sandbox_manager.sandbox_manager_routing import (
     refuses_our_credential,
     sandbox_manager_for_attempt,
 )
+from cloud_agent.schemas.attachments import AttachmentView
 from cloud_agent.schemas.hosts import HostResidencyEstablishResponse
 from cloud_agent.schemas.resources import (  # noqa: TC001
     WorkerResourcesRequest,
@@ -90,6 +94,8 @@ from cloud_agent.schemas.workers import (
     WorkerSandboxResidencyRequest,
     WorkerSandboxRunningRequest,
     WorkerSandboxSettleRequest,
+    WorkerStartFailedRequest,
+    WorkerStartFailedResponse,
     WorkerTerminalSuspendRequest,
     WorkerThreadSandbox,
     WorkerWaitRequest,
@@ -97,7 +103,7 @@ from cloud_agent.schemas.workers import (
 )
 from cloud_agent.source_control.git_identity import residency_github_fields
 from cloud_agent.source_control.source_control_runtime import (
-    SourceControlRuntime,  # noqa: TC001 — FastAPI resolves it.
+    GitHubAppSource,  # noqa: TC001 — FastAPI resolves it.
 )
 from cloud_agent.tokens import (
     InvalidAgentToken,
@@ -127,9 +133,6 @@ MAX_TURN_RESOURCES_BODY_BYTES = 16 * 1024
 #: How long after its request a claim may still be handed over. The rest of the host's wait is
 #: for returning the claim to the queue and telling the host so.
 CLAIM_HAND_OVER_DEADLINE_S = CLAIM_REQUEST_TIMEOUT_S - 10
-
-#: How long a turn that was handed back stays in the queue before a host may claim it again.
-RELEASE_RETRY_DELAY_S = 30
 
 #: How long past the hand-over's deadline a claim is still given back while the database is out of
 #: reach. It ends before the host drops the request, unless taking the turn itself passed that
@@ -321,23 +324,26 @@ async def _resume_before_finish(
     return sandbox_manager, None
 
 
-def _failed_for_its_manager(job: JobRow, state: str, failure: SandboxManagerError | None) -> bool:
-    """Whether a turn reported as failed never reached its agent while its manager is down.
-
-    The manager is then why it failed, and the turn can still run. A host hands such a turn back
-    itself. It reports one here on the last attempt that it allows the turn, and a host of an
-    earlier release on every attempt. Refused, the turn is left to its lease, whose end returns it
-    to the queue while it has retries.
-    """
+def _failed_for_its_manager(
+    job: JobRow, state: str, failure: SandboxManagerError | None, *, attempt_id: int
+) -> bool:
+    """Whether a turn reported as failed is left to its lease, as its manager could not be asked."""
     sandbox = job.get("thread_sandbox")
-    if failure is None or sandbox is None or state != FAILED or job["cancel_requested"]:
+    if failure is None or sandbox is None:
         return False
-    if str(job["id"]) in (sandbox.get("admitted_job_id"), sandbox.get("last_settled_job_id")):
-        return False
-    if sandbox.get("active_attempt_id") is not None:
-        # Not given back, so the end of the lease would mark the chat's context lost.
-        return False
-    return not failure.answered or failure.status_code >= 500
+    reached = how_far(
+        job_id=str(job["id"]),
+        attempt_id=attempt_id,
+        admitted_job_id=sandbox.get("admitted_job_id"),
+        last_settled_job_id=sandbox.get("last_settled_job_id"),
+        active_attempt_id=sandbox.get("active_attempt_id"),
+    )
+    return left_to_its_lease(
+        state,
+        reached,
+        cancel_requested=job["cancel_requested"],
+        manager_answers=failure.answered and failure.status_code < 500,
+    )
 
 
 async def _return_claim(job_store: Storage, claim: ClaimRow, *, deadline: float) -> bool:
@@ -357,7 +363,6 @@ async def _return_claim(job_store: Storage, claim: ClaimRow, *, deadline: float)
                         attempt_id=claim["attempt_id"],
                         lease_generation=claim["lease_generation"],
                         reason="claim_failed",
-                        retry_after_seconds=RELEASE_RETRY_DELAY_S,
                     )
                 except Exception as exc:
                     if not database_unavailable(exc):
@@ -899,7 +904,7 @@ async def worker_admit_thread_sandbox_turn(
         raise _lease_lost()
     for restore in body.files_restores:
         await record_ended_restore(
-            job_store.file_restores,
+            job_store,
             restore.id,
             restore.model_dump(exclude={"id"}, exclude_none=True),
             thread_id=thread_id,
@@ -1151,6 +1156,36 @@ async def worker_resume_terminals(
     return WorkerAckResponse(ok=True)
 
 
+@router.post("/worker/jobs/{job_id}/start-failed", response_model=WorkerStartFailedResponse)
+async def worker_start_failed(
+    job_id: str,
+    body: WorkerStartFailedRequest,
+    authorization: str | None = Header(None),
+    store: Storage | None = Depends(get_storage),
+) -> WorkerStartFailedResponse:
+    """Decide whether a turn that its host could not start is tried again.
+
+    Nothing is written: the host then releases the turn or finishes it.
+    """
+    job_store = require_store(store)
+    claims = _worker_claims(authorization, job_id)
+    tries = await job_store.execution_queries.tries_so_far(**claims)
+    if tries is None:
+        raise _lease_lost()
+    goes_back = not fails_instead(body.reason, tries)
+    logger.info(
+        "agent_turn_start_failed",
+        extra={
+            "event": "agent_turn_start_failed",
+            "job_id": job_id,
+            "attempt_id": claims["attempt_id"],
+            "reason": body.reason,
+            "goes_back": goes_back,
+        },
+    )
+    return WorkerStartFailedResponse(goes_back=goes_back)
+
+
 @router.post("/worker/jobs/{job_id}/release", response_model=WorkerAckResponse)
 async def worker_release(
     job_id: str,
@@ -1168,7 +1203,7 @@ async def worker_release(
         job_id=job_id,
         **claims,
         reason=body.reason,
-        retry_after_seconds=body.retry_after_seconds or RELEASE_RETRY_DELAY_S,
+        retry_after_seconds=body.retry_after_seconds,
     )
     if not released:
         raise typed_error(
@@ -1215,7 +1250,7 @@ async def worker_finish(
     body: WorkerFinishRequest,
     authorization: str | None = Header(None),
     store: Storage | None = Depends(get_storage),
-    source_control: SourceControlRuntime | None = Depends(get_source_control),
+    github_app: GitHubAppSource | None = Depends(get_github_app),
     owners: Any = Depends(get_owner_directory),
 ) -> WorkerAckResponse:
     """End this attempt, then send the owner's waiting messages and the goal's next round.
@@ -1238,7 +1273,9 @@ async def worker_finish(
     sandbox_manager, terminals_left = await _resume_before_finish(
         job_store, job, attempt_id=claims["attempt_id"]
     )
-    if terminals_left is not None and _failed_for_its_manager(job, body.state, terminals_left):
+    if terminals_left is not None and _failed_for_its_manager(
+        job, body.state, terminals_left, attempt_id=claims["attempt_id"]
+    ):
         raise typed_error(503, "workspace_unavailable", terminals_left.message)
     restore = partial(
         _restore_terminal_suspension,
@@ -1267,27 +1304,15 @@ async def worker_finish(
     if not ok:
         await restore()
         raise _lease_lost()
-    # Before the goal, and guarded: the turn is decided, and a runner's retry
-    # would find no transition left to make.
-    github_app = None if source_control is None else source_control.github
     if job.get("thread_id") is not None:
-        try:
-            await settle_queue_when_possible(
-                job_store,
-                thread_id=str(job["thread_id"]),
-                owners=owners,
-                github_app=github_app,
-            )
-        except Exception:
-            logger.warning(
-                "agent_pending_queue_settle_failed",
-                extra={
-                    "event": "agent_pending_queue_settle_failed",
-                    "job_id": job_id,
-                    "thread_id": job.get("thread_id"),
-                },
-                exc_info=True,
-            )
+        # Before the acknowledgement: the page stops polling when it sees no next turn.
+        await advance(
+            job_store,
+            thread_id=str(job["thread_id"]),
+            owners=owners,
+            github_app=github_app,
+            wait_for_goal=True,
+        )
     if job["cancel_requested"]:
         try:
             await close_due_residencies(job_store, str(job["thread_id"]))
@@ -1298,20 +1323,4 @@ async def worker_finish(
                 extra={"event": "agent_stopped_turn_process_close_failed", "job_id": job_id},
                 exc_info=True,
             )
-    # Before the acknowledgement: the page stops polling when it sees no next
-    # round. The wakeup is durable, so on a failure the reaper consumes it.
-    try:
-        await continue_after_finish(
-            store=job_store,
-            job_id=job_id,
-            thread_id=job.get("thread_id"),
-            github_app=github_app,
-            owners=owners,
-        )
-    except Exception:
-        logger.warning(
-            "agent_goal_continuation_failed",
-            extra={"event": "agent_goal_continuation_failed", "job_id": job_id},
-            exc_info=True,
-        )
     return WorkerAckResponse(ok=True, state=body.state)

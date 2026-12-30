@@ -244,6 +244,22 @@ ROUTES: tuple[tuple[str, str, str, str, str | None, tuple[str, ...]], ...] = (
         "SharedAbandonRequest",
         (),
     ),
+    (
+        "POST",
+        "/shared-sandboxes/{thread_id}/suspend-terminals",
+        "suspend_terminals",
+        _answer("call.Done"),
+        "SharedSuspensionRequest",
+        (),
+    ),
+    (
+        "POST",
+        "/shared-sandboxes/{thread_id}/resume-terminals",
+        "resume_terminals",
+        _answer("call.Done"),
+        "SharedSuspensionRequest",
+        (),
+    ),
     ("GET", "/shared-sandboxes/{thread_id}", "shared_chat_sandbox_status", _ANY, None, ()),
     (
         "POST",
@@ -326,7 +342,14 @@ ROUTES: tuple[tuple[str, str, str, str, str | None, tuple[str, ...]], ...] = (
         ("thread_id",),
     ),
     # ``editing`` was added for files between the preview's bound and a save's.
-    ("GET", "/workspaces/{workspace_id}/files", "files", _ANY, None, ("path", "closed", "editing")),
+    (
+        "GET",
+        "/workspaces/{workspace_id}/files",
+        "files",
+        _answer("manager_files.FileView"),
+        None,
+        ("path", "editing", "closed"),
+    ),
     # Added after this list was frozen: the end of a Fork that failed.
     (
         "POST",
@@ -338,15 +361,29 @@ ROUTES: tuple[tuple[str, str, str, str, str | None, tuple[str, ...]], ...] = (
     ),
     # Added after this list was frozen: a turn's screenshots, and an image past
     # the text preview's bound.
-    ("GET", "/workspaces/{workspace_id}/files/image", "file_image", _ANY, None, ("path", "closed")),
+    (
+        "GET",
+        "/workspaces/{workspace_id}/files/image",
+        "file_image",
+        _answer("manager_files.FileView"),
+        None,
+        ("path", "closed"),
+    ),
     # Added after this list was frozen: a download past the preview's bound.
-    ("GET", "/workspaces/{workspace_id}/files/bytes", "file_bytes", _ANY, None, ("path", "closed")),
+    (
+        "GET",
+        "/workspaces/{workspace_id}/files/bytes",
+        "file_bytes",
+        _answer("manager_files.FileView"),
+        None,
+        ("path", "closed"),
+    ),
     # Added after this list was frozen: a changed picture as it was.
     (
         "GET",
         "/workspaces/{workspace_id}/git/file",
         "git_file",
-        _ANY,
+        _answer("manager_files.BaseFile"),
         None,
         ("path", "base_sha", "mounts"),
     ),
@@ -354,7 +391,7 @@ ROUTES: tuple[tuple[str, str, str, str, str | None, tuple[str, ...]], ...] = (
         "GET",
         "/workspaces/{workspace_id}/artifacts/images",
         "artifact_images",
-        _ANY,
+        _answer("manager_files.ArtifactImages"),
         None,
         ("since", "closed"),
     ),
@@ -362,17 +399,24 @@ ROUTES: tuple[tuple[str, str, str, str, str | None, tuple[str, ...]], ...] = (
         "PUT",
         "/workspaces/{workspace_id}/files",
         "write_file",
-        _ANY,
+        _answer("manager_files.FileView"),
         "FileWriteRequest",
         ("path", "closed"),
     ),
     # Added for undoing file changes.
-    ("GET", "/workspaces/{workspace_id}/history/{point}", "compare_history", _ANY, None, ()),
+    (
+        "GET",
+        "/workspaces/{workspace_id}/history/{point}",
+        "compare_history",
+        _answer("manager_files.RestoreComparison"),
+        None,
+        (),
+    ),
     (
         "POST",
         "/workspaces/{workspace_id}/history/{point}/restore",
         "restore_history",
-        _ANY,
+        _answer("manager_files.RestoreOutcome"),
         "RestoreRequest",
         (),
     ),
@@ -478,9 +522,9 @@ ROUTES: tuple[tuple[str, str, str, str, str | None, tuple[str, ...]], ...] = (
         "GET",
         "/workspaces/{workspace_id}/git",
         "git",
-        _ANY,
+        _answer("manager_files.GitView"),
         None,
-        ("base_sha", "metadata", "changes_limit", "mounts"),
+        ("metadata", "base_sha", "mounts", "changes_limit"),
     ),
     # Added after this list was frozen: signing in to a subscription before a task.
     (

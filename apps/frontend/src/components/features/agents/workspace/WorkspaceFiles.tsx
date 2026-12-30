@@ -1,9 +1,10 @@
 'use client';
 
+import '@/lib/i18n/dictionaries/workspacePanes';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 
 import { useLocale } from '@/components/providers';
-import { Button } from '@/components/ui/Button';
+import { Button, buttonClass } from '@/components/ui/Button';
 import type { TranslationKey } from '@/lib/i18n/translate';
 import { useSettledValue } from '@/lib/useSettledValue';
 
@@ -256,13 +257,11 @@ export function WorkspaceFiles({
             ) : null}
           </span>
         ) : (
-          <span className="text-[13px] text-gray-500 dark:text-gray-400">
-            {t('workspaceFiles.noFileOpen')}
-          </span>
+          <span className="text-[13px] text-muted">{t('workspaceFiles.noFileOpen')}</span>
         )}
 
         {sourceLabel ? (
-          <span className="ml-auto shrink-0 rounded bg-surface px-2 py-0.5 text-[12px] text-secondary ring-1 ring-gray-200 dark:ring-white/10">
+          <span className="ml-auto shrink-0 rounded bg-surface px-2 py-0.5 text-[12px] text-secondary ring-1 ring-border">
             {sourceLabel}
           </span>
         ) : null}
@@ -273,7 +272,7 @@ export function WorkspaceFiles({
             copiedLabel={t('workspaceFiles.copied')}
             said={t('workspaceFiles.pathCopied')}
             onCopy={(copied) => setPathNotCopied(copied ? undefined : selected)}
-            className="ui-button ui-button-ghost ui-button-compact ml-auto shrink-0"
+            className={`${buttonClass('ghost', 'compact')} ml-auto shrink-0`}
           />
         ) : null}
       </div>
@@ -284,7 +283,7 @@ export function WorkspaceFiles({
           if (!pathInput || !active) return;
           openPath(pathInput);
         }}
-        className="flex shrink-0 items-center gap-2 border-b border-gray-200 px-3 py-2 dark:border-white/10"
+        className="flex shrink-0 items-center gap-2 border-b border-border px-3 py-2"
       >
         <input
           type="text"
@@ -314,7 +313,7 @@ export function WorkspaceFiles({
         <div className="flex min-h-0 flex-1">
           {showTree ? (
             <aside
-              className={`flex shrink-0 flex-col border-r border-gray-200 dark:border-white/10 bg-surface ${
+              className={`flex shrink-0 flex-col border-r border-border bg-surface ${
                 narrow ? 'w-full' : 'w-56'
               }`}
             >
@@ -342,11 +341,11 @@ export function WorkspaceFiles({
                 />
               </div>
               {directoryPath && mode === 'files' ? (
-                <div className="flex shrink-0 items-center gap-2 border-b border-gray-200 px-2 py-1.5 text-[12px] dark:border-white/10">
+                <div className="flex shrink-0 items-center gap-2 border-b border-border px-2 py-1.5 text-[12px]">
                   <button
                     type="button"
                     onClick={showRootDirectory}
-                    className="shrink-0 rounded px-1 py-1 text-gray-600 hover:bg-gray-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus dark:text-gray-300 dark:hover:bg-white/10"
+                    className="shrink-0 rounded px-1 py-1 text-secondary hover:bg-surface-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus"
                   >
                     {t('workspaceFiles.root')}
                   </button>

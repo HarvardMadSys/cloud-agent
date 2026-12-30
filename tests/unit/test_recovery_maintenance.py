@@ -142,7 +142,7 @@ async def test_the_queue_sweep_resumes_from_its_cursor_after_a_deadline(
             resumed.set()
         return SettleOutcome()
 
-    monkeypatch.setattr(pending_messages, "_settle_with", settle)
+    monkeypatch.setattr(pending_messages, "settle_queue_with", settle)
     store = SimpleNamespace(pending_messages=SimpleNamespace(threads_to_settle=threads_to_settle))
     task = asyncio.create_task(
         recovery_maintenance.run_pending_message_maintenance(

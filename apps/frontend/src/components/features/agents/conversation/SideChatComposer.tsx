@@ -22,6 +22,8 @@ export function SideChatComposer({
   attachments,
   onError,
   draft,
+  box,
+  waiting,
   text,
   userId,
   ready,
@@ -48,6 +50,9 @@ export function SideChatComposer({
   >;
   onError: (error: string | null) => void;
   draft: ComposerDraftStore;
+  box: MutableRefObject<HTMLTextAreaElement | null>;
+  /** What the box holds goes once the server is back. */
+  waiting: boolean;
   /** What the draft says now. */
   text: string;
   userId?: string;
@@ -71,7 +76,7 @@ export function SideChatComposer({
   status: string;
 }) {
   const t = useT();
-  const box = useDraftTextBox(draft);
+  const boxRef = useDraftTextBox(draft, box);
   const touch = useTouchScreen();
   /** Whether a paste or a drop attaches its files. */
   const takesFiles = ready && !unavailable && Boolean(userId) && !submitting;
@@ -83,7 +88,7 @@ export function SideChatComposer({
     <form
       onSubmit={(event) => void send(event)}
       {...drop.handlers}
-      className={`rounded-xl border border-gray-200 bg-surface focus-within:border-focus focus-within:ring-1 focus-within:ring-focus dark:border-white/10 ${drop.className}`}
+      className={`rounded-xl border border-border bg-surface focus-within:border-focus focus-within:ring-1 focus-within:ring-focus ${drop.className}`}
     >
       <AttachmentStrip
         entries={attachments.entries}
@@ -94,13 +99,14 @@ export function SideChatComposer({
         aria-label={t('sideChat.message')}
         placeholder={t('sideChat.message')}
         rows={2}
-        textareaRef={box}
+        textareaRef={boxRef}
+        readOnly={waiting}
         disabled={unavailable || !userId}
         onChange={(event) => draft.setValue(event.target.value)}
         onPaste={(event) => {
           if (takesFiles) attachments.onPaste(event);
         }}
-        className="w-full resize-none rounded-t-xl border-0 bg-transparent px-4 pt-3 text-sm leading-relaxed text-gray-900 placeholder:text-muted focus:outline-none focus:ring-0 dark:text-gray-50"
+        className="w-full resize-none rounded-t-xl border-0 bg-transparent px-4 pt-3 text-sm leading-relaxed text-foreground placeholder:text-muted focus:outline-none focus:ring-0"
       />
       <div className="flex flex-wrap items-center gap-0.5 px-2.5 pb-1.5">
         {picker ? (

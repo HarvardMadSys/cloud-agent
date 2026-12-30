@@ -203,6 +203,24 @@ test.describe('at the width an administrator reads it', () => {
   });
 });
 
+test.describe('on a phone', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+
+  test('the link over the heading returns to the row, past what was open over the page', async ({
+    page,
+  }) => {
+    await serve(page, three());
+    await page.goto('/admin/sandboxes?state=all');
+    await page.getByRole('link', { name: 'Task b' }).click();
+    await page.getByRole('button', { name: 'Stop', exact: true }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
+    await expect(page.getByRole('dialog')).toBeHidden();
+    await page.getByRole('link', { name: 'Sandboxes', exact: true }).click();
+    await expect(page).toHaveURL('/admin/sandboxes?state=all');
+    await expect(page.getByRole('link', { name: 'Task b' })).toBeFocused();
+  });
+});
+
 test('a yes from the bar over ticked rows gives the focus to the box for all of them', async ({
   page,
 }) => {
@@ -317,6 +335,44 @@ for (const [name, width, columns] of [
       await settled(page.getByText('Container ID'));
       await expect(page.getByText('container-a')).toBeVisible();
       expect(await within()).toBe(true);
+    });
+
+    test('the bar over ticked rows has every action, and Cancel leads back to its button', async ({
+      page,
+    }) => {
+      await serve(page, { rows: [row('a'), row('b', { archived_at: at(100) })] });
+      await page.goto('/admin/sandboxes?state=all&archived=1');
+      await page.getByRole('checkbox', { name: 'Select all' }).check();
+      const bar = page.getByRole('group', { name: '2 selected' });
+      const others = [
+        'Remove from the list',
+        'Put back on the list',
+        'Archive and delete',
+        'Delete without archive',
+      ];
+      const folded = name !== 'wide';
+      await expect(bar.getByRole('button')).toHaveText([
+        'Stop',
+        ...(folded ? ['More'] : others),
+        'Clear',
+      ]);
+      for (const button of await bar.getByRole('button').all()) {
+        const box = (await button.boundingBox())!;
+        expect(box.x).toBeGreaterThanOrEqual(0);
+        expect(box.x + box.width).toBeLessThanOrEqual(width);
+      }
+      expect((await bar.getByRole('status').boundingBox())!.height).toBeLessThan(24);
+
+      const opener = bar.getByRole('button', { name: folded ? 'More' : 'Archive and delete' });
+      await opener.click();
+      if (folded) {
+        await expect(page.getByRole('menuitem')).toHaveText(others);
+        await page.getByRole('menuitem', { name: 'Archive and delete' }).click();
+      }
+      const dialog = page.getByRole('dialog', { name: 'Archive and delete 2 sandboxes?' });
+      await expect(dialog.getByRole('listitem')).toHaveCount(2);
+      await dialog.getByRole('button', { name: 'Cancel' }).click();
+      await expect(opener).toBeFocused();
     });
   });
 

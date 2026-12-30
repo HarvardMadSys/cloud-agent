@@ -1,0 +1,77 @@
+import { describe, expect, it } from 'vitest';
+
+import { autoscalingMember, autoscalingPool } from '@/test/autoscaling';
+
+import {
+  lastDecision,
+  memberNotes,
+  poolReasons,
+  poolServers,
+  poolState,
+  REFUSED,
+  UNSET,
+} from './autoscalingWords';
+
+const GENERAL = 'The autoscaling action was refused by the current durable policy.';
+const stopped = (code: string) =>
+  autoscalingPool(
+    {},
+    {
+      blocker_code: code,
+      blocker_message: GENERAL,
+      last_decision: { action: 'blocked', reason: code },
+    },
+  );
+
+it('takes the controller to have stopped after ten minutes without a look', () => {
+  const after = (seconds: number) =>
+    poolState(
+      autoscalingPool({}, { observed_at: new Date(Date.now() - seconds * 1000).toISOString() }),
+    ).state;
+  expect(after(10 * 60 - 5)).toBe('On');
+  expect(after(10 * 60 + 5)).toBe('Not working');
+});
+
+describe('a step that was refused', () => {
+  it('says each reason in a sentence, and in a few words on the figure', () => {
+    for (const code of Object.keys(REFUSED)) {
+      const pool = stopped(code);
+      const [reason, ...more] = poolReasons(pool);
+      expect(more).toEqual([]);
+      expect(reason).toMatch(/^[A-Z].*\.$/);
+      expect(reason).not.toContain(GENERAL);
+      expect(`${reason} ${poolState(pool).why}`).not.toContain('_');
+      expect(poolState(pool)).toMatchObject({ tone: 'error', state: 'Stopped' });
+      expect(lastDecision(pool)).toBe('Refused');
+      // The note of a figure is one line, also on a phone.
+      expect(poolState(pool).why!.length).toBeLessThanOrEqual(22);
+    }
+  });
+
+  it('shows the code of a reason it does not know', () => {
+    const pool = stopped('autoscaling_something_new');
+    expect(poolReasons(pool)).toEqual([`${GENERAL} (autoscaling_something_new)`]);
+    expect(poolState(pool).why).toBe('Last step refused');
+  });
+
+  it('is not one that waits for an administrator', () => {
+    const pool = stopped('acquire_blocked');
+    expect(poolReasons(pool)).toEqual([GENERAL]);
+    expect(lastDecision(pool)).toBe('No new server');
+  });
+});
+
+describe('a limit that is not confirmed', () => {
+  it('is told of with each reason', () => {
+    // Also of a server that is being added, and of one that an operation of it has stopped.
+    for (const state of ['active', 'provisioning', 'blocked'] as const)
+      for (const blocker_code of [...Object.keys(UNSET), 'autoscaling_inactive']) {
+        const status = { allocation_id: 'a', host: 'a', desired_slots: 6, applied_slots: 6 };
+        const pool = autoscalingPool({}, { slot_status: [{ ...status, blocker_code }] });
+        const [server] = poolServers({ ...pool, members: [autoscalingMember('a', state)] });
+        const [note] = memberNotes(server);
+        expect(note).toMatch(/^Its limit is not (confirmed|checked)\b.*\.$/);
+        expect(note).not.toContain('_');
+      }
+  });
+});

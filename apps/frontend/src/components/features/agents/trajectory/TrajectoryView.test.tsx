@@ -760,34 +760,34 @@ describe('TrajectoryView: how a run ended', () => {
     render(<Harness events={RUN} context={endedAs('completed')} />);
     const { row, mark } = rowAndMark('2 recovered tool errors');
     expect(within(row).getByText('runtime')).toBeInTheDocument();
-    expect(within(row).getByText('Completed')).toHaveClass('text-gray-800');
+    expect(within(row).getByText('Completed')).toHaveClass('text-foreground');
     expect(within(row).queryByText('Failed')).toBeNull();
-    expect(mark).not.toHaveClass('bg-rose-400');
-    expect(mark).toHaveClass('bg-gray-300');
-    expect(row.className).not.toMatch(/rose/);
+    expect(mark).not.toHaveClass('bg-status-error-mark');
+    expect(mark).toHaveClass('bg-data-idle');
+    expect(row.className).not.toMatch(/status-error/);
     expect(screen.getByRole('button', { name: 'Errors 1' })).toBeInTheDocument();
     const call = rowAndMark('Exit code 1');
-    expect(within(call.row).getByText('Failed')).toHaveClass('text-rose-600');
-    expect(call.mark).toHaveClass('bg-rose-400');
-    expect(call.row).toHaveClass('bg-rose-50/70');
+    expect(within(call.row).getByText('Failed')).toHaveClass('text-status-error');
+    expect(call.mark).toHaveClass('bg-status-error-mark');
+    expect(call.row).toHaveClass('bg-status-error-tint/60');
   });
 
   it('keeps a failed run red, and names the failure once', () => {
     render(<Harness events={RUN} context={endedAs('failed')} />);
     const { row, mark } = rowAndMark('2 tool calls failed');
     expect(within(row).getAllByText('Failed')).toHaveLength(1);
-    expect(within(row).getByText('Failed')).toHaveClass('text-rose-600');
-    expect(mark).toHaveClass('bg-rose-400');
-    expect(row).toHaveClass('bg-rose-50/70');
+    expect(within(row).getByText('Failed')).toHaveClass('text-status-error');
+    expect(mark).toHaveClass('bg-status-error-mark');
+    expect(row).toHaveClass('bg-status-error-tint/60');
   });
 
   it('ends a stopped run in grey', () => {
     render(<Harness events={RUN} context={endedAs('stopped')} />);
     const { row, mark } = rowAndMark('2 tool calls failed');
-    expect(within(row).getByText('Stopped by you')).toHaveClass('text-gray-800');
+    expect(within(row).getByText('Stopped by you')).toHaveClass('text-foreground');
     expect(within(row).queryByText('Failed')).toBeNull();
-    expect(mark).not.toHaveClass('bg-rose-400');
-    expect(row.className).not.toMatch(/rose/);
+    expect(mark).not.toHaveClass('bg-status-error-mark');
+    expect(row.className).not.toMatch(/status-error/);
   });
 
   it('says the outcome in Chinese, and finds it by those words', async () => {

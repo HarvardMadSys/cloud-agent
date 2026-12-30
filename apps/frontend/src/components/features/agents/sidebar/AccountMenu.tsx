@@ -241,7 +241,7 @@ function Avatar({
   return (
     <span
       aria-hidden="true"
-      className={`${size} ${AVATAR} text-[12px] font-semibold text-foreground/80`}
+      className={`${size} ${AVATAR} text-[12px] font-semibold text-secondary`}
     >
       {imageDataUrl || companionDataUrl ? (
         <AvatarImage imageDataUrl={imageDataUrl} companionDataUrl={companionDataUrl} />

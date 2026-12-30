@@ -22,11 +22,16 @@ from tests.unit.test_agent_runner import _run_shared_boundary_case, _Stream
 from tests.unit.test_shared_session_supervisor import _members, _spec
 
 from cloud_agent_host.container.chat_sandbox_models import RetainedChatLost
+from cloud_agent_host.launch.facets import ResidentLaunch
 from cloud_agent_host.manager_api import turns
-from cloud_agent_host.resident_transport import ResidentLaunch, ResidentTransport
+from cloud_agent_host.resident_transport import ResidentTransport
 from cloud_agent_host.turn import shared_live_attempt, turn_stream
 from cloud_agent_host.turn.run_failure import SANDBOX_FAILED
-from cloud_agent_shared.contract.manager_members import SETTLE
+from cloud_agent_shared.contract.manager_members import (
+    RESUME_UNDER_LEASE,
+    SETTLE,
+    SUSPEND_UNDER_LEASE,
+)
 
 
 class _Factory(StandInTransportFactory):
@@ -93,7 +98,9 @@ class _Host:
         del token
         self.owner.abandon("athr_source", self.lease.token, lost=lost)
 
-    def settle(self, call: Any, _thread_id: str, request: Any) -> Any:
+    def send_step(self, call: Any, _thread_id: str, request: Any) -> Any:
+        if call in {SUSPEND_UNDER_LEASE, RESUME_UNDER_LEASE}:
+            return {"ok": True}
         assert call is SETTLE
         settled = self.owner.settle(
             "athr_source",
@@ -111,7 +118,7 @@ def _run_attempt(monkeypatch, runtime_id: str, host: _Host) -> tuple[int, Any, A
         control.lease_lost = False
         supervisor.start_shared_turn.side_effect = host.start_turn
         supervisor.abandon_shared.side_effect = host.abandon
-        supervisor.send_step.side_effect = host.settle
+        supervisor.send_step.side_effect = host.send_step
         monkeypatch.setattr(
             shared_live_attempt,
             "_stream_shared_agent_turn",

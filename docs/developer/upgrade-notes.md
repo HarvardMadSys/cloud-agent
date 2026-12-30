@@ -1156,6 +1156,11 @@ registry URL** is not stored: save an address there.
 A save of the application settings is refused with 409 only when one of the same
 settings was changed since the review. Before, any save in between refused it.
 
+`0206_configuration_history_index` indexes the audit records that the history of
+the configuration reads. It changes no row, and the control plane being replaced
+serves on it and goes on writing while the index is built. After an interrupted
+build, run the migration again. The downgrade drops the index.
+
 ### Servers keep 5 GiB free for new sandboxes
 
 The default of **Free disk to keep** rises from 1024 to 5120 MiB.
@@ -1202,6 +1207,13 @@ The measurements in a run's details, the time its tools took, and the resources 
 run in Admin read the new tables. For a turn from before the update they stay empty
 until the worker has come to it, and so they do for one that runs during the update
 until it has ended.
+
+`0205_record_notes_index` indexes the notes in `agent_records`, which a page of a
+conversation looks up by span. It changes no row. The index is built `CONCURRENTLY`:
+records go on being written, and the build waits for the transactions already
+running to finish. When it is interrupted, apply the revision again, which drops the
+invalid index and builds it anew. The control plane being replaced serves on it, and
+the downgrade drops the index.
 
 ### Hosts report whether their loops work
 
@@ -1251,6 +1263,46 @@ of 0 tokens beside a text shows as unknown everywhere.
 input `prompt_tokens`, which was `normalized_input_tokens`. `GET
 /v1/agent/jobs/{id}/thread/stats` returns only turns, tokens, the uncached input, the
 cache hit ratio and the output rate.
+
+### The control plane decides whether a turn is tried again
+
+A host that could not start a turn now asks the control plane whether the turn
+[goes back to the queue](runner-lease-troubleshooting.md#whether-a-turn-that-could-not-start-is-tried-again),
+with `POST /v1/agent/worker/jobs/<job>/start-failed`. Before, the host decided. How
+often a turn is tried and how long it waits stay the same, and there is no
+migration.
+
+Hosts and the control plane can be updated in either order. A host of the release
+before does not ask. It decides by `attempt_no`, `unserved_attempts` and
+`unserved_seconds` of its claim, and its release names the wait in
+`retry_after_seconds`, which the control plane still follows. A control plane of
+the release before answers the question with 404, and the host then decides by the
+same rules (`turn/earlier_retry_rules.py`).
+
+The release after this one can drop that module, `unserved_attempts`,
+`unserved_seconds` and `retry_after_seconds`. Before it is deployed, every host has
+to run this release. An older one would return a turn to the queue for as long as
+its sandbox manager is away, without an end.
+
+### Startups are read through indexes
+
+`0204_startup_indexes` adds an index on `agent_attempts` and two partial ones on
+`agent_spans`, by which the admin routes find the startups of a period and their
+stages. It changes no row. Every index is built `CONCURRENTLY`: writes go on, and
+each build waits for the transactions already running to finish. The two on
+`agent_spans` read that table, which can take minutes. When the revision is
+interrupted, apply it again, which drops an invalid index and builds it anew. The
+control plane being replaced serves on this revision, and the downgrade drops the
+three.
+
+### Two account commands have new names
+
+`python -m cloud_agent.accounts.bootstrap_admin` is now
+`python -m cloud_agent.deployment.bootstrap_admin`, and
+`python -m cloud_agent.accounts.import_accounts` is now
+`python -m cloud_agent.deployment.import_accounts`. The old names are gone. The
+arguments, the output and what each writes are the same. No deployment script of
+this repository runs either; change the name in your own scripts.
 
 ### Records stored by earlier builds
 

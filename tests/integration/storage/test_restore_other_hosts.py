@@ -96,6 +96,7 @@ async def _try_and_fail(
                 if checkpoint_valid is False
                 else "sandbox_restore_failed"
             ),
+            retry_after_seconds=0,
         )
     return True
 
@@ -201,6 +202,7 @@ async def test_one_hosts_word_does_not_lose_a_chat_another_host_can_still_try(
             attempt_id=taken[0]["attempt_id"],
             lease_generation=taken[0]["lease_generation"],
             reason="sandbox_checkpoint_invalid",
+            retry_after_seconds=0,
         )
 
     for failed in range(1, INVALID_REPORTS_OF_ONE_HOST + 2):

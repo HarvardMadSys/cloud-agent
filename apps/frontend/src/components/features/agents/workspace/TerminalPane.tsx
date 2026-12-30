@@ -1,13 +1,13 @@
 'use client';
 
 import { useEffect, useRef } from 'react';
-import type { ITheme, Terminal } from '@xterm/xterm';
+import type { Terminal } from '@xterm/xterm';
 
 import { loadTerminalRuntime } from './terminalRuntime';
 
 import { useT, useTheme } from '@/components/providers';
+import { TERMINAL_THEMES } from '@/design/colors/terminal';
 import { failure, say, type Translator } from '@/lib/i18n/translate';
-import type { ResolvedTheme } from '@/lib/theme';
 import {
   resizeAgentTerminal,
   streamAgentTerminal,
@@ -19,58 +19,6 @@ import { PlusIcon, TerminalIcon, TrashIcon } from '@/components/ui/icons';
 import { About } from '@/components/ui/About';
 import { IconButton } from '@/components/ui/IconButton';
 import { moveBetweenTabs } from '@/components/ui/choiceItems';
-
-// xterm paints to a canvas from a JS palette, which `dark:` classes cannot reach. Theme changes
-// swap the palette on the live terminal: a rebuild would drop the scrollback.
-const TERMINAL_THEMES: Record<ResolvedTheme, ITheme> = {
-  light: {
-    background: '#ffffff',
-    foreground: '#202124',
-    cursor: '#202124',
-    cursorAccent: '#ffffff',
-    selectionBackground: '#dbeafe',
-    black: '#202124',
-    red: '#b42318',
-    green: '#34766f',
-    yellow: '#9a6700',
-    blue: '#0969da',
-    magenta: '#8250df',
-    cyan: '#267f99',
-    white: '#f6f8fa',
-    brightBlack: '#6e7781',
-    brightRed: '#cf222e',
-    brightGreen: '#1a7f37',
-    brightYellow: '#bf8700',
-    brightBlue: '#218bff',
-    brightMagenta: '#a475f9',
-    brightCyan: '#3192aa',
-    brightWhite: '#ffffff',
-  },
-  dark: {
-    // The pane's own `dark:bg-gray-900`.
-    background: '#111827',
-    foreground: '#e5e7eb',
-    cursor: '#e5e7eb',
-    cursorAccent: '#111827',
-    selectionBackground: '#1e40af',
-    black: '#484f58',
-    red: '#ff7b72',
-    green: '#3fb950',
-    yellow: '#d29922',
-    blue: '#58a6ff',
-    magenta: '#bc8cff',
-    cyan: '#39c5cf',
-    white: '#b1bac4',
-    brightBlack: '#6e7681',
-    brightRed: '#ffa198',
-    brightGreen: '#56d364',
-    brightYellow: '#e3b341',
-    brightBlue: '#79c0ff',
-    brightMagenta: '#d2a8ff',
-    brightCyan: '#56d4dd',
-    brightWhite: '#f0f6fc',
-  },
-};
 
 // The API refuses a size outside these, which would leave the shell at its previous size.
 const MIN_ROWS = 2;
@@ -466,10 +414,10 @@ export function TerminalPane({
     <section
       ref={paneRef}
       aria-label={t('terminal.pane', { name: selectedLabel })}
-      className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-gray-200 dark:border-white/10 bg-surface shadow-sm"
+      className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-surface shadow-sm"
     >
-      <header className="flex min-h-11 shrink-0 items-center gap-1 border-b border-gray-200 dark:border-white/10 px-2.5">
-        <span aria-hidden="true" className="ml-0.5 text-gray-500 dark:text-gray-400">
+      <header className="flex min-h-11 shrink-0 items-center gap-1 border-b border-border px-2.5">
+        <span aria-hidden="true" className="ml-0.5 text-muted">
           <TerminalIcon />
         </span>
         <div
@@ -503,8 +451,8 @@ export function TerminalPane({
                 onClick={(event) => onSelect(candidate.id, event.detail === 0 ? 'tab' : 'terminal')}
                 className={`ui-press shrink-0 rounded-md px-2 py-1 text-[13px] font-medium outline-none focus-visible:ring-2 focus-visible:ring-focus disabled:cursor-not-allowed disabled:opacity-50 ${
                   selected
-                    ? 'bg-gray-100 dark:bg-white/5 text-gray-900 dark:text-gray-50'
-                    : 'text-secondary hover:bg-gray-50 dark:hover:bg-white/5 hover:text-foreground'
+                    ? 'bg-surface-hover text-foreground'
+                    : 'text-secondary hover:bg-surface-hover/60 hover:text-foreground'
                 }`}
               >
                 {label}

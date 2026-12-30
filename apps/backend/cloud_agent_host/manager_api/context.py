@@ -28,6 +28,7 @@ from cloud_agent_host.driver_errors import (
 )
 from cloud_agent_host.environment_preparation import EnvironmentPreparation, EnvironmentScriptFailed
 from cloud_agent_host.logging_utils import get_logger
+from cloud_agent_host.member_manifest import SharedMemberManifest
 from cloud_agent_host.operation_call import SandboxManagerCall
 from cloud_agent_host.refused_call import Refused
 from cloud_agent_host.retained_workspace import NOT_BEGUN, SAVE_S, RetainedWorkspaceError
@@ -41,7 +42,6 @@ from cloud_agent_host.session_lifecycle import (
     conflict_refusal,
 )
 from cloud_agent_host.subscription_sign_in import SubscriptionSignInRequired
-from cloud_agent_host.supervisor.shared_session_state import SharedMemberManifest
 from cloud_agent_host.supervisor.workspace_copy import FilesNotCopied
 from cloud_agent_shared import log_context
 from cloud_agent_shared.contract.call import INVALID, UNAVAILABLE
@@ -72,7 +72,6 @@ if TYPE_CHECKING:
 
     from cloud_agent_host.archive.sandbox_archive_runtime import SandboxArchiveController
     from cloud_agent_host.archive.sandbox_checkpoints import SandboxCheckpointStore
-    from cloud_agent_host.archive.sandbox_deletion_backup import SandboxDeletionBackupService
     from cloud_agent_host.container.chat_sandbox import ChatSandboxManager
     from cloud_agent_host.container.retained_backend import RetainedChatBackend
     from cloud_agent_host.ephemeral_sign_in import EphemeralSignInManager
@@ -84,8 +83,10 @@ if TYPE_CHECKING:
     )
     from cloud_agent_host.manager_api.models import SharedSandboxIdentityRequest
     from cloud_agent_host.manager_api.terminal_manager import _TerminalManager
+    from cloud_agent_host.manager_api.turn_suspensions import TurnSuspensions
     from cloud_agent_host.observe.sandbox_resources import SandboxResourceCollector
     from cloud_agent_host.sandbox_incidents import SandboxIncidents
+    from cloud_agent_host.supervisor.sandbox_deletion_backup import SandboxDeletionBackupService
     from cloud_agent_host.supervisor.shared_session_supervisor import SharedChatSessionSupervisor
     from cloud_agent_shared.owner_requests import WorkspaceGate
     from cloud_agent_shared.sandbox_manager_wire import SharedMember
@@ -380,6 +381,7 @@ class ManagerContext:
     archive_controller: SandboxArchiveController | None
     retained_manager: ChatSandboxManager | None
     terminals: _TerminalManager
+    turn_suspensions: TurnSuspensions
     ephemeral_sign_ins: EphemeralSignInManager
     endpoint_calls: _EndpointLifecycleCalls
     command_pool: ThreadPoolExecutor
@@ -563,6 +565,28 @@ class ManagerContext:
             return await self.endpoint_calls.run_on(
                 self.preparation_pool, function, *args, **kwargs
             )
+
+    async def resume_left_terminals(self, thread_id: str) -> None:
+        """Resume the terminals for the turns of a chat that are done, if nothing is at work now.
+
+        Called when a turn is done, and when a step of a turn ends, which can be later. It fails no
+        request: what cannot be resumed is left to the chat's next turn.
+        """
+        for turn in self.turn_suspensions.left(thread_id):
+            try:
+                await self.ordered_step(
+                    turn.origin,
+                    self.turn_suspensions.resume_left,
+                    turn,
+                    self.supervisor.turn_leases,
+                )
+            except HTTPException as exc:
+                logger.warning(
+                    "shared_terminals_left_suspended thread_id=%s job_id=%s detail=%s",
+                    thread_id,
+                    turn.job_id,
+                    exc.detail,
+                )
 
     def terminal_scope(self, workspace_id: str) -> str:
         """Map any member onto the one terminal namespace for its group.

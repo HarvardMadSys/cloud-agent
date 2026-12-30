@@ -16,9 +16,6 @@ from pydantic import (
     field_validator,
 )
 
-from cloud_agent.attachments.models import (
-    AttachmentView,  # noqa: TC001 — Pydantic resolves annotations at runtime.
-)
 from cloud_agent.domain.execution_profiles import ExecutionProfile
 from cloud_agent.schemas._host_reports import (
     WORKER_ID_MAX_CHARS,
@@ -27,6 +24,9 @@ from cloud_agent.schemas._host_reports import (
     _HostReportKey,
     _HostReportVersion,
     _HostVersionMenu,
+)
+from cloud_agent.schemas.attachments import (
+    AttachmentView,  # noqa: TC001 — Pydantic resolves annotations at runtime.
 )
 from cloud_agent.schemas.file_restores import (
     EndedFileRestore,  # noqa: TC001 — Pydantic resolves annotations at runtime.
@@ -274,6 +274,8 @@ class WorkerClaimResponse(BaseModel):
     turn_no: int = 1
     attempt_id: int
     attempt_no: int
+    #: This and the next only for a host of the release before, which decides by them whether the
+    #: turn is tried again.
     unserved_attempts: int = Field(
         0, description="Earlier attempts handed back because their sandbox manager was away."
     )
@@ -523,6 +525,27 @@ class WorkerSandboxForgetResponse(BaseModel):
     forgotten: bool
 
 
+class WorkerStartFailedRequest(BaseModel):
+    """A claimed turn that its host could not start."""
+
+    reason: str = Field(
+        ...,
+        min_length=1,
+        max_length=64,
+        pattern=r"^[a-z][a-z0-9_]*$",
+        description="Why the turn never started, as its release would say.",
+    )
+
+
+class WorkerStartFailedResponse(BaseModel):
+    """What the host does with a turn that it could not start."""
+
+    goes_back: bool = Field(
+        ...,
+        description="Whether it releases the turn to the queue. Otherwise it finishes it as failed.",
+    )
+
+
 class WorkerReleaseRequest(BaseModel):
     """A claimed turn handed back because it provably never began."""
 
@@ -538,7 +561,7 @@ class WorkerReleaseRequest(BaseModel):
         ge=30,
         le=600,
         allow_inf_nan=False,
-        description="How long no host claims the turn again; null leaves it to the control plane.",
+        description="How long no host claims the turn again, from a host of the release before; null leaves it to the control plane.",
     )
 
 

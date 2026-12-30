@@ -9,6 +9,7 @@ import subprocess
 import time
 from typing import TYPE_CHECKING, Any
 
+from cloud_agent_host.container import member_preparation
 from cloud_agent_host.container.chat_sandbox_create import ContainerCreationMixin
 from cloud_agent_host.container.chat_sandbox_members import MEMBER_REAPER_TARGET, MemberExecMixin
 from cloud_agent_host.container.chat_sandbox_models import (
@@ -18,8 +19,8 @@ from cloud_agent_host.container.chat_sandbox_models import (
     ChatSandboxSpec,
     claude_member_config_dir,
 )
+from cloud_agent_host.container.guest_observer_warmup import warm_guest_observer
 from cloud_agent_host.container.sandbox import KATA_RUNTIME, SandboxError
-from cloud_agent_host.member_setup import member_preparation
 from cloud_agent_host.observe import guest_observer, tool_windows
 from cloud_agent_host.observe.guest_observer_scripts import WINDOW_DELTA_SCRIPT
 
@@ -27,7 +28,7 @@ if TYPE_CHECKING:
     import builtins
 
     from cloud_agent_host.container.census_channel import CensusChannels
-    from cloud_agent_host.member_setup.member_preparation import MemberPreparation
+    from cloud_agent_host.container.member_preparation import MemberPreparation
     from cloud_agent_host.observe.guest_observer_locks import (
         GuestObserverLocks,
         GuestObserverState,
@@ -412,8 +413,6 @@ class GuestObserverMixin(ContainerCreationMixin, MemberExecMixin):
 
     def warm_guest_observer(self, spec: ChatSandboxSpec, container_id: str) -> None:
         """Start a just-proven Kata guest's observer before its first prompt needs it."""
-        from cloud_agent_host.observe.guest_observer_warmup import warm_guest_observer
-
         warm_guest_observer(self, spec, container_id)
 
     def begin_guest_observation(

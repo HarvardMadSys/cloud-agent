@@ -21,15 +21,15 @@ import pytest
 from cloud_agent.providers.compute.keep_scripts import KEPT
 from cloud_agent.providers.compute.transfer_scripts import _ARCHIVE_ROOM, _PUSH, _TRANSFER_RECEIVE
 from cloud_agent_host.archive.sandbox_checkpoint_store import SandboxCheckpointStore
-from cloud_agent_host.archive.sandbox_deletion_backup import (
-    ArchiveIdentity,
-    SandboxDeletionBackupService,
-)
 from cloud_agent_host.archive.sandbox_initial_uploads import (
     INITIAL_UPLOAD_DIRNAME,
     InitialUploadSpool,
 )
 from cloud_agent_host.container.chat_sandbox import ChatSandboxInspection, ChatSandboxSpec
+from cloud_agent_host.supervisor.sandbox_deletion_backup import (
+    ArchiveIdentity,
+    SandboxDeletionBackupService,
+)
 
 if TYPE_CHECKING:
     from pathlib import Path

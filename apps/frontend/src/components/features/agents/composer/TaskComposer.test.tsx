@@ -550,7 +550,7 @@ describe('TaskComposer source-control onboarding', () => {
 
     expect(
       await screen.findByText(
-        'The agent works on a copy of your repository in an isolated sandbox, and opens a pull request when you ask.',
+        'The agent works on a copy of your repository and opens a pull request when you ask.',
       ),
     ).toBeInTheDocument();
   });

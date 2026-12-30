@@ -6,7 +6,7 @@ import { useT } from '@/components/providers';
 import { Select } from '@/components/ui/Select';
 import { useNearView } from '@/lib/useNearView';
 import type { AgentDiffFile } from '../types';
-import { CHANGE_INK } from '@/components/features/agents/changeInks';
+import { CHANGE_INK } from '@/design/colors/changes';
 
 /** Long enough for the files above to be drawn, and most of their reads to answer. */
 const SETTLE_MS = 1000;
@@ -64,9 +64,9 @@ function ChangedFileSection({
     <div
       ref={section}
       data-changed-file={file.path}
-      className="agent-git-file border-b border-gray-200 last:border-b-0 dark:border-white/10"
+      className="agent-git-file border-b border-border last:border-b-0"
     >
-      <div className="agent-git-file-name sticky z-[1] flex items-center gap-3 border-b border-gray-100 bg-surface-muted px-4 py-2 text-xs text-gray-700 dark:border-white/5 dark:text-gray-300">
+      <div className="agent-git-file-name sticky z-[1] flex items-center gap-3 border-b border-border/60 bg-surface-muted px-4 py-2 text-xs text-secondary">
         <h3
           tabIndex={-1}
           title={file.path}
@@ -121,23 +121,23 @@ export function ChangedFilesStack({
   }, [reveal]);
 
   return (
-    <section className="agent-git-diff overflow-clip rounded-xl border border-gray-200 dark:border-white/10">
+    <section className="agent-git-diff overflow-clip rounded-xl border border-border">
       <nav
         aria-label={t('gitPanel.fileList')}
-        className="agent-git-file-list border-b border-gray-200 bg-gray-50/60 dark:border-white/10 dark:bg-gray-900/60"
+        className="agent-git-file-list border-b border-border bg-surface-muted"
       >
         <div className="flex items-center px-3 py-2.5 text-xs text-secondary">
           <span>{label}</span>
           <span className="ml-auto font-mono">{t('jobPage.changes')}</span>
         </div>
-        <div className="max-h-[min(34rem,calc(100dvh-12rem))] overflow-auto border-t border-gray-200 dark:border-white/10">
+        <div className="max-h-[min(34rem,calc(100dvh-12rem))] overflow-auto border-t border-border">
           {files.map((file) => (
             <button
               key={file.path}
               type="button"
               onClick={() => onReveal(file.path)}
               title={file.path}
-              className="ui-focus-ring flex w-full items-center gap-3 border-b border-gray-100 px-3 py-2.5 text-left text-xs text-gray-600 last:border-b-0 hover:bg-white dark:border-white/5 dark:text-gray-400 dark:hover:bg-white/10"
+              className="ui-focus-ring flex w-full items-center gap-3 border-b border-border/60 px-3 py-2.5 text-left text-xs text-secondary last:border-b-0 hover:bg-white dark:hover:bg-white/10"
             >
               <span className="min-w-0 flex-1 truncate font-mono">{file.path}</span>
               <LineCounts of={file} />

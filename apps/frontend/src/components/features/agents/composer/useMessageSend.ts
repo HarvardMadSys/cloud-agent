@@ -1,16 +1,50 @@
 'use client';
 
+import { useEffect, useRef, useState } from 'react';
+import toast from 'react-hot-toast';
+import { useT } from '@/components/providers/LocaleProvider';
 import { announceAgentSessionsChanged } from '@/lib/api/agentSessionEvents';
 import {
   submitThreadMessage,
   type ThreadMessageRequest,
   type ThreadMessageResultApi,
 } from '@/lib/api/pendingMessages';
+import { sendOnceReached, TakenBack } from '@/lib/api/serverReach';
 import type { Action } from '@/lib/useAction';
 import { useMountedRef } from '@/lib/useMountedRef';
 import type { useAttachments } from '../attachments/useAttachments';
 import type { ComposerDraftSnapshot, ComposerDraftStore } from './useComposerDraft';
 import type { PendingQueue } from './usePendingMessages';
+
+/** A draft that waits for the server to be back; not while it is on its way. */
+export interface WaitingSend {
+  /** Puts it back in the box. */
+  takeBack: () => void;
+}
+
+/** Sends that wait for the server to be back, one at a time, while the reader is here. */
+function useWaitingSend() {
+  const mounted = useMountedRef();
+  const [waiting, setWaiting] = useState<WaitingSend | null>(null);
+  const latest = useRef<AbortController | null>(null);
+  // Storage keeps the text, which is in the box when the reader comes back.
+  useEffect(() => () => latest.current?.abort(), []);
+  function reach<T>(send: () => Promise<T>): Promise<T> {
+    const back = new AbortController();
+    latest.current = back;
+    const show = (value: WaitingSend | null) => {
+      if (mounted.current) setWaiting(value);
+    };
+    const request = sendOnceReached(send, {
+      onWaiting: (waits) => show(waits ? { takeBack: () => back.abort() } : null),
+      takenBack: back.signal,
+    });
+    const over = () => show(null);
+    request.then(over, over);
+    return request;
+  }
+  return { waiting, reach };
+}
 
 /** What goes with a message's text, or null when it is not to go after all. */
 type Rest = Omit<ThreadMessageRequest, 'prompt'> | null;
@@ -30,7 +64,7 @@ interface MessageSendOptions<Own extends string> {
   onStart?: (sent: ComposerDraftSnapshot) => void;
   /** It went, and the reader is still here. */
   onSent?: (result: ThreadMessageResultApi, name: 'draft' | Own) => void;
-  /** It did not. `message` is what was sent, if it came to that. */
+  /** It did not, or was taken back. `message` is what was sent, if it came to that. */
   onFailed?: (cause: unknown, name: 'draft' | Own, message: ThreadMessageRequest | null) => void;
 }
 
@@ -50,7 +84,9 @@ export function useMessageSend<Own extends string = never>({
   onSent,
   onFailed,
 }: MessageSendOptions<Own>) {
+  const t = useT();
   const mounted = useMountedRef();
+  const { waiting, reach } = useWaitingSend();
 
   async function deliver(
     name: 'draft' | Own,
@@ -67,12 +103,23 @@ export function useMessageSend<Own extends string = never>({
         const rest = composed instanceof Promise ? await composed : composed;
         if (!rest) return;
         body = { prompt, ...rest };
-        const request = submitThreadMessage(threadId, body, ...(requestId ? [{ requestId }] : []));
-        if (sent) onStart?.(sent);
-        result = await (sent ? files.whileSending(request) : request);
+        const message = body;
+        if (sent) {
+          // One key goes with all tries of a draft, so the server takes it once.
+          const request = reach(() => submitThreadMessage(threadId, message));
+          onStart?.(sent);
+          result = await files.whileSending(request);
+        } else {
+          result = await submitThreadMessage(threadId, message, { requestId });
+        }
       } catch (cause) {
         if (sent) draft.restore(sent);
+        const takenBack = cause instanceof TakenBack;
         if (mounted.current) onFailed?.(cause, name, body);
+        // The reader left while it waited, and would take it as sent. The files go with the page.
+        else if (takenBack && draft.capture().value)
+          toast(t(body?.attachment_ids ? 'transcript.leftWithoutFiles' : 'transcript.leftUnsent'));
+        if (takenBack) return;
         throw cause;
       }
       // Also once the reader has left: storage would bring the text back.
@@ -109,5 +156,5 @@ export function useMessageSend<Own extends string = never>({
   const sendOwn = (name: Own, { prompt, ...rest }: ThreadMessageRequest, requestId: string) =>
     deliver(name, prompt, () => rest, { requestId });
 
-  return { send, sendOwn };
+  return { send, sendOwn, waiting };
 }

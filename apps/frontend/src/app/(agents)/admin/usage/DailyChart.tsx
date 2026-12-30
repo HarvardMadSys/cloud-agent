@@ -10,8 +10,9 @@ import { Section } from '@/components/ui/Section';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import type { AdminUsageDay, AdminUsageDayCost, AdminUsageFilters } from '@/lib/api/adminUsage';
 
-import { chartDays, latestDay, type ChartMeasure } from './chartDays';
-import { dayBarClass, shortDay } from './dashboard';
+import { chartDays, latestDay, partDay, type ChartDay, type ChartMeasure } from './chartDays';
+import { shortDay } from './dashboard';
+import { DayBar } from './DayBar';
 import { FittedFigure } from './FittedFigure';
 import { activityHref, runsHref } from './present';
 
@@ -50,24 +51,39 @@ export function MeasureControl({
   );
 }
 
-export function DailyChart({
-  days,
-  costs,
-  readAt,
-  filters,
-}: {
+export interface DaysRead {
   days: AdminUsageDay[];
   /** Null where the relay recorded none, and from a server that does not give them by day. */
   costs: AdminUsageDayCost[] | null;
+}
+
+/** Each day of `whole`, or, where the page is held to one user or model, their `part` of it. */
+export function DailyChart({
+  whole: { days, costs },
+  part,
+  note,
+  readAt,
+  measure: chosen,
+  onMeasure,
+  filters,
+}: {
+  whole: DaysRead;
+  part: DaysRead | null;
+  /** What the drawing leaves out. */
+  note?: string;
   /** When the answer was read. */
   readAt: number;
+  /** Kept by the page, which can take the chart away while it reads. */
+  measure: ChartMeasure;
+  onMeasure: (measure: ChartMeasure) => void;
   filters: AdminUsageFilters;
 }) {
-  const [chosen, setChosen] = useState<ChartMeasure>('turns');
   const [pointed, setPointed] = useState<number | null>(null);
   if (days.length === 0) return null;
   const measure = chosen === 'cost' && !costs ? 'turns' : chosen;
   const read = chartDays(days, measure, costs, readAt);
+  const parts = part && partDays(read, days, part, measure, readAt);
+  const readings = (parts ?? read).map(({ reading }) => reading);
   const peak = Math.max(0, ...read.map(({ value }) => value ?? 0));
   const few = days.length <= FEW_DAYS;
   const width = few ? 'w-3/5 max-w-14' : 'w-full max-w-16';
@@ -79,11 +95,9 @@ export function DailyChart({
     <Section
       title="Per day"
       label={`${name} per day`}
-      actions={<MeasureControl value={measure} cost={costs !== null} onChange={setChosen} />}
+      actions={<MeasureControl value={measure} cost={costs !== null} onChange={onMeasure} />}
     >
-      <p className="text-right text-xs leading-5 tabular-nums text-secondary">
-        {read[shown].reading}
-      </p>
+      <p className="text-right text-xs leading-5 tabular-nums text-secondary">{readings[shown]}</p>
       <div className={`relative mt-1 h-44 border-b border-border ${CHART}`}>
         {!few && (
           <>
@@ -95,7 +109,8 @@ export function DailyChart({
         )}
         <div className="flex h-full items-end gap-[3px] pt-6">
           {days.map((day, index) => {
-            const { value, partial, exact, reading } = read[index];
+            const { value, partial } = read[index];
+            const { exact } = (parts ?? read)[index];
             const height = peak > 0 && value ? Math.max(2, (value / peak) * 100) : 0;
             const href = runsHref(filters, {
               dimension: 'day',
@@ -107,7 +122,7 @@ export function DailyChart({
                 key={day.date}
                 href={href ?? activityHref(filters)}
                 prefetch={false}
-                aria-label={reading}
+                aria-label={readings[index]}
                 title={exact === null ? undefined : `${shortDay(day.date)}: ${exact}`}
                 onMouseEnter={() => setPointed(index)}
                 onMouseLeave={() => setPointed(null)}
@@ -118,14 +133,13 @@ export function DailyChart({
                 {value === null ? (
                   <span className={`block border-t-2 border-dotted border-muted ${width}`} />
                 ) : (
-                  <span
-                    data-shown={index === shown || undefined}
-                    className={`block rounded-t transition-colors ${width} group-focus-visible:ring-2 group-focus-visible:ring-focus ${dayBarClass(
-                      index === shown,
-                      partial,
-                      height,
-                    )}`}
-                    style={{ height: `${height}%` }}
+                  <DayBar
+                    share={parts?.[index].share}
+                    measure={measure === 'cost' ? 'cost' : 'work'}
+                    shown={index === shown}
+                    partial={partial}
+                    height={height}
+                    className={`${width} group-focus-visible:ring-2 group-focus-visible:ring-focus`}
                   />
                 )}
                 {few && (
@@ -156,8 +170,23 @@ export function DailyChart({
           ) : null,
         )}
       </div>
+      {note ? <p className="mt-2 text-xs leading-5 text-secondary">{note}</p> : null}
     </Section>
   );
+}
+
+/** The part of each day, found by its date. A cost that is not told by day has none. */
+function partDays(
+  read: ChartDay[],
+  days: AdminUsageDay[],
+  part: DaysRead,
+  measure: ChartMeasure,
+  readAt: number,
+) {
+  const known = measure !== 'cost' || part.costs !== null;
+  const own = known ? chartDays(part.days, measure, part.costs, readAt) : [];
+  const byDate = new Map(part.days.map(({ date }, index) => [date, own[index]]));
+  return days.map(({ date }, index) => partDay(read[index], byDate.get(date), measure));
 }
 
 /** At both ends the label's box is as wide as its day, so a wider label stays inside the chart. */

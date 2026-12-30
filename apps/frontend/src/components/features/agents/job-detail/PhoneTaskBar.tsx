@@ -6,16 +6,22 @@ import { DialogFrame } from '@/components/ui/DialogFrame';
 import { IconButton } from '@/components/ui/IconButton';
 import { MoreIcon } from '@/components/ui/icons';
 import { PartWaiting } from '@/components/ui/PartWaiting';
+import { Spinner } from '@/components/ui/Spinner';
 import { useAfterClose } from '@/components/ui/useAfterClose';
+import { useNetworkWatch } from '@/lib/api/serverReach';
 import { onDemand } from '@/lib/onDemand';
+import type { Translator } from '@/lib/i18n/translate';
 import { whenIdle } from '@/lib/whenIdle';
 import { RenameTaskDialog } from '../conversation/RenameTaskDialog';
 import { useTaskActions } from '../conversation/useTaskActions';
-import { BarContent, PhoneBar } from '../phoneBar';
+import { BarContent, PhoneBar, type BarBack } from '../phoneBar';
+import { useConnectionText } from '../ReconnectingNotice';
+import { partName } from '../workspace/partNames';
 import { VIEW_LABELS } from './HeaderControls';
 import { NEXT_TURN, type JobDetailHeaderProps } from './JobDetailHeader';
 import { RunLine, RunMark } from './RunLine';
 import type { TaskSheetProps } from './TaskSheet';
+import type { JobDetailPanels } from './useJobDetailPanels';
 import { useFirstSeen } from './useRunStatus';
 
 const PART_TITLE = 'task-part-title';
@@ -53,14 +59,44 @@ function WaitingSheet({
   );
 }
 
+interface ShownPart {
+  /** Of its name in the bar. */
+  id: string;
+  name: ReactNode;
+  back: BarBack;
+}
+
+/** The part of the task that is a page over the conversation, if there is one. */
+function shownPart(panels: JobDetailPanels, t: Translator): ShownPart | null {
+  const { tab, setTab, workspaceOpen, workspaceTab, workspaceTabs, toggleWorkspace } = panels;
+  const toChat = t('jobPage.backToChat');
+  if (workspaceOpen) {
+    return {
+      id: `workspace-tab-${workspaceTab}`,
+      name: partName(workspaceTab, workspaceTabs.chats, t),
+      back: {
+        // The changes opened from a step, over the trajectory.
+        label: tab === 'chat' ? toChat : t('workspaceFiles.back'),
+        onBack: toggleWorkspace,
+      },
+    };
+  }
+  if (tab === 'chat') return null;
+  return {
+    id: PART_TITLE,
+    name: <span className="capitalize">{t(VIEW_LABELS[tab])}</span>,
+    back: { label: toChat, onBack: () => setTab('chat') },
+  };
+}
+
 /** Puts the focus on the name of a part that opened, and on "..." as the reader comes back. */
-function usePartFocus(part: string | null, more: { readonly current: HTMLElement | null }) {
-  const last = useRef(part);
+function usePartFocus(name: string | null, more: { readonly current: HTMLElement | null }) {
+  const last = useRef(name);
   useEffect(() => {
-    if (last.current === part) return;
-    last.current = part;
-    (part ? document.getElementById(PART_TITLE) : more.current)?.focus({ preventScroll: true });
-  }, [more, part]);
+    if (last.current === name) return;
+    last.current = name;
+    (name ? document.getElementById(name) : more.current)?.focus({ preventScroll: true });
+  }, [more, name]);
 }
 
 /**
@@ -86,22 +122,28 @@ export function PhoneTaskBar({ onRename, ...header }: JobDetailHeaderProps) {
   });
   const afterClose = useAfterClose(open);
   useEffect(() => whenIdle(() => void Sheet.load().catch(() => undefined)), []);
-  const { tab, setTab } = panels;
-  const part = tab === 'chat' ? null : tab;
-  usePartFocus(part, more);
+  const part = shownPart(panels, t);
+  usePartFocus(part?.id ?? null, more);
   const turn = header.sending ? NEXT_TURN : job;
   const run = header.sending ? 'queued' : header.run;
   const seenAt = useFirstSeen(turn.id);
+  useNetworkWatch();
+  const lost = useConnectionText();
   const status = <RunLine {...{ job, turn, run, seenAt }} />;
   return (
     <>
       <PhoneBar>
         <BarContent
-          back={part && { label: t('jobPage.backToChat'), onBack: () => setTab('chat') }}
-          titleId={part ? PART_TITLE : undefined}
-          title={part ? <span className="capitalize">{t(VIEW_LABELS[part])}</span> : title}
+          back={part?.back}
+          titleId={part?.id}
+          title={part ? part.name : title}
           line={
-            part ? (
+            lost ? (
+              <span data-connection-lost="" className="flex min-w-0 items-center gap-1">
+                <Spinner className="text-muted" />
+                {lost}
+              </span>
+            ) : part ? (
               <>
                 <RunMark run={run} />
                 <span className="truncate">{title}</span>

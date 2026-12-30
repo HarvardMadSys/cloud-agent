@@ -1,9 +1,9 @@
-"""Postgres persistence for owners' model connections."""
+"""An owner's own model connections, and the residencies started on them."""
 
 from __future__ import annotations
 
 import json
-from typing import TYPE_CHECKING, Any, override
+from typing import TYPE_CHECKING, Any
 
 import asyncpg
 
@@ -14,8 +14,8 @@ from cloud_agent.domain.model_connections import (
     taken_model,
 )
 from cloud_agent.domain.model_sign_in import ModelAccountClaim
-from cloud_agent.ports.model_connections import ModelConnectionRepository
 from cloud_agent.storage._sql.accounts import local_access_ended
+from cloud_agent.storage._sql.model_connections import DELETE_CONNECTION_SQL
 from cloud_agent.storage._sql.rows import load_json
 from cloud_agent.storage.repositories.operator_models import (
     bind_operator_residency,
@@ -127,17 +127,35 @@ def _update_sql(changes: dict[str, Any], args: list[Any]) -> tuple[list[str], li
     return assignments, where
 
 
-class PostgresModelConnectionRepository(ModelConnectionRepository):
-    """Owners' model connections, each read and written only for its owner."""
+class PostgresModelConnectionRepository:
+    """Persist model connections per owner.
+
+    Rows are plain dictionaries carrying ``api_key_ciphertext``; encrypting and
+    decrypting is the caller's job, and a row is never answered to an owner
+    as-is. Every read and write is scoped to ``user_id``: another owner's
+    connection reads as missing.
+    """
 
     def __init__(self, pool: asyncpg.Pool) -> None:
         """Wrap the pool the control plane already owns."""
         self._pool = pool
 
-    @override
     async def create_model_connection(
         self, *, user_id: str, values: dict[str, Any]
     ) -> dict[str, Any]:
+        """Insert a verified connection; raise ``ModelConnectionConflict`` on a taken name.
+
+        ``ModelConnectionModelTaken`` refuses a model that another of the owner's live
+        connections has come to list since the save began, here and in
+        :meth:`commit_verified_update`. The owner's saves take turns for that.
+
+        ``values["model_checks"]`` maps every model to the verification the
+        saving request made; nothing else creates a connection. Each is stamped
+        with revision 1, the new row's. Local account admission is checked
+        under its row lock through commit, so a successful verification cannot
+        outlive a completed revocation: ``ModelConnectionAccessEnded`` refuses a
+        revoked or suspended owner.
+        """
         checks = {
             model: {**result, "revision": 1} for model, result in values["model_checks"].items()
         }
@@ -165,8 +183,8 @@ class PostgresModelConnectionRepository(ModelConnectionRepository):
             await _refuse_taken_models(conn, user_id, row["id"], list(values["models"]))
         return _connection(row)
 
-    @override
     async def list_model_connections(self, *, user_id: str) -> list[dict[str, Any]]:
+        """Every connection the owner has not deleted, oldest first."""
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
                 f"""
@@ -178,10 +196,14 @@ class PostgresModelConnectionRepository(ModelConnectionRepository):
             )
         return [_connection(row) for row in rows]
 
-    @override
     async def get_model_connection(
         self, *, user_id: str, connection_id: str
     ) -> dict[str, Any] | None:
+        """One of the owner's connections, deleted ones included; ``None`` otherwise.
+
+        A tombstone is answered so a turn naming it is refused as deleted rather
+        than as never having existed.
+        """
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(
                 f"SELECT {_COLUMNS} FROM agent_model_connections WHERE id = $1 AND user_id = $2",
@@ -190,10 +212,17 @@ class PostgresModelConnectionRepository(ModelConnectionRepository):
             )
         return None if row is None else _connection(row)
 
-    @override
     async def update_model_connection(
         self, *, user_id: str, connection_id: str, changes: dict[str, Any]
     ) -> dict[str, Any] | None:
+        """Rename, remove models from, enable or disable a live connection; ``None`` otherwise.
+
+        Only a value that actually differs counts; disabling raises the
+        credential revision, and a removed model's verification goes with it.
+        A Base URL, a key or an added model is refused (``ValueError`` for the
+        field, ``None`` for a model list that is not a subset): those need
+        :meth:`commit_verified_update`.
+        """
         unknown = set(changes) - _UNVERIFIED
         if unknown:
             raise ValueError(f"model connection cannot change {sorted(unknown)} unverified")
@@ -217,30 +246,31 @@ class PostgresModelConnectionRepository(ModelConnectionRepository):
                 raise ModelConnectionConflict(str(changes.get("name"))) from exc
         return None if row is None else _connection(row)
 
-    @override
     async def delete_model_connection(
         self, *, user_id: str, connection_id: str
     ) -> dict[str, Any] | None:
+        """Tombstone a connection and erase its key; ``None`` when there was none.
+
+        The row stays as a tombstone for the turns that name it.
+        """
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(
-                f"""
-                UPDATE agent_model_connections
-                SET deleted_at = NOW(), enabled = FALSE, api_key_ciphertext = NULL,
-                    credential_revision = credential_revision + 1,
-                    config_revision = config_revision + 1, model_checks = '{{}}'::jsonb,
-                    updated_at = NOW()
-                WHERE id = $1 AND user_id = $2 AND deleted_at IS NULL
-                RETURNING {_COLUMNS}
-                """,
+                f"{DELETE_CONNECTION_SQL} RETURNING {_COLUMNS}",
                 connection_id,
                 user_id,
             )
         return None if row is None else _connection(row)
 
-    @override
     async def reserve_model_connection_checks(
         self, *, user_id: str, count: int, limit: int, seconds: int
     ) -> bool:
+        """Atomically count ``count`` provider calls against the owner's hourly limit, or none.
+
+        Taken before anything dials out, in one transaction under a per-owner
+        advisory lock, so two replicas, or two requests on one, cannot both
+        take the last slots; a request that is cancelled after this still
+        counts. Owner-level: a connection is verified before it exists.
+        """
         async with self._pool.acquire() as conn, conn.transaction():
             await conn.execute(
                 "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
@@ -271,10 +301,16 @@ class PostgresModelConnectionRepository(ModelConnectionRepository):
             )
         return True
 
-    @override
     async def claim_model_account(
         self, *, user_id: str, handle: str, seconds: int
     ) -> ModelAccountClaim | None:
+        """Take the owner's account setup for ``seconds``, or ``None`` while it is taken.
+
+        The claim carries the owner's handle, which stands for them at a
+        provider that makes accounts: the first claim stores ``handle``, and
+        every later one answers the stored one. A claim already held and not
+        yet expired answers ``None``.
+        """
         # One statement: the first claim inserts the owner's row with ``handle``,
         # and a later one takes the stored row only when no claim on it is still
         # running, so two setups at once cannot both hold it. The claim carries
@@ -288,7 +324,8 @@ class PostgresModelConnectionRepository(ModelConnectionRepository):
                 ON CONFLICT (user_id) DO UPDATE
                     SET claimed_until = EXCLUDED.claimed_until
                     WHERE held.claimed_until IS NULL OR held.claimed_until <= NOW()
-                RETURNING held.handle, held.claimed_until
+                RETURNING held.handle, held.claimed_until, held.identity_key,
+                    held.connection_id
                 """,
                 user_id,
                 handle,
@@ -296,10 +333,64 @@ class PostgresModelConnectionRepository(ModelConnectionRepository):
             )
         if row is None:
             return None
-        return ModelAccountClaim(handle=row["handle"], until=row["claimed_until"])
+        return ModelAccountClaim(
+            handle=row["handle"],
+            until=row["claimed_until"],
+            identity_key=row["identity_key"],
+            connection_id=row["connection_id"],
+        )
 
-    @override
+    async def record_model_account(
+        self, *, user_id: str, until: datetime, identity_key: str | None, connection_id: str | None
+    ) -> None:
+        """Keep the provider account and the connection of the claim that ends at ``until``."""
+        async with self._pool.acquire() as conn:
+            await conn.execute(
+                """
+                UPDATE agent_model_account_handles SET identity_key = $3, connection_id = $4
+                WHERE user_id = $1 AND claimed_until = $2
+                """,
+                user_id,
+                until,
+                identity_key,
+                connection_id,
+            )
+
+    async def model_account_identity(self, *, user_id: str) -> str | None:
+        """The provider account the owner's handle stands for, where that is known."""
+        async with self._pool.acquire() as conn:
+            return await conn.fetchval(
+                "SELECT identity_key FROM agent_model_account_handles WHERE user_id = $1", user_id
+            )
+
+    async def replace_model_account_key(
+        self, *, user_id: str, connection_id: str, base_url: str, api_key_ciphertext: str
+    ) -> bool:
+        """Give a live connection to ``base_url`` another key of the same provider.
+
+        For a key the provider just issued itself, so nothing is verified and no revision
+        rises: a turn that is running goes on, its next request with the new key.
+        """
+        async with self._pool.acquire() as conn:
+            replaced = await conn.fetchval(
+                """
+                UPDATE agent_model_connections SET api_key_ciphertext = $4, updated_at = NOW()
+                WHERE id = $1 AND user_id = $2 AND base_url = $3 AND deleted_at IS NULL
+                RETURNING TRUE
+                """,
+                connection_id,
+                user_id,
+                base_url,
+                api_key_ciphertext,
+            )
+        return bool(replaced)
+
     async def release_model_account(self, *, user_id: str, until: datetime) -> None:
+        """Give back the owner's claim that ends at ``until``, so that the next setup may start.
+
+        A claim with another end is a later setup's, taken after this one
+        expired, and stays.
+        """
         async with self._pool.acquire() as conn:
             await conn.execute(
                 """
@@ -310,7 +401,6 @@ class PostgresModelConnectionRepository(ModelConnectionRepository):
                 until,
             )
 
-    @override
     async def commit_verified_update(
         self,
         *,
@@ -320,6 +410,25 @@ class PostgresModelConnectionRepository(ModelConnectionRepository):
         changes: dict[str, Any],
         model_checks: dict[str, dict[str, Any]],
     ) -> dict[str, Any] | None:
+        """Apply an edit whose new models or endpoint were verified, if nothing moved meanwhile.
+
+        ``expected`` is the row the verification started from. The update
+        lands only while the connection is live and still at that row's
+        ``credential_revision``, ``config_revision``, model list and stored
+        facts: a rotation, Base URL change, disable, delete or model edit made
+        during the verification wins, and ``None`` is answered with nothing
+        written. The facts are compared too because a model edit raises no
+        revision: removing a model and adding it back, freshly verified,
+        restores the list but not the facts, and a late save must not put the
+        old ones back.
+        A concurrent rename does not conflict, since only ``changes`` are
+        written. ``model_checks`` is the whole verified map for the new state;
+        a new endpoint raises both revisions and stamps it with the new
+        ``config_revision``.
+        The local owner's account lock and a fresh admission check also fence
+        the commit: ``ModelConnectionAccessEnded`` refuses a local owner whose
+        admission was revoked or suspended during verification.
+        """
         unknown = set(changes) - _UPDATABLE
         if unknown:
             raise ValueError(f"model connection cannot change {sorted(unknown)}")
@@ -365,7 +474,6 @@ class PostgresModelConnectionRepository(ModelConnectionRepository):
                 await _refuse_taken_models(conn, user_id, connection_id, added)
         return None if row is None else _connection(row)
 
-    @override
     async def bind_residency(
         self,
         *,
@@ -375,6 +483,19 @@ class PostgresModelConnectionRepository(ModelConnectionRepository):
         thread_id: str,
         generation: int,
     ) -> bool:
+        """Record that a residency's process runs on this connection revision.
+
+        Only for a hot, unexpired generation, and only while the connection is
+        still the owner's, enabled, and at ``revision``, read under a lock a
+        change to the connection waits for: either the change commits first and
+        this refuses, or this commits first and the change's
+        :meth:`~cloud_agent.storage.repositories.residency.PostgresResidencyRepository.end_stale_residencies`
+        finds it.
+
+        A local owner whose access has ended gets no binding, and so no key:
+        the statement is the fence, as for establishing the residency itself,
+        so a revocation that commits between the two hands the key to nobody.
+        """
         async with self._pool.acquire() as conn, conn.transaction():
             current = await conn.fetchval(
                 """
@@ -421,13 +542,16 @@ class PostgresModelConnectionRepository(ModelConnectionRepository):
             )
         return True
 
-    @override
     async def operator_connection(self, *, connection_id: str) -> dict[str, Any] | None:
+        """A connection the deployment provides, deleted ones included; ``None`` otherwise.
+
+        Not scoped to an owner: it is every admitted owner's.
+        """
         async with self._pool.acquire() as conn:
             return await read_operator_connection(conn, connection_id)
 
-    @override
     async def operator_context_length(self, *, connection_id: str, model: str) -> int | None:
+        """The context size in tokens that a provided model's provider lists, if any."""
         async with self._pool.acquire() as conn:
             length = await conn.fetchval(
                 "SELECT context_length FROM agent_operator_model_limits "
@@ -437,7 +561,6 @@ class PostgresModelConnectionRepository(ModelConnectionRepository):
             )
         return None if length is None else int(length)
 
-    @override
     async def bind_operator_residency(
         self,
         *,
@@ -447,6 +570,11 @@ class PostgresModelConnectionRepository(ModelConnectionRepository):
         thread_id: str,
         generation: int,
     ) -> bool:
+        """Record that a residency's process runs on this provided connection revision.
+
+        Fenced as :meth:`bind_residency` is. Nothing is kept for scanning: no
+        key of the connection ever enters the sandbox.
+        """
         async with self._pool.acquire() as conn, conn.transaction():
             return await bind_operator_residency(
                 conn,

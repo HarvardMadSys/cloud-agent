@@ -24,7 +24,6 @@ from tests.support.owners import CONNECTION_ID, CONNECTION_MODELS, on_connection
 from tests.support.services import use_services
 from tests.support.stand_in_manager import stand_in_manager
 
-from cloud_agent.accounts.agent_access import AgentAccess
 from cloud_agent.api import routes as agent_jobs_router, worker
 from cloud_agent.api._owner_auth import authenticate_agent_owner
 from cloud_agent.api.deps import (
@@ -34,6 +33,7 @@ from cloud_agent.api.deps import (
 )
 from cloud_agent.api.errors import install_domain_errors
 from cloud_agent.api.hosts import authenticate_host
+from cloud_agent.domain.agent_access import AgentAccess
 from cloud_agent.sandbox_manager import sandbox_manager_routing
 from cloud_agent.storage.assembly import Storage
 from cloud_agent.workers.attempts import reap_expired_attempts
@@ -307,8 +307,7 @@ async def test_environment_maintenance_lock_does_not_delay_attempt_reaper(api, m
     lock_held = True
     maintenance_task = asyncio.create_task(
         run_environment_maintenance(
-            store.environments,
-            store.environment_snapshots,
+            store,
             interval_seconds=0.001,
             deadline_seconds=10,
         ),

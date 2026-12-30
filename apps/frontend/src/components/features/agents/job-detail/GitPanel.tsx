@@ -1,5 +1,6 @@
 'use client';
 
+import '@/lib/i18n/dictionaries/workspacePanes';
 import { useLocale, useT } from '@/components/providers';
 import { About } from '@/components/ui/About';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
@@ -37,7 +38,7 @@ import {
 import { ReviewButton, WatchPullRequestButton } from './RunOutcome';
 import { CommitByline } from './CommitByline';
 import { LeftOutChanges } from './LeftOutChanges';
-import { DIFF_LINE } from '@/components/features/agents/changeInks';
+import { DIFF_LINE } from '@/design/colors/changes';
 import { buttonClass } from '@/components/ui/Button';
 
 /** Rows drawn at once: a lockfile's diff runs to tens of thousands. */
@@ -161,7 +162,7 @@ function GitHeading({
     return (
       <>
         <div className="flex min-w-0 flex-1 items-center gap-1">
-          <p className="truncate text-sm font-medium text-gray-800 dark:text-gray-200">
+          <p className="truncate text-sm font-medium text-foreground">
             {t('temporaryWorkspace.name')}
           </p>
           <About name={t('temporaryWorkspace.name')}>
@@ -179,7 +180,7 @@ function GitHeading({
     : job.repo;
   return (
     <div className="min-w-0">
-      <p title={tooltip} className="truncate text-sm font-medium text-gray-800 dark:text-gray-200">
+      <p title={tooltip} className="truncate text-sm font-medium text-foreground">
         {heading}
       </p>
       <p className="truncate font-mono text-xs text-secondary">
@@ -266,17 +267,15 @@ function GitReviewPullRequests({
 function GitCommitsSection({ live }: { live: AgentGitWorkspaceApi | null }) {
   const t = useT();
   return (
-    <section className="overflow-hidden rounded-xl border border-gray-200 dark:border-white/10">
+    <section className="overflow-hidden rounded-xl border border-border">
       {live?.available && live.commits.length ? (
-        <ul className="divide-y divide-gray-100 dark:divide-white/5">
+        <ul className="divide-y divide-border/60">
           {live.commits.map((commit) => (
             <li key={commit.sha} className="px-4 py-3">
               <div className="flex items-start gap-3">
                 <span className="font-mono text-xs text-muted">{commit.short_sha}</span>
                 <div className="min-w-0">
-                  <p className="truncate text-sm text-gray-700 dark:text-gray-300">
-                    {commit.subject}
-                  </p>
+                  <p className="truncate text-sm text-secondary">{commit.subject}</p>
                   <p className="mt-1 text-[12px] text-secondary">
                     <CommitByline commit={commit} />
                   </p>
@@ -312,10 +311,10 @@ function GitReviewSection({
 }) {
   const t = useT();
   return (
-    <section className="space-y-4 rounded-xl border border-gray-200 dark:border-white/10 p-5">
+    <section className="space-y-4 rounded-xl border border-border p-5">
       <div className="flex items-center gap-3">
         <div>
-          <p className="text-sm font-medium text-gray-800 dark:text-gray-200">{changedFiles}</p>
+          <p className="text-sm font-medium text-foreground">{changedFiles}</p>
           <p className="mt-1 text-xs text-secondary">
             {t('gitPanel.comparedWith', { base: baseLabel })}
           </p>
@@ -323,12 +322,10 @@ function GitReviewSection({
         <LineCounts of={stat} className="ml-auto text-xs" />
       </div>
       {files.length ? (
-        <ul className="divide-y divide-gray-100 dark:divide-white/5 border-y border-gray-100 dark:border-white/5">
+        <ul className="divide-y divide-border/60 border-y border-border/60">
           {files.map((file) => (
             <li key={file.path} className="flex gap-3 py-2.5 font-mono text-xs">
-              <span className="min-w-0 flex-1 truncate text-gray-600 dark:text-gray-400">
-                {file.path}
-              </span>
+              <span className="min-w-0 flex-1 truncate text-secondary">{file.path}</span>
               <LineCounts of={file} />
             </li>
           ))}

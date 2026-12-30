@@ -1,5 +1,6 @@
 'use client';
 
+import '@/lib/i18n/dictionaries/pluginSelection';
 import { useId, useRef, useState } from 'react';
 import { useT } from '@/components/providers';
 import { Button } from '@/components/ui/Button';

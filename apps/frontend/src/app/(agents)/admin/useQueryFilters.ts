@@ -1,7 +1,16 @@
 'use client';
 
 import { useSearchParams } from 'next/navigation';
-import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type Dispatch,
+  type SetStateAction,
+} from 'react';
+
+import { forgetOpenedRow } from '@/components/features/admin/list/openedRow';
 
 const LIST_UNDER = 'listUnderDrawer';
 
@@ -86,5 +95,9 @@ export function useQueryFilters<F>(
     if (window.location.search !== `?${seen.current}`) return;
     window.history.replaceState({ ...window.history.state, [LIST_UNDER]: under.current }, '');
   });
-  return [filters, setFilters];
+  const choose = useCallback<typeof setFilters>((next) => {
+    forgetOpenedRow();
+    setFilters(next);
+  }, []);
+  return [filters, choose];
 }

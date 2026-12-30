@@ -44,17 +44,15 @@ function RunSummary({
       aria-label={t('runDetails.summary', { number: turnNo })}
       className={`rounded-xl border p-4 ${
         state === 'failed'
-          ? 'border-red-200 bg-red-50/60 dark:border-red-500/25 dark:bg-red-500/5'
-          : 'border-gray-200 bg-gray-50 dark:border-white/10 dark:bg-white/5'
+          ? 'border-status-error/30 bg-status-error-tint'
+          : 'border-border bg-surface-hover/60'
       }`}
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <p className="text-xs text-gray-500 dark:text-gray-400">
-            {t('turnNavigation.turn', { turn: turnNo })}
-          </p>
+          <p className="text-xs text-muted">{t('turnNavigation.turn', { turn: turnNo })}</p>
           <h3
-            className={`mt-1 text-lg font-semibold ${state === 'failed' ? 'text-red-800 dark:text-red-300' : 'text-gray-900 dark:text-gray-100'}`}
+            className={`mt-1 text-lg font-semibold ${state === 'failed' ? 'text-status-error' : 'text-foreground'}`}
           >
             {state === 'failed' ? <ErrorIcon className="mr-1.5 align-[-0.125em]" /> : null}
             {state ? t(STATE_LABEL[state]) : t('runDetails.notRecorded')}
@@ -62,19 +60,17 @@ function RunSummary({
         </div>
         <div className="text-right">
           <p className="text-xs text-secondary">{t('runDetails.elapsed')}</p>
-          <p className="mt-1 text-sm font-medium tabular-nums text-gray-800 dark:text-gray-200">
+          <p className="mt-1 text-sm font-medium tabular-nums text-foreground">
             {elapsedLabel(startedAt, finishedAt, t)}
           </p>
         </div>
       </div>
       {failureNote ? (
-        <p className="mt-3 text-sm leading-relaxed whitespace-pre-wrap text-gray-800 [overflow-wrap:anywhere] dark:text-gray-200">
+        <p className="mt-3 text-sm leading-relaxed whitespace-pre-wrap text-foreground [overflow-wrap:anywhere]">
           {failureNote}
         </p>
       ) : null}
-      {guidance ? (
-        <p className="mt-2 text-xs leading-relaxed text-gray-600 dark:text-gray-300">{guidance}</p>
-      ) : null}
+      {guidance ? <p className="mt-2 text-xs leading-relaxed text-secondary">{guidance}</p> : null}
       {restartable ? (
         <div className="mt-4">
           {restartError ? (
@@ -143,20 +139,20 @@ export function RunOverviewTab({
             {attemptRows.map((attempt) => (
               <li
                 key={attempt.attempt_id}
-                className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 rounded border border-gray-200 px-2.5 py-1.5 text-[12px] dark:border-white/10"
+                className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 rounded border border-border px-2.5 py-1.5 text-[12px]"
               >
-                <span className="font-medium text-gray-800 dark:text-gray-200">
+                <span className="font-medium text-foreground">
                   {t('turnNavigation.attempt', { attempt: attempt.attempt_no })}
                 </span>
-                <span className="text-gray-500 dark:text-gray-400">
+                <span className="text-muted">
                   <Term tip={t('runDetails.continuityTip')}>
                     {attempt.continuity_mode ?? t('runDetails.noContinuity')}
                   </Term>
                 </span>
-                <span className="text-gray-500 dark:text-gray-400">
+                <span className="text-muted">
                   {attempt.context_status ?? t('runDetails.noContext')}
                 </span>
-                <span className="ml-auto tabular-nums text-gray-500 dark:text-gray-400">
+                <span className="ml-auto tabular-nums text-muted">
                   {formatDuration(attempt.duration_ms) ?? t('runDetails.noDuration')}
                 </span>
               </li>

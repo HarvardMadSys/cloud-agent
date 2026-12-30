@@ -3,6 +3,7 @@
 import { createContext, useContext, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Bone } from '@/components/ui/Bone';
+import { CrossfadeLabel } from '@/components/ui/CrossfadeLabel';
 import { IconButton } from '@/components/ui/IconButton';
 import { BackIcon } from '@/components/ui/icons';
 
@@ -53,9 +54,11 @@ export function BarContent({
         <h1
           id={titleId}
           tabIndex={titleId ? -1 : undefined}
-          className="truncate text-base font-semibold leading-[22px] tracking-tight text-foreground outline-none"
+          className="flex min-w-0 text-base font-semibold leading-[22px] tracking-tight text-foreground outline-none"
         >
-          {title}
+          <CrossfadeLabel id={titleId ?? ''} className="w-full">
+            {title}
+          </CrossfadeLabel>
         </h1>
         <div className="flex h-[18px] min-w-0 items-center gap-1 whitespace-nowrap text-[13px] leading-[18px] text-secondary">
           {line}

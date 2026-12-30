@@ -142,7 +142,7 @@ Most are one type or one function in the wrong place.
 | Context lost, sandbox lost | Failed, for every queued turn of the chat | | | Pauses |
 
 
-The host reports what happened, as a code with a sentence for the owner. The control plane decides whether to try again. Today the host decides that for some reasons.
+The host reports what happened, as a code with a sentence for the owner. The control plane decides whether to try again.
 
 **One change of behaviour.** A settlement also stores the outcome that the host has decided. The finish follows once the turn's events are uploaded, as today. If the lease lapses between the two, the reaper, the loop that ends attempts whose lease has expired, applies the stored outcome, with the goal report unavailable. Before, it failed a turn whose agent had completed it. If a message that was sent into the turn has no stored event yet, the queue pauses as today, so the agent does not get it twice.
 
@@ -164,7 +164,7 @@ SETTLE = Call(
 )
 ```
 
-A call does not say the largest answer to read or whether it may start the container, since no caller acts on either yet. The rules:
+A call also says three things that the control plane acts on: whether it may start the container of the chat's sandbox, which places it waits for, and the largest answer to read if that is more than the usual limit. The control plane counts a start for exactly the calls that may start a container. The rules:
 
 - The caller says how long to repeat it. A settlement is repeated while the lease holds. A repeatable route answers a repeat with what the first try stored. A test sends each one twice.
 - The host's client masks secrets in what it sends to the control plane. A call that must not be masked says so with the reason. Calls to the Sandbox Manager are never masked, since that would corrupt prompts and launch credentials.
@@ -189,10 +189,10 @@ Six are not declared:
 |---|---|
 | `archive-initial`, `archive-initial/status` | Whether the initial archive stays is one of the [open decisions](#open-decisions) |
 | `environment/prepare`, `ssh-access` | The control plane sends both too, so they become calls with its other workspace requests, in step 3 |
-| `environment/cancel` | It belongs to `environment/prepare`. It is also a POST whose value is in the query, where a call puts it in the body |
+| `environment/cancel` | It belongs to `environment/prepare`. |
 | `/health` | The control plane and the host's update script read it too. The runner reads one field, and takes an answer that it cannot read for a manager that serves |
 
-The control plane's own requests become calls one group at a time. The refusals of those about a chat's workspace are declared first, in `manager_workspaces`. The control plane acts on three. It still understands two of them from a host that sends the sentence and no code, until every enrolled host is newer. The third has a status of its own.
+The control plane's own requests become calls one group at a time. Those about files and Git are declared in `manager_files`: open, save and download, the artifacts' images, the comparison with an earlier state and the restore, and Git's views. The download is answered with bytes, which the control plane passes on. The refusals of all requests about a chat's workspace are in `manager_workspaces`. The control plane acts on three. It still understands two of them from a host that sends the sentence and no code, until every enrolled host is newer. The third has a status of its own.
 
 ### Opening a chat's workspace
 
@@ -230,6 +230,12 @@ The runner and the Sandbox Manager stay two programs. The program that runs Git 
 `ChatSandboxManager` is split into the exact identity of a container with its commands, the life of a group, member processes, files, terminals, and observation. All share one `ExactContainer`. Commands, labels, and the paths of markers and journals stay as they are, since containers outlive releases.
 
 The suspension of terminals goes from the runner to the Sandbox Manager directly, keyed by the turn and its activation. The marker, the replay and the control plane's own suspension stay until the Sandbox Manager is shown to end the suspension of a dead attempt by itself.
+
+The Sandbox Manager notes each turn's suspension with the lease under which the turn asked. It ends the suspension when the turn resumes the terminals, or when the turn settles or abandons its lease, also if the Supervisor had already ended that lease. While a step that the Sandbox Manager runs for the turn still works in the workspace, the suspension stays, and it ends with that step if the turn is done by then. A later turn of the chat ends what an older one left behind, once it has prepared the workspace.
+
+The first design also had the runner report a turn whose process died, so that its terminals go on at once. This was built and taken out again, because the process's commands go on without it. Docker unpacks a checkout whose copy has begun, and no process in the container shows that. A `docker exec` whose client was killed leaves its command running. A test with stand-ins for Docker, killed in the middle of each, showed all remaining files written afterwards. Ending the clients stopped only the copy, and only after what Docker had already received. The terminals must not run beside such a command, so they wait for the control plane's replay, as before: the rest of the lease, the reaper and the replay, which was 149 to 172 seconds in measurements.
+
+This is what still needs the control plane's own suspension, the marker and the replay. `cloud_agent_host/turn/terminal_suspension.py` lists the conditions for removing them.
 
 ### An agent CLI
 

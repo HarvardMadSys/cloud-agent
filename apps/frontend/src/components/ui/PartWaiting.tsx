@@ -15,7 +15,7 @@ export function PartWaiting({ failed, retry, textId }: Waiting & { textId?: stri
   const earlier = usePageIsEarlier() && failed;
   return (
     <div className="mt-4 text-sm">
-      <StatusLine id={textId} error={failed} quietClassName="text-gray-500 dark:text-gray-400">
+      <StatusLine id={textId} error={failed} quietClassName="text-muted">
         {t(earlier ? 'deployment.earlier' : failed ? 'common.partFailed' : 'common.loading')}
       </StatusLine>
       {retry ? (

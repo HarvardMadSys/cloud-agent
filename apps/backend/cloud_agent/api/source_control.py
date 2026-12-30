@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import time
-from typing import TYPE_CHECKING, Any, Literal, Protocol
+from typing import TYPE_CHECKING, Any, Literal
 from weakref import WeakValueDictionary
 
 import httpx
@@ -22,7 +22,7 @@ from cloud_agent.api.deps import (
     require_store,
 )
 from cloud_agent.api.errors import typed_error
-from cloud_agent.domain.source_control import REPO_PATTERN
+from cloud_agent.domain.source_control import REPO_PATTERN, LoadStatus
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.schemas.integrations import (
     ConnectOutcomeRequest,
@@ -68,9 +68,8 @@ from cloud_agent.source_control.source_control import (
     issue_oauth_state,
     note_connection_saved,
 )
-from cloud_agent.source_control.source_control_runtime import (  # noqa: TC001 — FastAPI resolves them.
-    GitHubAppState,
-    LoadStatus,
+from cloud_agent.source_control.source_control_runtime import (
+    GitHubAppState,  # noqa: TC001 — FastAPI resolves them.
 )
 from cloud_agent.source_control.token_renewal import when_unlocked
 
@@ -78,21 +77,16 @@ if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
     from contextlib import AbstractAsyncContextManager
 
-    from cloud_agent.ports import (
-        SourceControlRepository as SourceControlPort,
+    from cloud_agent.source_control.account_sessions import (
+        GitHubAccountSession,
+        GitLabAccountSession,
     )
-    from cloud_agent.ports.source_control import GitHubAccountSession, GitLabAccountSession
+    from cloud_agent.storage.assembly import Storage
 
 
 router = APIRouter(prefix="/v1/agent")
 
 logger = get_logger("cloud_agent.api.routes")
-
-
-class _SourceControlStorage(Protocol):
-    """The capability the integration surface reaches for."""
-
-    source_control: SourceControlPort
 
 
 #: How long a connection change waits for its turn: under the minute after which a proxy in front
@@ -175,7 +169,7 @@ def _oauth_error(exc: Exception) -> HTTPException:
 async def create_github_repository(
     body: CreateGitHubRepositoryRequest,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _SourceControlStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
     app_credentials: Any = Depends(get_agent_app_credentials),
 ) -> CreateGitHubRepositoryResponse:
     """Create an initialized personal repository and check existing Agent access."""
@@ -277,7 +271,7 @@ async def _connect_github_for_user(
     *,
     body: OAuthConnectRequest,
     user_id: str,
-    store: _SourceControlStorage,
+    store: Storage,
     app_credentials: Any,
 ) -> GitHubConnectionResponse:
     await consume_oauth_state(
@@ -324,9 +318,7 @@ async def _connect_github_for_user(
     )
 
 
-async def _own_install_url(
-    store: _SourceControlStorage, *, user_id: str, installed: bool
-) -> str | None:
+async def _own_install_url(store: Storage, *, user_id: str, installed: bool) -> str | None:
     """GitHub's install page, unless the App is ``installed`` on the user's own account.
 
     A member of an organization that has it would otherwise never learn their own repositories
@@ -428,7 +420,7 @@ def _withheld_repositories(
 async def _source_control_providers(
     *,
     user_id: str,
-    store: _SourceControlStorage,
+    store: Storage,
     app_credentials: Any | None,
     gitlab_oauth: GitLabOAuthClient | None,
     github_load_status: LoadStatus,
@@ -539,7 +531,7 @@ async def _source_control_providers(
 async def _gitlab_provider(
     *,
     user_id: str,
-    store: _SourceControlStorage,
+    store: Storage,
     gitlab_oauth: GitLabOAuthClient | None,
     load_status: LoadStatus,
     listing_wait_s: float | None,
@@ -596,7 +588,7 @@ async def _gitlab_provider(
 @router.get("/integrations", response_model=SourceControlIntegrationsResponse)
 async def list_source_control_integrations(
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _SourceControlStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
     github: GitHubAppState = Depends(get_github_app_state),
     gitlab_oauth: GitLabOAuthClient | None = Depends(get_agent_gitlab_oauth),
     gitlab_load_status: LoadStatus = Depends(get_gitlab_load_status),
@@ -620,7 +612,7 @@ async def list_source_control_integrations(
 async def connect_github_integration(
     body: OAuthConnectRequest,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _SourceControlStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
     app_credentials: Any | None = Depends(get_agent_app_credentials),
 ) -> GitHubConnectionResponse:
     """Complete a GitHub App authorization protected by one-time state."""
@@ -646,7 +638,7 @@ async def connect_github_integration(
 async def connect_gitlab_integration(
     body: OAuthConnectRequest,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _SourceControlStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
     gitlab_oauth: GitLabOAuthClient | None = Depends(get_agent_gitlab_oauth),
 ) -> SourceControlProviderResponse:
     """Verify a GitLab user and persist only encrypted, refreshable tokens."""
@@ -705,7 +697,7 @@ async def connect_gitlab_integration(
 async def read_connect_outcome(
     body: ConnectOutcomeRequest,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _SourceControlStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> ConnectOutcomeResponse:
     """Say whether one authorization was saved, for a page its connect answer did not reach.
 
@@ -743,7 +735,7 @@ async def read_connect_outcome(
 async def disconnect_gitlab_integration(
     connection_id: int,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _SourceControlStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
     github: GitHubAppState = Depends(get_github_app_state),
     gitlab_oauth: GitLabOAuthClient | None = Depends(get_agent_gitlab_oauth),
     gitlab_load_status: LoadStatus = Depends(get_gitlab_load_status),
@@ -795,7 +787,7 @@ async def disconnect_gitlab_integration(
 async def disconnect_github_integration(
     installation_id: int,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _SourceControlStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
     github: GitHubAppState = Depends(get_github_app_state),
 ) -> GitHubConnectionResponse:
     """Drop only the authenticated user's GitHub installation grant."""
@@ -816,7 +808,7 @@ async def disconnect_github_integration(
 @router.delete("/integrations/github", response_model=SourceControlIntegrationsResponse)
 async def disconnect_github_account(
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _SourceControlStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
     github: GitHubAppState = Depends(get_github_app_state),
     gitlab_oauth: GitLabOAuthClient | None = Depends(get_agent_gitlab_oauth),
     gitlab_load_status: LoadStatus = Depends(get_gitlab_load_status),
@@ -868,7 +860,7 @@ async def disconnect_github_account(
 async def list_repo_branches(
     repo: str = Query(..., description="owner/name", pattern=REPO_PATTERN, max_length=140),
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _SourceControlStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
     app_credentials: Any | None = Depends(get_agent_app_credentials),
 ) -> RepoBranchesResponse:
     """List a repository's branches, for the composer's branch picker.

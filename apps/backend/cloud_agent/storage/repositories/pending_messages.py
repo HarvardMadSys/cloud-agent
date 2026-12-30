@@ -13,7 +13,7 @@ from typing import Any, override
 
 import asyncpg
 
-from cloud_agent.attachments.models import AttachmentError
+from cloud_agent.domain.attachments import AttachmentError
 from cloud_agent.domain.conversation_refusals import (
     AttachmentsUnavailable,
     ClientRequestConflict,
@@ -46,6 +46,7 @@ from cloud_agent.domain.pending_messages import (
 from cloud_agent.domain.queued_turns import QueuedTurnLimitReached
 from cloud_agent.domain.requests import check_client_request
 from cloud_agent.ports.pending_messages import PendingMessageRepository
+from cloud_agent.storage._sql.goals import end_wait_for_message
 from cloud_agent.storage._sql.pending_messages import (
     LIVE_TURN_SQL,
     PAUSE_QUEUE_SQL,
@@ -714,6 +715,8 @@ class PostgresPendingMessageRepository(PendingMessageRepository):
                 if "model" in changes
                 else row["model_connection_id"],
             )
+            if state == PENDING_HELD:
+                await end_wait_for_message(conn, thread_id=thread_id)
             if "attachment_ids" in changes:
                 await _pin_attachments(
                     conn,
@@ -737,6 +740,7 @@ class PostgresPendingMessageRepository(PendingMessageRepository):
                 revision=revision,
             )
             await remove_pending_message(conn, thread_id=thread_id, message_id=message_id)
+            await end_wait_for_message(conn, thread_id=thread_id)
         return {"deleted": message_id}
 
     @override
@@ -1005,7 +1009,7 @@ class PostgresPendingMessageRepository(PendingMessageRepository):
                 thread_id,
             )
             if live is not None:
-                return SettleOutcome()
+                return SettleOutcome(live=True)
             latest = await conn.fetchrow(
                 "SELECT id, state FROM agent_jobs WHERE thread_id = $1 "
                 "ORDER BY turn_no DESC LIMIT 1 FOR NO KEY UPDATE",
@@ -1049,7 +1053,7 @@ class PostgresPendingMessageRepository(PendingMessageRepository):
                     max_queued_turns_per_user=max_queued_turns_per_user,
                 )
             if prepared.error is not None:
-                await self._hold(conn, message_id=str(head["id"]), error=prepared.error)
+                await self._hold(conn, head=head, error=prepared.error)
                 return SettleOutcome()
             client_request_id, fingerprint = await _key_for_turn(conn, head)
             try:
@@ -1077,7 +1081,7 @@ class PostgresPendingMessageRepository(PendingMessageRepository):
             except QueuedTurnLimitReached:
                 return SettleOutcome(over_limit=True)
             except (AttachmentError, SandboxContextLost) as exc:
-                await self._hold(conn, message_id=str(head["id"]), error=str(exc))
+                await self._hold(conn, head=head, error=str(exc))
                 return SettleOutcome()
             except (SessionArchived, TurnAlreadyWaiting):
                 return SettleOutcome()
@@ -1163,7 +1167,7 @@ class PostgresPendingMessageRepository(PendingMessageRepository):
         return row
 
     @staticmethod
-    async def _hold(conn: Any, *, message_id: str, error: str) -> None:
+    async def _hold(conn: Any, *, head: asyncpg.Record, error: str) -> None:
         """Stop the line at a message the platform could not send, and say why."""
         await conn.execute(
             """
@@ -1171,7 +1175,8 @@ class PostgresPendingMessageRepository(PendingMessageRepository):
             SET state = $2, last_error = $3, revision = revision + 1, updated_at = NOW()
             WHERE id = $1
             """,
-            message_id,
+            head["id"],
             PENDING_HELD,
             error[:MAX_PENDING_ERROR_CHARS],
         )
+        await end_wait_for_message(conn, thread_id=head["thread_id"])

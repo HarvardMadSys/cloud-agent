@@ -14,9 +14,9 @@ from tests.support.agent_jobs import create_job
 from tests.support.owners import FakeOwners
 
 from cloud_agent import settings
+from cloud_agent.application.goals.controller import run_goal_wakeups
 from cloud_agent.application.pending_messages import QueueSweep, settle_waiting_queues
 from cloud_agent.domain.queued_turns import QueuedTurnLimitReached
-from cloud_agent.goals.controller import run_goal_wakeups
 from cloud_agent.schemas.goals import GoalInput
 from cloud_agent.storage.repositories import conversation_commands
 

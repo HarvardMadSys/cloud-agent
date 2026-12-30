@@ -4,12 +4,13 @@ import Link from 'next/link';
 import { useState, type PointerEvent, type ReactNode } from 'react';
 
 import { Bone } from '@/components/ui/Bone';
+import { HIGH_FILL, RESOURCE_FILL } from '@/design/colors/charts';
 
 import { serverHref } from '../serverName';
 import { isHigh, ServerDial, type DialPart } from './ServerDial';
 import { Lease, LiveState, State } from './serverCells';
 import styles from './serverDials.module.css';
-import type { ServerEntry, ServerNodeEntry } from './serverEntry';
+import { nodeKey, type ServerEntry, type ServerNodeEntry } from './serverEntry';
 import type { LoadCell, ServerLoad } from './serverLoad';
 
 const DIAL = 'w-[8.5rem]';
@@ -39,12 +40,6 @@ function pointedAt(event: PointerEvent): Pointed {
   };
 }
 
-const SWATCH: Record<DialPart, string> = {
-  turns: 'bg-accent',
-  cpu: 'bg-foreground',
-  memory: 'bg-muted',
-};
-
 /** One figure of the card, with the colour of its ring. */
 function Figure({
   part,
@@ -66,7 +61,7 @@ function Figure({
   children: ReactNode;
 }) {
   const ink = quiet || missing ? 'text-muted' : high ? 'text-status-warning' : 'text-foreground';
-  const swatch = quiet || missing ? 'bg-border-strong' : high ? styles.highSwatch : SWATCH[part];
+  const swatch = quiet || missing ? 'bg-border-strong' : high ? HIGH_FILL : RESOURCE_FILL[part];
   return (
     <div
       data-part={part}
@@ -207,10 +202,12 @@ function NodeLine({ node, server }: { node: ServerNodeEntry; server: ServerEntry
     <li
       aria-label={node.name}
       data-node={node.id}
+      data-row={nodeKey(server, node)}
       className={`${NODE_COLUMNS} relative z-[2] border-t border-border/60 py-2`}
     >
       <ServerDial small load={load} closed={!node.open} className="row-span-2 w-9" />
       <Link
+        data-row-opener=""
         href={serverHref(node.host ?? server.id)}
         className="min-w-0 font-medium text-foreground underline-offset-2 after:absolute after:inset-0 after:rounded-sm hover:text-accent hover:underline focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-focus"
       >
@@ -280,6 +277,7 @@ function ServerCard({ server }: { server: ServerEntry }) {
   return (
     <li
       aria-label={server.name}
+      data-row={server.id}
       title={title ?? ring ?? undefined}
       onPointerMove={(event) => point(pointedAt(event))}
       onPointerLeave={() => point(NOWHERE)}
@@ -287,6 +285,7 @@ function ServerCard({ server }: { server: ServerEntry }) {
     >
       <div className="flex items-baseline justify-between gap-3">
         <Link
+          data-row-opener=""
           href={serverHref(server.id)}
           className="min-w-0 break-words text-[15px] font-semibold leading-5 text-foreground after:absolute after:inset-0 after:z-[1] after:rounded-xl focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-focus"
         >

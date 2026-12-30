@@ -5,8 +5,8 @@ from __future__ import annotations
 import time
 from typing import TYPE_CHECKING
 
-from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_shared.contract import manager_members, manager_start
+from cloud_agent_shared.errors import SandboxError
 from cloud_agent_shared.host_settings import HOST_SETTINGS_BY_KEY
 
 if TYPE_CHECKING:
@@ -84,7 +84,7 @@ CONFLICT_WAIT_S = 30.0
 
 #: How long the runner waits for a member's CLI to start, and for one whose plugin packages are
 #: installed first.
-RESIDENT_START_TIMEOUT_S = manager_start.OPEN_RESIDENT.timeout_s
+RESIDENT_START_TIMEOUT_S = manager_start.RESIDENT_START_S
 RESIDENT_PLUGIN_START_TIMEOUT_S = 960.0
 #: How much earlier the sandbox manager gives a start up, so the runner still reads why.
 _RESIDENT_START_ANSWER_S = 10.0

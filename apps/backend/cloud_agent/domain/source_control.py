@@ -1,12 +1,15 @@
-"""Source-control names the wire models validate, and which addresses credentials may go to."""
+"""What a repository and a branch may be named, where credentials may go, and a provider's state."""
 
 from __future__ import annotations
 
+from typing import Literal
 from urllib.parse import urlparse
 
 # `owner/name`; no leading `-`, which git's argv would read as an option.
 REPO_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9._-]{0,38}/[A-Za-z0-9][A-Za-z0-9._-]{0,99}$"
 
+#: A provider the deployment does not use, one this process could not load, or one that is ready.
+LoadStatus = Literal["unconfigured", "unavailable", "ready"]
 
 _REF_FORBIDDEN_CHARS = frozenset(" ~^:?*[\\")
 

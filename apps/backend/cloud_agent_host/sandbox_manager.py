@@ -28,10 +28,6 @@ from cloud_agent_host.archive.sandbox_checkpoints import (
     SandboxCheckpointCapture,
     SandboxCheckpointStore,
 )
-from cloud_agent_host.archive.sandbox_deletion_backup import (
-    DEFAULT_ARCHIVE_STATE_DIR,
-    SandboxDeletionBackupService,
-)
 from cloud_agent_host.archive.sandbox_initial_uploads import INITIAL_UPLOAD_DIRNAME
 from cloud_agent_host.container.chat_sandbox import ChatSandboxManager
 from cloud_agent_host.container.sandbox import (
@@ -63,12 +59,17 @@ from cloud_agent_host.manager_api.snapshots import SnapshotRoutes
 from cloud_agent_host.manager_api.subscription_sign_ins import SubscriptionSignInRoutes
 from cloud_agent_host.manager_api.terminal_manager import _TerminalManager
 from cloud_agent_host.manager_api.terminals import TerminalRoutes
+from cloud_agent_host.manager_api.turn_suspensions import TurnSuspensions
 from cloud_agent_host.manager_api.turns import TurnRoutes
 from cloud_agent_host.manager_api.workspaces import WorkspaceRoutes
 from cloud_agent_host.memory_room import MemoryProbe
 from cloud_agent_host.observe.sandbox_resources import SandboxResourceCollector
 from cloud_agent_host.sandbox_incident_routes import IncidentRoutes, sandbox_incidents_for
 from cloud_agent_host.supervisor.group_archive_policy import ControllerArchivePolicy
+from cloud_agent_host.supervisor.sandbox_deletion_backup import (
+    DEFAULT_ARCHIVE_STATE_DIR,
+    SandboxDeletionBackupService,
+)
 from cloud_agent_host.supervisor.shared_session_supervisor import SharedChatSessionSupervisor
 from cloud_agent_host.terminal_session import _TerminalLimits
 from cloud_agent_shared.host_settings import (
@@ -390,6 +391,7 @@ def create_app(
         archive_controller=archive_controller,
         retained_manager=retained_manager,
         terminals=terminals,
+        turn_suspensions=TurnSuspensions(terminals),
         ephemeral_sign_ins=ephemeral_sign_ins,
         endpoint_calls=endpoint_calls,
         command_pool=ThreadPoolExecutor(

@@ -15,7 +15,7 @@ import { CodeView, MAX_PREVIEW_LINES } from './WorkspaceCode';
 import { basename, FittedImage, LargeFilePreview } from './WorkspaceImage';
 import { WorkspacePdf } from './WorkspacePdf';
 import { lazyPanel } from '../job-detail/lazyPanel';
-import { CHANGE_INK } from '@/components/features/agents/changeInks';
+import { CHANGE_INK } from '@/design/colors/changes';
 import { buttonClass } from '@/components/ui/Button';
 import { formatFileSize } from '@/lib/metricFormat';
 
@@ -179,7 +179,7 @@ function FileMeta({
   const [notCopied, setNotCopied] = useState<AgentJobFileApi | null>(null);
   const contents = !file.binary && !file.truncated ? file.content : null;
   return (
-    <div className="sticky top-0 z-10 flex flex-wrap items-center gap-2 border-b border-gray-100 bg-surface px-4 py-1.5 text-[12px] text-secondary dark:border-white/5">
+    <div className="sticky top-0 z-10 flex flex-wrap items-center gap-2 border-b border-border/60 bg-surface px-4 py-1.5 text-[12px] text-secondary">
       <span>{file.size == null ? null : formatFileSize(file.size)}</span>
       {file.status ? (
         <span className={`font-medium ${statusClass(file.status)}`}>{file.status}</span>
@@ -195,7 +195,7 @@ function FileMeta({
             copiedLabel={t('workspaceFiles.copied')}
             said={t('workspaceFiles.contentsCopied')}
             onCopy={(copied) => setNotCopied(copied ? null : file)}
-            className="ui-button ui-button-ghost ui-button-compact"
+            className={buttonClass('ghost', 'compact')}
           />
         ) : null}
         {assets?.download ? (

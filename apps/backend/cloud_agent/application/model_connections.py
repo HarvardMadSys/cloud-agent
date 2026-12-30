@@ -57,9 +57,6 @@ from cloud_agent_shared.subscriptions import is_subscription_source
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
-    from cloud_agent.ports import (
-        ModelConnectionRepository,
-    )
     from cloud_agent.storage.assembly import Storage
 
 logger = get_logger(__name__)
@@ -106,7 +103,7 @@ def new_connection_id() -> str:
 
 
 async def resolve_turn_connection(
-    connections: ModelConnectionRepository,
+    store: Storage,
     *,
     user_id: str,
     connection_id: str,
@@ -129,20 +126,22 @@ async def resolve_turn_connection(
         raise ModelConnectionUnusable("not_found")
     if is_operator_connection_id(connection_id):
         return await _resolve_provided(
-            connections,
+            store,
             connection_id=connection_id,
             runtime=runtime,
             model=model,
             reasoning_effort=reasoning_effort,
         )
-    row = await connections.get_model_connection(user_id=user_id, connection_id=connection_id)
+    row = await store.model_connections.get_model_connection(
+        user_id=user_id, connection_id=connection_id
+    )
     plan = require_usable(row, runtime=runtime, model=model, reasoning_effort=reasoning_effort)
     assert row is not None
     return row, plan
 
 
 async def _resolve_provided(
-    connections: ModelConnectionRepository,
+    store: Storage,
     *,
     connection_id: str,
     runtime: str,
@@ -154,7 +153,7 @@ async def _resolve_provided(
     What an owner could fix on a connection of their own is here the administrator's,
     so it reads as the deployment no longer providing it.
     """
-    row = await connections.operator_connection(connection_id=connection_id)
+    row = await store.model_connections.operator_connection(connection_id=connection_id)
     if row is None or row.get("deleted_at") is not None or not row.get("enabled"):
         raise ModelConnectionUnusable("provided_unavailable")
     try:
@@ -230,7 +229,7 @@ def connection_access(
 
 
 async def access_for_job(
-    connections: ModelConnectionRepository,
+    store: Storage,
     job: Mapping[str, Any],
     *,
     member: str | None = None,
@@ -244,7 +243,7 @@ async def access_for_job(
     if not connection_id:
         raise ModelConnectionUnusable("no_connection")
     row, plan = await resolve_turn_connection(
-        connections,
+        store,
         user_id=str(job["user_id"]),
         connection_id=str(connection_id),
         runtime=str(job["runtime"]),
@@ -265,7 +264,7 @@ async def access_for_job(
 
 
 async def bind_residency_access(
-    connections: ModelConnectionRepository,
+    store: Storage,
     *,
     user_id: str,
     access: ModelConnectionAccess,
@@ -274,9 +273,9 @@ async def bind_residency_access(
 ) -> bool:
     """Record which connection revision a residency's process runs on, if still current."""
     bind = (
-        connections.bind_operator_residency
+        store.model_connections.bind_operator_residency
         if is_operator_connection_id(access.connection_id)
-        else connections.bind_residency
+        else store.model_connections.bind_residency
     )
     return await bind(
         user_id=user_id,
@@ -318,7 +317,7 @@ def unusable_error(exc: ModelConnectionUnusable, *, kind: RefusalKind) -> Refuse
 
 
 async def _context_length(
-    connections: ModelConnectionRepository, claim: Mapping[str, Any], connection_id: str
+    store: Storage, claim: Mapping[str, Any], connection_id: str
 ) -> int | None:
     """The context size in tokens the provider lists for the claimed turn's model, if any.
 
@@ -329,8 +328,10 @@ async def _context_length(
     """
     model = str(claim["model"])
     if is_operator_connection_id(connection_id):
-        return await connections.operator_context_length(connection_id=connection_id, model=model)
-    row = await connections.get_model_connection(
+        return await store.model_connections.operator_context_length(
+            connection_id=connection_id, model=model
+        )
+    row = await store.model_connections.get_model_connection(
         user_id=str(claim["user_id"]), connection_id=connection_id
     )
     return None if row is None else stored_context_length(row, model)
@@ -351,16 +352,16 @@ async def claim_model_connection(
     }
     waiting = Unavailable(None, "Waiting for a host with the model relay or available encryption")
     try:
-        access = await access_for_job(store.model_connections, claim)
+        access = await access_for_job(store, claim)
         if access.relayed and MODEL_RELAY_CAPABILITY not in capabilities:
-            await store.attempt_commands.release_claim(**fence, retry_after_seconds=30)
+            await store.attempt_commands.release_claim(**fence)
             raise waiting
         if MODEL_CONTEXT_CAPABILITY in capabilities and not access.subscription:
-            length = await _context_length(store.model_connections, claim, access.connection_id)
+            length = await _context_length(store, claim, access.connection_id)
             return access.model_copy(update={"context_length": length})
         return access
     except CredentialCipherError:
-        await store.attempt_commands.release_claim(**fence, retry_after_seconds=30)
+        await store.attempt_commands.release_claim(**fence)
         raise waiting from None
     except ModelConnectionUnusable as exc:
         await store.attempt_commands.transition(**fence, to_state=FAILED, detail=str(exc))
@@ -385,7 +386,7 @@ async def connection_residency_credential(
     committed first refuses this, and one committed after finds and closes it. On a
     relayed access ``api_key`` is this residency's model relay placeholder.
     """
-    access = await access_for_job(store.model_connections, job, member=str(row["thread_id"]))
+    access = await access_for_job(store, job, member=str(row["thread_id"]))
     if access.subscription:
         # No key and no revision: turning the offer off refuses the next turn's claim.
         return access
@@ -398,7 +399,7 @@ async def connection_residency_credential(
             }
         )
     bound = await bind_residency_access(
-        store.model_connections,
+        store,
         user_id=str(job["user_id"]),
         access=access,
         thread_id=str(row["thread_id"]),

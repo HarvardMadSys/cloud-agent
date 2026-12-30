@@ -88,10 +88,10 @@ describe('a server being created', () => {
 
 describe('the dot beside a status', () => {
   it.each([
-    ['Online', 'bg-status-success'],
-    ['offline', 'bg-status-error'],
-    ['failed', 'bg-status-error'],
-    ['paused', 'bg-status-warning'],
+    ['Online', 'bg-status-success-mark'],
+    ['offline', 'bg-status-error-mark'],
+    ['failed', 'bg-status-error-mark'],
+    ['paused', 'bg-status-warning-mark'],
     ['Released', 'bg-border-strong'],
   ])('of "%s" is %s', (label, colour) => {
     const { container } = render(<State label={label} />);

@@ -157,8 +157,11 @@ test('the sections are in named groups, and Servers keeps what its old address s
     sections(page).getByRole('group', { name: 'Infrastructure' }).getByRole('link'),
   ).toHaveText(['Servers', 'Sandboxes', 'Agents', 'Models']);
   await expect(
-    sections(page).getByRole('group', { name: 'Diagnostics' }).getByRole('link'),
-  ).toHaveText(['Activity', 'Measurements', 'Database']);
+    sections(page).getByRole('group', { name: 'Monitoring' }).getByRole('link'),
+  ).toHaveText(['Activity', 'Usage', 'Measurements']);
+  await expect(
+    sections(page).getByRole('group', { name: 'Administration' }).getByRole('link'),
+  ).toHaveText(['Security', 'Audit log', 'Database', 'Settings']);
 });
 
 test('an admin address that matches no page says so and keeps the sections', async ({ page }) => {
@@ -312,8 +315,8 @@ test.describe('on a phone', () => {
     await page.goto('/admin/activity');
     await expect(sections(page)).toBeHidden();
     await page.getByRole('button', { name: 'Expand admin sections' }).click();
-    const group = sections(page).getByRole('group', { name: 'Diagnostics' });
-    await expect(group.getByText('Diagnostics')).toBeVisible();
+    const group = sections(page).getByRole('group', { name: 'Monitoring' });
+    await expect(group.getByText('Monitoring')).toBeVisible();
     await expect(group.getByRole('link', { name: 'Activity' })).toHaveAttribute(
       'aria-current',
       'page',

@@ -13,10 +13,14 @@ from cloud_agent.domain.attempt_totals import (
 from cloud_agent.domain.turn_failures import (
     TurnFailureReason,  # noqa: TC001 — Pydantic resolves this at runtime.
 )
+from cloud_agent.domain.turn_wait import (
+    TurnWaitCause,  # noqa: TC001 — Pydantic resolves this at runtime.
+    TurnWaitScope,  # noqa: TC001 — Pydantic resolves this at runtime.
+)
 from cloud_agent.schemas.resources import (
     RunResourceSummary,  # noqa: TC001 — Pydantic resolves this at runtime.
 )
-from cloud_agent.usage.turn_report import (
+from cloud_agent.schemas.usage import (
     JobUsageResponse,  # noqa: TC001 — Pydantic resolves this at runtime.
 )
 
@@ -107,6 +111,70 @@ class AdminRunFailure(BaseModel):
     )
 
 
+class AdminEarlierTurn(BaseModel):
+    """The unfinished turn of the same task that runs first."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    turn_no: int
+    state: str
+
+
+class AdminTurnWait(BaseModel):
+    """The one cause a turn that has not begun waits for, and what it is about."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    cause: TurnWaitCause = Field(
+        description=(
+            "The first cause in the order that servers are handed turns; `said_of` says which "
+            "servers a cause about servers means. `unknown` when nothing that is known keeps it, "
+            "or that could not be read."
+        )
+    )
+    said_of: TurnWaitScope | None = Field(
+        description=(
+            "Which servers the cause is about: `host`, the `only` one that can run the turn; "
+            "`every` one that could; or, where their causes differ, `host`, the `nearest` to "
+            "taking it."
+        )
+    )
+    host: str | None = Field(
+        description=(
+            "The server it waits for, that starts it, that had it when it was given back, or that "
+            "its sandbox left."
+        )
+    )
+    physical_host: str | None = Field(
+        description="That server's physical server name, else its ID."
+    )
+    sandbox_id: str | None = Field(
+        description=(
+            "The turn's sandbox, with `sandbox_busy`, `sandbox_left_server`, `archives_off`, "
+            "`restore_failed` and `restoring`."
+        )
+    )
+    slots_used: int | None = Field(
+        description="With `server_full`: the slots in use on that server, or on all of them."
+    )
+    slots: int | None = Field(description="With `server_full`: how many slots there are.")
+    earlier: AdminEarlierTurn | None = Field(description="With `earlier_turn`: that turn.")
+    running_turns: int | None = Field(
+        description="With `account_limit`: how many turns the account runs."
+    )
+    turn_limit: int | None = Field(description="With `account_limit`: how many it may run at once.")
+    own_limit: bool | None = Field(
+        description="With `account_limit`: whether the limit was set for this account alone."
+    )
+    retry_at: datetime | None = Field(
+        description="With `handed_back`: when it is offered to a server again, if not yet."
+    )
+    reason: str | None = Field(
+        description="With `handed_back`: the code of the reason, which a server or the control plane gave."
+    )
+
+
 class AdminRunDetail(BaseModel):
     """Stored activities and usage, with no queue analytics."""
 
@@ -119,6 +187,10 @@ class AdminRunDetail(BaseModel):
     )
     failure: AdminRunFailure | None = Field(
         default=None, description="Why the turn failed; null unless it failed."
+    )
+    wait: AdminTurnWait | None = Field(
+        default=None,
+        description="Why the turn has not begun; null once its agent has the message, or it ended.",
     )
 
 

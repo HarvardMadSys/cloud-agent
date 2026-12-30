@@ -88,6 +88,22 @@ class _Guest:
         return [json.loads(line) for line in self.log.read_text().splitlines()]
 
 
+def _processes(payload: bytes) -> tuple[tuple[int, int], ...]:
+    """The reaper's reading of a census, for any number of processes.
+
+    A member may have 4,096. This census counts the user who runs the tests, whose web builds and
+    test runs can come to more on a machine with many cores.
+    """
+    lines = payload.splitlines(keepends=True)
+    return tuple(
+        process
+        for start in range(0, len(lines), 1000)
+        for process in ChatSandboxManager._parse_member_processes(
+            b"".join(lines[start : start + 1000])
+        )
+    )
+
+
 def _start(
     capture: Callable[[list[str], float], Any], *, uid: int | None = None, idle: bool = True
 ) -> GuestTurnStart:
@@ -96,7 +112,7 @@ def _start(
         user_uid=os.getuid() if uid is None else uid,
         idle=idle,
         measurement_id=_MEASUREMENT,
-        parse_processes=ChatSandboxManager._parse_member_processes,
+        parse_processes=_processes,
     )
 
 
@@ -149,7 +165,7 @@ def test_the_census_names_processes_as_the_reaper_does(local_observer, tmp_path)
 
     # This machine's other processes come and go; these two outlive both reads.
     lasting = {os.getpid(), local_observer.pid}
-    kept = ChatSandboxManager._parse_member_processes(reaper.stdout)
+    kept = _processes(reaper.stdout)
     assert start.processes is not None
     assert {item for item in start.processes if item[0] in lasting} == {
         item for item in kept if item[0] in lasting

@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+from dataclasses import replace
+from functools import partial
 from typing import TYPE_CHECKING, Any, override
 
 import asyncpg
@@ -73,7 +75,7 @@ if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Collection
     from datetime import datetime
 
-    from cloud_agent.domain.accounts import AdmissionEdit
+    from cloud_agent.domain.accounts import AccountValues, AdmissionEdit
     from cloud_agent.ports.accounts import IdentifierKind, ImportedIdentity
 
 #: Termination passes one process runs at once. Each holds one connection for
@@ -490,6 +492,20 @@ class PostgresLocalAccountRepository(
         return [record(row) for row in rows]
 
     @override
+    async def accounts_by_email(self, emails: set[str]) -> list[AccountRecord]:
+        if not emails:
+            return []
+        async with self._pool.acquire() as conn:
+            rows = await conn.fetch(
+                f"SELECT {ACCOUNT_COLUMNS} {ACCOUNT_FROM} WHERE a.id IN "
+                "(SELECT account_id FROM agent_local_login_identities "
+                "WHERE kind = 'email' AND value_normalized = ANY($1::text[])) "
+                "ORDER BY a.created_at, a.id",
+                sorted(emails),
+            )
+        return [record(row) for row in rows]
+
+    @override
     async def account_emails(self, account_ids: list[str]) -> dict[str, str]:
         if not account_ids:
             return {}
@@ -512,6 +528,7 @@ class PostgresLocalAccountRepository(
         query: str | None = None,
         sort: str = "created",
         team_id: str | None = None,
+        is_admin: bool | None = None,
     ) -> tuple[list[AccountRecord], int]:
         term = _like_term(query)
         order = (
@@ -521,13 +538,13 @@ class PostgresLocalAccountRepository(
         )
         where = (
             "WHERE ($1::text IS NULL OR m.status = $1) AND ($2::text IS NULL OR a.status = $2) "
-            f"AND {_SEARCH_SQL} AND {_TEAM_SQL}"
+            f"AND {_SEARCH_SQL} AND {_TEAM_SQL} AND ($5::boolean IS NULL OR a.is_admin = $5)"
         )
-        filters = (admission_status, account_status, term, team_id)
+        filters = (admission_status, account_status, term, team_id, is_admin)
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
                 f"SELECT {ACCOUNT_COLUMNS} {ACCOUNT_FROM} {where} "
-                f"ORDER BY {order} LIMIT $5 OFFSET $6",
+                f"ORDER BY {order} LIMIT $6 OFFSET $7",
                 *filters,
                 limit,
                 offset,
@@ -668,78 +685,62 @@ class PostgresLocalAccountRepository(
             return await read_account(conn, account_id)
 
     @override
-    async def annotate_account(
+    async def set_account_values(
         self,
         *,
         account_id: str,
-        admin_note: str | None,
-        suspension_message: str | None,
-        fields: frozenset[str],
+        values: AccountValues,
         expected_version: int,
         actor_id: str,
         actor_account_id: str | None,
         admin_ip: str,
-    ) -> AccountRecord:
-        async with self._pool.acquire() as conn, conn.transaction():
-            current = await _lock_target_and_actor(conn, account_id, actor_account_id)
-            if current.version != expected_version:
-                raise AccountVersionConflict(current.version)
-            await conn.execute(
-                "UPDATE agent_local_accounts SET "
-                "admin_note = CASE WHEN $2 THEN $3 ELSE admin_note END, "
-                "suspension_message = CASE WHEN $4 THEN $5 ELSE suspension_message END, "
-                "version = version + 1, updated_at = NOW() WHERE id = $1",
-                account_id,
-                "admin_note" in fields,
-                admin_note,
-                "suspension_message" in fields,
-                suspension_message,
-            )
-            await write_audit(
-                conn,
-                action="agent.local_account.annotate",
-                actor_id=actor_id,
-                admin_ip=admin_ip,
-                account_id=account_id,
-                details={"fields": sorted(fields), "version": current.version + 1},
-            )
-            return await read_account(conn, account_id)
-
-    @override
-    async def set_running_turns_cap(
-        self,
-        *,
-        account_id: str,
-        max_running_turns: int | None,
-        expected_version: int,
-        actor_id: str,
-        actor_account_id: str | None,
-        admin_ip: str,
+        note: str | None = None,
     ) -> AccountRecord:
         async with self._pool.acquire() as conn, conn.transaction():
             current = await _lock_target_and_actor(conn, account_id, actor_account_id)
             if current.version != expected_version:
                 raise AccountVersionConflict(current.version)
             if current.erased_at is not None:
-                raise AccountTransitionRefused("An erased account runs nothing to limit.")
+                raise AccountTransitionRefused("An erased account keeps no values.")
+            after = replace(current, **values)
+            if after == current:
+                return current
             await conn.execute(
-                "UPDATE agent_local_accounts SET max_running_turns = $2, "
-                "version = version + 1, updated_at = NOW() WHERE id = $1",
+                "UPDATE agent_local_accounts SET admin_note = $2, suspension_message = $3, "
+                "max_running_turns = $4, version = version + 1, updated_at = NOW() WHERE id = $1",
                 account_id,
-                max_running_turns,
+                after.admin_note,
+                after.suspension_message,
+                after.max_running_turns,
             )
-            await write_audit(
+            audit = partial(
+                write_audit,
                 conn,
-                action="agent.local_account.set_running_turns",
                 actor_id=actor_id,
                 admin_ip=admin_ip,
                 account_id=account_id,
-                details={
-                    "from": {"running_turns": _cap_in_words(current.max_running_turns)},
-                    "to": {"running_turns": _cap_in_words(max_running_turns)},
-                    "version": current.version + 1,
-                },
+                reason=note,
             )
+            version = current.version + 1
+            notes = [
+                name
+                for name in ("admin_note", "suspension_message")
+                if getattr(after, name) != getattr(current, name)
+            ]
+            if notes:
+                await audit(
+                    action="agent.local_account.annotate",
+                    details={"fields": notes, "version": version},
+                )
+            if after.max_running_turns != current.max_running_turns:
+                await audit(
+                    action="agent.local_account.set_running_turns",
+                    details={
+                        "from": {"running_turns": _cap_in_words(current.max_running_turns)},
+                        "to": {"running_turns": _cap_in_words(after.max_running_turns)},
+                        "version": version,
+                    },
+                )
             return await read_account(conn, account_id)
 
     @override

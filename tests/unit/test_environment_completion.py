@@ -61,6 +61,7 @@ class _Script:
         after=b"",
         in_flight=_IN_FLIGHT_S,
         runs_for=0.0,
+        runs_until=None,
         missing=0,
         escapes=False,
     ):
@@ -74,6 +75,7 @@ class _Script:
         self.done = threading.Event()
         self.in_flight = in_flight
         self.runs_for = runs_for
+        self.runs_until = runs_until
         # The receipt counts bytes that never arrive.
         self.counted = len(self.printed[0]) + sum(map(len, self.last)) + missing
         self.reaped_first = None
@@ -88,9 +90,11 @@ class _Script:
     def byte_chunks(self):
         yield from self.printed
         time.sleep(self.runs_for)
+        if self.runs_until is not None:
+            self.runs_until.wait(30)
         self.ended.set()
         self.read.wait(5)
-        time.sleep(self.in_flight)
+        self.done.wait(self.in_flight)
         self.reaped_first = self.killed.is_set()
         yield from self.last[:-1]
         if self.killed.is_set() and not self.escapes:
@@ -141,14 +145,14 @@ def scripts():
         return made[-1]
 
     yield make
-    # Ends the stream of a service the test handed over.
+    # Ends the stream of a service the test handed over, and bytes still in flight.
     for script in made:
         script.kill()
         script.done.set()
 
 
-def _run(script, phase, output, *, on_output=None, timeout_s=60, cancel=None):
-    """Run ``script`` as ``phase``; return its result and when it returned after its receipt."""
+def _start(script, phase, output, *, on_output=None, timeout_s=60, cancel=None):
+    """Run ``script`` as ``phase`` beside the test: its result, and when it came after its receipt."""
     finished: Future = Future()
 
     def run():
@@ -166,9 +170,14 @@ def _run(script, phase, output, *, on_output=None, timeout_s=60, cancel=None):
         except Exception as exc:
             finished.set_exception(exc)
 
-    # A run that never hands its stream over fails here instead of hanging.
     threading.Thread(target=run, daemon=True).start()
-    return finished.result(timeout=10)
+    return finished
+
+
+def _run(script, phase, output, **options):
+    """Run ``script`` as ``phase``; return its result and when it returned after its receipt."""
+    # A run that never hands its stream over fails here instead of hanging.
+    return _start(script, phase, output, **options).result(timeout=10)
 
 
 @pytest.mark.parametrize("service", [None, "flood"])
@@ -356,39 +365,36 @@ def test_a_slow_report_does_not_cut_a_starts_counted_bytes_short(scripts, monkey
 
 
 @pytest.mark.parametrize("by", ["deadline", "cancel"])
-def test_the_deadline_or_a_cancel_ends_the_hand_over(scripts, by):
-    # The counted bytes take longer to arrive than the deadline or the cancel.
-    script = scripts(code=0, last="listening\n", service="chatty", in_flight=1.5, runs_for=0.3)
+def test_the_deadline_or_a_cancel_ends_the_hand_over(scripts, monkeypatch, by):
+    # The counted bytes take longer to arrive than the test runs, and the wait for them is
+    # longer than the time limit.
+    clock = _TurnedClock()
+    monkeypatch.setattr("cloud_agent_host.setup.time", clock)
+    monkeypatch.setattr("cloud_agent_host.setup.SCRIPT_OUTPUT_WAIT_S", 3600)
+    ends, stopped = threading.Event(), threading.Event()
+    script = scripts(code=0, last="listening\n", service="chatty", in_flight=60, runs_until=ends)
     output = []
-    stopped = threading.Event()
-    if by == "cancel":
-        script_read = script.read
+    run = _start(script, "start", output, timeout_s=60, cancel=stopped)
+    _eventually(lambda: output)
 
-        def stop_soon():
-            script_read.wait(5)
-            time.sleep(0.1)
-            stopped.set()
-
-        threading.Thread(target=stop_soon, daemon=True).start()
-    started = time.monotonic()
-
-    result, handed_over = _run(
-        script,
-        "start",
-        output,
-        timeout_s=0.5 if by == "deadline" else 60,
-        cancel=stopped,
-    )
+    # The limit counts from the script's start, not from its end.
+    clock.now = 30.0
+    ends.set()
+    assert script.read.wait(5)
+    clock.now = 59.0
+    time.sleep(0.2)
+    assert not run.done()
+    if by == "deadline":
+        clock.now = 60.0
+    else:
+        stopped.set()
 
     # The script succeeded before either came: its result stands, and the
     # service it started keeps the stream.
+    result, _ = run.result(timeout=10)
     assert result.exit_code == 0
     assert "".join(output) == "working\n"
     assert not script.killed.is_set()
-    if by == "deadline":
-        assert time.monotonic() - started < 0.5 + 0.2
-    else:
-        assert 0.05 < handed_over < 0.1 + 0.2
 
 
 def test_a_report_that_fails_during_a_start_hand_over_leaves_the_service_drained(scripts):

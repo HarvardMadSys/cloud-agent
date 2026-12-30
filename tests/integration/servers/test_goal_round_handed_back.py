@@ -17,7 +17,7 @@ from tests.integration.servers.test_goal_stop import (
 from tests.integration.servers.test_pending_message_queue import api as api
 
 from cloud_agent.application.detached_work import finish_detached_work
-from cloud_agent.goals.controller import consume_wakeup
+from cloud_agent.application.goals.controller import consume_wakeup
 from cloud_agent.settings import number_setting
 
 if TYPE_CHECKING:

@@ -31,17 +31,6 @@ from cloud_agent_host.container.chat_sandbox import (
     SandboxActionFacts,
 )
 from cloud_agent_host.container.sandbox import SandboxError
-from cloud_agent_host.network.guarded_workloads import (
-    GuardedWorkload,
-    KnownGuardedGroup,
-    exact_stop_unguarded,
-    host_rule_failure,
-    merge_guarded_inventories,
-    retry_unresolved_stops,
-    running_guarded_workloads,
-    workloads_with_known,
-)
-from cloud_agent_host.network.idle_host_rules import IdleHostRules
 from cloud_agent_host.session_lifecycle import (
     SessionBusy,
     SessionLeaseLost,
@@ -59,9 +48,19 @@ from cloud_agent_host.supervisor.group_stop import (
     mark_members_stopped_locked,
     release_detached,
 )
+from cloud_agent_host.supervisor.guarded_workloads import (
+    GuardedWorkload,
+    KnownGuardedGroup,
+    exact_stop_unguarded,
+    host_rule_failure,
+    merge_guarded_inventories,
+    retry_unresolved_stops,
+    running_guarded_workloads,
+    workloads_with_known,
+)
+from cloud_agent_host.supervisor.idle_host_rules import IdleHostRules
 from cloud_agent_host.supervisor.shared_session_state import (
     _SAME_RUN,
-    SharedMemberManifest,
     SharedSessionDescriptor,
     SharedSessionState,
     _Group,
@@ -76,6 +75,7 @@ if TYPE_CHECKING:
     import builtins
     from collections.abc import Callable
 
+    from cloud_agent_host.member_manifest import SharedMemberManifest
     from cloud_agent_shared.operation_profiling import StageObserver
 
 

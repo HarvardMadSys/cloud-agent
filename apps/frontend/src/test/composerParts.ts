@@ -8,6 +8,7 @@ import '@/components/features/agents/composer/PromptRewrite';
 import '@/components/features/agents/composer/RepositoryPanel';
 import '@/components/features/agents/composer/RunSettingsChoices';
 import '@/components/features/agents/composer/SourceControlNotice';
+import '@/components/features/agents/composer/StarterTasks';
 import '@/components/features/agents/composer/TaskAccount';
 import '@/components/features/agents/composer/UserHomeInsights';
 import '@/components/features/agents/mcp/McpSubmenu';

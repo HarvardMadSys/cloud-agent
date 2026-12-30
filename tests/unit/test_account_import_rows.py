@@ -7,7 +7,7 @@ from collections import Counter
 
 import pytest
 
-from cloud_agent.accounts.import_accounts import (
+from cloud_agent.deployment.import_accounts import (
     ImportReport,
     PreparedAccount,
     import_accounts,

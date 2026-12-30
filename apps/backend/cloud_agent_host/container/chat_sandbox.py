@@ -22,12 +22,11 @@ import tempfile
 import time
 from typing import TYPE_CHECKING, Any
 
-from cloud_agent_host.archive.sandbox_checkpoints import checkpoint_image_reference
 from cloud_agent_host.container.census_channel import CensusChannels
 from cloud_agent_host.container.chat_sandbox_create import ContainerCreationMixin
 from cloud_agent_host.container.chat_sandbox_exec import network_proof
 from cloud_agent_host.container.chat_sandbox_inspect import says_missing
-from cloud_agent_host.container.chat_sandbox_listing import SandboxLister, SandboxListing
+from cloud_agent_host.container.chat_sandbox_listing import SandboxLister
 from cloud_agent_host.container.chat_sandbox_members import MemberExecMixin
 from cloud_agent_host.container.chat_sandbox_models import (
     CHAT_CHECKPOINT_LABEL,
@@ -47,9 +46,11 @@ from cloud_agent_host.container.chat_sandbox_models import (
     RetainedChatLost,
     SandboxActionFacts,
     SandboxImageReplaced,
+    SandboxListing,
+    checkpoint_image_reference,
 )
 from cloud_agent_host.container.chat_sandbox_observation import GuestObserverMixin
-from cloud_agent_host.container.exact_container import ExactContainer
+from cloud_agent_host.container.exact_container import ExactContainer, exact_stop_unidentified
 from cloud_agent_host.container.guest_root_exec import GuestRootExec
 from cloud_agent_host.container.process_headroom import SANDBOX_PIDS_LIMIT
 from cloud_agent_host.container.sandbox import ContainerBackend, SandboxError
@@ -701,9 +702,7 @@ class ChatSandboxManager(
                     release_networks=not defer_network_release,
                 )
             except Exception as stop_exc:
-                from cloud_agent_host.network.guarded_workloads import exact_stop_unidentified
-
-                exact_stop_unidentified(self, container_id)
+                exact_stop_unidentified(self.exact, container_id)
                 logger.warning(
                     "chat_unproven_guest_structured_stop_failed",
                     extra={
@@ -828,9 +827,3 @@ class ChatSandboxManager(
                 spec, current, snapshot.addresses, observer=observer
             )
         self.exact.record_proof(spec, current)
-
-    def warm_first_launch(self, spec: ChatSandboxSpec, container_id: str) -> None:
-        """Do a just-proven Kata guest's once-per-container launch work ahead of its launch."""
-        from cloud_agent_host.member_setup.first_launch_warmup import warm_first_launch
-
-        warm_first_launch(self, spec, container_id)

@@ -1,14 +1,33 @@
-"""Goal vocabulary: why a goal paused, what a turn reported, what happens next."""
+"""Goal vocabulary: its bounds and states, why it paused, what a turn reported, what happens next.
+
+A goal's ``revision`` moves on every accepted write and never resets. Its ``goal_id`` is the
+identity of the objective, and replacing the objective mints a new one.
+"""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Literal
 
+from cloud_agent.domain.errors import Refused
+from cloud_agent_shared.runtime_catalog import runtimes_with
 from cloud_agent_shared.storable_text import storable_text
 
+#: Carried verbatim in every turn's prompt.
+MAX_OBJECTIVE_CHARS = 4000
+MAX_REASON_CHARS = 2000
 #: The longest refusal detail its column takes.
 _MAX_DETAIL_CHARS = 500
+#: On any other runtime a goal pauses, ``runtime_unsupported``.
+GOAL_REPORT_RUNTIMES = runtimes_with(lambda entry: entry.reports_goals)
+GOAL_UNSUPPORTED = (
+    "This task's agent cannot report progress on a goal, so it cannot have one. "
+    "Start a task with another agent to use a goal."
+)
+
+GoalState = Literal["active", "paused", "complete"]
+#: The model said so in a valid report; the platform verifies nothing itself.
+CompletionBasis = Literal["model_reported"]
 
 #: Why an ``active`` goal stopped continuing by itself. ``fork`` is recorded on the child: a fork
 #: copies an objective without inheriting the authority to run it. ``round_limit`` applies only when
@@ -28,6 +47,12 @@ GoalPauseReason = Literal[
     "scheduling_failed",
     "archived",
 ]
+
+#: The detail of a wakeup that was put back because of a waiting message. What ends that wait looks
+#: for these words, and makes the wakeup due.
+WAITS_FOR_MESSAGE = "a waiting message could not be checked yet; retrying"
+#: The detail of a wakeup that is parked behind a turn.
+WAITS_FOR_TURN = "waiting for the turn already in this conversation"
 
 GoalReportOutcome = Literal["complete", "needs_input"]
 #: ``absent`` and ``valid`` are the two answers the platform acts on directly.
@@ -104,3 +129,14 @@ class GoalAction:
     message: str | None = None
     #: ``complete`` only: the name of the evidence the platform accepted.
     completion_basis: str | None = None
+
+
+class GoalConflict(Refused):
+    """A write made against a revision the goal has already moved past."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "conflict",
+            "goal_revision_conflict",
+            "This goal changed while you were editing it. Reload and try again.",
+        )

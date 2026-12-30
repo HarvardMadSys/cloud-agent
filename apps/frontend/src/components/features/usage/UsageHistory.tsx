@@ -1,5 +1,6 @@
 'use client';
 
+import '@/lib/i18n/dictionaries/metrics';
 import { useEffect, useState } from 'react';
 import { useLocale } from '@/components/providers';
 import { useSignedInAccount } from '@/components/providers/AuthProvider';

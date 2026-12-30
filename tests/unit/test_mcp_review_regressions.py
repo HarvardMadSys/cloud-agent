@@ -57,7 +57,7 @@ class TestTheRuntimeRelayEntry:
     _BASE = "http://agent-mcp:8000"
 
     def _config(self, server_ids: tuple[str, ...]) -> Any:
-        from cloud_agent_host.runtimes import RuntimeMCPConfig
+        from cloud_agent_host.cli_connection import RuntimeMCPConfig
 
         return RuntimeMCPConfig(server_ids=server_ids, base_url=self._BASE, credential="ajt-token")
 

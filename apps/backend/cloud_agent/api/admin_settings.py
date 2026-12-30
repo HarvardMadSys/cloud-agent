@@ -21,11 +21,7 @@ from cloud_agent.api.deps import (
 from cloud_agent.api.errors import typed_error
 from cloud_agent.application.configuration import use_saved_settings
 from cloud_agent.deployment import site_content
-from cloud_agent.deployment.operational_health import (
-    WebhookRefused,
-    guard_webhook,
-    send_test_alert,
-)
+from cloud_agent.providers.alert_webhook import WebhookRefused, guard_webhook, send_test_alert
 from cloud_agent_shared.storable_fields import DbBigint
 
 if TYPE_CHECKING:
@@ -71,7 +67,7 @@ class UpdateSettingsRequest(BaseModel):
 def _settings_view(revision: int, encoded: Any) -> dict[str, Any]:
     """The editor response, with settings the deployment's site files replace shown read-only."""
     view = settings.settings_response(revision, encoded)
-    terms = site_content.site_content().terms
+    terms = terms_from_site_files()
     if terms:
         for definition in view["definitions"]:
             if definition["key"] in site_content.TERMS_SETTINGS:
@@ -80,19 +76,24 @@ def _settings_view(revision: int, encoded: Any) -> dict[str, Any]:
                     "Set by this deployment's site files (terms.<locale>.txt), which replace "
                     "this setting. Change the Terms there."
                 )
-        view["values"]["accounts.terms_url"] = ""
-        view["values"]["accounts.terms_text"] = site_content.terms_text_for(terms)
+        view["values"].update(terms)
     return view
 
 
-def managed_settings() -> frozenset[str]:
+def terms_from_site_files() -> dict[str, str]:
     """The settings this deployment's Terms files replace: a saved value would silently not apply."""
-    return frozenset(site_content.TERMS_SETTINGS if site_content.site_content().terms else ())
+    terms = site_content.site_content().terms
+    if not terms:
+        return {}
+    return {
+        **dict.fromkeys(site_content.TERMS_SETTINGS, ""),
+        "accounts.terms_text": site_content.terms_text_for(terms),
+    }
 
 
 def _refuse_managed(changes: dict[str, Any]) -> None:
     """Refuse an edit the deployment's Terms files would silently override."""
-    if managed_settings() & set(changes):
+    if terms_from_site_files().keys() & changes.keys():
         raise HTTPException(
             status_code=409,
             detail="The Terms of Service are set by this deployment's site files. Change them there.",

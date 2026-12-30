@@ -20,7 +20,7 @@ from tests.support.session_forks import run_turn
 
 from cloud_agent.api import routes
 from cloud_agent.api.deps import get_storage
-from cloud_agent.ports.file_restores import asked_at
+from cloud_agent.domain.file_restores import asked_at
 from cloud_agent.storage.assembly import Storage
 from cloud_agent.tokens import mint_worker_token
 
@@ -123,7 +123,12 @@ async def _state(pool: Any, claim: dict[str, Any]) -> tuple[str, str]:
     return row["state"], row["status"]
 
 
-async def _assert_returned_for(store: Storage, claim: dict[str, Any], reason: str) -> None:
+async def _assert_returned_for(
+    store: Storage, pool: Any, claim: dict[str, Any], reason: str
+) -> None:
+    """For ``reason``, and without a wait: a claim refuses the turn until the reason has passed."""
+    waits = "SELECT claim_retry_at FROM agent_jobs WHERE id = $1"
+    assert await pool.fetchval(waits, claim["id"]) is None
     events = await job_events(store, claim["id"])
     assert [event["payload"] for event in events if event["event_type"] == "attempt_aborted"] == [
         {"reason": reason}
@@ -143,7 +148,7 @@ async def test_a_new_chat_goes_back_when_its_host_drains_after_the_claim(db):
     assert refused.status_code == 409, refused.text
     assert refused.json()["detail"]["error"]["type"] == "host_not_online"
     assert await _state(db, claim) == ("queued", "aborted")
-    await _assert_returned_for(store, claim, "host_not_online")
+    await _assert_returned_for(store, db, claim, "host_not_online")
     # The host that refused it does not get it back while it drains.
     assert await _claim(store) is None
 
@@ -166,7 +171,7 @@ async def test_a_message_goes_back_when_its_chat_is_forked_after_the_claim(db):
     assert refused.status_code == 409, refused.text
     assert refused.json()["detail"]["error"]["type"] == "fork_in_progress"
     assert await _state(db, claim) == ("queued", "aborted")
-    await _assert_returned_for(store, claim, "fork_in_progress")
+    await _assert_returned_for(store, db, claim, "fork_in_progress")
     # No host gets the turn while the Fork copies the chat.
     assert await _claim(store) is None
 

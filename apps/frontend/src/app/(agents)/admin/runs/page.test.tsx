@@ -171,7 +171,7 @@ function trajectory(fields: Partial<AdminAttemptTrajectory> = {}): AdminAttemptT
         },
       }),
       span(2, 'tool', { name: 'Read', duration_ms: 500, facts: { call_id: 'tool-2' } }),
-      span(3, 'process', { name: 'make', parent: 1, state: 'left', facts: { pid: 412 } }),
+      span(3, 'process', { name: 'make', parent: 1, state: 'open', facts: { pid: 412 } }),
       span(4, 'process', { name: 'sh', facts: { pid: 415, exit_code: 0 } }),
     ],
     member_window: memberWindow(),
@@ -471,6 +471,42 @@ describe('admin run observation', () => {
     expect(screen.getByText('Waiting')).toBeInTheDocument();
     expect(screen.queryByText('Server', { selector: 'dt' })).not.toBeInTheDocument();
     expect(screen.queryByText('Started', { selector: 'dt' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: 'Why it waits' })).not.toBeInTheDocument();
+  });
+
+  it('says why a turn waits in the place of a failure, and only that it waits when nobody knows', async () => {
+    const waits = (wait: AdminRunDetail['wait']) =>
+      detail({ run: run({ state: 'queued' }), attempts: [], wait });
+    const wait: AdminRunDetail['wait'] = {
+      cause: 'server_offline',
+      said_of: 'only',
+      host: 'runner-a',
+      physical_host: 'oak',
+      sandbox_id: null,
+      slots_used: null,
+      slots: null,
+      earlier: null,
+      running_turns: null,
+      turn_limit: null,
+      own_limit: null,
+      retry_at: null,
+      reason: null,
+    };
+    vi.mocked(getAdminRun).mockResolvedValue(waits(wait));
+    render(<AdminRunPage />);
+    expect(await screen.findByRole('group', { name: 'Why it waits' })).toHaveTextContent(
+      'Only oak can run this turn, and it is offline.',
+    );
+    expect(screen.getByText('Waiting')).toBeInTheDocument();
+    expect(screen.queryByText('Waiting to start')).not.toBeInTheDocument();
+    cleanup();
+
+    vi.mocked(getAdminRun).mockResolvedValue(waits({ ...wait, cause: 'unknown', host: null }));
+    route.jobId = 'job-9';
+    render(<AdminRunPage />);
+    expect(await screen.findByText('Waiting')).toBeInTheDocument();
+    expect(screen.queryByText('Waiting to start')).not.toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: 'Why it waits' })).not.toBeInTheDocument();
   });
 
   it('says the owner\u2019s provider bills a turn on their connection, with no cost figure', async () => {

@@ -4,31 +4,19 @@ from __future__ import annotations
 
 import logging
 import threading
-from typing import TYPE_CHECKING, Any, NamedTuple
+from typing import TYPE_CHECKING
 
+from cloud_agent_host.control_plane_client import RestorePoint
 from cloud_agent_host.sandbox_manager_client import SandboxManagerError
 from cloud_agent_host.service.local_settings import host_setting
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
-
     from cloud_agent_host.turn.shared_live_attempt import _SharedLiveAttempt
 
 logger = logging.getLogger(__name__)
 
 #: How often a wait looks whether the turn was stopped.
 _POLL_S = 0.1
-
-
-class RestorePoint(NamedTuple):
-    """The point that puts a turn's files back to before it, or why it has none."""
-
-    point: str | None
-    reason: str | None
-    #: Restores of these files whose end the control plane may not know.
-    restores: Sequence[dict[str, Any]] = ()
-    #: The time that ``restores`` cover, if the host can tell.
-    heard: dict[str, Any] | None = None
 
 
 class RestorePointRequest:

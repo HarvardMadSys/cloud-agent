@@ -10,7 +10,7 @@ import contextlib
 import logging
 import secrets
 import time
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any, NoReturn
 
 from cloud_agent_host.archive.archive_failure_diagnostics import _safe_error_type
@@ -29,18 +29,16 @@ from cloud_agent_host.drivers import (
     InputOutcome,
     PendingInput,
 )
-from cloud_agent_host.kept_logins import (
-    KeptLoginCopy,
-    leased_kept_login,
-    take_new_sign_in,
-)
+from cloud_agent_host.launch.facets import launch_secrets
+from cloud_agent_host.launch.first_launch_warmup import warm_first_launch
 from cloud_agent_host.native_memories import leased_member_notes
 from cloud_agent_host.observe.guest_observer import (
     GUEST_OBSERVER_SOURCE,
     GuestObservation,
     GuestObserverCursor,
 )
-from cloud_agent_host.resident_probe import borrowed_secrets, probe_refusal_message
+from cloud_agent_host.observe.turn_recorder import SharedTurnTelemetry
+from cloud_agent_host.resident_probe import probe_refusal_message
 from cloud_agent_host.session_lifecycle import (
     CONTAINER_ACTION_NONE,
     SessionBusy,
@@ -50,10 +48,14 @@ from cloud_agent_host.session_lifecycle import (
     resident_start_deadline,
 )
 from cloud_agent_host.supervisor.group_lifecycle import Operation
-from cloud_agent_host.supervisor.member_sign_ins import remember_stop, starting_cli
+from cloud_agent_host.supervisor.member_sign_ins import (
+    leased_kept_login,
+    remember_stop,
+    starting_cli,
+    take_new_sign_in,
+)
 from cloud_agent_host.supervisor.shared_session_state import (
     Fence,
-    SharedMemberManifest,
     SharedSessionDescriptor,
     SharedSessionLease,
     SharedSessionState,
@@ -88,29 +90,17 @@ if TYPE_CHECKING:
 
     from cloud_agent_host.archive.sandbox_checkpoints import CheckpointRestore
     from cloud_agent_host.container.chat_sandbox import ChatSandboxInspection
+    from cloud_agent_host.kept_logins import KeptLoginCopy
+    from cloud_agent_host.launch.facets import ResidentLaunch
+    from cloud_agent_host.member_manifest import SharedMemberManifest
     from cloud_agent_host.observe.member_window_census import MemberWindow
-    from cloud_agent_host.observe.tool_windows import ToolMark
-    from cloud_agent_host.resident_transport import (
-        ResidentLaunch,
-        ResidentTransport,
-        ResidentTransportFactory,
-    )
+    from cloud_agent_host.resident_transport import ResidentTransport, ResidentTransportFactory
     from cloud_agent_host.supervisor.group_lifecycle_controller import GroupLifecycleController
     from cloud_agent_host.supervisor.group_registration import GroupRegistration
     from cloud_agent_shared.native_memories import NativeMemoryNote
     from cloud_agent_shared.sandbox_manager_wire import ContextStatus
 
 logger = logging.getLogger("cloud_agent_host.shared_session_supervisor")
-
-
-@dataclass(frozen=True)
-class SharedTurnTelemetry:
-    """Kernel process events and exact hook marks closed at one turn boundary."""
-
-    observation: GuestObservation
-    tool_marks: tuple[ToolMark, ...] = ()
-    #: The whole-turn member execution window; None is "not measured here", never a zero.
-    turn_resources: dict[str, Any] | None = None
 
 
 class SharedTurnBoundaryError(SandboxError):
@@ -288,7 +278,7 @@ class MemberSessions:
             # This activation booted the guest: warm its observer, and what its first agent
             # launch needs, beside the preparation.
             self._manager.warm_guest_observer(group.spec, inspection.container_id)
-            self._manager.warm_first_launch(group.spec, inspection.container_id)
+            warm_first_launch(self._manager, group.spec, inspection.container_id)
         finish_thaw(self._state, group, until=conflict_deadline(wait_until))
         with self._closing_ended() as ended, self._state.lock:
             if not self._state.holds_locked(group, member):
@@ -560,8 +550,13 @@ class MemberSessions:
             )
 
     def borrowed_secrets(self, thread_id: str, token: str) -> dict[str, str]:
-        """The values, by name, that a turn masks for the live process it borrows."""
-        return borrowed_secrets(self._state, thread_id, token)
+        """What the leased member's live process was started with and output must not show, by name.
+
+        The turn that borrows the process was sent none of it, and masks it in what it stores.
+        """
+        with self._state.lock:
+            _group, member = self._state.leased_member(thread_id, token)
+            return {} if member.transport is None else launch_secrets(member.transport.launch)
 
     def start_turn(
         self,
@@ -979,7 +974,7 @@ class MemberSessions:
     def kept_login(
         self, thread_id: str, token: str, *, mark: str | None = None, over: str = ""
     ) -> KeptLoginCopy | None:
-        """A leased member's changed login, or none (:func:`.kept_logins.leased_kept_login`)."""
+        """A leased member's changed login, or none (:func:`.member_sign_ins.leased_kept_login`)."""
         return leased_kept_login(self._state, self._manager, thread_id, token, mark=mark, over=over)
 
     def new_sign_in(self, thread_id: str, *, runtime_id: str, slot_id: int) -> KeptLoginCopy | None:

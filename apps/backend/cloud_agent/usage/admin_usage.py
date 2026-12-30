@@ -15,6 +15,9 @@ from pydantic import BaseModel, ConfigDict, Field
 from cloud_agent.domain.usage_sums import (
     USAGE_METRICS,
     AdminUsageAggregate,
+    AdminUsageBreakdown,
+    AdminUsageDay,
+    AdminUsageGroup,
     UsageSums,
     UsageUnknownRows,
 )
@@ -38,39 +41,6 @@ BREAKDOWN_TOP_GROUPS = 20
 #: An account's own state and its application's, as the People page names them.
 AccountStatus = Literal["active", "suspended", "deleted"]
 AccountAdmission = Literal["not_applied", "pending", "approved", "rejected", "revoked"]
-
-
-class AdminUsageGroup(BaseModel):
-    """One breakdown row; its key is the complete stored identity."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    key: str | None = None
-    usage: AdminUsageAggregate
-
-
-class AdminUsageBreakdown(BaseModel):
-    """The largest groups by reported tokens and the remainder as one row."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    group_count: int = Field(ge=0)
-    groups: list[AdminUsageGroup]
-    other: AdminUsageGroup | None = None
-
-
-class AdminUsageDay(BaseModel):
-    """One UTC creation day, clipped to the selected window.
-
-    A run counts here in full by its creation time, whenever its usage happened.
-    """
-
-    model_config = ConfigDict(extra="forbid")
-
-    date: str
-    since: datetime
-    until: datetime
-    usage: AdminUsageAggregate
 
 
 class AdminUsageAccount(BaseModel):

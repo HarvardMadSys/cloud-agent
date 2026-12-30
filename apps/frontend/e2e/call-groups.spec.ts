@@ -1,5 +1,6 @@
 import { type Locator } from '@playwright/test';
 import { box, configure, noUnknownCalls, openTrajectory } from './fixture';
+import { settled } from './motion';
 import { expect, test } from './network-change';
 
 const SUBJECTS = ['Read the logs', 'Write the parser', 'Add the tests', 'Run the tests', 'Report'];
@@ -57,6 +58,8 @@ for (const width of [1440, 404]) {
 
     const group = page.locator('[data-call-group]');
     await expect(group).toHaveCount(1);
+    // On a phone it is on a page that slides in.
+    await settled(page.locator('body'));
     await expect(group).toContainText('Grep');
     await expect(group).toContainText('5 calls');
     await expect(group).toHaveAttribute('aria-expanded', 'false');

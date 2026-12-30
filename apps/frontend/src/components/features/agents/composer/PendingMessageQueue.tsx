@@ -201,7 +201,7 @@ function NextMark({ shown }: { shown: boolean }) {
  */
 const ACTION_WORD = 'hidden [@container(min-width:30rem)]:inline';
 const ACTION_BUTTON =
-  'inline-flex items-center justify-center gap-1 rounded-md px-1.5 py-0.5 text-[12px] text-secondary phone:h-11 phone:min-w-10 phone:text-sm phone:font-medium phone:text-foreground ui-press enabled:hover:bg-gray-200/70 enabled:hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40 dark:enabled:hover:bg-white/10 ui-button-held';
+  'inline-flex items-center justify-center gap-1 rounded-md px-1.5 py-0.5 text-[12px] text-secondary phone:h-11 phone:min-w-10 phone:text-sm phone:font-medium phone:text-foreground ui-press enabled:hover:bg-border enabled:hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40 ui-button-held';
 
 const ACTION_ICONS = {
   edit: <PencilIcon size={12} />,
@@ -255,7 +255,7 @@ function ActionButton({
 function OnHold({ disabled, onContinue }: { disabled: boolean; onContinue: () => void }) {
   const t = useT();
   return (
-    <p className="flex flex-wrap items-center gap-x-2 pb-0.5 text-[12px] leading-4 text-amber-700 dark:text-amber-400">
+    <p className="flex flex-wrap items-center gap-x-2 pb-0.5 text-[12px] leading-4 text-status-warning">
       {t('queue.onHold')}
       <button
         type="button"
@@ -448,7 +448,7 @@ export function PendingMessageQueue({
     <section
       aria-label={t('queue.region')}
       data-testid="pending-message-queue"
-      className="mb-2 overflow-hidden [container-type:inline-size] rounded-xl border border-gray-200/80 bg-surface shadow-[0_8px_24px_-20px_rgba(17,24,39,0.35)] phone:rounded-2xl dark:border-white/10"
+      className="mb-2 overflow-hidden [container-type:inline-size] rounded-xl border border-border bg-surface shadow-queue phone:rounded-2xl"
     >
       {queue.refreshError && (
         <RetryNotice
@@ -482,7 +482,7 @@ export function PendingMessageQueue({
         ) : null}
         {queue.pausedReason ? (
           <div role="status" className="ml-auto flex min-w-0 items-center gap-2">
-            <span className="truncate text-xs text-amber-600 dark:text-amber-400">
+            <span className="truncate text-xs text-status-warning">
               {t(`queue.paused.${queue.pausedReason}`)}
             </span>
             <Button
@@ -516,14 +516,12 @@ export function PendingMessageQueue({
                 <li
                   key={message.id}
                   data-message-id={message.id}
-                  className="my-0.5 rounded-lg bg-gray-50 px-2 py-2 dark:bg-white/[0.04]"
+                  className="my-0.5 rounded-lg bg-surface-hover/60 px-2 py-2"
                 >
                   {message.prompt !== editor.original ? (
                     <p className="mb-1.5 flex min-w-0 gap-1.5 text-[12px] text-secondary">
                       <span className="shrink-0">{t('queue.latest')}</span>
-                      <span className="truncate text-gray-700 dark:text-gray-200">
-                        {message.prompt}
-                      </span>
+                      <span className="truncate text-foreground">{message.prompt}</span>
                     </p>
                   ) : null}
                   {refused ? (
@@ -554,7 +552,7 @@ export function PendingMessageQueue({
                       event.preventDefault();
                       void settle(message, editor.draft);
                     }}
-                    className="w-full resize-none rounded-md border border-gray-200 bg-white px-2 py-1.5 text-xs leading-5 text-gray-900 max-md:[@media(pointer:coarse)]:text-base/5 focus:border-focus focus:outline-none focus:ring-1 focus:ring-focus dark:border-white/10 dark:bg-gray-950 dark:text-gray-50"
+                    className="w-full resize-none rounded-md border border-border bg-surface px-2 py-1.5 text-xs leading-5 text-foreground max-md:[@media(pointer:coarse)]:text-base/5 focus:border-focus focus:outline-none focus:ring-1 focus:ring-focus"
                   />
                   <div className="mt-1.5 flex items-center gap-1.5">
                     <span className="min-w-0 flex-1 truncate text-[12px] text-secondary">
@@ -595,12 +593,12 @@ export function PendingMessageQueue({
               <li
                 key={message.id}
                 data-message-id={message.id}
-                className="group flex items-start gap-2 rounded-lg px-2 py-1 transition-colors hover:bg-gray-100/70 phone:gap-0 phone:py-0 phone:pr-0 dark:hover:bg-white/[0.05]"
+                className="group flex items-start gap-2 rounded-lg px-2 py-1 transition-colors hover:bg-surface-hover phone:gap-0 phone:py-0 phone:pr-0"
               >
                 <div className="min-w-0 flex-1">
                   <p
                     title={message.prompt}
-                    className="truncate text-xs leading-6 text-gray-700 phone:text-sm phone:leading-[44px] dark:text-gray-200"
+                    className="truncate text-xs leading-6 text-secondary phone:text-sm phone:leading-[44px]"
                   >
                     <NextMark shown={alone} />
                     {message.prompt}
@@ -614,10 +612,7 @@ export function PendingMessageQueue({
                     <OnHold disabled={disabled || busy} onContinue={() => void letGo(message)} />
                   ) : null}
                   {notes[message.id] ? (
-                    <p
-                      role="status"
-                      className="pb-0.5 text-[12px] leading-4 text-amber-700 dark:text-amber-400"
-                    >
+                    <p role="status" className="pb-0.5 text-[12px] leading-4 text-status-warning">
                       {notes[message.id]}
                     </p>
                   ) : null}
@@ -634,7 +629,7 @@ export function PendingMessageQueue({
                 {sending ? (
                   <span
                     title={t('queue.state.sendingTitle')}
-                    className="flex h-6 shrink-0 items-center text-[12px] text-sky-600 phone:h-11 phone:pr-2 dark:text-sky-400"
+                    className="flex h-6 shrink-0 items-center text-[12px] text-status-info phone:h-11 phone:pr-2"
                   >
                     {t('queue.state.sending')}
                   </span>
@@ -674,7 +669,7 @@ export function PendingMessageQueue({
             <li
               key={id}
               data-message-id={id}
-              className="my-0.5 rounded-lg bg-gray-50 px-2 py-2 dark:bg-white/[0.04]"
+              className="my-0.5 rounded-lg bg-surface-hover/60 px-2 py-2"
             >
               <p className="text-[12px] text-secondary">{t('queue.gone')}</p>
               <textarea
@@ -682,7 +677,7 @@ export function PendingMessageQueue({
                 readOnly
                 value={editors[id].draft}
                 aria-label={t('queue.editLabel')}
-                className="mt-1.5 w-full resize-none rounded-md border border-gray-200 bg-white px-2 py-1.5 text-xs leading-5 text-gray-600 dark:border-white/10 dark:bg-gray-950 dark:text-gray-300"
+                className="mt-1.5 w-full resize-none rounded-md border border-border bg-surface px-2 py-1.5 text-xs leading-5 text-secondary"
               />
               <div className="mt-1 flex justify-end">
                 <Button

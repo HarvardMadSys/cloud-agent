@@ -9,6 +9,7 @@ import {
 } from '@/components/ui/useSlidingIndicator';
 import { CloseIcon, FolderIcon, PlusIcon, TerminalIcon } from '@/components/ui/icons';
 import { useChangeCount } from './changeCount';
+import { sideChatName } from './partNames';
 import type { SideChatTab, WorkspaceTab } from './useWorkspaceTabs';
 import { IconButton } from '@/components/ui/IconButton';
 import { moveBetweenTabs } from '@/components/ui/choiceItems';
@@ -107,14 +108,7 @@ export function WorkspaceTabBar({
     { key: 'terminal', label: t('jobPage.terminal'), fixed: 'terminal' },
     { key: 'files', label: t('jobPage.files'), fixed: 'files' },
     { key: 'environment', label: t('environment.title'), fixed: 'environment' },
-    ...chats.map((chat) => {
-      const label = t(chat.reviewPrompt ? 'review.tab' : 'sideChat.tab');
-      return {
-        key: chat.id,
-        label: chat.number === 1 ? label : `${label} ${chat.number}`,
-        chat,
-      };
-    }),
+    ...chats.map((chat) => ({ key: chat.id, label: sideChatName(chat, t), chat })),
   ];
   // One rule slides under the tabs (`useSlidingIndicator`). The tabs' number,
   // labels and the Git count move a tab without resizing the one selected.

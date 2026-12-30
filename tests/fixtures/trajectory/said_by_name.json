@@ -1,0 +1,23 @@
+{
+  "why": "What records say by name adds up as facts do. A second end says nothing that counts, and a note after the end does.",
+  "records": [
+    {"record": "open", "no": 1, "kind": "tool", "name": "Bash", "input": {"command": "make"}, "data": {"started_by": "model", "place": 1}},
+    {"record": "note", "no": 1, "data": {"task": "b1", "place": 2}},
+    {"record": "grow", "no": 1, "text": "building"},
+    {"record": "end", "no": 1, "data": {"place": 3}},
+    {"record": "end", "no": 1, "output": "late", "data": {"place": 4}},
+    {"record": "grow", "no": 1, "text": " more"},
+    {"record": "open", "no": 1, "kind": "text", "output": "another", "state": "done", "data": {"place": 5}},
+    {"record": "note", "no": 1, "data": {"after": {"the": "end"}}},
+    {"record": "grow", "no": 2, "text": "of nothing"},
+    {"record": "note", "no": 0, "data": {"report": [1, 2]}}
+  ],
+  "spans": [
+    {"no": 0, "kind": "attempt", "name": null, "parent": 0, "agent": null, "state": "open", "started_at": null, "duration_ms": null, "clock": "read", "facts": {}, "opened": 0, "ended": null},
+    {"no": 1, "kind": "tool", "name": "Bash", "parent": 0, "agent": null, "state": "done", "started_at": null, "duration_ms": null, "clock": "read", "facts": {}, "opened": 1, "ended": 4}
+  ],
+  "contents": {
+    "1": {"input": {"command": "make"}, "output": "building", "data": {"started_by": "model", "place": 3, "task": "b1", "after": {"the": "end"}}},
+    "0": {"data": {"report": [1, 2]}}
+  }
+}

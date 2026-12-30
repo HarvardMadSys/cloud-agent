@@ -14,6 +14,15 @@ import pytest
 from tests.support.claims import CLAIM_DEFAULTS
 
 from cloud_agent_host.claimed_job import ClaimedJob, claim_secret_values
+from cloud_agent_host.cli_connection import (
+    COMPAT_LAUNCHER as LAUNCHER,
+    ExactBaseUrl,
+    MessagesBaseUrl,
+    MessagesViaChatUrl,
+    ResponsesViaChatUrl,
+    RuntimeConnectionUnsupportedError,
+    connection_base_url,
+)
 from cloud_agent_host.container.exact_container import ProvenContainers
 from cloud_agent_host.member_setup.compat_helper import (
     HELPER_PATH,
@@ -22,18 +31,7 @@ from cloud_agent_host.member_setup.compat_helper import (
 )
 from cloud_agent_host.resident_launch_config import resident_launch
 from cloud_agent_host.resident_transport import ResidentTransport
-from cloud_agent_host.runtimes import (
-    ClaudeCodeRuntime,
-    CodexRuntime,
-    ExactBaseUrl,
-    MessagesBaseUrl,
-    MessagesViaChatUrl,
-    OpencodeRuntime,
-    ResponsesViaChatUrl,
-    RuntimeConnectionUnsupportedError,
-    connection_base_url,
-)
-from cloud_agent_host.runtimes.base import COMPAT_LAUNCHER as LAUNCHER
+from cloud_agent_host.runtimes import ClaudeCodeRuntime, CodexRuntime, OpencodeRuntime
 from cloud_agent_host.runtimes.codex.adapter import NATIVE_LAUNCHER
 from cloud_agent_shared.contract.manager_start import SharedResidentLaunchConfig
 from cloud_agent_shared.model_connections import ModelConnectionAccess
@@ -275,6 +273,7 @@ def test_the_helper_archive_is_deterministic_and_runs_on_the_image_interpreter(t
     # Of the host package only the two services and the log of their requests.
     assert [n for n in names if n.startswith("cloud_agent_host/")] == [
         "cloud_agent_host/__init__.py",
+        "cloud_agent_host/loopback_service.py",
         "cloud_agent_host/model_passthrough.py",
         "cloud_agent_host/model_request_log.py",
         "cloud_agent_host/protocol_translator.py",

@@ -1,6 +1,7 @@
 'use client';
 
-import '@/styles/terminal.css';
+import '@/design/styles/terminal.css';
+import '@/lib/i18n/dictionaries/workspacePanes';
 
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 
@@ -112,11 +113,11 @@ function TerminalEmptyState({
 }) {
   const t = useT();
   return (
-    <div className="flex min-h-80 flex-1 flex-col items-center justify-center rounded-xl border border-gray-200 dark:border-white/10 bg-surface px-6 text-center shadow-sm">
-      <span className="mb-3 rounded-lg border border-gray-200 dark:border-white/10 p-2 text-gray-500 dark:text-gray-400">
+    <div className="flex min-h-80 flex-1 flex-col items-center justify-center rounded-xl border border-border bg-surface px-6 text-center shadow-sm">
+      <span className="mb-3 rounded-lg border border-border p-2 text-muted">
         <TerminalIcon size={20} />
       </span>
-      <p className="text-sm font-medium text-gray-800 dark:text-gray-200">
+      <p className="text-sm font-medium text-foreground">
         {t(loading ? 'terminal.loading' : 'terminal.none')}
       </p>
       {loadFailed ? (
@@ -529,7 +530,7 @@ export function TerminalWorkspace({
           // A terminal opened while the listing was out hides the empty state's Retry, and nothing
           // more opens until the listing lands.
           onRetry={loadFailed && visible.length ? retryLoad : undefined}
-          className="mb-2 shrink-0 rounded-lg bg-red-50 dark:bg-red-500/10 px-3 py-2 text-xs"
+          className="mb-2 shrink-0 rounded-lg bg-status-error-tint px-3 py-2 text-xs"
         />
       ) : null}
       {visible.length ? (

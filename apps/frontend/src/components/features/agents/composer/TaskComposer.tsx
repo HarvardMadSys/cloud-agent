@@ -2,8 +2,8 @@
 
 import { useCallback, useEffect, useReducer, useRef, useState, type CSSProperties } from 'react';
 import type { AgentConfigApi, AgentPluginInputApi } from '@/lib/api/agents';
-import { isFirstVisit, useFirstRun } from './firstRun';
-import { GettingStartedChecklist } from './GettingStartedChecklist';
+import { useFirstRun } from './firstRun';
+import { FirstVisitGuide, useFirstVisit } from './FirstVisitGuide';
 import { forgetComposerDraft, peekComposerDraft } from '../githubReturn';
 import { useOfferedEffort } from '@/components/features/agents/models/effort';
 import { useAuth, useT } from '@/components/providers';
@@ -33,7 +33,6 @@ import { pluginGate } from './pluginGate';
 import { branchListNote, ownBranch, useBranchChoice, useBranchList } from './useBranchChoice';
 import { useRepositoryChoice } from './useRepositoryChoice';
 import { useRepositoryRequest } from './useRepositoryRequest';
-import { FirstVisitSteps } from './FirstVisitSteps';
 import { NewTaskContextBar, useEnvironmentSummary } from './NewTaskContextBar';
 import { NewTaskDialogs } from './NewTaskDialogs';
 import { NewTaskFrame, NewTaskHeading } from './NewTaskHeading';
@@ -45,7 +44,7 @@ import { DeferredSourceControlNotice } from './DeferredSourceControlNotice';
 import { selectableRepos, sourceControlState } from './repositoryChoice';
 import { runReadiness } from './runReadiness';
 import { useRoomUnderBox } from './roomUnderBox';
-import { ComposerModeNotices } from './SubscriptionMode';
+import { ComposerModeNotices, useModelNotice } from './SubscriptionMode';
 import { DeferredPreTaskSignIn } from '../workspace/DeferredPreTaskSignIn';
 import type { PreTaskSignInTarget } from '../workspace/PreTaskSignInDialog';
 import { taskBoxClass, TaskControlsOutline } from './taskBox';
@@ -268,7 +267,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
   const [unavailableRepo, setUnavailableRepo] = useState<string | null>(null);
   const { busy: refreshing, run: runRefresh } = useAction();
   const keyboardHintId = useKeyboardHintId();
-  const firstRun = useFirstRun();
+  const { configRead } = useFirstRun();
   const branchChoice = useBranchChoice(draft);
   const { branch, branchOptionsRepo } = branchChoice;
   const startModel = useStartModel();
@@ -336,7 +335,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
       setProvisional,
       taskBox,
       adoptModels: composerModel.adoptModels,
-      configRead: firstRun.configRead,
+      configRead,
       settleRepo,
       setRuntime,
       userId,
@@ -461,9 +460,8 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
     await send.sendTask();
   }
 
-  const firstVisit = !loading && isFirstVisit(firstRun);
-  // Keep room for the coming suggestions from the first paint, so the centred column does not move.
-  const reserveSuggestions = !firstVisit;
+  const modelNotice = useModelNotice(config, modes);
+  const { firstVisit, hushed } = useFirstVisit({ loading, needs, modelNotice });
   const room = useRoomUnderBox();
   const projectControls = (
     <>
@@ -540,6 +538,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
           taskBox={taskBox}
           cheering={submitting}
           reasoning={{ effort, offer: effortChoice.offer }}
+          hushed={hushed}
         />
         <ComposerFrame.Provider value={composerFrame}>
           <NewTaskPrompt
@@ -673,7 +672,19 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
         keyboardHintId={keyboardHintId}
       />
 
-      {userId ? (
+      {firstVisit ? (
+        <FirstVisitGuide
+          config={config}
+          needs={needs}
+          locked={locked}
+          modelNotice={modelNotice}
+          repo={repo}
+          chooseRepository={chooseRepository}
+          askForRepository={popup.askForRepository}
+          task={task}
+          onUse={insertSuggestion}
+        />
+      ) : userId ? (
         <DeferredHomeInsights
           view={userProfile.view}
           loading={userProfile.loading}
@@ -681,10 +692,10 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
           onRetry={userProfile.retry}
           onUse={insertSuggestion}
           disabled={locked}
-          reserve={reserveSuggestions}
+          // From the first paint, so that the centred column does not move as they come.
+          reserve
         />
       ) : null}
-      <GettingStartedChecklist />
       {contextCommand.dialog}
       <DeferredPreTaskSignIn
         offered={Boolean(composerModel.picker.groupActions)}
@@ -737,7 +748,6 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
         refreshing={refreshing}
         refreshRepositories={refreshRepositories}
       />
-      <FirstVisitSteps shown={firstVisit} />
     </NewTaskFrame>
   );
 }

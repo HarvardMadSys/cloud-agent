@@ -5,7 +5,7 @@
 import { getAgentIntegrations } from '@/lib/api/agents';
 import { getMemories, getMemoryProjects } from '@/lib/api/agentMemory';
 import { getAuthOptions } from '@/lib/api/accounts';
-import { getOwnAccount } from '@/lib/api/accountSelf';
+import { getOwnAccount, getProviderModels } from '@/lib/api/accountSelf';
 import { listEnvironments } from '@/lib/api/environments';
 import {
   listInvitations,
@@ -17,6 +17,8 @@ import {
 import { keptRead } from '@/lib/query/keptRead';
 
 export const ownAccount = keptRead('own-account', () => getOwnAccount());
+/** Whether the linked provider account serves the owner's models. */
+export const providerModels = keptRead('provider-models', (signal) => getProviderModels(signal));
 export const authOptions = keptRead('auth-options', (signal) => getAuthOptions(signal));
 
 /** `repo` null for the memories of every project. */

@@ -25,15 +25,15 @@ from tests.unit.test_shared_session_supervisor import (
 )
 
 from cloud_agent_host.container.chat_sandbox_models import MEMBER_UID_BASE
-from cloud_agent_host.launch import inference
-from cloud_agent_host.member_setup.member_homes import member_state_dir
-from cloud_agent_host.member_setup.member_preparation import (
+from cloud_agent_host.container.member_preparation import (
     REQUEST_ENV,
     RUNNER,
     MemberPreparation,
     MemberStep,
 )
-from cloud_agent_host.resident_transport import ResidentLaunch, ResidentTransportFactory
+from cloud_agent_host.launch import inference
+from cloud_agent_host.member_setup.member_homes import member_state_dir
+from cloud_agent_host.resident_transport import ResidentTransportFactory
 from cloud_agent_host.runtimes.codex import moved_connection
 from cloud_agent_host.runtimes.codex.adapter import CodexRuntime
 from cloud_agent_host.runtimes.codex.member import CodexMember
@@ -46,6 +46,8 @@ from cloud_agent_host.runtimes.live import driver_for
 
 if TYPE_CHECKING:
     from pathlib import Path
+
+    from cloud_agent_host.launch.facets import ResidentLaunch
 
 _FIRST, _SECOND = "oconn_first@1", "oconn_second@1"
 _THREAD = "thread-a"

@@ -35,10 +35,10 @@ from tests.support.jobs import (  # noqa: F401 - shared pytest fixtures
 from tests.support.owners import account_record
 from tests.support.services import application
 
-from cloud_agent.accounts.agent_access import AgentAccess
 from cloud_agent.api import workspace as agent_workspace
 from cloud_agent.application.chat_workspace import ChatWorkspace
 from cloud_agent.application.workspace_repositories import every_repository
+from cloud_agent.domain.agent_access import AgentAccess
 from cloud_agent.domain.errors import Unavailable
 from cloud_agent.sandbox_manager import sandbox_manager_routing
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
@@ -82,7 +82,7 @@ async def test_open_answers_the_create_body_and_then_the_terminals_own_stream(
 
     assert opened.status_code == 200
     assert opened.headers["content-type"].startswith("text/event-stream")
-    for name, value in agent_workspace._SSE_HEADERS.items():
+    for name, value in agent_workspace.SSE_HEADERS.items():
         assert opened.headers[name] == value
     assert not [name for name in opened.headers if name.startswith("x-agent-profiling")]
     assert opened.content == (

@@ -2,27 +2,37 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
-from fastapi import Depends, Request
+from fastapi import Depends, HTTPException, Query, Request
 
 from cloud_agent import settings
 from cloud_agent.api._admin_router import admin_router
-from cloud_agent.api.admin_settings import managed_settings, refuse_unreachable_webhook
+from cloud_agent.api.admin_settings import refuse_unreachable_webhook, terms_from_site_files
 from cloud_agent.api.deps import get_client_ip, get_required_storage, verify_admin_access
-from cloud_agent.application.configuration import checked_edits, use_saved_settings
-from cloud_agent.domain.configuration import SettingRefusal
-from cloud_agent.domain.errors import Unavailable
+from cloud_agent.application.configuration import checked_edits, is_setting, use_saved_settings
+from cloud_agent.application.configuration_view import (
+    document_states,
+    recorded_changes,
+    setting_history,
+    value_now,
+)
+from cloud_agent.domain.audit import PEOPLE
+from cloud_agent.domain.configuration import DocumentName, SettingRefusal
+from cloud_agent.domain.errors import Refused, Unavailable
 from cloud_agent.schemas.configuration import (
     ConfigurationChangedAnswer,
+    ConfigurationHistoryResponse,
     ConfigurationResponse,
     SaveConfigurationRequest,
     SaveConfigurationResponse,
     SavedDocumentView,
     SettingsRefusedAnswer,
+    SettingState,
     settings_pages,
 )
-from cloud_agent_shared.sandbox_archive_settings import SandboxArchivePolicyError
+from cloud_agent.schemas.hosts import HOST_NAME_PATTERN
+from cloud_agent_shared.storable_fields import NO_NUL_PATTERN, DbBigint
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -33,11 +43,82 @@ if TYPE_CHECKING:
 
 router = admin_router("/admin/agent/configuration")
 
+_SITE_FILES = "Set by this deployment's site files. Change it there."
+
 
 @router.get("", response_model=ConfigurationResponse, response_model_exclude_none=True)
-async def read_configuration() -> ConfigurationResponse:
-    """Return the Settings pages with their groups and settings, without any saved value."""
-    return ConfigurationResponse(pages=settings_pages())
+async def read_configuration(
+    store: Storage = Depends(get_required_storage),
+) -> ConfigurationResponse:
+    """Return the Settings pages, with what each setting is now and which servers use it.
+
+    A secret says only whether it is set. A stored value that cannot be used says why. The values of
+    one server are in the answer of its pool.
+    """
+    documents, servers = await store.configuration.read()
+    states = document_states(documents, servers)
+    for key, value in terms_from_site_files().items():
+        states["application"].settings[key] = SettingState(value=value, read_only=_SITE_FILES)
+    return ConfigurationResponse(pages=settings_pages(), documents=states)
+
+
+@router.get(
+    "/history", response_model=ConfigurationHistoryResponse, response_model_exclude_none=False
+)
+async def read_history(
+    store: Storage = Depends(get_required_storage),
+    document: DocumentName | None = Query(None, description="Of every document without it."),
+    host: str | None = Query(
+        None, max_length=253, pattern=HOST_NAME_PATTERN, description="With the document server."
+    ),
+    key: str | None = Query(
+        None,
+        min_length=1,
+        max_length=128,
+        pattern=NO_NUL_PATTERN,
+        description="One setting of the document.",
+    ),
+    actors: Literal["people", "all"] = Query(
+        "people",
+        description="Whose changes, as in the audit log: people leaves out what the control plane "
+        "did by itself, such as auto-scaling. The history of one setting always has all.",
+    ),
+    before: DbBigint | None = Query(None, ge=1, description="The next_before of an answer."),
+    limit: int = Query(
+        50, ge=1, le=100, description="Of saves. Each has every setting that it changed."
+    ),
+) -> ConfigurationHistoryResponse:
+    """Return who changed the configuration, newest first, from the audit trail.
+
+    With key it is the history of one setting: the value in use is marked, and one that no record
+    explains has nobody who saved it. Empty means that nobody changed the default. To go back to a
+    value, save it. A secret is not recorded and cannot come back.
+    """
+    if (host is None) == (document == "server") or (key is not None and document is None):
+        raise HTTPException(
+            422, "Name the server of the document server, and the document of a key."
+        )
+    place = None if document is None else (document, host)
+    if place is not None and key is not None and not is_setting(place[0], key):
+        raise Refused("not_found", "setting_not_found", f"There is no setting {key}.")
+    current, found = await store.configuration.history(
+        place=place,
+        key=key,
+        actor_types=PEOPLE if actors == "people" and key is None else (),
+        before_id=before,
+        limit=limit + 1,
+    )
+    if place is not None and current is None:
+        raise Refused("not_found", "server_not_found", f"There is no server {host}.")
+    saves, more = found[:limit], len(found) > limit
+    if place is None or key is None or current is None:
+        changes = recorded_changes(saves)
+    else:
+        now = value_now(current, key)
+        if place[0] == "application":
+            now = terms_from_site_files().get(key, now)
+        changes = setting_history(place, key, now, saves, newest=before is None, oldest=not more)
+    return ConfigurationHistoryResponse(changes=changes, next_before=saves[-1].id if more else None)
 
 
 async def _refused_by_the_deployment(
@@ -52,11 +133,9 @@ async def _refused_by_the_deployment(
         if edit.document == "application" and (edit.document, key) not in alone
     }
     refusals = [
-        SettingRefusal(
-            "application", None, key, "Set by this deployment's site files. Change it there."
-        )
+        SettingRefusal("application", None, key, _SITE_FILES)
         for key in changes
-        if key in managed_settings()
+        if key in terms_from_site_files()
     ]
     try:
         await refuse_unreachable_webhook(changes)
@@ -106,7 +185,7 @@ async def save_configuration(
             admin_ip=get_client_ip(request),
             note=(body.note or "").strip() or None,
         )
-    except (settings.SettingsEncryptionError, SandboxArchivePolicyError):
+    except settings.SettingsEncryptionError:
         raise Unavailable(
             "unavailable",
             "Settings secrets cannot be read or stored. Check the server encryption key.",

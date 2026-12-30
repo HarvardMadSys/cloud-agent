@@ -100,19 +100,17 @@ from cloud_agent_host.turn.source_preparation import (
     missing_repository_bases,
 )
 from cloud_agent_host.turn.startup_requests import (
-    SANDBOX_OUT_OF_PROCESSES,
-    SANDBOX_STOPPED,
-    SNAPSHOT_LOAD_UNANSWERED,
     HandBack,
     ask_control_plane,
+    ask_next_try,
     end_unreserved,
-    fails_instead,
     release_to_queue,
     unanswered_goes_back,
     unserved,
 )
 from cloud_agent_host.turn.startup_stages import StartupStages, startup_facts
 from cloud_agent_host.turn.subscription_models import report_refused_start_models
+from cloud_agent_host.turn.terminal_suspension import resume_terminals, suspend_terminals
 from cloud_agent_host.turn.turn_stream import (
     _reportable_turn_resources,
     _stream_shared_agent_turn,
@@ -129,7 +127,12 @@ from cloud_agent_shared.sandbox_restore import (
     CHECKPOINT_INVALID_RELEASE_REASON,
     RESTORE_FAILED_RELEASE_REASON,
 )
-from cloud_agent_shared.shared_protocol import DISK_FULL_RELEASE_REASON
+from cloud_agent_shared.shared_protocol import (
+    DISK_FULL_RELEASE_REASON,
+    SANDBOX_OUT_OF_PROCESSES,
+    SANDBOX_STOPPED,
+    SNAPSHOT_LOAD_UNANSWERED,
+)
 from cloud_agent_shared.subscriptions import subscription_vendor
 
 if TYPE_CHECKING:
@@ -397,7 +400,7 @@ class _SharedLiveAttempt:
         """Make a control-plane request before the prompt: repeated, or the turn goes back."""
         return ask_control_plane(operation, self.job, call, heart=self.heart, failure=UNEXPECTED)
 
-    def _ask_after_events(self, operation: str, call: Callable[[], None]) -> None:
+    def ask_after_events(self, operation: str, call: Callable[[], None]) -> None:
         """Make a request that writes an event of its own, after the events queued before it.
 
         They are delivered first, under their own retry: once the sender has given up on
@@ -578,12 +581,7 @@ class _SharedLiveAttempt:
         )
         if self._stopped_before_admission(None):
             return 0
-        self.begin_stage("terminal_suspend")
-        self.terminals_suspended = True  # also when the answer that says so is lost
-        self._ask_after_events(
-            "terminal_suspend_retry",
-            lambda: self.control.suspend_terminals("workspace_preparing"),
-        )
+        suspend_terminals(self, *self._acquired())
         return None
 
     def _prepare_workspace(self) -> None:
@@ -829,9 +827,7 @@ class _SharedLiveAttempt:
             exit_code = self._prepare_environment(job.environment)
             if exit_code is not None:
                 return exit_code
-        self.begin_stage("terminal_resume")
-        self._ask_after_events("terminal_resume_retry", self.control.resume_terminals)
-        self.terminals_suspended = False
+        resume_terminals(self, *self._acquired())
         return None
 
     def _prepare_environment(self, environment: BoundEnvironment) -> int | None:
@@ -1269,7 +1265,7 @@ class _SharedLiveAttempt:
         """End an attempt that failed; the turn goes back if nothing could serve it."""
         self._end_startup()
         unadmitted = not (self.admission_asked or self.context_invalid)
-        if unadmitted and (back := unserved(exc, self.job, self.supervisor)) is not None:
+        if unadmitted and (back := unserved(exc, self.supervisor)) is not None:
             return self._hand_back(back)
         room = SandboxRoom()
         if unadmitted and self.supervisor is not None and from_sandbox(exc):
@@ -1350,27 +1346,24 @@ class _SharedLiveAttempt:
         try:
             if self._stopped_before_admission(self.base_sha):
                 return 0
+            next_try = ask_next_try(self.control, self.job, exc.reason, heart=self.heart)
         except LeaseLost:
             return self._end_without_lease()
-        if fails_instead(self.job, exc):
-            return self._fail_unfinished(exc, str(exc))
+        if not next_try.goes_back:
+            return self._fail_unfinished(exc, exc.if_it_fails)
         self.failure_detail = str(exc)
         self._log_failure(exc)
         if self.terminals_suspended:
-            # Released, this attempt may no longer do it, and the next one may be long in
-            # coming.
+            # Released, this attempt may no longer do it, and the next one may be long in coming.
             with contextlib.suppress(Exception):
                 self.control.resume_terminals()
             self.terminals_suspended = False
-        group = self._abandon_before_finish(
-            lost=False,
-            detail=self.failure_detail,
-        )
+        group = self._abandon_before_finish(lost=False, detail=self.failure_detail)
         if group.get("state") == "lost":
             self._report_failure()
             return 2
         # Fenced by the lease alone, so it is sent even when the abandon got no answer.
-        if release_to_queue(self.control, self.job, exc.reason, heart=self.heart):
+        if release_to_queue(self.control, self.job, next_try, heart=self.heart):
             return 0
         if self.admission_asked:
             # Admitted after all, though its prompt was never sent.

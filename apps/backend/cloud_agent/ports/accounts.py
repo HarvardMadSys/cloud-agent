@@ -15,7 +15,7 @@ if TYPE_CHECKING:
     from datetime import datetime, timedelta
     from typing import Any
 
-    from cloud_agent.domain.accounts import AccountRecord, AdmissionEdit
+    from cloud_agent.domain.accounts import AccountRecord, AccountValues, AdmissionEdit
 
 EmailTokenPurpose = Literal["verify_email", "reset_password", "bind_email"]
 #: What one check of a verification code came to: it matched and verified the
@@ -382,6 +382,10 @@ class LocalAccountRepository(AccountBroadcasts, AccountTeams, Protocol):
         """Return the listed accounts that exist, in one read, in no set order."""
         ...
 
+    async def accounts_by_email(self, emails: set[str]) -> list[AccountRecord]:
+        """Return the accounts, closed ones too, that hold one of these lowercased addresses."""
+        ...
+
     async def account_emails(self, account_ids: list[str]) -> dict[str, str]:
         """Return the email of each listed account that has one."""
         ...
@@ -396,13 +400,14 @@ class LocalAccountRepository(AccountBroadcasts, AccountTeams, Protocol):
         query: str | None = None,
         sort: str = "created",
         team_id: str | None = None,
+        is_admin: bool | None = None,
     ) -> tuple[list[AccountRecord], int]:
         """Return one page of accounts and the filtered total.
 
         ``sort`` is ``created`` (newest first, the default) or ``last_login``
         (most recently signed in first, never-signed-in last), as
         HybridInference's account list sorts. ``team_id`` keeps the team's
-        active members only.
+        active members only, ``is_admin`` the administrators or the others.
         """
         ...
 
@@ -596,7 +601,9 @@ class LocalAccountRepository(AccountBroadcasts, AccountTeams, Protocol):
         """
         ...
 
-    async def link_provider(self, *, account_id: str, subject: str, identity_key: str) -> bool:
+    async def link_provider(
+        self, *, account_id: str, subject: str, identity_key: str, proven: bool = True
+    ) -> bool:
         """Link an identity provider account its token proved to an active account without one.
 
         As a phone binding, linking never replaces or merges: an account linked
@@ -757,36 +764,22 @@ class LocalAccountRepository(AccountBroadcasts, AccountTeams, Protocol):
         """
         ...
 
-    async def annotate_account(
+    async def set_account_values(
         self,
         *,
         account_id: str,
-        admin_note: str | None,
-        suspension_message: str | None,
-        fields: frozenset[str],
+        values: AccountValues,
         expected_version: int,
         actor_id: str,
         actor_account_id: str | None,
         admin_ip: str,
+        note: str | None = None,
     ) -> AccountRecord:
-        """Set the administrator's note and/or the message a suspended account is shown."""
-        ...
+        """Set the values that are in ``values``, together; ``note`` says why in the audit record.
 
-    async def set_running_turns_cap(
-        self,
-        *,
-        account_id: str,
-        max_running_turns: int | None,
-        expected_version: int,
-        actor_id: str,
-        actor_account_id: str | None,
-        admin_ip: str,
-    ) -> AccountRecord:
-        """Give the account a cap on running turns of its own, or take it away.
-
-        ``None`` takes it away, so the deployment's cap applies again; ``0``
-        is a cap of its own that sets no limit. A deleted account keeps its cap
-        in case it is resumed; an erased one keeps nothing, so it is refused.
+        Only those that differ are changed and recorded; where none does, the account and its
+        version stay as they are. A deleted account keeps its values in case it is resumed; an
+        erased one keeps nothing, so every value is refused.
         """
         ...
 
@@ -1008,12 +1001,20 @@ class LocalAccountRepository(AccountBroadcasts, AccountTeams, Protocol):
         """An account's most recent sign-in events, newest first."""
         ...
 
-    async def purge_login_events(
-        self, *, older_than_days: int | None = None, account_id: str | None = None
-    ) -> int:
-        """Delete sign-in events by age or for one account; how many were deleted.
+    async def login_events_before(self, before: datetime) -> tuple[int, datetime | None]:
+        """How many sign-in events are older than ``before``, and when the oldest of all was."""
+        ...
 
-        For an account, also those recorded under one of its identifiers alone.
+    async def purge_login_events_before(
+        self, before: datetime, *, actor_id: str, admin_ip: str
+    ) -> int:
+        """Delete everyone's sign-in events older than ``before``; how many were deleted."""
+        ...
+
+    async def purge_login_events(self, *, account_id: str) -> int:
+        """Delete the sign-in events of one account; how many were deleted.
+
+        Also those recorded under one of its identifiers alone.
         """
         ...
 

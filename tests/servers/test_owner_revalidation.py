@@ -14,7 +14,6 @@ from httpx import ASGITransport, AsyncClient
 from tests.servers.test_admin_surface_guards import _flatten
 from tests.support.owners import SESSIONS, use_session_secret
 
-from cloud_agent.accounts.agent_access import AgentAccess
 from cloud_agent.accounts.config import LOCAL_SESSION_COOKIE
 from cloud_agent.accounts.directory import OwnerDirectoryError
 from cloud_agent.api._owner_auth import (
@@ -28,6 +27,7 @@ from cloud_agent.api.deps import (
 )
 from cloud_agent.api.hosts import authenticate_host
 from cloud_agent.api.worker import _worker_claims
+from cloud_agent.domain.agent_access import AgentAccess
 
 pytestmark = pytest.mark.asyncio
 _OWNER = "user_1"
@@ -253,6 +253,10 @@ PUBLIC_ROUTES = {
     ("POST", "/v1/auth/provider/link"): (
         "identity only, re-read per request, and the owner proves it again in the handler"
     ),
+    ("POST", "/v1/auth/provider/open"): (
+        "identity only, re-read per request, and the owner proves it again in the handler"
+    ),
+    ("GET", "/v1/auth/provider/account"): "identity only, re-read per request",
     ("POST", "/v1/auth/provider/finish"): (
         "redeems a single-use state bound to the browser or the account that started it"
     ),

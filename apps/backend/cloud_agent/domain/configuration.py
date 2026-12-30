@@ -15,6 +15,8 @@ if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
     from datetime import datetime
 
+    from cloud_agent.domain.audited_changes import RecordedChange
+
 DocumentName = Literal["application", "servers", "server", "sandbox-archive"]
 
 #: Why a value is refused, where a caller has to tell the reasons apart.
@@ -52,6 +54,47 @@ class SavedDocument:
     revision: int
     #: As they are stored. They stay in the service: a secret among them is its ciphertext.
     values: Mapping[str, Any] = field(repr=False)
+
+
+@dataclass(frozen=True)
+class CurrentDocument:
+    """A document as it is now."""
+
+    document: DocumentName
+    revision: int
+    #: As they are stored; a setting nobody saved is absent.
+    values: Mapping[str, Any] = field(repr=False)
+    #: Why a setting cannot be changed now.
+    fixed: Mapping[str, str] = field(default_factory=dict)
+    #: Why a stored value is not used.
+    problems: Mapping[str, str] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class ServerReport:
+    """What a server that is connected says it uses, and the values of its own."""
+
+    host: str
+    own: Mapping[str, int]
+    #: ``None`` from a server that has not said.
+    applied: Mapping[str, int | float] | None
+    archive_revision: int | None
+
+
+@dataclass(frozen=True)
+class RecordedSave:
+    """The audit record of one save of one document."""
+
+    id: int
+    document: DocumentName
+    host: str | None
+    #: ``None`` in the record of an earlier release.
+    revision: int | None
+    #: The columns of the audit row that say who saved it.
+    actor: Mapping[str, Any]
+    at: datetime
+    note: str | None
+    changes: Sequence[RecordedChange]
 
 
 @dataclass(frozen=True)

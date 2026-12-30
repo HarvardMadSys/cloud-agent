@@ -29,11 +29,11 @@ from cloud_agent.application.model_connection_check import discover_listing
 from cloud_agent.application.model_sign_in import bounded_request
 from cloud_agent.application.runtime_upgrades import RegistryClient
 from cloud_agent.bootstrap import lifespan as lifespan_module
-from cloud_agent.deployment.operational_health import ENV_ALERT_WEBHOOK, send_test_alert
 from cloud_agent.environments.environment_source import resolve_test_commit
 from cloud_agent.mcp.net_policy import policy_from_environment
 from cloud_agent.mcp.package_pins import Releases
 from cloud_agent.mcp.transports import build_client, fetch_metadata
+from cloud_agent.providers.alert_webhook import ENV_ALERT_WEBHOOK, send_test_alert
 from cloud_agent.providers.compute.cloud_common import exchange
 from cloud_agent.providers.compute.sandbox_image import pin_sandbox_image
 from cloud_agent.providers.compute.sandbox_provenance import SandboxProvenance

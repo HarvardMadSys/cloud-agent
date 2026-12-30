@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from cloud_agent.attachments.models import (
+from cloud_agent.domain.attachments import (
     AttachmentError,
     check_paths,
     check_thread_total,

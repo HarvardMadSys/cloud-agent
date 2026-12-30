@@ -25,18 +25,17 @@ from cloud_agent_host.container.chat_sandbox import (
 )
 from cloud_agent_host.container.chat_sandbox_models import CHAT_SHARED_LABEL
 from cloud_agent_host.container.sandbox import SandboxError
-from cloud_agent_host.network.guarded_workloads import (
-    sandbox_spec_from_inspection,
-)
 from cloud_agent_host.session_lifecycle import (
     SessionLeaseLost,
 )
 from cloud_agent_host.supervisor.group_lifecycle import Operation
 from cloud_agent_host.supervisor.group_lifecycle_state import StopHolder
+from cloud_agent_host.supervisor.guarded_workloads import (
+    sandbox_spec_from_inspection,
+)
 from cloud_agent_host.supervisor.shared_session_recovery import SharedSessionRecovery
 from cloud_agent_host.supervisor.shared_session_state import (
     Fence,
-    SharedMemberManifest,
     SharedSessionDescriptor,
     SharedSessionState,
     _Group,
@@ -48,8 +47,9 @@ from cloud_agent_host.supervisor.shared_session_state import (
 if TYPE_CHECKING:
     import builtins
 
-    from cloud_agent_host.container.chat_sandbox_listing import SandboxListing, UnreadableSandbox
+    from cloud_agent_host.container.chat_sandbox_models import SandboxListing, UnreadableSandbox
     from cloud_agent_host.drivers import DialectRuntime
+    from cloud_agent_host.member_manifest import SharedMemberManifest
     from cloud_agent_host.resident_transport import (
         ResidentTransport,
     )

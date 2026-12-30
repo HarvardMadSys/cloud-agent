@@ -15,6 +15,7 @@ only when it exits, is still inspected first, and so is every lifecycle transiti
 from __future__ import annotations
 
 import json
+import logging
 import math
 import os
 import subprocess
@@ -22,7 +23,6 @@ import threading
 import time
 from typing import TYPE_CHECKING, Any, TypeVar
 
-from cloud_agent_host.archive.sandbox_checkpoints import checkpoint_image_reference
 from cloud_agent_host.container.chat_sandbox_inspect import container_inspection, says_missing
 from cloud_agent_host.container.chat_sandbox_models import (
     CHAT_CHECKPOINT_LABEL,
@@ -31,6 +31,7 @@ from cloud_agent_host.container.chat_sandbox_models import (
     CHAT_NAMESPACE_LABEL,
     RetainedChatLost,
     SandboxNotRunning,
+    checkpoint_image_reference,
 )
 from cloud_agent_host.container.docker_engine import run_docker
 from cloud_agent_host.container.sandbox import SandboxError
@@ -45,7 +46,11 @@ if TYPE_CHECKING:
     )
     from cloud_agent_host.container.sandbox import ContainerBackend
 
+#: The supervisor's logger name, under which operators find a stop that failed.
+logger = logging.getLogger("cloud_agent_host.shared_session_supervisor")
+
 NOT_RUNNING = "chat sandbox must be started before exec"
+_MALFORMED_STOP_TIMEOUT_S = 10
 
 Result = TypeVar("Result", bound="subprocess.CompletedProcess[Any]")
 
@@ -362,3 +367,32 @@ class ExactContainer:
             if not current.running:
                 raise SandboxNotRunning(not_running)
         return result
+
+
+def exact_stop_unidentified(exact: ExactContainer, container_id: str) -> bool:
+    """Stop an owned running ID whose full inspection cannot be trusted."""
+    try:
+        result = exact.run(
+            [
+                exact.backend.docker_binary,
+                "stop",
+                "--time",
+                str(_MALFORMED_STOP_TIMEOUT_S),
+                container_id,
+            ],
+            timeout=_MALFORMED_STOP_TIMEOUT_S + 30,
+        )
+        if result.returncode != 0:
+            raise SandboxError(
+                "owned container could not be fail-stopped: " + result.stderr.strip()[:300]
+            )
+    except Exception:
+        logger.exception(
+            "unidentified unguarded sandbox could not be exact-stopped",
+            extra={
+                "event": "sandbox_network_unidentified_stop_failed",
+                "container_id": container_id[:12],
+            },
+        )
+        return False
+    return True
