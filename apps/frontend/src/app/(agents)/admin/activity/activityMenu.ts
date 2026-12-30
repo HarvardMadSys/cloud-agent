@@ -5,13 +5,11 @@ import type { AdminRun, AdminRunFilters } from '@/lib/api/adminRuns';
 import { adminUserHref } from '../adminLinks';
 import { serverHref } from '../serverName';
 
-/** What a row's menu does with the list and with the browser. */
+/** What a row's menu does with the list. */
 export interface RowActs {
   /** What the list is held to, with the window it is of. */
   filters: AdminRunFilters;
   change: (change: Partial<AdminRunFilters>) => void;
-  /** Opens a page of the console. */
-  open: (href: string) => void;
 }
 
 /** Holds the list to a value of the row or, where it is held to it, no longer. */
@@ -33,7 +31,7 @@ export function taskMenu(task: AdminConversationMatch, acts: RowActs): RowMenuIt
   return [
     only('user_id', 'user', task.user_id, acts),
     only('runtime', 'agent', task.latest_runtime, acts),
-    { label: 'Open user', separated: true, onSelect: () => acts.open(adminUserHref(task.user_id)) },
+    { label: 'Open user', separated: true, href: adminUserHref(task.user_id) },
   ];
 }
 
@@ -46,15 +44,13 @@ export function turnMenu(run: AdminRun, acts: RowActs): RowMenuItem[] {
     only('user_id', 'user', user_id, acts),
     only('runtime', 'agent', run.runtime, acts),
     ...hosts.map((host) => only('host', 'server', host, acts, several ? host : undefined)),
-    { label: 'Open user', separated: true, onSelect: () => acts.open(adminUserHref(user_id)) },
+    { label: 'Open user', separated: true, href: adminUserHref(user_id) },
   ];
   if (thread_id) {
-    const href = conversationHref(thread_id, acts.filters);
-    items.push({ label: 'Open task', onSelect: () => acts.open(href) });
+    items.push({ label: 'Open task', href: conversationHref(thread_id, acts.filters) });
   }
   for (const host of hosts) {
-    const label = several ? `Open ${host}` : 'Open server';
-    items.push({ label, onSelect: () => acts.open(serverHref(host)) });
+    items.push({ label: several ? `Open ${host}` : 'Open server', href: serverHref(host) });
   }
   return items;
 }

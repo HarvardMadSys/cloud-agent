@@ -11,11 +11,11 @@ export type RemovedServer = { name: string; source: string } & (
   | { host: string; allocation?: never }
 );
 
-/** The names a search finds it by, as the list of the servers in use has them. */
+/** What a search finds it by: its names, and the IDs in its page's address and in the Audit log. */
 function namesOf({ name, source, allocation }: RemovedServer): (string | null)[] {
   if (!allocation) return [name, source];
-  const { external_id, nodes } = allocation;
-  return [name, source, external_id, ...nodes.flatMap((node) => [node.name, ...node.hosts])];
+  const { id, external_id, nodes } = allocation;
+  return [name, source, id, external_id, ...nodes.flatMap((node) => [node.name, ...node.hosts])];
 }
 
 /** Those that a search finds, by a name or by why they are out of use. */

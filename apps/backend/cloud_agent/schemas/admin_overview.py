@@ -81,8 +81,8 @@ class AdminOverview(BaseModel):
     failed_turns: OverviewFailedTurns
     unfinished_deletions: OverviewUnfinishedDeletions
     sensitive_events: list[AdminAuditLogEntry] = Field(
-        description="The latest changes by people to access, roles, sign-up domains, settings, "
-        "leases and servers, newest first. The Audit log has every change."
+        description="The latest changes by people to who may use the service, to the settings and "
+        "to what is rented, newest first. The Audit log has every change."
     )
 
 

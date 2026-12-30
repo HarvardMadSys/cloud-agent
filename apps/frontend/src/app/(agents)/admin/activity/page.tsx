@@ -1,6 +1,5 @@
 'use client';
 
-import { useRouter } from 'next/navigation';
 import { Suspense, useCallback, useMemo, useState } from 'react';
 
 import { linkFilter } from '@/components/features/admin/list/listFilters';
@@ -95,13 +94,9 @@ interface ListProps {
 
 /** What the menu of a row does, the same at each drawing. */
 function useRowActs(select: Select): Omit<RowActs, 'filters'> {
-  const router = useRouter();
   return useMemo(
-    () => ({
-      change: (change) => select((current) => withFilters(current, change)),
-      open: (href) => router.push(href),
-    }),
-    [router, select],
+    () => ({ change: (change) => select((current) => withFilters(current, change)) }),
+    [select],
   );
 }
 

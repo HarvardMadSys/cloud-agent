@@ -358,7 +358,7 @@ export interface ApiSchemas {
     failed_turns: ApiSchemas['OverviewFailedTurns'];
     generated_at: string;
     pending_applications: ApiSchemas['OverviewPendingApplications'];
-    /** The latest changes by people to access, roles, sign-up domains, settings, leases and servers, newest first. The Audit log has every change. */
+    /** The latest changes by people to who may use the service, to the settings and to what is rented, newest first. The Audit log has every change. */
     sensitive_events: ApiSchemas['AdminAuditLogEntry'][];
     turns: ApiSchemas['OverviewTurns'];
     unfinished_deletions: ApiSchemas['OverviewUnfinishedDeletions'];

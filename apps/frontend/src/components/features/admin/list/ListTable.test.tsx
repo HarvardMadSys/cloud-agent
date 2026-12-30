@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import type { ComponentProps, ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { RowMenu } from '@/components/ui/RowMenu';
 import { SKELETON_DELAY_MS } from '@/lib/useSkeleton';
 
 import { ListStale } from './ListHead';
@@ -52,7 +53,15 @@ const COLUMNS: ListColumn<Server>[] = [
     label: 'Actions',
     labelHidden: true,
     width: 'w-11',
-    cell: ({ id }) => <button>More for {id}</button>,
+    cell: ({ id }) => (
+      <RowMenu
+        label={`More for ${id}`}
+        items={[
+          { label: 'Rename', onSelect: vi.fn() },
+          { label: 'Remove', separated: true, onSelect: vi.fn() },
+        ]}
+      />
+    ),
   },
 ];
 
@@ -98,6 +107,9 @@ describe('the rows', () => {
     expect(onOpen).toHaveBeenLastCalledWith('birch');
     expect(onOpen).toHaveBeenCalledTimes(2);
     fireEvent.click(screen.getByRole('button', { name: 'More for birch' }));
+    // The line between the items of its menu, and the edge around them.
+    fireEvent.click(screen.getByRole('separator'));
+    fireEvent.click(screen.getByRole('menu'));
     expect(onOpen).toHaveBeenCalledTimes(2);
   });
 

@@ -21,7 +21,7 @@ const TONE = { alert: 'font-medium text-status-error', quiet: '' };
 /** How many the server sends. */
 const ROWS = 6;
 
-/** The newest changes by people that matter most, which the server names (`SENSITIVE_ACTIONS`). */
+/** The newest changes by people to access, settings and servers: its `SENSITIVE_ACTIONS`. */
 export function RecentChanges({
   read,
   names,
@@ -36,8 +36,10 @@ export function RecentChanges({
       title="Recent changes"
       about={
         <p>
-          What people did to accounts’ access and roles, teams, sign-up domains, settings, leases
-          and servers. The Audit log has every change.
+          What people changed in who may use this service (accounts, roles, teams, sign-up domains,
+          admin tokens), in the settings, and in what is rented (cloud accounts and SSH keys,
+          leases, servers added or removed). Daily work, such as pausing a server or stopping a
+          sandbox, is only in the Audit log.
         </p>
       }
       href={AUDIT_HREF}
@@ -47,7 +49,7 @@ export function RecentChanges({
     >
       {({ sensitive_events: changes }) =>
         changes.length === 0 ? (
-          <EmptyState className="py-2.5 text-sm leading-5">No changes recorded</EmptyState>
+          <EmptyState className="py-2.5 text-sm leading-5">None of these changes yet</EmptyState>
         ) : (
           <ul>
             {changes.map((entry) => (

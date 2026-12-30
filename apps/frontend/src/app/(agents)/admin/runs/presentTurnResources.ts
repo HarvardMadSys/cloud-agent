@@ -405,11 +405,17 @@ export function runResourceBrief(summary: RunResourceSummaryApi | null): TurnRes
     `${label}: ${text}${title ? `. ${title}` : ''}`;
   if (!summary)
     return { cpu: null, memory: null, short: cells.state.text, title: cells.state.title ?? '' };
-  const { cpu, memory, state } = summary;
+  const cpu = summary.cpu.status === 'unavailable' ? null : formatCpuSeconds(summary.cpu_usec);
+  const memory =
+    summary.memory.status === 'unavailable' ? null : formatBinaryBytes(summary.memory_peak_bytes);
+  let short: string | null = null;
+  if (summary.state !== 'final') short = cells.state.text;
+  else if (cpu === null && memory === null) short = UNAVAILABLE;
+  else if (!isWhole(summary)) short = 'Partial';
   return {
-    cpu: cpu.status === 'unavailable' ? null : formatCpuSeconds(summary.cpu_usec),
-    memory: memory.status === 'unavailable' ? null : formatBinaryBytes(summary.memory_peak_bytes),
-    short: state !== 'final' ? cells.state.text : isWhole(summary) ? null : 'Partial',
+    cpu,
+    memory,
+    short,
     title: [
       line('CPU time', cells.cpu),
       line('Peak memory', cells.memory),

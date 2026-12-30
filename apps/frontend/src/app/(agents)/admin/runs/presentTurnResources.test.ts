@@ -254,6 +254,9 @@ describe('what a turn used, in a list', () => {
       '1.2 GiB',
       'Partial',
     ]);
+    const neither = { cpu: brief('unavailable'), memory: brief('unavailable') };
+    expect(said(neither)).toEqual([null, null, 'Unavailable']);
+    expect(said({ ...neither, state: 'collecting' })).toEqual([null, null, 'Collecting']);
     expect(runResourceBrief(null)).toMatchObject({ cpu: null, short: 'Not collected' });
   });
 });

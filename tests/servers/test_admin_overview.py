@@ -21,7 +21,7 @@ from cloud_agent.domain.admin_overview import (
     UnfinishedDeletions,
     UnfinishedTurns,
 )
-from cloud_agent.domain.audit import ACTIONS, PEOPLE, SENSITIVE_ACTIONS, actions_in
+from cloud_agent.domain.audit import PEOPLE, ROUTINE_ACTIONS, SENSITIVE_ACTIONS, actions_in
 
 ADMIN = {"Authorization": "Bearer test-overview-admin"}
 SUBMITTED = datetime(2026, 12, 11, 9, 30, tzinfo=UTC)
@@ -199,36 +199,38 @@ async def test_sensitive_actions_are_the_named_list_by_people(overview_api) -> N
     }
 
 
-def test_every_sensitive_action_is_one_the_trail_declares() -> None:
-    """A misspelled name would match no row and quietly drop out of the card."""
-    assert len(set(SENSITIVE_ACTIONS)) == len(SENSITIVE_ACTIONS)
-    assert set(SENSITIVE_ACTIONS) <= set(ACTIONS)
+def test_every_change_is_in_the_list_or_left_out_on_purpose() -> None:
+    """A new action must be put into one of the two, and a misspelled one matches no row."""
+    listed, left_out = set(SENSITIVE_ACTIONS), set(ROUTINE_ACTIONS)
+    assert len(listed) == len(SENSITIVE_ACTIONS)
+    assert not listed & left_out
+    assert listed | left_out == set(actions_in(kind="change"))
 
 
-def test_sensitive_actions_cover_what_the_list_promises() -> None:
-    """Suspensions, deletions, roles, access, every settings change, removal and lease policy."""
-    sensitive = set(SENSITIVE_ACTIONS)
-    assert set(actions_in("settings")) <= sensitive
-    assert set(actions_in("access_control")) <= sensitive
+def test_the_list_has_access_settings_and_what_is_rented() -> None:
+    """What its line on the page promises, action by action where a whole category is not in it."""
+    listed = set(SENSITIVE_ACTIONS)
+    assert set(actions_in("settings")) <= listed
+    assert set(actions_in("access_control")) <= listed
     for name in (
-        "agent.local_account.suspend",
-        "agent.local_account.revoke",
-        "agent.local_account.delete",
-        "agent.local_account.erase",
-        "agent.local_account.grant_admin",
-        "agent.local_account.revoke_admin",
-        "agent.runner_host.remove",
-        "agent.compute.server.remove",
-        "agent.compute.server.force_remove",
-        "agent.compute.allocation.policy",
+        "local_account.approve",
+        "local_account.reject",
+        "local_account.import",
+        "local_account.set_running_turns",
+        "local_account.delete",
+        "local_account.grant_admin",
+        "admin_token.create",
+        "admin_token.revoke",
+        "compute.connection.create",
+        "compute.connection.update",
+        "compute.connection.remove",
+        "compute.server.add",
+        "compute.server.force_remove",
+        "compute.allocation.extend",
+        "compute.allocation.rotate",
+        "compute.allocation.policy",
+        "runner_host.remove",
     ):
-        assert name in sensitive, name
-    # Routine work stays on the Audit log only.
-    for name in (
-        "agent.local_account.approve",
-        "agent.local_account.reject",
-        "agent.local_account.annotate",
-        "agent.sandbox.stop",
-        "agent.database.query",
-    ):
-        assert name not in sensitive, name
+        assert f"agent.{name}" in listed, name
+    for name in ("runner_host.set_active", "runner_host.drain", "sandbox.stop"):
+        assert f"agent.{name}" in ROUTINE_ACTIONS, name

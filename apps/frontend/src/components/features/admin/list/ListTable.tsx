@@ -55,9 +55,9 @@ export interface TickedRows<Row> {
   busy?: boolean;
 }
 
-/** The interactive parts of a row, whose clicks are their own, and a card that opens over it. */
+/** The interactive parts of a row, whose clicks are their own, and what opens over it. */
 const OWN_CLICKS =
-  'a, button, input, textarea, select, label, [role="combobox"], [role="dialog"], [data-account-card]';
+  'a, button, input, textarea, select, label, [role="combobox"], [role="menu"], [role="dialog"], [data-account-card]';
 
 const EDGES = '[&>*:first-child]:pl-0 [&>*:last-child]:pr-0';
 const FIRST_LINE = 'flex h-5 items-center';

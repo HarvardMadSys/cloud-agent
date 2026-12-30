@@ -254,14 +254,14 @@ describe('the turns of Activity', () => {
     vi.mocked(getAdminRuns).mockResolvedValue(page([run({ hosts: ['host-a', 'host-b'] })]));
     render(<ActivityPage />);
     await findRow('job-1');
+    fireEvent.click(screen.getByRole('button', { name: /^Actions for Inspect/ }));
     for (const [name, path] of [
       ['Open user', '/admin/users/other-user'],
       ['Open task', '/admin/sessions/thread-1'],
       ['Open host-b', '/admin/servers/host-b'],
     ]) {
-      fireEvent.click(screen.getByRole('button', { name: /^Actions for Inspect/ }));
-      fireEvent.click(screen.getByRole('menuitem', { name }));
-      expect(router.push.mock.lastCall![0].split('?')[0]).toBe(path);
+      const href = screen.getByRole('menuitem', { name }).getAttribute('href')!;
+      expect(href.split('?')[0]).toBe(path);
     }
   });
 

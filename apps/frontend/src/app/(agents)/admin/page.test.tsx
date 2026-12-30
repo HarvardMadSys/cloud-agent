@@ -468,7 +468,7 @@ describe('the admin Overview', () => {
     }));
     render(<AdminOverviewPage />);
     expect(await part('Leases ending first')).toHaveTextContent('No server has a lease that ends');
-    expect(await part('Recent changes')).toHaveTextContent('No changes recorded');
+    expect(await part('Recent changes')).toHaveTextContent('None of these changes yet');
     expect(await screen.findAllByText('No turns in the last 7 days')).toHaveLength(2);
     expect(screen.getByText('None added')).toBeInTheDocument();
   });

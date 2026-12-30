@@ -250,22 +250,28 @@ ACTIONS: dict[str, AuditAction] = {action.name: action for action in _DECLARED}
 if len(ACTIONS) != len(_DECLARED):  # pragma: no cover - a declaration typo
     raise RuntimeError("an audit action is declared twice")
 
-#: The changes that the Overview lists: those that decide who gets in and what the deployment does,
-#: and those that take something away.
+#: The changes that the Overview lists: those of who may do what, of the settings, and of what is
+#: rented and what it costs. Every other change is in :data:`ROUTINE_ACTIONS`.
 SENSITIVE_ACTIONS: tuple[str, ...] = (
+    "agent.local_account.approve",
+    "agent.local_account.reject",
+    "agent.local_account.import",
     "agent.local_account.suspend",
     "agent.local_account.restore",
     "agent.local_account.revoke",
     "agent.local_account.resume",
     "agent.local_account.delete",
     "agent.local_account.erase",
-    "agent.local_login_events.purge",
+    "agent.local_account.set_running_turns",
     "agent.local_account.grant_admin",
     "agent.local_account.revoke_admin",
     "agent.local_account.setup_admin",
     "agent.local_account.transfer_team",
+    "agent.local_login_events.purge",
     "agent.local_signup_domain.add",
     "agent.local_signup_domain.remove",
+    "agent.admin_token.create",
+    "agent.admin_token.revoke",
     # Settings: every action the Audit log files under Settings.
     "agent.settings.update",
     "agent.settings.test_alert",
@@ -287,12 +293,48 @@ SENSITIVE_ACTIONS: tuple[str, ...] = (
     "agent.operator_model_connection.enable",
     "agent.operator_model_connection.disable",
     "agent.operator_model_connection.delete",
-    "agent.runner_host.remove",
-    "agent.runner_host.forget",
+    # Servers: the accounts and keys they are reached with, and each that comes, stays or goes.
+    "agent.compute.connection.create",
+    "agent.compute.connection.update",
+    "agent.compute.connection.remove",
+    "agent.compute.server.add",
     "agent.compute.server.remove",
     "agent.compute.server.force_remove",
-    "agent.compute.allocation.retire",
+    "agent.compute.allocation.import",
     "agent.compute.allocation.policy",
+    "agent.compute.allocation.extend",
+    "agent.compute.allocation.rotate",
+    "agent.compute.allocation.retire",
+    "agent.runner_host.enroll_token_issued",
+    "agent.runner_host.remove",
+    "agent.runner_host.forget",
+)
+
+#: The changes that only the Audit log lists: daily work, and steps of a change listed above.
+ROUTINE_ACTIONS: tuple[str, ...] = (
+    "agent.local_account.annotate",
+    "agent.local_broadcast.create",
+    "agent.local_broadcast.cancel",
+    "agent.runner_host.set_active",
+    "agent.runner_host.drain",
+    "agent.runner_host.undrain",
+    "agent.runner_host.set_slots",
+    "agent.compute.profile.create",
+    "agent.compute.profile.automatic_create",
+    "agent.compute.profile.remove",
+    "agent.compute.server.preflight",
+    "agent.compute.operation.retry",
+    "agent.compute.operation.cancel",
+    "agent.compute.operation.resolve",
+    "agent.compute.operation.confirm_absent",
+    "agent.sandbox.archive",
+    "agent.sandbox.restore",
+    "agent.sandbox.restore_checkpoint",
+    "agent.sandbox.stop",
+    "agent.sandbox.delete.requested",
+    "agent.sandbox.delete.retry_resumed",
+    "agent.profiling.start",
+    "agent.profiling.stop",
 )
 
 

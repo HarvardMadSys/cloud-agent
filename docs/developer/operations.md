@@ -82,14 +82,15 @@ each linked to the original. **Tasks** lists a Fork by its own turns. It
 lists a Fork without any as well, unless a turn result is selected.
 
 Then come four parts: turns per day, the most active users, the five leases that
-end first, and the six latest changes to access, roles, sign-up domains, settings,
-leases and servers, with the old and the new value where the record has them.
+end first, and the six latest changes to who may use the service, to the settings and
+to what is rented, with the old and the new value where the record has them.
 **Security checklist** at the foot opens to the checks below.
 
 `GET /admin/agent/overview` returns the people waiting, the turns running and
 waiting, the failed turns, the unfinished sandbox deletions and the latest changes
-that people made (`sensitive_events`). Which actions count is listed once, in
-`SENSITIVE_ACTIONS` in `cloud_agent/domain/audit.py`; the Audit log has the others.
+that people made (`sensitive_events`). `cloud_agent/domain/audit.py` lists which
+actions count, in `SENSITIVE_ACTIONS`, and in `ROUTINE_ACTIONS` those that only the
+Audit log has. A new action goes into one of the two.
 Everything else comes from the read of the page it belongs to: Servers, Sandboxes,
 Settings, and Usage for the last 7 days. The sums of a week take longest, so nothing
 waits for them. When a read fails, the rest of the page still shows, with a notice

@@ -31,7 +31,7 @@ const ended = (name: string, host: string, state = 'terminated'): RemovedServer 
   name,
   source: 'CloudLab',
   allocation: managed({
-    id: name,
+    id: `allocation-${name}`,
     name,
     state,
     external_id: `experiment-${name}`,
@@ -58,7 +58,7 @@ const open = (servers: RemovedServer[]) =>
 const named = () => screen.queryAllByRole('link').map((link) => link.textContent);
 
 describe('the removed servers', () => {
-  it('are found by a name, a host, the provider’s own id and why they are out of use', () => {
+  it('are found by a name, a host, the IDs and why they are out of use', () => {
     open(SIX);
     const search = screen.getByRole('searchbox', { name: 'Search removed servers' });
     const found = (value: string) => {
@@ -69,6 +69,8 @@ describe('the removed servers', () => {
     expect(found(' ELM ')).toEqual(['elm']);
     expect(found('runner-ash')).toEqual(['ash']);
     expect(found('experiment-yew')).toEqual(['yew']);
+    // As the page's address and the Audit log name it.
+    expect(found('allocation-ash')).toEqual(['ash']);
     expect(found('own server')).toEqual(['lab-box']);
     expect(found('disconnected')).toEqual(['fir']);
     expect(found('birch')).toEqual([]);

@@ -14,7 +14,8 @@ export const WAITS: Record<RetirementImpact['blocked_reasons'][number]['code'], 
   forks_present: 'A Fork from one of its sandboxes has not ended.',
   inventory_unverified: 'The release first searches it for sandboxes that are not listed here.',
   observation_stale: 'Its state was not read in the last 5 minutes. The release reads it first.',
-  host_observation_stale: 'One of its hosts has not reported in the last 90 seconds.',
+  host_observation_stale:
+    'One of its hosts has not reported in the last 90 seconds. The release checks the host itself.',
 };
 
 export function releaseWaits({ blocked_reasons: reasons }: RetirementImpact): string[] {
