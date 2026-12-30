@@ -31,6 +31,7 @@ from typing import Any
 
 import pytest
 from tests.support.docker_listing import listed_row
+from tests.support.guest_network import run_guest_network_script
 from tests.support.network_guard import relay_endpoints, ssh_target_endpoints
 
 from cloud_agent_host.container.chat_sandbox import (
@@ -1281,19 +1282,10 @@ def test_guest_network_snapshot_still_checks_files_and_skips_unchanged_writes(
     hosts.chmod(0o644)
     resolv.chmod(0o644)
     paths = {"/etc/hosts": hosts, "/etc/resolv.conf": resolv}
-    actual_open, actual_stat = os.open, os.fstat
-    monkeypatch.setattr(os, "open", lambda path, flags: actual_open(paths.get(path, path), flags))
-    monkeypatch.setattr(
-        os, "fstat", lambda fd: SimpleNamespace(st_uid=0, st_mode=actual_stat(fd).st_mode)
-    )
+    (tmp_path / "observer").mkdir()
 
     def run_script(_spec, argv, **_kwargs):
-        monkeypatch.setattr(sys, "argv", ["-c", *argv[4:]])
-        try:
-            exec(compile(argv[3], "<guest-network>", "exec"), {})
-        except (RuntimeError, OSError) as exc:
-            return subprocess.CompletedProcess(argv, 1, "", str(exc))
-        return subprocess.CompletedProcess(argv, 0, "", "")
+        return run_guest_network_script(argv, paths, lock_directory=tmp_path / "observer")
 
     monkeypatch.setattr(manager, "_kata_privileged_exec", run_script)
     current = manager.exact.require(spec)

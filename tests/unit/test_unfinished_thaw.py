@@ -27,7 +27,7 @@ from cloud_agent_host.container.chat_sandbox import (
     ChatSandboxSpec,
     ChatSandboxStatus,
 )
-from cloud_agent_host.container.chat_sandbox_models import MEMBER_UID_BASE
+from cloud_agent_host.container.chat_sandbox_models import MCP_RUNNER_UID_BASE, MEMBER_UID_BASE
 from cloud_agent_host.container.environment_process import ACTION_UIDS, ENVIRONMENT_UIDS
 from cloud_agent_host.container.sandbox import ContainerBackend, SandboxError
 from cloud_agent_host.session_lifecycle import CONFLICT_WAIT_S, SessionBusy
@@ -110,7 +110,8 @@ def test_a_failed_read_is_raised_once_the_processes_run_again(failing):
     assert not any(guest.stopped.values())
     assert guest.manifest is None
     # Only without both reads may any identity have been frozen.
-    every = {10001, MEMBER_UID_BASE, *ENVIRONMENT_UIDS, *ACTION_UIDS}
+    runners = range(MCP_RUNNER_UID_BASE, MCP_RUNNER_UID_BASE + _SPEC.resident_slot_capacity)
+    every = {10001, MEMBER_UID_BASE, *ENVIRONMENT_UIDS, *ACTION_UIDS, *runners}
     assert set(guest.resumed) == (every if len(failing) == 2 else set(guest.stopped))
 
 

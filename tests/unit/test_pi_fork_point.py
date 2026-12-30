@@ -85,6 +85,19 @@ def test_turns_after_a_plugin_left_the_session_are_refused(turn_no, end):
     assert end_of_turn(session, turn_no) == end
 
 
+@pytest.mark.timeout(10)
+@pytest.mark.parametrize(
+    "session",
+    [
+        pytest.param(_entries(1, "answer", moves={1: 1}), id="its-own-parent"),
+        pytest.param(_entries(1, "user", "answer", moves={1: 2}), id="a-longer-circle"),
+    ],
+)
+def test_entries_that_lead_in_a_circle_are_refused(session):
+    """The sandbox writes them, and the process that reads them serves every chat of the host."""
+    assert end_of_turn(session, 1) is None
+
+
 @pytest.fixture(autouse=True)
 def _no_lost_numbers(monkeypatch):
     """Sessions of one name in every test share nothing."""
