@@ -1463,6 +1463,21 @@ msgstr ""
 "开始下一轮的后续消息一发出就出现在对话记录末尾，在服务器收到之前显示为浅色并标着 "
 "**Sending…**，消息框也会立即清空。服务器答复之前，浏览器把这段文字保留为该对话的草稿，所以发送期间重新加载页面，文字仍在。发送失败时，文字回到消息框，排在之后输入的内容前面，失败原因显示在消息框下方。不加修改再次发送时，请求沿用原来的幂等键，所以已经到达服务器的发送不会重复。这条消息一直留在对话记录末尾，直到页面读取了新的一轮，由那一轮自己的副本取代它。轮次运行期间发送的消息会留在消息框里，直到服务器答复，然后显示在消息框上方的队列中。"
 
+#: ../developer/web-app.md:849
+msgid ""
+"What sent a message often goes with it: Send is disabled at once, and the"
+" card with **Retry** goes when the page shows the next turn. If it had "
+"the focus, the message box gets it, or on a touch screen, where the box "
+"would bring up a keyboard, the conversation. A reader who has moved the "
+"focus meanwhile keeps it there. One rule does this for a task and for a "
+"side chat "
+"([`useMessageSend.ts`](../../apps/frontend/src/components/features/agents/composer/useMessageSend.ts))."
+msgstr ""
+"发送消息的控件常常随消息一起消失：Send 在按下后立即停用，带 **Retry** "
+"的卡片在页面显示下一轮时消失。如果焦点原本在这个控件上，焦点会移到消息框；在触摸屏上，消息框会唤出键盘，因此焦点移到对话记录。读者在此期间把焦点移到别处时，焦点留在那里。任务和侧聊共用这一条规则"
+" "
+"([`useMessageSend.ts`](../../apps/frontend/src/components/features/agents/composer/useMessageSend.ts))。"
+
 #: ../developer/web-app.md:817
 msgid ""
 "A message sent into the running turn with **Steer now** shows where the "

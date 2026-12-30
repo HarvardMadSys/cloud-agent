@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import toast from 'react-hot-toast';
 import { useT } from '@/components/providers/LocaleProvider';
 import { announceAgentSessionsChanged } from '@/lib/api/agentSessionEvents';
@@ -11,10 +11,47 @@ import {
 } from '@/lib/api/pendingMessages';
 import { sendOnceReached, TakenBack } from '@/lib/api/serverReach';
 import type { Action } from '@/lib/useAction';
+import { onPhone } from '@/lib/phoneScreen';
+import { onTouchScreen } from '@/lib/touchScreen';
 import { useMountedRef } from '@/lib/useMountedRef';
 import type { useAttachments } from '../attachments/useAttachments';
 import type { ComposerDraftSnapshot, ComposerDraftStore } from './useComposerDraft';
 import type { PendingQueue } from './usePendingMessages';
+
+/**
+ * Takes the focus from Send, which is disabled once it is pressed, to the message box, or to the
+ * conversation the box stands in where the box would bring up a keyboard. It stays in the box if it
+ * is there, but for a phone: its keyboard goes, and leaves its room to what the agent does.
+ */
+export function focusAfterSend(box: HTMLElement | null) {
+  const touch = onTouchScreen();
+  if (document.activeElement === box && !(touch && onPhone())) return;
+  const place = touch ? box?.closest<HTMLElement>('[role="region"]') : box;
+  place?.focus({ preventScroll: true });
+}
+
+/**
+ * Keeps the focus when the control that has it goes later: Retry with its card, once the next turn
+ * is drawn, and Edit with the wait. To be called as the state changes with which it may go. The
+ * focus stays where the reader has put it meanwhile.
+ */
+function useFocusKept(box: RefObject<HTMLElement | null>) {
+  const control = useRef<Element | null>(null);
+  // With the change itself, before an answer can ask again.
+  useLayoutEffect(() => {
+    const had = control.current;
+    if (!had) return;
+    const has = document.activeElement;
+    const gone = !had.isConnected || had.matches(':disabled');
+    // Held, so it may still go.
+    if (!gone && has === had && had.matches('[aria-disabled="true"]')) return;
+    control.current = null;
+    if (gone && (!has || has === had || has === document.body)) focusAfterSend(box.current);
+  });
+  return () => {
+    control.current = document.activeElement;
+  };
+}
 
 /** A draft that waits for the server to be back; not while it is on its way. */
 export interface WaitingSend {
@@ -23,7 +60,7 @@ export interface WaitingSend {
 }
 
 /** Sends that wait for the server to be back, one at a time, while the reader is here. */
-function useWaitingSend() {
+function useWaitingSend(keepFocus: () => void) {
   const mounted = useMountedRef();
   const [waiting, setWaiting] = useState<WaitingSend | null>(null);
   const latest = useRef<AbortController | null>(null);
@@ -32,8 +69,12 @@ function useWaitingSend() {
   function reach<T>(send: () => Promise<T>): Promise<T> {
     const back = new AbortController();
     latest.current = back;
+    let shown = false;
     const show = (value: WaitingSend | null) => {
-      if (mounted.current) setWaiting(value);
+      if (!mounted.current) return;
+      if (shown && !value) keepFocus();
+      shown = value !== null;
+      setWaiting(value);
     };
     const request = sendOnceReached(send, {
       onWaiting: (waits) => show(waits ? { takeBack: () => back.abort() } : null),
@@ -56,6 +97,7 @@ interface MessageSendOptions<Own extends string> {
   queue: Pick<PendingQueue, 'apply'>;
   draft: Pick<ComposerDraftStore, 'capture' | 'acknowledge' | 'restore'>;
   files: Pick<ReturnType<typeof useAttachments>, 'whileSending' | 'reset'>;
+  box: RefObject<HTMLTextAreaElement | null>;
   /** The draft may not go now. */
   blocked: boolean;
   /** With nothing to look up, the request goes in the tick of the press. */
@@ -78,6 +120,7 @@ export function useMessageSend<Own extends string = never>({
   queue,
   draft,
   files,
+  box,
   blocked,
   compose,
   onStart,
@@ -86,7 +129,8 @@ export function useMessageSend<Own extends string = never>({
 }: MessageSendOptions<Own>) {
   const t = useT();
   const mounted = useMountedRef();
-  const { waiting, reach } = useWaitingSend();
+  const keepFocus = useFocusKept(box);
+  const { waiting, reach } = useWaitingSend(keepFocus);
 
   async function deliver(
     name: 'draft' | Own,
@@ -115,7 +159,10 @@ export function useMessageSend<Own extends string = never>({
       } catch (cause) {
         if (sent) draft.restore(sent);
         const takenBack = cause instanceof TakenBack;
-        if (mounted.current) onFailed?.(cause, name, body);
+        if (mounted.current) {
+          onFailed?.(cause, name, body);
+          if (takenBack) box.current?.focus();
+        }
         // The reader left while it waited, and would take it as sent. The files go with the page.
         else if (takenBack && draft.capture().value)
           toast(t(body?.attachment_ids ? 'transcript.leftWithoutFiles' : 'transcript.leftUnsent'));
@@ -153,8 +200,10 @@ export function useMessageSend<Own extends string = never>({
     return deliver('draft', prompt, compose, { sent });
   }
 
-  const sendOwn = (name: Own, { prompt, ...rest }: ThreadMessageRequest, requestId: string) =>
-    deliver(name, prompt, () => rest, { requestId });
+  function sendOwn(name: Own, { prompt, ...rest }: ThreadMessageRequest, requestId: string) {
+    keepFocus();
+    return deliver(name, prompt, () => rest, { requestId });
+  }
 
   return { send, sendOwn, waiting };
 }

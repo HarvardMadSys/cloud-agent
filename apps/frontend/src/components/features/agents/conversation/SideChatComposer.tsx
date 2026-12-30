@@ -11,6 +11,7 @@ import type { useAttachments } from '../attachments/useAttachments';
 import { useFileDrop } from '../attachments/useFileDrop';
 import { ComposerSendButton, ComposerTextarea } from '../composer/ConversationComposer';
 import { useDraftTextBox, type ComposerDraftStore } from '../composer/useComposerDraft';
+import { focusAfterSend } from '../composer/useMessageSend';
 import type { useOfferedEffort } from '@/components/features/agents/models/effort';
 import { EffortPicker } from '../composer/EffortPicker';
 import { choiceLabel, type ModelChoice, type turnModelPicker } from '../composer/modelSource';
@@ -89,7 +90,10 @@ export function SideChatComposer({
   });
   return (
     <form
-      onSubmit={(event) => void send(event)}
+      onSubmit={(event) => {
+        focusAfterSend(box.current);
+        void send(event);
+      }}
       {...drop.handlers}
       className={`rounded-xl border border-border bg-surface focus-within:border-focus focus-within:ring-1 focus-within:ring-focus ${drop.className}`}
     >
