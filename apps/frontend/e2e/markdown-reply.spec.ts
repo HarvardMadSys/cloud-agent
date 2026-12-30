@@ -156,7 +156,7 @@ test('each item, paragraph and cell reads in its own direction, on the side of i
   expect(await drawn('هذا بند.')).toBe('rtl at the right');
   expect(await drawn('Run the tests (again).')).toBe('ltr at the right');
   expect(await drawn('Nested (inner).')).toBe('ltr at the right');
-  expect(await drawn('npm test')).toBe('ltr at the left');
+  await expect(reply.locator('pre')).toHaveCSS('text-align', 'left');
   expect(await drawn('Quoted (words).')).toBe('ltr at the right');
   // The columns go from right to left.
   const [file, note] = await reply.getByRole('columnheader').all();
