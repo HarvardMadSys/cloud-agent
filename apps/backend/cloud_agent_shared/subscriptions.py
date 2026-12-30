@@ -45,7 +45,7 @@ class SubscriptionVendor:
     home_env: str
     #: Login files kept on the member's tmpfs instead. Without ``login_dir_env``
     #: or ``login_file_env``, each is a link from the home into it, which holds
-    #: only for a CLI that writes the file in place.
+    #: only for a CLI that writes where the link leads.
     credential_files: tuple[str, ...]
     #: Names the directory the CLI keeps its login in.
     login_dir_env: str | None
@@ -69,6 +69,9 @@ class SubscriptionVendor:
     #: owner's chats; ``None`` where the vendor forbids a platform storing it.
     #: Never more: the rest of the CLI's state can name an endpoint or a command.
     kept_login_file: str | None = None
+    #: Its login command first signs out of the login it finds, and revokes it at the vendor: it
+    #: runs in an empty home, and the new login file takes the old one's place once it succeeds.
+    login_signs_out: bool = False
     #: A running CLI reads a new login file by itself; any other uses the one it started with.
     rereads_login: bool = False
 
@@ -119,8 +122,10 @@ CODEX_SUBSCRIPTION = SubscriptionVendor(
     status=("login", "status"),
     home_env="CODEX_HOME",
     credential_files=("auth.json",),
-    # Codex writes auth.json in place (0.145.0), so a link into the member's tmpfs holds.
+    # A refresh replaces the file the link leads to, so the link into the member's tmpfs holds.
+    # ``codex login`` first deletes the link, and revokes the login behind it (0.174.0, 0.180.0).
     login_dir_env=None,
+    login_signs_out=True,
     clear_env=("CODEX_API_KEY", "CODEX_ACCESS_TOKEN", "OPENAI_API_KEY", "OPENAI_BASE_URL"),
     # A ChatGPT sign-in's newest Codex models, in the picker order of Codex 0.174.0 (2026-12-06).
     default_models=("gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.1-terra", "gpt-6-luna"),
