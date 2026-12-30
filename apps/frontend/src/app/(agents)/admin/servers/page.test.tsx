@@ -50,6 +50,8 @@ vi.mock('@/components/providers/AuthProvider', async () => {
   return { ...actual };
 });
 
+// Its figures have their own tests.
+vi.mock('../hosts/ServersFigures', () => ({ ServersFigures: () => null }));
 vi.mock('@/lib/api/admin', { spy: true });
 vi.mock('@/lib/api/compute', { spy: true });
 
@@ -268,6 +270,7 @@ describe('AdminServersPage', () => {
     const confirm = answerConfirmations();
     renderPage();
     fireEvent.click(await screen.findByRole('button', { name: 'Removed 1' }));
+    expect(screen.queryByRole('row', { name: 'retired' })).not.toBeInTheDocument();
     fireEvent.click(await screen.findByRole('button', { name: 'Forget' }));
     await waitFor(() => expect(mocked.forget).toHaveBeenCalledWith('retired'));
     expect(confirm).toHaveBeenCalledWith(expect.stringContaining('The machine and its files stay'));
