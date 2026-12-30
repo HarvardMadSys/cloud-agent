@@ -27,6 +27,7 @@ vi.mock('@/lib/api/adminConfiguration', async (original) => ({
   getConfiguration: vi.fn(),
   saveConfiguration: vi.fn(),
   getRecentSaves: vi.fn(async () => ({ changes: [], next_before: null })),
+  getSettingHistory: vi.fn(async () => ({ changes: [], next_before: null })),
 }));
 const elsewhere = vi.hoisted(() => async () => {
   throw new Error('not part of this test');
