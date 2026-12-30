@@ -30,6 +30,7 @@ from cloud_agent.domain.model_usage import (
     estimated_prompt_tokens,
 )
 from cloud_agent.domain.operator_models import ChargeOutcomeUnknown, ModelPrices, relay_route
+from cloud_agent.outbound import addresses
 from cloud_agent.relays.model import relay as model_relay
 from cloud_agent.relays.model.admitted import Admitted
 from cloud_agent.relays.model.services import ModelRelayServices
@@ -337,6 +338,17 @@ async def test_a_running_turns_request_goes_out_with_the_deployments_key() -> No
     assert store.charges == [_charge(_COST, prompt=1000, output=100)]
     # Neither the key nor the placeholder comes back.
     assert _KEY not in response.text and "amd." not in response.text
+
+
+async def test_a_providers_name_is_looked_up_as_the_turns_owner() -> None:
+    """Its lookups count toward that owner's share of the threads for them."""
+    counted: list[str | None] = []
+
+    async def guard(_base_url: str) -> None:
+        counted.append(addresses._LOOKING_UP_FOR.get())
+
+    assert (await _send(_Store(), _Provider(), guard=guard)).status_code == 200
+    assert counted == ["user_1"]
 
 
 async def test_only_the_headers_an_agent_needs_seen_go_on_to_the_provider() -> None:

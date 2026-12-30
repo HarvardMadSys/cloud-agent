@@ -44,6 +44,7 @@ from cloud_agent.domain.model_connections import model_paths
 from cloud_agent.domain.model_usage import UsageReader
 from cloud_agent.domain.operator_models import RelayQueryRefused, relay_query, relay_route
 from cloud_agent.logging_utils import get_logger
+from cloud_agent.outbound.addresses import look_up_for
 from cloud_agent.outbound.clients import AddressPolicy
 from cloud_agent.relays.bodies import BODY_DEADLINE_S, BodyLate, BodyTooLarge, whole_body
 from cloud_agent.relays.forwarding import (
@@ -347,6 +348,7 @@ async def _admit(
     try:
         caller = await running_turn(store.operator_models.resolve_model_relay_caller, residency)
         log_for(caller)
+        look_up_for(str(caller["user_id"]))
         connection = _live_connection(caller)
         route = relay_route(str(connection["base_url"]), request.method, raw_path)
         if route is None:

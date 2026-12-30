@@ -25,6 +25,7 @@ from cloud_agent.mcp.refresh import RefreshRefused, ensure_fresh, renew_refused,
 from cloud_agent.mcp.registry import binding_from_row, resolve_connection
 from cloud_agent.mcp.resources import resource_uri
 from cloud_agent.mcp.transports import TransportError
+from cloud_agent.outbound.addresses import look_up_for
 from cloud_agent.relays.live_turn import NoRunningTurn, log_for, running_turn
 from cloud_agent.relays.placeholder import NotAPlaceholder, Placeholder
 from cloud_agent.tokens import InvalidAgentToken, SigningKeyMissing, parse_residency_mcp_token
@@ -118,6 +119,7 @@ async def authorize_fence(
         {**claims, "residency_generation": residency.residency_generation}, store
     )
     log_for(identity)
+    look_up_for(str(identity["user_id"]))
     return identity
 
 
