@@ -1,7 +1,7 @@
 """What one CLI adds to a member's launch, beyond what every CLI shares.
 
 Each CLI package's ``member`` module defines one :class:`MemberLaunch`. The transport
-factory (:mod:`cloud_agent_host.resident_transport`) calls these hooks and never branches
+factory (:mod:`cloud_agent_host.resident.resident_transport`) calls these hooks and never branches
 on the runtime itself. The defaults are a CLI with nothing of its own.
 """
 

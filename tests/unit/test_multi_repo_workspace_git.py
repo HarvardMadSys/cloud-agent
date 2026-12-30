@@ -21,7 +21,7 @@ from cloud_agent.schemas.workspace import (
     AgentGitWorkspaceMetadataResponse,
     AgentGitWorkspaceResponse,
 )
-from cloud_agent_host.workspace_git import (
+from cloud_agent_host.workspace.workspace_git import (
     GitMount,
     prefix_patch_paths,
     read_multi_base_file,

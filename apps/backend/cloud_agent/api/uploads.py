@@ -23,11 +23,11 @@ from cloud_agent.domain.attachments import (
     MAX_ATTACHMENT_PATH_LENGTH,
     MAX_CONTENT_TYPE_LENGTH,
     AttachmentError,
-    attachment_max_file_bytes,
     attachment_size_label,
     safe_attachment_path,
 )
 from cloud_agent.schemas.attachments import AttachmentView
+from cloud_agent.settings import attachment_max_file_bytes
 
 if TYPE_CHECKING:
     from cloud_agent.storage.assembly import Storage
