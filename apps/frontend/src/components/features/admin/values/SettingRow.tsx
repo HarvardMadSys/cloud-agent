@@ -27,14 +27,14 @@ import {
 
 /**
  * Switches and amounts take only their own width, so they stand beside the name on a phone too. A
- * refusal must not take the name's: it wraps to the width of the amount, or to that of the fields
- * of other rows where there is room.
+ * refusal must not take the name's: it wraps to the width of an amount with its unit, or to that of
+ * the fields of other rows where there is room.
  */
 const BESIDE = {
   row: 'grid-cols-[minmax(0,1fr)_auto] max-[899px]:gap-x-3',
   control: 'items-end max-[899px]:max-w-[212px]',
   controls: 'justify-end',
-  refusal: 'w-0 min-w-full xl:w-auto xl:max-w-[320px]',
+  refusal: 'max-w-[220px] max-[899px]:max-w-[196px] xl:max-w-[320px]',
 };
 const UNDER = {
   row: SETTING_FIELD_ROW,

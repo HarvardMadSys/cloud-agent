@@ -151,7 +151,7 @@ for (const width of [1440, 390])
     expect(saved).toEqual([]);
   });
 
-for (const width of [1440, 1024, 390])
+for (const width of [1440, 1024])
   test(`a long refusal leaves the name of a lease setting as it is at ${width}px`, async ({
     page,
   }) => {

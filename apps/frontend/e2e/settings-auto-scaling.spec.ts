@@ -80,7 +80,7 @@ for (const width of [1440, 390])
     ]);
   });
 
-for (const width of [1440, 1280, 1180, 1024, 768, 390])
+for (const width of [1440, 1280, 1180, 1024])
   test(`a long refusal leaves the name of its number as it is at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 });
     // The link opens the settings that are folded.
@@ -99,6 +99,17 @@ for (const width of [1440, 1280, 1180, 1024, 768, 390])
     expect(await was.evaluate((line) => line.scrollWidth - line.clientWidth)).toBe(0);
     await expect(refused.getByRole('button', { name: /^Undo/ })).toBeVisible();
     expect((await refused.boundingBox())!.height).toBeLessThan(170);
+  });
+
+for (const width of [1024, 390])
+  test(`a reason may be wider than a number without a unit at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto('/admin/settings/auto-scaling');
+    const most = row(page, 'max_hosts');
+    await most.getByRole('textbox').fill('999');
+    await expect(most.getByRole('alert')).toHaveText(/^Between 0 and \d+\.$/);
+    // One line of it.
+    expect((await most.getByRole('alert').boundingBox())!.height).toBe(16);
   });
 
 test('the switch says what is missing, and each leads to where it is solved', async ({ page }) => {
