@@ -38,14 +38,14 @@ function encodeUtf8Base64(text: string): string {
   return btoa(binary);
 }
 
-/** Decode base64 PTY stdout chunk into UTF-8 text. */
-function decodeUtf8Base64(encoded: string): string {
+/** The bytes of one base64 PTY stdout chunk. */
+function decodeBase64(encoded: string): Uint8Array {
   const binary = atob(encoded);
   const bytes = new Uint8Array(binary.length);
   for (let index = 0; index < binary.length; index += 1) {
     bytes[index] = binary.charCodeAt(index);
   }
-  return new TextDecoder('utf-8', { fatal: false }).decode(bytes);
+  return bytes;
 }
 
 /** A page whose sign-in gave way to another, or is about to, reads why, in its own language. */
@@ -136,6 +136,9 @@ export async function streamPreTaskSignIn(
   let cursor = 0;
   let exited = false;
   let failures = 0;
+  // A character may be split between two events. A new connection goes on from the event after the
+  // last one read, so the decoder outlives each of them.
+  const outputDecoder = new TextDecoder();
 
   const dispatch = ({ event, data }: SseFrame): void => {
     let payload: { seq?: number; data?: string; exit_code?: number } | null;
@@ -149,7 +152,10 @@ export async function streamPreTaskSignIn(
     cursor = payload.seq;
     failures = 0;
     if (event === 'output' && typeof payload.data === 'string') {
-      onOutput(decodeUtf8Base64(payload.data));
+      onOutput(outputDecoder.decode(decodeBase64(payload.data), { stream: true }));
+    } else if (event === 'reset') {
+      // Output was dropped here: what follows is not the rest of a character begun before it.
+      outputDecoder.decode();
     } else if (event === 'exit') {
       exited = true;
       onExit(typeof payload.exit_code === 'number' ? payload.exit_code : 1);
