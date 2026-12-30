@@ -48,7 +48,6 @@ PORTS_DIR = PRODUCTION / "ports"
 PORTS_TO_FOLD = {
     "attempt_commands",
     "compute_resources",
-    "conversation_queries",
     "local_accounts",
     "subscription_logins",
 }

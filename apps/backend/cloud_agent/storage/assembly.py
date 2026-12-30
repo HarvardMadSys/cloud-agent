@@ -89,7 +89,6 @@ if TYPE_CHECKING:
     from cloud_agent.ports import (
         AttemptCommands,
         ComputeResourceRepository,
-        ConversationQueries,
         LocalAccountRepository,
         SubscriptionLoginRepository,
     )
@@ -162,7 +161,7 @@ class Storage:
     def _conversations(self, pool: asyncpg.Pool) -> None:
         """Conversations, their waiting messages, and the named projects that group them."""
         self.conversation_commands = PostgresConversationCommands(pool)
-        self.conversation_queries: ConversationQueries = PostgresConversationQueries(pool)
+        self.conversation_queries = PostgresConversationQueries(pool)
         self.pending_messages = PostgresPendingMessageRepository(pool)
         self.projects = PostgresProjectRepository(pool)
 
