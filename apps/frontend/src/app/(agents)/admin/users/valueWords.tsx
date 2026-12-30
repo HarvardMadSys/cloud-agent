@@ -22,6 +22,8 @@ export function UserValueWords({ children }: { children: ReactNode }) {
       cancel,
       undo: t('adminAccounts.values.undo'),
       undoOf: (label) => t('adminAccounts.values.undoOf', { label }),
+      showAll: t('adminAccounts.values.showAll'),
+      showLess: t('adminAccounts.values.showLess'),
       shared: {
         label: t('adminAccounts.values.everyUser'),
         after: t('adminAccounts.values.asEveryUser'),
@@ -85,8 +87,6 @@ export function UserValueWords({ children }: { children: ReactNode }) {
           : t('adminAccounts.values.title', { count }),
       from: t('adminAccounts.values.from'),
       to: t('adminAccounts.values.to'),
-      showAll: t('adminAccounts.values.showAll'),
-      showLess: t('adminAccounts.values.showLess'),
       appliesTo: (what) => t('adminAccounts.values.appliesToWhat', { what }),
       leaveOut: (label) => t('adminAccounts.values.leaveOut', { label }),
       note: t('adminAccounts.values.note'),

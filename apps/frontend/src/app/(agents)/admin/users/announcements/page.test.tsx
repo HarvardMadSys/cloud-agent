@@ -78,6 +78,7 @@ describe('the list of announcements', () => {
     ]);
     render(<AnnouncementsPage />);
     expect(cell(await rowOf('About sent'), 2)).toHaveTextContent(/^Sent ?2 not confirmed$/);
+    expect(document.title).toMatch(/^Announcements · Users · Admin/);
     expect(cell(await rowOf('About sending'), 2)).toHaveTextContent(/^Sending$/);
     expect(cell(await rowOf('About failed'), 2)).toHaveTextContent(/^Not confirmed$/);
   });

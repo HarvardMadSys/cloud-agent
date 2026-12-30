@@ -8,6 +8,8 @@ import {
   fittingSize,
   storedAmount,
   typedNumber,
+  wholeAmount,
+  wholeAmountIn,
   type AmountSize,
 } from '@/lib/amounts';
 import { Select } from './Select';
@@ -46,6 +48,7 @@ export function AmountField({
   value,
   onChange,
   unit,
+  whole = false,
   minimum = Number.NEGATIVE_INFINITY,
   maximum = Number.POSITIVE_INFINITY,
   label,
@@ -59,6 +62,8 @@ export function AmountField({
   onChange: (value: number | null) => void;
   /** The stored unit: `seconds`, `MiB`, `per hour`. */
   unit?: string;
+  /** Only whole numbers of it are stored, to which an amount in a larger unit is rounded. */
+  whole?: boolean;
   /** In the stored unit; the arrow keys stop there. */
   minimum?: number;
   maximum?: number;
@@ -76,9 +81,10 @@ export function AmountField({
   'aria-invalid'?: boolean;
 }) {
   const sizes = amountSizes(unit);
+  const [stored, inSize] = whole ? [wholeAmount, wholeAmountIn] : [storedAmount, amountIn];
   const written = (amount: number | null, size: AmountSize | undefined): Shown => {
     const none = amount === null || Number.isNaN(amount) || (amount === 0 && zero);
-    return { value: amount, text: none ? '' : String(amountIn(amount, size)), size };
+    return { value: amount, text: none ? '' : String(inSize(amount, size)), size };
   };
   const [shown, setShown] = useState(() => {
     const opening = sizes.find(({ name }) => name === emptyIn);
@@ -93,7 +99,7 @@ export function AmountField({
   };
   const take = (text: string, size: AmountSize | undefined) => {
     const typed = typedNumber(text);
-    show({ value: typed === null ? null : storedAmount(typed, size), text, size });
+    show({ value: typed === null ? null : stored(typed, size), text, size });
   };
 
   const step = (event: KeyboardEvent<HTMLInputElement>) => {
@@ -103,7 +109,7 @@ export function AmountField({
     const by = (event.shiftKey ? 10 : 1) * (event.key === 'ArrowUp' ? 1 : -1);
     const from = typedNumber(shown.text) || 0;
     const next = Math.min(
-      Math.max(storedAmount(from + by, shown.size), minimum),
+      Math.max(stored(from + by, shown.size), minimum),
       Math.max(minimum, maximum),
     );
     show(written(next, shown.size));
