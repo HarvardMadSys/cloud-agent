@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-import { useAgentPushLive } from '../agentPush';
+import { useAgentPushLive } from '../pushedRecords';
 
 /**
  * The sidebar's refreshes that nobody asked for: after a pushed change, on the

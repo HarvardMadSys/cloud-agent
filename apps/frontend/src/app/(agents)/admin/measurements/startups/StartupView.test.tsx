@@ -51,7 +51,7 @@ import { getAdminAttemptStages } from '@/lib/api/adminRuns';
 import { getAdminStartups, getAdminStartupSummary } from '@/lib/api/adminStartups';
 import { getComputeServers, type ComputeServerSnapshot } from '@/lib/api/compute';
 import { chooseOption, optionNames } from '@/components/ui/__tests__/select';
-import { serverHost } from '@/test/compute';
+import { serverHost, serversNamed } from '@/test/compute';
 import { deferred } from '@/test/deferred';
 import { inTimeZone } from '@/test/timeZone';
 
@@ -137,6 +137,22 @@ describe('the view Startup', () => {
     // One read for the figures, the groups and the stages, and one for the list.
     expect(counted).toHaveBeenCalledTimes(1);
     expect(listed).toHaveBeenCalledTimes(1);
+  });
+
+  it('names a server by the name it was given, in the list, the drawer and the filter', async () => {
+    vi.mocked(getComputeServers).mockResolvedValue(serversNamed({ 'runner-a': 'oak' }));
+    await open();
+    const rows = await table('Startups');
+    const [name] = await within(rows).findAllByTitle('oak · host ID runner-a');
+    // Of runner-b nothing else is known than what its machine calls itself.
+    for (const other of within(rows).getAllByText('atlas'))
+      expect(other).toHaveAttribute('title', 'atlas · host ID runner-b');
+    const servers = screen.getByRole('combobox', { name: 'Server' });
+    expect(optionNames(servers)).toEqual(['All servers', 'oak']);
+    fireEvent.click(name.closest('tr')!);
+    expect(
+      await within(await screen.findByRole('dialog')).findByRole('link', { name: 'oak' }),
+    ).toHaveAttribute('href', '/admin/servers/runner-a');
   });
 
   it('asks for the last seven days, and for the period that is chosen', async () => {

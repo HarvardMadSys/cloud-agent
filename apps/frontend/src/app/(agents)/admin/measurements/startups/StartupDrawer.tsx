@@ -16,6 +16,7 @@ import { isolationName } from '../../isolation';
 import { ReadNotice } from '../../ReadNotice';
 import { startup, startupStages } from '../../reads/startups';
 import { ServerName } from '../../serverName';
+import { useHostNames } from '../../serverNames';
 import { Time, TimeWithUtc } from '../../Time';
 import { useAdminRead } from '../../useAdminRead';
 import { DrawerOutline, RawRecord, To } from '../drawerParts';
@@ -127,6 +128,7 @@ export function StartupDrawer({ onClose, ...open }: OpenStartup & { onClose: () 
 }
 
 function StartupFacts({ of }: { of: AdminStartup }) {
+  const servers = useHostNames();
   return (
     <Facts look="drawer">
       <Fact label="Duration">
@@ -147,6 +149,7 @@ function StartupFacts({ of }: { of: AdminStartup }) {
         ) : (
           <ServerName
             host={of.host}
+            given={servers.get(of.host)}
             reported={of.physical_host}
             link
             className={`${DETAIL_LINK} ${LINK_REACH}`}

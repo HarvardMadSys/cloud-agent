@@ -31,8 +31,14 @@ from cloud_agent.domain.model_usage import (
     estimated_prompt_tokens,
 )
 from cloud_agent.domain.operator_models import ChargeOutcomeUnknown, ModelPrices, relay_route
+from cloud_agent.outbound import addresses
 from cloud_agent.relays.model import relay as model_relay
 from cloud_agent.relays.model.admitted import Admitted
+from cloud_agent.relays.model.direct_route import (
+    ENV_DIRECT_ROUTE,
+    DirectRoute,
+    configured_direct_route,
+)
 from cloud_agent.relays.model.services import ModelRelayServices
 from cloud_agent.tokens import (
     mint_residency_mcp_token,
@@ -191,6 +197,7 @@ def _app(
     *,
     pending: model_relay.PendingCharges | None = None,
     guard: Any = None,
+    direct: DirectRoute | None = None,
 ) -> FastAPI:
     app = FastAPI()
     use_services(app, ModelRelayServices)
@@ -204,6 +211,7 @@ def _app(
         return None
 
     app.dependency_overrides[model_relay.get_endpoint_guard] = lambda: guard or allowed
+    app.dependency_overrides[model_relay.get_direct_route] = lambda: direct
     return app
 
 
@@ -217,11 +225,12 @@ async def _send(
     pending: model_relay.PendingCharges | None = None,
     guard: Any = None,
     upstream: httpx.AsyncClient | None = None,
+    direct: DirectRoute | None = None,
     **kwargs: Any,
 ) -> httpx.Response:
     """One request to the relay; ``upstream`` is a client several requests share."""
     client = upstream or _upstream(provider.handle)
-    app = _app(store, client, pending=pending, guard=guard)
+    app = _app(store, client, pending=pending, guard=guard, direct=direct)
     headers = dict(kwargs.pop("headers", {}))
     if bearer is not None:
         headers.setdefault("Authorization", f"Bearer {bearer or _placeholder()}")
@@ -1476,3 +1485,109 @@ async def test_without_the_signing_key_a_model_request_is_refused_for_now(
     assert provider.requests == []
     assert not [record for record in caplog.records if record.exc_info]
     assert token not in caplog.text
+
+
+# -- a provider inside the deployment's own network -------------------------------
+
+
+def _direct(monkeypatch, *, address: str = "127.0.0.1") -> DirectRoute:
+    """The operator's route for the test provider, whose inside name resolves to ``address``."""
+
+    async def resolved(host: str, port: int | None, **_kwargs: Any) -> list[Any]:
+        assert (host, port) == ("gateway", 3001)
+        return [(2, 1, 6, "", (address, port))]
+
+    monkeypatch.setattr(addresses, "look_up", resolved)
+    monkeypatch.setenv(ENV_DIRECT_ROUTE, "https://provider.example=http://gateway:3001")
+    route = configured_direct_route()
+    assert route is not None
+    return route
+
+
+async def _public_only(_base_url: str) -> None:
+    raise AssertionError("the public address was checked, so it was about to be dialled")
+
+
+async def test_a_provider_with_a_direct_route_is_sent_its_requests_inside(monkeypatch) -> None:
+    store, provider = _Store(), _Provider()
+    response = await _send(store, provider, guard=_public_only, direct=_direct(monkeypatch))
+
+    assert response.status_code == 200 and response.json() == _ANSWER
+    [sent] = provider.requests
+    assert str(sent.url) == "http://gateway:3001/v1/chat/completions"
+    assert sent.headers.get_list("host") == ["provider.example"]
+    assert sent.headers["authorization"] == f"Bearer {_KEY}"
+    assert store.charges == [_charge(_COST, prompt=1000, output=100)]
+
+
+@pytest.mark.usefixtures("_owner_keys")
+async def test_an_owners_relayed_connection_takes_the_direct_route_too(monkeypatch) -> None:
+    provider = _Provider()
+    response = await _send(_OwnerStore(), provider, guard=_public_only, direct=_direct(monkeypatch))
+    assert response.status_code == 200
+    [sent] = provider.requests
+    assert sent.url.host == "gateway"
+    assert sent.headers["x-application-secret"] == _SECRET
+
+
+@pytest.mark.parametrize(
+    "base_url",
+    [
+        "https://other.example/v1",
+        "https://provider.example.evil.example/v1",
+        "https://provider.example:8443/v1",
+    ],
+)
+async def test_every_other_provider_is_still_checked_as_public(monkeypatch, base_url) -> None:
+    checked: list[str] = []
+
+    async def guard(url: str) -> None:
+        checked.append(url)
+
+    store, provider = _Store(), _Provider()
+    assert store.connection is not None
+    store.connection["base_url"] = base_url
+    await _send(store, provider, guard=guard, direct=_direct(monkeypatch))
+    assert checked == [base_url]
+    [sent] = provider.requests
+    assert str(sent.url) == f"{base_url}/chat/completions"
+
+
+async def test_a_direct_route_never_reaches_a_metadata_service(monkeypatch) -> None:
+    provider = _Provider()
+    direct = _direct(monkeypatch, address="169.254.169.254")
+    response = await _send(_Store(), provider, guard=_public_only, direct=direct)
+    assert response.status_code == 502
+    assert response.json()["error"]["code"] == "provider_unreachable"
+    assert provider.requests == []
+
+
+async def test_the_listeners_own_route_reaches_its_requests(monkeypatch) -> None:
+    """Through the listener's services, which the tests above replace."""
+    provider = _Provider()
+    async with _upstream(provider.handle) as client:
+        app = _app(_Store(), client, guard=_public_only)
+        del app.dependency_overrides[model_relay.get_direct_route]
+        use_services(app, direct_route=_direct(monkeypatch))
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://relay") as caller:
+            response = await caller.post(
+                "/v1/chat/completions",
+                headers={"Authorization": f"Bearer {_placeholder()}"},
+                json={"model": "model-1", "messages": []},
+            )
+    assert response.status_code == 200
+    [sent] = provider.requests
+    assert sent.url.host == "gateway"
+
+
+async def test_a_sandbox_cannot_name_the_host_or_the_client_a_gateway_reads(monkeypatch) -> None:
+    provider = _Provider()
+    await _send(
+        _Store(),
+        provider,
+        direct=_direct(monkeypatch),
+        headers={"Host": "admin.example", "CF-Connecting-IP": "192.0.2.9", "X-Forwarded-For": "x"},
+    )
+    [sent] = provider.requests
+    assert sent.headers.get_list("host") == ["provider.example"]
+    assert "cf-connecting-ip" not in sent.headers and "x-forwarded-for" not in sent.headers
