@@ -6032,6 +6032,8 @@ export interface ApiSchemas {
   SettingState: {
     /** Of a secret, whether it is set. */
     configured?: boolean | null;
+    /** Of a setting with default_from: it has no value of its own, so value is the default of now and changes with it. */
+    follows_default?: boolean | null;
     /** Why the stored value cannot be used; value is then the default. */
     problem?: string | null;
     /** Why it cannot be changed now. */

@@ -84,8 +84,13 @@ def _state(
             continue
         value = as_text(values.get(key, default_now(setting, before)))
         using = _using(key, value, servers) if isinstance(setting, HostSetting) else None
+        inherits = isinstance(setting, Setting) and setting.default_from is not None
         states[key] = SettingState(
-            value=value, read_only=reason, problem=problems.get(key), servers=using
+            value=value,
+            follows_default=True if inherits and key not in values else None,
+            read_only=reason,
+            problem=problems.get(key),
+            servers=using,
         )
     archive = current.document == "sandbox-archive"
     return DocumentState(

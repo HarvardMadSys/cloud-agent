@@ -173,6 +173,11 @@ class SettingState(BaseModel):
         default=None, description="The saved value or the default. Absent for a secret."
     )
     configured: bool | None = Field(default=None, description="Of a secret, whether it is set.")
+    follows_default: bool | None = Field(
+        default=None,
+        description="Of a setting with default_from: it has no value of its own, so value is the "
+        "default of now and changes with it.",
+    )
     read_only: str | None = Field(default=None, description="Why it cannot be changed now.")
     problem: str | None = Field(
         default=None,
