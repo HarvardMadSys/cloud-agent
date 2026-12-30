@@ -267,7 +267,11 @@ export function useValueEditor(options: ValueEditorOptions) {
   const answered = useCallback(
     (id: string) => {
       // What is found saved later may be somebody else's, or mine from another tab.
-      setLost((one) => (one?.sent.some((sent) => sent.id === id) ? null : one));
+      setLost((one) => {
+        const sent = one?.sent.filter((change) => change.id !== id);
+        if (!one || !sent || sent.length === one.sent.length) return one;
+        return sent.length ? { ...one, sent } : null;
+      });
       setRefused({});
       setConflicts((all) => without(all, [id]));
       clear();
@@ -420,7 +424,7 @@ export function useValueEditor(options: ValueEditorOptions) {
       if (!saved && left) return;
       clear();
       if (saved) finish(sent, { saved });
-      // The values are there, and nothing is left in the review, whoever saved them.
+      // The values are there, whoever saved them, and leave the review.
       else sayWithWarning(ANSWER_LOST);
     };
     (late ? Promise.resolve(null) : look()).then(settle, () => settle(null));

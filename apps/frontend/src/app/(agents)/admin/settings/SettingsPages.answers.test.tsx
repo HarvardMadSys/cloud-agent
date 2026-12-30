@@ -205,6 +205,29 @@ describe('a save whose answer was lost', () => {
     expect(valueOf(server, NAME)).toBe('Lab Agent');
   });
 
+  it.each([
+    ['is said to be saved', ME, '1 setting saved'],
+    ['is not claimed without a record', ADA, LOST],
+  ])('%s for the rest where one of its settings was edited since', async (_what, by, said) => {
+    const server = settingsServer();
+    await open(server);
+    enter(NAME, 'Team Agent');
+    enter(TEAM, 'Lab');
+    let sent: Sent;
+    losesAnswer((change) => (sent = change));
+    const dialog = await openReview();
+    saveIn(dialog);
+    expect(await within(dialog).findByRole('alert')).toBeVisible();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    enter(NAME, 'Another name');
+    server.save(sent!, by);
+    await poll();
+    expect(await screen.findByText(said)).toBeVisible();
+    expect(within(saveBar()).getByText('1 unsaved change')).toBeVisible();
+    expect(document.getElementById(`setting-${NAME}`)).toHaveValue('Another name');
+    expect(document.getElementById(`setting-${TEAM}`)).toHaveValue('Lab');
+  });
+
   describe('is forgotten', () => {
     const lose = async () => {
       const server = settingsServer();
@@ -262,6 +285,19 @@ describe('a save whose answer was lost', () => {
       expect(await screen.findByText(LOST)).toBeVisible();
       expect(screen.queryByText('1 setting saved')).toBeNull();
       expect(document.getElementById(`setting-${NAME}`)).toHaveValue('Team Agent');
+    });
+
+    it('is not said to be shown where the settings could not be read again', async () => {
+      const server = settingsServer();
+      await open(server, 'general', setup);
+      enter(NAME, 'Team Agent');
+      losesAnswer(() => read.mockRejectedValue(noAnswer()));
+      const dialog = await openReview();
+      saveIn(dialog);
+      expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+        'No answer came to this save, and the settings could not be read again.',
+      );
+      expect(within(dialog).queryByText(LOST)).toBeNull();
     });
 
     it('keeps a secret that somebody has added meanwhile, which may be another one', async () => {

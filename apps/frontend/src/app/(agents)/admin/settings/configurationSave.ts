@@ -9,7 +9,12 @@ import type {
   SettingValue,
   ValueRef,
 } from '@/components/features/admin/values/types';
-import { ANSWER_LOST, idOf, sameValue } from '@/components/features/admin/values/words';
+import {
+  ANSWER_LOST,
+  ANSWER_LOST_UNREAD,
+  idOf,
+  sameValue,
+} from '@/components/features/admin/values/words';
 import {
   CONFIGURATION_CHANGED,
   SAVED_NOT_LOADED,
@@ -213,12 +218,12 @@ export function configurationSave(store: ConfigurationStore): Save {
       if ('failed' in outcome && before && isLost(cause)) {
         const from = before;
         const look = (now: Configuration) => madeOf(changes, from, now, recorded);
-        const made = await readAgain()
-          .then(look)
-          .catch(() => null);
+        const now = await readAgain().catch(() => null);
+        const made = now && (await look(now).catch(() => null));
         if (made) return { saved: made };
         // Without a record only the reader can tell.
-        const failed = recorded ? outcome.failed : ANSWER_LOST;
+        const lost = now ? ANSWER_LOST : ANSWER_LOST_UNREAD;
+        const failed = recorded ? outcome.failed : lost;
         return { failed, look: async () => look(await current()) };
       }
       if ('conflicts' in outcome) {

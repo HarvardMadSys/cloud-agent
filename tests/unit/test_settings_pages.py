@@ -79,6 +79,7 @@ WEB_MODULES_NAMING_SETTINGS = {
     "app/(agents)/admin/overview/security.ts",
     "app/(agents)/admin/settings/GitHubAppRow.tsx",
     "app/(agents)/admin/settings/github-app/page.tsx",
+    "app/(agents)/admin/settings/settingsInForms.ts",
     "app/(agents)/admin/settings/summaries.ts",
     "app/(agents)/admin/settings/webAppUrl.ts",
     "components/AboutDialog.tsx",
