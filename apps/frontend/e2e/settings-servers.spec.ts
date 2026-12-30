@@ -3,6 +3,7 @@ import { connectionFields } from '../src/test/compute';
 import { noUnknownCalls } from './fixture';
 import { heldAdministrator, readsOf, withoutLongTimers, type Read } from './adminPages';
 import { holdParts } from './buildParts';
+import { settled } from './motion';
 import { expect, test } from './network-change';
 import { SettingsServer } from './settingsServer';
 
@@ -126,15 +127,33 @@ for (const last of ['configuration', 'setupStatus'] as const) {
     await expect(lease(page)).toBeInViewport();
   });
 
-  test(`a setting that comes late with the ${last} takes no focus from another`, async ({
+  test(`a setting that comes late with the ${last} leaves who is at another where they are`, async ({
     page,
   }) => {
     const { answer } = await openWithout(page, LEASE, last);
     await find(page).click();
     await answer();
-    await expect(lease(page)).toBeInViewport();
+    await expect(lease(page)).toBeVisible();
+    await settled(page.locator('main'));
+    await expect(find(page)).toBeInViewport();
     await page.keyboard.type('12');
     await expect(find(page)).toHaveValue('12');
     await expect(page.getByRole('region', { name: 'Unsaved changes' })).toBeHidden();
   });
 }
+
+test('a setting that comes late does nothing to who has scrolled', async ({ page }) => {
+  // So low that the outline can be scrolled.
+  await page.setViewportSize({ width: 1084, height: 420 });
+  const { answer } = await openWithout(page, LEASE, 'setupStatus');
+  const scrolled = () => page.locator('#agents-workspace').evaluate((pane) => pane.scrollTop);
+  await page.mouse.move(700, 300);
+  await page.mouse.wheel(0, 60);
+  await expect.poll(scrolled).toBe(60);
+  await answer();
+  await expect(lease(page)).toBeVisible();
+  await settled(page.locator('main'));
+  expect(await scrolled()).toBe(60);
+  await page.keyboard.type('12');
+  await expect(page.getByRole('region', { name: 'Unsaved changes' })).toBeHidden();
+});

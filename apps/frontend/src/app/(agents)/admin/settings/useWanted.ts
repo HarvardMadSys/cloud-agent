@@ -30,8 +30,9 @@ function markFound(control: HTMLElement) {
 }
 
 /**
- * The setting that is led to. Its row may be drawn seconds later: it gets the focus then unless the
- * administrator does something else by now, and is scrolled to unless they have scrolled.
+ * The setting that is led to. Its row may be drawn seconds later: it is scrolled to then unless the
+ * administrator has scrolled or gone to another control, and gets the focus if they have done
+ * nothing at all.
  */
 export function useWanted() {
   const [wanted, want] = useState<Wanted | null>(null);
@@ -72,8 +73,10 @@ export function useWanted() {
     const now = document.activeElement as HTMLElement;
     // The heading of a page takes the focus too, which nobody goes on from.
     const isElsewhere = focus !== undefined && now !== focus && now.tabIndex >= 0;
-    if (!acted && !isElsewhere) control.focus({ preventScroll: true });
-    if (!scrolled) control.scrollIntoView?.({ block: 'center' });
+    if (!scrolled && !isElsewhere) {
+      if (!acted) control.focus({ preventScroll: true });
+      control.scrollIntoView?.({ block: 'center' });
+    }
     markFound(control);
     want(null);
   }, []);

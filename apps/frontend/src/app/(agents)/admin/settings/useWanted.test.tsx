@@ -32,8 +32,8 @@ async function landAfter(meanwhile: () => void) {
 it.each<[string, () => void, { focus: boolean; scroll: boolean }]>([
   ['nothing was done', () => {}, { focus: true, scroll: true }],
   [
-    'something was clicked',
-    () => fireEvent.pointerDown(byId('find')),
+    'something that takes no focus was clicked',
+    () => fireEvent.pointerDown(byId('heading')),
     { focus: false, scroll: true },
   ],
   [
@@ -41,7 +41,7 @@ it.each<[string, () => void, { focus: boolean; scroll: boolean }]>([
     () => fireEvent.keyDown(document.body, { key: 'a' }),
     { focus: false, scroll: true },
   ],
-  ['another control has the focus', () => byId('find').focus(), { focus: false, scroll: true }],
+  ['another control has the focus', () => byId('find').focus(), { focus: false, scroll: false }],
   [
     'only the heading of the page has it',
     () => byId('heading').focus(),
@@ -58,7 +58,7 @@ it.each<[string, () => void, { focus: boolean; scroll: boolean }]>([
       fireEvent.wheel(byId('agents-workspace'));
       fireEvent.scroll(byId('agents-workspace'));
     },
-    { focus: true, scroll: false },
+    { focus: false, scroll: false },
   ],
   [
     'the page has become shorter by itself',
