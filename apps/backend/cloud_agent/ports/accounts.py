@@ -1023,27 +1023,7 @@ class LocalAccountRepository(AccountBroadcasts, AccountTeams, Protocol):
         ...
 
     async def list_signup_domains(self) -> list[SignupDomain]:
-        """Every allowed domain, alphabetically."""
-        ...
-
-    async def add_signup_domain(
-        self, *, domain: str, is_wildcard: bool, actor_id: str, admin_ip: str
-    ) -> bool:
-        """Allow a domain; ``False`` if it is already listed."""
-        ...
-
-    async def remove_signup_domain(
-        self, *, domain: str, is_wildcard: bool, actor_id: str, admin_ip: str
-    ) -> bool:
-        """Remove a domain; ``False`` if it was not listed."""
-        ...
-
-    async def signup_domain_policy(self, domain: str) -> tuple[bool, bool]:
-        """``(allowlist is empty, domain is allowed)`` in one read.
-
-        Exact rows match the domain; wildcard rows match any subdomain of
-        theirs, never the bare domain itself.
-        """
+        """The entries of the domain setting, by domain, each with when it was added."""
         ...
 
     async def setup_code(self, candidate: str) -> str | None:

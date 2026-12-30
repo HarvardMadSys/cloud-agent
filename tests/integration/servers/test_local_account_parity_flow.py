@@ -14,9 +14,11 @@ from tests.support.local_accounts import (
     PASSWORD,
     make_account,
 )
+from tests.support.saved_settings import adopt_settings
 from tests.support.services import use_services
 from tests.support.teams import join, new_team
 
+from cloud_agent import settings
 from cloud_agent.accounts import config, tokens
 from cloud_agent.api import _owner_auth, auth, auth_phone
 from cloud_agent.application import phone_accounts
@@ -651,7 +653,10 @@ async def _sign_up(http: AsyncClient, email: str, **extra: Any) -> Any:
 
 
 async def test_the_domain_policy_approves_verified_accounts_from_listed_domains(env, monkeypatch):
+    adopt_settings(monkeypatch, {})
+    monkeypatch.setenv("AGENT_SETTINGS_ENCRYPTION_KEY", "settings-root-key-for-domain-tests-001")
     monkeypatch.setenv("AGENT_LOCAL_SIGNUP_APPROVAL", "domains")
+    await settings.initialize_settings(env.state.services.storage.settings)
     mailer = env.state.services.account_mailer
     async with _client(env) as http:
         listed = await http.post(

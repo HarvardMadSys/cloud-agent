@@ -63,17 +63,6 @@ class FakeOverview:
         return self.actions, self.latest
 
 
-class FakeAccounts(SessionAccounts):
-    """A signup domain list of a chosen length, and the sessions the admin gate reads."""
-
-    def __init__(self) -> None:
-        super().__init__()
-        self.domains: list[str] = []
-
-    async def list_signup_domains(self) -> list[Any]:
-        return [SimpleNamespace(domain=domain, is_wildcard=False) for domain in self.domains]
-
-
 @pytest.fixture
 async def checks_api(monkeypatch):
     # The checks read the settings from the environment, as before the first snapshot.
@@ -83,7 +72,7 @@ async def checks_api(monkeypatch):
     monkeypatch.setenv("ADMIN_TOKEN", TOKEN)
     use_session_secret(monkeypatch)
     overview = FakeOverview()
-    accounts = FakeAccounts()
+    accounts = SessionAccounts()
     app = FastAPI()
     use_services(
         app,
@@ -201,10 +190,16 @@ async def test_open_sign_up_is_a_warning_while_new_accounts_wait(checks_api) -> 
 
 
 @pytest.mark.asyncio
-async def test_listed_domains_approved_at_once_are_a_warning(checks_api, monkeypatch) -> None:
-    client, _, accounts, _ = checks_api
-    monkeypatch.setenv("AGENT_LOCAL_SIGNUP_APPROVAL", "domains")
-    accounts.domains = ["example.edu", "example.org"]
+async def test_listed_domains_approved_at_once_are_a_warning(checks_api) -> None:
+    client, _, _, _ = checks_api
+    _save(
+        1,
+        {
+            "accounts.signup_enabled": True,
+            "accounts.approval_policy": "domains",
+            "accounts.signup_domains": "example.edu, *.example.org",
+        },
+    )
     checks = await _checks(client)
     assert checks["signup"]["status"] == "warning"
     assert (checks["signup"]["approval"], checks["signup"]["signup_domains"]) == ("domains", 2)
@@ -342,7 +337,7 @@ async def test_a_token_used_before_it_was_removed_still_counts(checks_api, monke
     # An administrator's session, since no token is left to present.
     app = FastAPI()
     use_services(
-        app, storage=SimpleNamespace(admin_overview=overview, local_accounts=FakeAccounts())
+        app, storage=SimpleNamespace(admin_overview=overview, local_accounts=SessionAccounts())
     )
     app.include_router(admin_security_checks.router)
     app.dependency_overrides[verify_admin_access] = lambda: "admin:u-1"

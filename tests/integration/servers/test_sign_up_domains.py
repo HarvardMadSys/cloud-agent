@@ -1,11 +1,12 @@
 """Who the domains that need no approval let in: each case signs up, proves its address, signs in.
 
 An administrator lists the domains and chooses the policy over HTTP, so a case holds whatever the
-domains are stored in.
+domains are stored in. The last tests are about the list itself.
 """
 
 from __future__ import annotations
 
+import asyncio
 import re
 from typing import TYPE_CHECKING, Any
 
@@ -17,6 +18,7 @@ from tests.support.services import use_services
 
 from cloud_agent import settings
 from cloud_agent.accounts import config
+from cloud_agent.settings import text_setting
 from cloud_agent.storage.assembly import Storage
 
 if TYPE_CHECKING:
@@ -214,3 +216,88 @@ async def test_an_address_that_a_listed_domain_lets_in_is_proven_by_its_link_alo
     await deployment.list_domains(*listed)
     await deployment.sign_up("ada@lab.edu")
     assert bool(deployment.mailer.sent[-1].code) is code_shown
+
+
+async def test_a_domain_that_the_release_before_adds_counts_once_the_settings_are_read_again(
+    deployment: _Deployment, pool: Any
+) -> None:
+    """Every process asks for the revision of the settings, which the table raises."""
+    await deployment.save(approval_policy="domains", signup_domains="other.edu")
+    await deployment.sign_up("ada@lab.edu")
+    async with pool.acquire() as conn:
+        await conn.execute(
+            "INSERT INTO agent_local_signup_domains (domain, is_wildcard, created_by) "
+            "VALUES ('lab.edu', FALSE, 'admin:ada')"
+        )
+    settings.apply_settings(*await Storage(pool).settings.read_settings())
+    await deployment.follow("verify_email")
+    assert await deployment.let_in("ada@lab.edu") is True
+
+
+async def _records(deployment: _Deployment) -> list[dict[str, Any]]:
+    """What the audit log says of the domains, oldest first."""
+    log = await deployment.http.get("/admin/agent/audit-log", headers=_ADMIN)
+    assert log.status_code == 200, log.text
+    return [
+        entry
+        for entry in reversed(log.json()["entries"])
+        if "accounts.signup_domains" in entry["details"].get("changes", {})
+    ]
+
+
+async def test_the_audit_log_says_who_added_and_removed_which_domains(
+    deployment: _Deployment,
+) -> None:
+    await deployment.save(signup_domains="lab.edu, a.edu")
+    await deployment.list_domains("*.lab.edu")
+    removed = await deployment.http.delete(f"{_DOMAINS}/lab.edu?wildcard=true", headers=_ADMIN)
+    assert removed.status_code == 200, removed.text
+    # The record of a longer list is cut, but not what the save made of it.
+    many = [f"{'a' * 40}-{index}.edu" for index in range(200)]
+    await deployment.save(signup_domains=", ".join([*many, "zoo.edu"]))
+    await deployment.save(signup_domains=", ".join(many))
+
+    records = await _records(deployment)
+    assert {(one["action"], one["actor_id"]) for one in records} == {
+        ("agent.settings.update", "admin-token")
+    }
+    # Beside what every save of a setting records, which its history reads.
+    assert all(one["details"]["revision"] for one in records)
+    changes = [one["details"]["changes"]["accounts.signup_domains"] for one in records]
+    assert (changes[0]["previous"], changes[0]["value"]) == ("", "a.edu, lab.edu")
+    told = [(change["added"], change["removed"]) for change in changes]
+    assert told[:3] == [(["a.edu", "lab.edu"], []), (["*.lab.edu"], []), ([], ["*.lab.edu"])]
+    assert (len(told[3][0]), told[3][1]) == (201, ["a.edu", "lab.edu"])
+    assert told[4] == ([], ["zoo.edu"])
+    # A save of something else says nothing of them.
+    await deployment.save(approval_policy="domains")
+    assert len(await _records(deployment)) == len(records)
+
+
+async def test_an_entry_that_is_no_domain_is_refused_by_name(deployment: _Deployment) -> None:
+    await deployment.list_domains("lab.edu")
+    refused = await deployment.http.put(
+        "/admin/agent/settings",
+        json={"settings": {"accounts.signup_domains": "lab.edu, @cs.lab.edu"}},
+        headers=_ADMIN,
+    )
+    assert refused.status_code == 422, refused.text
+    assert refused.json()["detail"]["error"]["message"].endswith(
+        "“@cs.lab.edu” is not a domain. Enter a domain such as example.edu or *.example.edu."
+    )
+
+    async def answer(method: str, path: str, **given: Any) -> tuple[int, str]:
+        said = await deployment.http.request(method, _DOMAINS + path, headers=_ADMIN, **given)
+        return said.status_code, said.json()["detail"]["error"]["type"]
+
+    assert await answer("POST", "", json={"domain": "@lab.edu"}) == (400, "invalid_domain")
+    assert await answer("POST", "", json={"domain": "LAB.edu"}) == (409, "domain_listed")
+    assert await answer("DELETE", "/lab.edu?wildcard=true") == (404, "not_found")
+    listed = await deployment.http.get(_DOMAINS, headers=_ADMIN)
+    assert [one["domain"] for one in listed.json()["domains"]] == ["lab.edu"]
+
+
+async def test_domains_added_at_once_are_all_kept(deployment: _Deployment) -> None:
+    names = ["a.edu", "b.edu", "c.edu", "d.edu"]
+    await asyncio.gather(*(deployment.list_domains(name) for name in names))
+    assert text_setting("accounts.signup_domains") == ", ".join(names)

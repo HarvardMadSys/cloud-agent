@@ -6,15 +6,13 @@ domain list is empty, otherwise only a proven email on a listed domain.
 
 from __future__ import annotations
 
-import re
-from typing import TYPE_CHECKING
-
-from email_validator import EmailNotValidError, validate_email
-
+from cloud_agent.domain.signup_domains import (
+    SIGNUP_DOMAINS,
+    ascii_domain,
+    domain_entries,
+    lists_domain,
+)
 from cloud_agent.settings import boolean_setting, text_setting
-
-if TYPE_CHECKING:
-    from cloud_agent.ports.accounts import LocalAccountRepository
 
 #: Disposable and reserved mail domains refused at sign-up.
 BLOCKED_EMAIL_DOMAINS: frozenset[str] = frozenset(
@@ -43,20 +41,8 @@ BLOCKED_EMAIL_DOMAINS: frozenset[str] = frozenset(
 #: RFC 2606 reserved top-level domains, which never receive real mail.
 _RESERVED_TLDS: tuple[str, ...] = (".test", ".example", ".invalid", ".localhost")
 
-_DOMAIN = re.compile(r"[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+")
-
 #: The audit actor of an approval the policy made.
 POLICY_ACTOR = "signup-policy"
-
-
-def ascii_domain(domain: str) -> str:
-    """An international domain in its ``xn--`` form; any other text unchanged."""
-    if domain.isascii():
-        return domain
-    try:
-        return validate_email(f"a@{domain}", check_deliverability=False).ascii_domain or domain
-    except EmailNotValidError:
-        return domain
 
 
 def email_domain(email: str) -> str:
@@ -74,22 +60,6 @@ def is_email_domain_blocked(email: str) -> bool:
     return any(domain == tld[1:] or domain.endswith(tld) for tld in _RESERVED_TLDS)
 
 
-def parse_signup_domain(raw: str) -> tuple[str, bool]:
-    """``(domain, is_wildcard)`` for an administrator's entry, or :class:`ValueError`.
-
-    ``*.example.edu`` is a wildcard matching subdomains only. An international domain is
-    returned in its ``xn--`` form, as :func:`email_domain` returns an address's.
-    """
-    value = raw.strip().lower().rstrip(".")
-    wildcard = value.startswith("*.")
-    if wildcard:
-        value = value[2:]
-    value = ascii_domain(value)
-    if "*" in value or not _DOMAIN.fullmatch(value) or len(value) > 253:
-        raise ValueError("Enter a domain such as example.edu or *.example.edu.")
-    return value, wildcard
-
-
 def require_email_verification() -> bool:
     """Whether a new email account must prove its address before it is verified."""
     return boolean_setting("accounts.require_email_verification")
@@ -99,6 +69,11 @@ def approval_policy() -> str:
     """``manual`` or ``domains``."""
     value = text_setting("accounts.approval_policy")
     return value if value in ("manual", "domains") else "manual"
+
+
+def signup_domains() -> list[str]:
+    """The entries of the domain list, which only the ``domains`` policy reads."""
+    return domain_entries(text_setting(SIGNUP_DOMAINS))
 
 
 def admin_notify_enabled() -> bool:
@@ -123,9 +98,7 @@ def terms_url() -> str:
     return text_setting("accounts.terms_url").strip()
 
 
-async def approves_automatically(
-    accounts: LocalAccountRepository, email: str | None, *, proven: bool
-) -> bool:
+def approves_automatically(email: str | None, *, proven: bool) -> bool:
     """Whether the policy approves an account with this email (or none) once verified.
 
     An email accepted unproven because email verification is off says nothing about who holds the
@@ -133,5 +106,9 @@ async def approves_automatically(
     """
     if approval_policy() != "domains":
         return False
-    empty, allowed = await accounts.signup_domain_policy(email_domain(email or ""))
-    return empty or (bool(email) and proven and allowed)
+    return not signup_domains() or (proven and on_listed_domain(email))
+
+
+def on_listed_domain(email: str | None) -> bool:
+    """Whether the domain list names the domain of this address."""
+    return bool(email) and lists_domain(signup_domains(), email_domain(email or ""))

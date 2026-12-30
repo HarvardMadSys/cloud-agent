@@ -14,6 +14,7 @@ from tests.support.local_accounts import (
     finish_termination,
     make_account,
 )
+from tests.support.saved_settings import adopt_settings
 
 from cloud_agent.accounts import config, tokens
 from cloud_agent.accounts.passwords import hash_password
@@ -112,10 +113,13 @@ async def test_with_verification_off_a_listed_address_waits_for_proof_of_its_mai
 async def test_with_verification_off_a_listed_domain_waits_for_proof_of_its_mailbox(
     storage, monkeypatch
 ):
-    monkeypatch.setenv("AGENT_LOCAL_SIGNUP_REQUIRE_EMAIL_VERIFICATION", "false")
-    monkeypatch.setenv("AGENT_LOCAL_SIGNUP_APPROVAL", "domains")
-    await storage.local_accounts.add_signup_domain(
-        domain="lab.edu", is_wildcard=False, actor_id="admin-token", admin_ip="t"
+    adopt_settings(
+        monkeypatch,
+        {
+            "accounts.require_email_verification": False,
+            "accounts.approval_policy": "domains",
+            "accounts.signup_domains": "lab.edu",
+        },
     )
     recorder = _Flows(storage)
     outcome = await recorder.flows.sign_up("anyone@lab.edu", PASSWORD, use_case="research")

@@ -14,7 +14,7 @@ from fastapi import Depends
 
 from cloud_agent.accounts.captcha import captcha_checked, site_key
 from cloud_agent.accounts.config import signup_flag_enabled
-from cloud_agent.accounts.policy import approval_policy
+from cloud_agent.accounts.policy import approval_policy, signup_domains
 from cloud_agent.api._admin_router import admin_router
 from cloud_agent.api.deps import ENV_ADMIN_TOKEN, get_required_storage
 from cloud_agent.application.sign_in_provider import approves_new_accounts, offered_provider
@@ -45,17 +45,17 @@ STATUS_PAGE_SETTING = "site.status_url"
 router = admin_router("/admin/agent/overview/security-checks")
 
 
-def _signup(signup_open: bool, signup_domains: int) -> SignupSecurityCheck:
-    approval = approval_policy()
+def _signup(signup_open: bool) -> SignupSecurityCheck:
+    approval, domains = approval_policy(), len(signup_domains())
     provider_approves = offered_provider() is not None and approves_new_accounts()
-    anyone = (approval == "domains" and signup_domains == 0) or provider_approves
+    anyone = (approval == "domains" and domains == 0) or provider_approves
     status: SecurityCheckStatus = "passed" if not signup_open else "failed" if anyone else "warning"
     return SignupSecurityCheck(
         id="signup",
         status=status,
         signup_open=signup_open,
         approval="domains" if approval == "domains" else "manual",
-        signup_domains=signup_domains,
+        signup_domains=domains,
         provider_approves=provider_approves,
     )
 
@@ -112,12 +112,11 @@ async def get_security_checks(
     now = datetime.now(UTC)
     since = now - ADMIN_TOKEN_WINDOW
     signup_open = signup_flag_enabled()
-    domains = await store.local_accounts.list_signup_domains()
     actions, latest_at = await store.admin_overview.shared_token_actions(since=since)
     return AdminSecurityChecks(
         generated_at=now,
         checks=[
-            _signup(signup_open, len(domains)),
+            _signup(signup_open),
             _captcha(signup_open),
             _setting("alert_webhook", ALERT_WEBHOOK_SETTING),
             _setting("status_page", STATUS_PAGE_SETTING),
