@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING
 
 from cloud_agent_host.container.chat_sandbox_exec import install_once
 from cloud_agent_host.container.chat_sandbox_models import RuntimeNotDownloaded
-from cloud_agent_host.container.runtime_images import discover, image_id, short_id
+from cloud_agent_host.container.runtime_images import discover_or_none, image_id, short_id
 from cloud_agent_host.container.sandbox import runtime_bin_dir, runtime_menus
 from cloud_agent_host.member_setup.tree_copy import has_root_marker, staged_tree
 from cloud_agent_shared.errors import SandboxError
@@ -66,13 +66,16 @@ def _source_image(commands: SandboxCommands, runtime_id: str, version: str) -> s
     Of several builds, the one on today's sandbox image.
     """
     backend = commands.backend
+    images = discover_or_none(backend.docker_binary, backend.sandbox_namespace)
     builds = [
-        image
-        for image in discover(backend.docker_binary, backend.sandbox_namespace)
-        if (image.runtime, image.version) == (runtime_id, version)
+        image for image in images or [] if (image.runtime, image.version) == (runtime_id, version)
     ]
     if not builds and version in backend.image_menu().get(runtime_id, []):
         return backend.image
+    if images is None:
+        raise SandboxError(
+            f"could not list this host's downloaded agent versions to find {runtime_id} {version}"
+        )
     if not builds:
         raise RuntimeNotDownloaded(
             f"{runtime_id} {version} is not downloaded on this host; "
