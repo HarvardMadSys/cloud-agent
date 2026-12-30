@@ -34,7 +34,7 @@ export function RunRawTab({
         </p>
         <Button
           size="compact"
-          busy={busy}
+          busy={busy || undefined}
           disabled={attempts.length === 0}
           onClick={() => void run(() => saveLog(attempts, `run-${turnNo}-log.ndjson`, t))}
         >

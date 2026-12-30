@@ -78,7 +78,7 @@ function RunSummary({
           {restartError ? (
             <ErrorText className="text-[12px]">{say(t, restartError)}</ErrorText>
           ) : null}
-          <Button size="sm" busy={restarting} onClick={onRestart}>
+          <Button size="sm" busy={restarting || undefined} onClick={onRestart}>
             {restarting ? t('runDetails.restarting') : t('runDetails.restart')}
           </Button>
         </div>
