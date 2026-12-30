@@ -5,13 +5,9 @@ from __future__ import annotations
 import json
 from typing import Any, Protocol
 
-from cloud_agent.domain.skills import (
-    SkillError,
-    skill_max_selected,
-    skill_max_selection_bytes,
-    skill_size_label,
-)
+from cloud_agent.domain.skills import SkillError, skill_size_label
 from cloud_agent.schemas.skills import SkillSnapshot
+from cloud_agent.settings import skill_max_selected, skill_max_selection_bytes
 
 _TURN_SOME_OFF = "Turn some off in Settings."
 
