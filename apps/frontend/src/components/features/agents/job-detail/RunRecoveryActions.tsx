@@ -4,7 +4,7 @@ import { useT } from '@/components/providers';
 import { Button } from '@/components/ui/Button';
 import { Tooltip } from '@/components/ui/Tooltip';
 import type { TranslationKey } from '@/lib/i18n/translate';
-import { ForkIcon } from '../conversation/messageIcons';
+import { ForkIcon } from '@/components/features/agents/messageIcons';
 import { ForkActionButton } from '../fork/ForkActionButton';
 import type { RecoveryAction, RunRecovery } from './runRecovery';
 

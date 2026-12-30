@@ -29,7 +29,7 @@ import { ProviderSignInChoice } from './ProviderSignIn';
 import { TermsConsent, useTermsConsent } from './TermsConsent';
 import { shownTerms } from './termsContent';
 import { TurnstileWidget } from './TurnstileWidget';
-import { useAuthOptionsState } from './useAuthOptions';
+import { useAuthOptionsState } from '@/components/providers/useAuthOptions';
 
 type SignupMethod = 'email' | 'phone';
 
