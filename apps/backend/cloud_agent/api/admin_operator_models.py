@@ -30,9 +30,12 @@ from cloud_agent.api.model_connections import (
     _ConnectionRoute,
     _Fields,
 )
-from cloud_agent.application.model_connection_status import connection_statuses
-from cloud_agent.application.model_connections import model_connections_enabled
-from cloud_agent.application.operator_model_connections import OperatorModelConnections, SavedEdit
+from cloud_agent.application.models.model_connection_status import connection_statuses
+from cloud_agent.application.models.model_connections import model_connections_enabled
+from cloud_agent.application.models.operator_model_connections import (
+    OperatorModelConnections,
+    SavedEdit,
+)
 from cloud_agent.domain.operator_models import model_notes
 from cloud_agent.schemas.config import ProvidedModelNote
 from cloud_agent.schemas.operator_models import (

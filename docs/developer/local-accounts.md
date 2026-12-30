@@ -1208,7 +1208,7 @@ no level. The level is part of a member process's launch identity, so a turn
 at another level starts a new one.
 
 Code: [`domain/model_efforts.py`](../../apps/backend/cloud_agent/domain/model_efforts.py),
-[`application/model_connection_efforts.py`](../../apps/backend/cloud_agent/application/model_connection_efforts.py)
+[`application/models/model_connection_efforts.py`](../../apps/backend/cloud_agent/application/models/model_connection_efforts.py)
 and [`protocol_compat/gate.py`](../../apps/backend/cloud_agent_shared/protocol_compat/gate.py).
 
 ## Data model and tests

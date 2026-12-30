@@ -13,13 +13,13 @@ from tests.support.storage import partial_storage
 
 from cloud_agent import settings
 from cloud_agent.api.workspace import _member_sign_in
-from cloud_agent.application.model_connections import (
+from cloud_agent.application.models.model_connections import (
     access_for_job,
     claim_model_connection,
     residency_credential,
     resolve_turn_connection,
 )
-from cloud_agent.application.subscriptions import (
+from cloud_agent.application.models.subscriptions import (
     require_subscription,
     subscription_offers,
     subscription_sources,

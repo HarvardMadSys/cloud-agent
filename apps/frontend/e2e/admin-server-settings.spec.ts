@@ -184,6 +184,26 @@ for (const width of [1440, 390])
     expect(saved).toEqual([]);
   });
 
+for (const width of [1440, 1024])
+  test(`a long refusal leaves the name of a lease setting as it is at ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await routeServer(page);
+    await page.goto(`${SERVER}/lease`);
+    const field = control(page, 'Ask before the end');
+    const row = page.locator('[data-setting$="/renew_before_seconds"]');
+    const name = row.locator('label', { hasText: 'Ask before the end' });
+    await expect(field).toBeVisible();
+    const { width: before } = (await name.boundingBox())!;
+    await field.fill('30');
+    await expect(row.getByRole('alert')).toContainText('and that not shorter than');
+    expect((await name.boundingBox())!.width).toBe(before);
+    await expect(row).toContainText('Was 2 hours');
+    await expect(row.getByRole('button', { name: /^Undo/ })).toBeVisible();
+    expect((await row.boundingBox())!.height).toBeLessThan(170);
+  });
+
 test('leaving a server with unsaved changes asks first, and its tabs do not', async ({ page }) => {
   const saved = await routeServer(page);
   await page.goto(`${SERVER}/lease`);

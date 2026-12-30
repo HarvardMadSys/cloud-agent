@@ -58,8 +58,8 @@ from cloud_agent.accounts.directory import LocalOwnerDirectory
 from cloud_agent.api import _owner_auth, environments, teams, workspace
 from cloud_agent.api.deps import get_agent_app_credentials, get_owner_directory
 from cloud_agent.app import install_environment_errors
-from cloud_agent.application import chat_terminals
 from cloud_agent.application.owner_termination import enforce_ended_access, terminate_owner_access
+from cloud_agent.application.workspace import chat_terminals
 from cloud_agent.domain.execution import SUCCEEDED
 from cloud_agent.environments.environments import EnvironmentEncryptionError
 from cloud_agent.sandbox_manager import sandbox_manager_client, sandbox_manager_routing

@@ -17,7 +17,7 @@ import pytest
 from tests.integration.servers.test_pending_message_queue import api as api
 from tests.support.event_uploads import event_json
 
-from cloud_agent.application.sandbox_incidents import BROWSER_NOTE
+from cloud_agent.application.workspace.sandbox_incidents import BROWSER_NOTE
 from cloud_agent_host.runtimes.claude.adapter import ClaudeCodeRuntime
 
 if TYPE_CHECKING:

@@ -991,6 +991,7 @@ async def test_what_an_earlier_release_stored_besides_is_no_change(admin):
     assert answer.status_code == 200, answer.text
     [saved] = answer.json()["documents"]
     assert [one["key"] for one in saved["changes"]] == ["enabled"]
+    assert "host_key_source" not in await _configuration(admin)
 
 
 async def test_a_save_keeps_what_is_no_setting_and_the_parameters(admin):

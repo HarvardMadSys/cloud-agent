@@ -1,7 +1,8 @@
 // Whether the references in an SVG draw so much that the page would stand still. Each draws what it
-// names once more, so a few of them inside one another can stand for millions of elements, and the
-// page draws an `<img>` on its own thread. References are read in the forms that drawing tools
-// write, so this does not stop a drawing that was made to get past it.
+// names once more, so a few of them inside one another can stand for millions of elements, and a
+// browser that gives the frame of a drawing no process of its own draws it on the page's thread.
+// References are read in the forms that drawing tools write, so this does not stop a drawing that
+// was made to get past it.
 
 /** What references may add: some tens of thousands of elements take about a second. */
 const MAX_ADDED = 50_000;
