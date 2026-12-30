@@ -3,22 +3,18 @@
 from __future__ import annotations
 
 import uuid
-from collections.abc import Iterable, Iterator, Mapping
-from contextlib import AbstractContextManager, contextmanager
+from collections.abc import Iterable, Mapping
 from datetime import UTC, datetime
 from typing import Any
 
 from .clock import clock
-from .models import _NULL_SPAN, Measurement, _SpanRecord
+from .models import Measurement
 from .policy import _claim_budget, _load, _release_budget
 from .schema import (
     BOUNDARIES_BY_OPERATION,
     BOUNDARY_VERSION,
-    COVERAGE_BY_OPERATION,
-    DEFAULT_PRODUCER,
     MAX_ATTRIBUTE_CHARS,
     MAX_REMOTE_STAGES,
-    MAX_SPANS,
     SCHEMA_VERSION,
     STOP_REASON_EXPIRED,
     V3_OUTCOMES,
@@ -26,7 +22,7 @@ from .schema import (
 
 
 def _recording(measurement: Measurement) -> bool:
-    """Whether a measurement may still collect; expiry is enforced mid-attempt too."""
+    """Whether a measurement may still collect; expiry is enforced while it is open too."""
     if measurement.finished or measurement.frozen:
         return False
     if measurement.past_deadline():
@@ -38,15 +34,14 @@ def _recording(measurement: Measurement) -> bool:
 def start_operation(
     *,
     operation: str,
+    producer: str,
+    coverage_scope: str,
     host: str | None = None,
-    worker_id: str | None = None,
-    producer: str = DEFAULT_PRODUCER,
-    coverage_scope: str = "",
 ) -> Measurement | None:
     """Begin timing a root operation, or return ``None`` when not selected.
 
-    The reserved budget slot is returned by :func:`discard`, so a claim that
-    yielded nothing does not consume the run.
+    The reserved budget slot is returned by :func:`discard`, so a request that
+    proves to be out of the run's target does not consume the run.
     """
     control = _load()
     run = control.run
@@ -68,21 +63,19 @@ def start_operation(
         deadline_mono=run.deadline_mono,
         control_revision=control.config_version,
         producer=producer,
-        coverage_scope=coverage_scope or COVERAGE_BY_OPERATION.get(operation, ""),
+        coverage_scope=coverage_scope,
         facts={"operation": operation, "request_kind": operation},
     )
     if host:
         measurement.facts["host"] = host
-    if worker_id:
-        measurement.facts["worker_id"] = worker_id
     return measurement
 
 
 def bind(measurement: Measurement | None, **facts: Any) -> bool:
-    """Record post-claim facts and report whether the measurement is in the run's target.
+    """Record what was resolved and report whether the measurement is in the run's target.
 
     A target field the measurement does not know is a mismatch, not a pass. A
-    claim that crossed the deadline is still bound, and later emitted as partial.
+    request that crossed the deadline is still bound, and later emitted as partial.
     """
     if measurement is None or measurement.finished or measurement.frozen:
         return False
@@ -224,46 +217,6 @@ def mark(measurement: Measurement | None, name: str) -> None:
     measurement.marks.append((name, measurement.offset_us()))
 
 
-def span(measurement: Measurement | None, name: str) -> AbstractContextManager[None]:
-    """Time one interval. Returns a shared no-op when nothing is selected."""
-    if measurement is None or not _recording(measurement):
-        return _NULL_SPAN
-    if len(measurement.spans) >= MAX_SPANS:
-        measurement.dropped_spans += 1
-        return _NULL_SPAN
-    return _timed_span(measurement, name)
-
-
-@contextmanager
-def _timed_span(measurement: Measurement, name: str) -> Iterator[None]:
-    """Record one span, closing it on success and on failure alike."""
-    ordinal = measurement.ordinals.get(name, 0) + 1
-    measurement.ordinals[name] = ordinal
-    measurement.span_counter += 1
-    record = _SpanRecord(
-        span_id=f"s{measurement.span_counter}",
-        name=name,
-        ordinal=ordinal,
-        start_offset_us=measurement.offset_us(),
-        parent_span_id=measurement.stack[-1] if measurement.stack else None,
-    )
-    measurement.stack.append(record.span_id)
-    try:
-        yield
-    except BaseException:
-        record.outcome = "error"
-        raise
-    finally:
-        measurement.stack.pop()
-        end, truncate = _clamp_to_deadline(measurement, measurement.offset_us())
-        record.duration_us = max(0, end - record.start_offset_us)
-        record.truncated = truncate
-        if len(measurement.spans) < MAX_SPANS:
-            measurement.spans.append(record)
-        else:  # pragma: no cover - guarded by the ceiling in span()
-            measurement.dropped_spans += 1
-
-
 def _stages(measurement: Measurement) -> list[dict[str, Any]]:
     """Per-stage durations; with no mark, one stage covers the whole operation."""
     marks = measurement.marks
@@ -344,13 +297,7 @@ def collection_complete(measurement: Measurement | None, outcome: str) -> bool:
         (producer, call_id) not in measurement.answered_fragments
         for producer, call_id, _stage in measurement.expected_fragments
     )
-    return not (
-        outcome == "incomplete"
-        or measurement.dropped_spans
-        or measurement.expired
-        or measurement.truncated
-        or missing
-    )
+    return not (outcome == "incomplete" or measurement.expired or measurement.truncated or missing)
 
 
 def fragment_truncated(measurement: Measurement | None, calls: Iterable[Any]) -> bool:
@@ -377,7 +324,7 @@ def to_record(
         if (producer, call_id) not in measurement.answered_fragments
     )
     missing_producers = sorted({item.split(":", 1)[0] for item in missing_fragments})
-    root = measurement.producer or DEFAULT_PRODUCER
+    root = measurement.producer
     # The root producer leads, then who answered a call, then whose timings reached the timeline.
     contributors = list(
         dict.fromkeys([root, *sorted(measurement.answered_by | measurement.contributors | {root})])
@@ -407,11 +354,6 @@ def to_record(
         "duration_us": ended,
         "collection_complete": collection_complete(measurement, outcome),
         "boundary_frozen": measurement.frozen,
-        "dropped_spans": measurement.dropped_spans,
-        "spans": [
-            item.to_payload()
-            for item in sorted(measurement.spans, key=lambda span: span.start_offset_us)
-        ],
         "milestones": [
             {"name": name, "offset_us": offset, "source": root}
             for name, offset in measurement.marks

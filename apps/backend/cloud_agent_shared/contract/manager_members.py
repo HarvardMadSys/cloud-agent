@@ -171,10 +171,6 @@ class MemberState(BaseModel):
     idle_deadline_monotonic: float | None
     context_status: ContextStatus
     resident_action: str
-    stages: list[dict[str, Any]]
-    profiling_call_id: str | None
-    profiling_recorded: bool
-    profiling_truncated: bool
     lifecycle_pending: bool
     archive_request_id: str | None
 

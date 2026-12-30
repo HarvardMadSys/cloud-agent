@@ -171,22 +171,32 @@ class ComputeDeploymentProfileResponse(BaseModel):
 
 
 class ComputeSetupMachineAddress(BaseModel):
-    """Where a machine answers SSH; empty when this deployment does not say."""
+    """Where a machine answers SSH; empty when nothing says so."""
 
     address: str
+    port: int | Omitted = None
+    username: str | Omitted = None
 
 
 class ComputeAutomaticSetupMachineDefaults(BaseModel):
-    """The control-plane machine's address, as this deployment says."""
+    """What the first setup starts from: the values saved for it, and where the control plane is.
+
+    The address is the saved one, or else what this deployment says.
+    """
 
     control: ComputeSetupMachineAddress
+    slots: int | Omitted = None
+    chat_network_pool: str | Omitted = None
+    dns_server: str | Omitted = None
+    protected_cidrs: list[str] | Omitted = None
 
 
 class ComputeAutomaticSetupStatus(BaseModel):
     """Whether automatic server setup can run, and the inputs of one already asked for.
 
     ``machine_defaults`` is sent before any setup was asked for; ``defaults``,
-    ``pending_request_id`` and ``finished_request_ids`` after.
+    ``pending_request_id``, ``finished_request_ids`` and ``values_changed``, whether a value was
+    saved since, after.
     """
 
     revision: ComputeDefaultsRevision
@@ -198,6 +208,7 @@ class ComputeAutomaticSetupStatus(BaseModel):
     pending_request_id: str | None = None
     #: The runs known to have finished: the last one, and every one that still has a setup.
     finished_request_ids: list[str] | Omitted = None
+    values_changed: bool | Omitted = None
 
 
 class ComputeAutomaticSetupResponse(BaseModel):

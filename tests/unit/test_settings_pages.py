@@ -188,10 +188,26 @@ def test_the_words_of_a_setting_fit_its_kind() -> None:
             assert (consequence.to is None) != (consequence.when is None), setting.key
             assert bool(consequence.text) != bool(consequence.count), setting.key
             assert consequence.when != "lowered" or number, setting.key
+            assert consequence.when != "set" or not number, setting.key
             if consequence.to is not None:
                 assert setting.validate(consequence.to) == consequence.to
         if isinstance(setting, Setting) and (setting.comma_separated or setting.multiline):
             assert setting.kind == "string" and not setting.choices and not setting.secret
+        if isinstance(setting, Setting) and setting.ordered:
+            assert setting.comma_separated, setting.key
+
+
+def test_an_address_that_saved_credentials_go_to_says_how_many() -> None:
+    """They are no settings, so nobody has to enter them again as ``sent_to`` asks of a secret."""
+    counted = {
+        setting.key: setting.consequence.count
+        for setting in PLACED
+        if setting.consequence and setting.consequence.when == "set"
+    }
+    assert counted == {
+        "compute.cloudlab_api_url": "cloudlab_accounts",
+        "github_api_url": "github_tokens",
+    }
 
 
 def test_a_name_says_no_unit_and_an_old_one_finds_its_setting() -> None:
@@ -279,7 +295,9 @@ def test_every_setting_is_read_outside_its_declaration() -> None:
     unread = [
         setting.key
         for setting in PLACED
-        if setting.key not in texts
+        # Those of the compute forms are read through their models, see test_compute_forms.py.
+        if setting.document != "compute"
+        and setting.key not in texts
         and setting.env not in texts
         and not setting.key.startswith(COMPLETED_KEYS)
     ]
@@ -339,6 +357,7 @@ def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
         CurrentDocument("application", 1, settings.initial_settings(), {}),
         CurrentDocument("servers", 0, {}, {}),
         CurrentDocument("sandbox-archive", 0, {}, {}),
+        CurrentDocument("compute", 0, {}, {}),
     ]
     configuration = SimpleNamespace(read=AsyncMock(return_value=(current, [])))
     use_services(app, storage=partial_storage(configuration=configuration))
@@ -390,6 +409,12 @@ def test_the_published_pages_say_all_that_is_declared(client: TestClient) -> Non
         "text": "Turns that need more memory are stopped.",
         "when": "lowered",
     }
+    assert published["compute.cloudlab_api_url"]["consequence"] == {
+        "when": "set",
+        "count": "cloudlab_accounts",
+    }
+    assert published["cloudlab.node_types"]["ordered"]
+    assert not published["server_setup.protected_cidrs"]["ordered"]
     # The two terminal limits that close what is open.
     assert {
         key: published[key]["consequence"] for key in ("terminal_idle_ttl_s", "terminal_hard_ttl_s")

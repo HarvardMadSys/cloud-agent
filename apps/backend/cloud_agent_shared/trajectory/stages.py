@@ -4,8 +4,7 @@
 as their parent. The sandbox manager's have the runner's stage whose call made them, which is
 ``supervisor_acquire`` or ``resident_start``, and so have the runner's own steps inside a stage.
 
-:class:`StageLog` times them for the trajectory in every turn, and for the profiler while it
-measures. It has no run, no deadline and no switch.
+:class:`StageLog` times them in every turn. It has no run, no deadline and no switch.
 """
 
 from __future__ import annotations

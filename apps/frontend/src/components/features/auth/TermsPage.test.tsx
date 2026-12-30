@@ -11,7 +11,7 @@ const state = vi.hoisted(() => ({
   options: null as Partial<AuthOptions> | null,
   loading: false,
 }));
-vi.mock('./useAuthOptions', () => ({
+vi.mock('@/components/providers/useAuthOptions', () => ({
   useAuthOptionsState: () => ({ options: state.options, loading: state.loading }),
 }));
 

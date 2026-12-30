@@ -56,11 +56,12 @@ export function usePeopleBar({
     held(
       choiceFilter({
         key: 'status',
-        label: t('adminAccounts.applicationStatus'),
+        label: t('adminAccounts.column.access'),
         value: filters.status,
         initial: '',
         options: translated(FILTERS, t),
-        onChange: (status) => change({ status }),
+        onChange: (status) =>
+          change(status === 'revoked' ? { status, state: 'active' } : { status }),
       }),
     ),
     held(
@@ -70,7 +71,11 @@ export function usePeopleBar({
         value: filters.state,
         initial: '',
         options: translated(STATES, t),
-        onChange: (state) => change({ state }),
+        // Any other state would contradict Withdrawn, which is said of active accounts.
+        onChange: (state) =>
+          change(
+            view?.status === 'revoked' && state !== 'active' ? { status: '', state } : { state },
+          ),
       }),
     ),
     // How the rows look, which leaves none out.

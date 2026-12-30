@@ -2,7 +2,7 @@
 
 import { useEffect, useState, type ComponentType } from 'react';
 import type { TranslationKey } from '@/lib/i18n/translate';
-import { PanelLoading } from '../PanelLoading';
+import { PanelLoading } from './PanelLoading';
 
 /**
  * A panel whose code loads when it is first shown, or before that with `preload`.

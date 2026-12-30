@@ -1,6 +1,6 @@
 import type { AgentConfigApi, AgentPluginInputApi } from '@/lib/api/agents';
 import type { Translator } from '@/lib/i18n/translate';
-import { validPluginForRuntime } from '@/lib/pluginConfiguration';
+import { validPluginForRuntime } from '@/components/features/agents/pluginConfiguration';
 
 /**
  * Whether the chosen agent takes plugins, and whether the plugins chosen stop a new task.

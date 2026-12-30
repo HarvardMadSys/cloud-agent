@@ -1,4 +1,4 @@
-import { type BrowserContext } from '@playwright/test';
+import { type BrowserContext, type Page } from '@playwright/test';
 
 /** What Nimbo remembers of the fixture's account (`nimbo/seen.ts`). */
 const KEY = 'agents.nimbo.seen.browser-owner';
@@ -47,4 +47,27 @@ export async function nimboKnowsReader(
     },
     { key: KEY, daysAway, memory },
   );
+}
+
+/**
+ * Keeps every look Nimbo has on the pages that `page` opens from now on, in order: its mood, and
+ * ` landing` while it lands. Some last a second or two, which a slow machine can miss.
+ */
+export async function nimboLooks(page: Page): Promise<() => Promise<string[]>> {
+  await page.addInitScript(() => {
+    const looks: string[] = [];
+    Object.assign(window, { nimboLooks: looks });
+    new MutationObserver(() => {
+      const nimbo = document.querySelector<HTMLElement>('button.ui-nimbo');
+      if (!nimbo) return;
+      const look = `${nimbo.dataset.mood}${'landing' in nimbo.dataset ? ' landing' : ''}`;
+      if (look !== looks.at(-1)) looks.push(look);
+    }).observe(document, {
+      attributes: true,
+      attributeFilter: ['data-mood', 'data-landing'],
+      childList: true,
+      subtree: true,
+    });
+  });
+  return () => page.evaluate(() => (window as unknown as { nimboLooks: string[] }).nimboLooks);
 }

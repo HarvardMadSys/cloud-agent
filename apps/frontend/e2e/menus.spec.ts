@@ -1,4 +1,4 @@
-import { state, taskHeader } from './fixture';
+import { listButton, state, taskHeader } from './fixture';
 import { settled } from './motion';
 import { expect, test } from './network-change';
 import { agentConfig, offers } from './modelConnectionFixtures';
@@ -91,7 +91,7 @@ for (const variant of variants) {
     await settled(page.locator('main'));
 
     if (variant.name === 'mobile dark') {
-      await page.getByRole('button', { name: 'Expand task list', exact: true }).click();
+      await listButton(page).click();
     }
     const account = page.getByRole('button', { name: /^Account menu/ }).first();
     await account.click();
@@ -111,7 +111,10 @@ for (const variant of variants) {
     await expect(accountMenu).toHaveCount(0);
     await expect(account).toBeFocused();
 
-    await page.getByRole('button', { name: 'Search and filter tasks', exact: true }).click();
+    // On a phone it is in the list's head.
+    if (variant.name !== 'mobile dark') {
+      await page.getByRole('button', { name: 'Search and filter tasks', exact: true }).click();
+    }
     await page.getByRole('button', { name: 'View options', exact: true }).click();
     const viewMenu = page.getByRole('menu', { name: 'View options' });
     await expect(viewMenu).toBeVisible();

@@ -4,7 +4,9 @@
 suspending, closing or erasing the account would reach, and
 ``GET /v1/admin/accounts/provider-links`` how many accounts a change of the
 sign-in provider's issuer would unlink, and whether the administrator asking
-is one. Both answer administrators only and change nothing.
+is one. ``GET /v1/admin/accounts/github-tokens`` answers how many users have a
+GitHub token saved, and nothing about them. All answer administrators only and
+change nothing.
 """
 
 from __future__ import annotations
@@ -64,6 +66,10 @@ class _Impact:
             "includes_you": actor_account_id == "01ADMIN",
         }
 
+    async def github_tokens(self) -> int:
+        self.asked.append(("github",))
+        return 12
+
 
 class _Accounts:
     async def get_account(self, account_id: str) -> Any:
@@ -122,9 +128,20 @@ def test_the_accounts_an_issuer_change_unlinks_name_the_administrator_asking():
     assert _client(store).get("/v1/admin/accounts/provider-links").status_code == 422
 
 
-def test_both_reads_answer_administrators_only():
+def test_the_saved_github_tokens_are_a_number_and_nothing_more():
+    store = _Store()
+    answer = _client(store).get("/v1/admin/accounts/github-tokens")
+    assert answer.status_code == 200, answer.text
+    assert answer.json() == {"users": 12}
+    assert answer.headers["cache-control"] == "no-store"
+    # The static path is not read as an account id.
+    assert store.admin_account_impact.asked == [("github",)]
+
+
+def test_the_reads_answer_administrators_only():
     client = _client(_Store(), admin=None)
     assert client.get("/v1/admin/accounts/01OWNER/impact").status_code in {401, 403}
     assert client.get(
         "/v1/admin/accounts/provider-links", params={"issuer": "https://id.example"}
     ).status_code in {401, 403}
+    assert client.get("/v1/admin/accounts/github-tokens").status_code in {401, 403}

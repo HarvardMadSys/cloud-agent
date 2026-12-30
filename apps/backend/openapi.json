@@ -14395,7 +14395,8 @@
               "application",
               "servers",
               "server",
-              "sandbox-archive"
+              "sandbox-archive",
+              "compute"
             ],
             "title": "Document",
             "type": "string"
@@ -15747,10 +15748,29 @@
         "type": "object"
       },
       "ComputeAutomaticSetupMachineDefaults": {
-        "description": "The control-plane machine's address, as this deployment says.",
+        "description": "What the first setup starts from: the values saved for it, and where the control plane is.\n\nThe address is the saved one, or else what this deployment says.",
         "properties": {
+          "chat_network_pool": {
+            "title": "Chat Network Pool",
+            "type": "string"
+          },
           "control": {
             "$ref": "#/components/schemas/ComputeSetupMachineAddress"
+          },
+          "dns_server": {
+            "title": "Dns Server",
+            "type": "string"
+          },
+          "protected_cidrs": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Protected Cidrs",
+            "type": "array"
+          },
+          "slots": {
+            "title": "Slots",
+            "type": "integer"
           }
         },
         "required": [
@@ -15777,7 +15797,7 @@
         "type": "object"
       },
       "ComputeAutomaticSetupStatus": {
-        "description": "Whether automatic server setup can run, and the inputs of one already asked for.\n\n``machine_defaults`` is sent before any setup was asked for; ``defaults``,\n``pending_request_id`` and ``finished_request_ids`` after.",
+        "description": "Whether automatic server setup can run, and the inputs of one already asked for.\n\n``machine_defaults`` is sent before any setup was asked for; ``defaults``,\n``pending_request_id``, ``finished_request_ids`` and ``values_changed``, whether a value was\nsaved since, after.",
         "properties": {
           "available": {
             "title": "Available",
@@ -15832,6 +15852,10 @@
             "description": "Raised by one with each change of a provider's defaults, the SSH key or the Server setup values.",
             "title": "Revision",
             "type": "integer"
+          },
+          "values_changed": {
+            "title": "Values Changed",
+            "type": "boolean"
           }
         },
         "required": [
@@ -17180,10 +17204,18 @@
         "type": "object"
       },
       "ComputeSetupMachineAddress": {
-        "description": "Where a machine answers SSH; empty when this deployment does not say.",
+        "description": "Where a machine answers SSH; empty when nothing says so.",
         "properties": {
           "address": {
             "title": "Address",
+            "type": "string"
+          },
+          "port": {
+            "title": "Port",
+            "type": "integer"
+          },
+          "username": {
+            "title": "Username",
             "type": "string"
           }
         },
@@ -17309,7 +17341,8 @@
                 "application",
                 "servers",
                 "server",
-                "sandbox-archive"
+                "sandbox-archive",
+                "compute"
               ]
             },
             "title": "Documents",
@@ -19894,7 +19927,8 @@
               "application",
               "servers",
               "server",
-              "sandbox-archive"
+              "sandbox-archive",
+              "compute"
             ],
             "title": "Document",
             "type": "string"
@@ -22298,6 +22332,20 @@
           }
         },
         "title": "GitHubConnectionResponse",
+        "type": "object"
+      },
+      "GitHubTokensResponse": {
+        "description": "The users whose saved GitHub token goes to the GitHub API address of the settings.",
+        "properties": {
+          "users": {
+            "title": "Users",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "users"
+        ],
+        "title": "GitHubTokensResponse",
         "type": "object"
       },
       "GlobalEnvironmentView": {
@@ -30569,7 +30617,8 @@
               "application",
               "servers",
               "server",
-              "sandbox-archive"
+              "sandbox-archive",
+              "compute"
             ],
             "title": "Document",
             "type": "string"
@@ -32649,7 +32698,8 @@
               "application",
               "servers",
               "server",
-              "sandbox-archive"
+              "sandbox-archive",
+              "compute"
             ],
             "title": "Document",
             "type": "string"
@@ -32836,13 +32886,6 @@
               "type": "string"
             },
             "title": "File Access",
-            "type": "array"
-          },
-          "sandbox_startup": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Sandbox Startup",
             "type": "array"
           },
           "terminal_open": {
@@ -33380,7 +33423,8 @@
               "application",
               "servers",
               "server",
-              "sandbox-archive"
+              "sandbox-archive",
+              "compute"
             ],
             "title": "Document",
             "type": "string"
@@ -33587,14 +33631,18 @@
           "count": {
             "anyOf": [
               {
-                "const": "provider_links",
+                "enum": [
+                  "provider_links",
+                  "cloudlab_accounts",
+                  "github_tokens"
+                ],
                 "type": "string"
               },
               {
                 "type": "null"
               }
             ],
-            "description": "What the page counts to say how much a change affects.",
+            "description": "What the page counts to say how much a change affects: the accounts it unlinks, or the saved credentials that go to the new address.",
             "title": "Count"
           },
           "text": {
@@ -33635,7 +33683,8 @@
               {
                 "enum": [
                   "lowered",
-                  "changed"
+                  "changed",
+                  "set"
                 ],
                 "type": "string"
               },
@@ -33643,7 +33692,7 @@
                 "type": "null"
               }
             ],
-            "description": "changed is a value that was set becoming another one.",
+            "description": "changed is a value that was set becoming another one, set any new value but empty.",
             "title": "When"
           }
         },
@@ -33739,7 +33788,8 @@
             "enum": [
               "application",
               "servers",
-              "sandbox-archive"
+              "sandbox-archive",
+              "compute"
             ],
             "title": "Document",
             "type": "string"
@@ -33845,10 +33895,19 @@
             "title": "Multiline",
             "type": "boolean"
           },
+          "ordered": {
+            "default": false,
+            "description": "Of such a text: the first entry is tried first.",
+            "title": "Ordered",
+            "type": "boolean"
+          },
           "refers_to": {
             "anyOf": [
               {
-                "const": "server",
+                "enum": [
+                  "server",
+                  "ssh-key"
+                ],
                 "type": "string"
               },
               {
@@ -39637,76 +39696,6 @@
         "title": "WorkerKeepLoginResponse",
         "type": "object"
       },
-      "WorkerMeasurementRequest": {
-        "description": "One finished measurement, opaque here: the route validates the record.",
-        "properties": {
-          "record": {
-            "additionalProperties": true,
-            "title": "Record",
-            "type": "object"
-          },
-          "run": {
-            "anyOf": [
-              {
-                "additionalProperties": true,
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Run"
-          }
-        },
-        "required": [
-          "record"
-        ],
-        "title": "WorkerMeasurementRequest",
-        "type": "object"
-      },
-      "WorkerMeasurementResponse": {
-        "description": "What became of one measurement; a refused one must not be retried.",
-        "properties": {
-          "measurement_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Measurement Id"
-          },
-          "reason": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Reason"
-          },
-          "result": {
-            "enum": [
-              "stored",
-              "duplicate",
-              "conflict",
-              "run_conflict",
-              "rejected"
-            ],
-            "title": "Result",
-            "type": "string"
-          }
-        },
-        "required": [
-          "result"
-        ],
-        "title": "WorkerMeasurementResponse",
-        "type": "object"
-      },
       "WorkerNativeMemoriesRequest": {
         "additionalProperties": false,
         "description": "The notes a chat's agent keeps in its sandbox, as the turn left them.",
@@ -41923,7 +41912,8 @@
                     "application",
                     "servers",
                     "server",
-                    "sandbox-archive"
+                    "sandbox-archive",
+                    "compute"
                   ],
                   "type": "string"
                 },
@@ -44139,7 +44129,8 @@
                     "application",
                     "servers",
                     "server",
-                    "sandbox-archive"
+                    "sandbox-archive",
+                    "compute"
                   ],
                   "type": "string"
                 },
@@ -50627,6 +50618,56 @@
           }
         },
         "summary": "List Accounts",
+        "tags": [
+          "admin-accounts"
+        ]
+      }
+    },
+    "/v1/admin/accounts/github-tokens": {
+      "get": {
+        "description": "How many users have a GitHub token saved, which follows a new API address. Read-only.",
+        "operationId": "github_tokens_v1_admin_accounts_github_tokens_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GitHubTokensResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Github Tokens",
         "tags": [
           "admin-accounts"
         ]
@@ -67217,8 +67258,8 @@
     },
     "/v1/agent/worker/jobs/{job_id}/measurements": {
       "post": {
-        "description": "Store one finished measurement without requiring a still-live lease.",
-        "operationId": "worker_record_measurement_v1_agent_worker_jobs__job_id__measurements_post",
+        "description": "Take a startup that an earlier host measured, and keep nothing of it.\n\nWithout this address it would log a warning for every turn.",
+        "operationId": "worker_discard_measurement_v1_agent_worker_jobs__job_id__measurements_post",
         "parameters": [
           {
             "in": "path",
@@ -67246,25 +67287,8 @@
             }
           }
         ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/WorkerMeasurementRequest"
-              }
-            }
-          },
-          "required": true
-        },
         "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/WorkerMeasurementResponse"
-                }
-              }
-            },
+          "204": {
             "description": "Successful Response"
           },
           "422": {
@@ -67278,7 +67302,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Worker Record Measurement"
+        "summary": "Worker Discard Measurement"
       }
     },
     "/v1/agent/worker/jobs/{job_id}/native-memories": {

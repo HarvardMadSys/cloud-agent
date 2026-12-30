@@ -3,9 +3,8 @@
 from __future__ import annotations
 
 import pytest
-from tests.unit.test_agent_runner import (  # noqa: F401 - the autouse pytest fixture
+from tests.unit.test_agent_runner import (
     _probe_then_replace,
-    _reset_profiling_cache,
     _run_shared_boundary_case,
 )
 

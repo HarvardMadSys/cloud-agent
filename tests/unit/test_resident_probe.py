@@ -1,4 +1,4 @@
-"""Why a turn could not borrow its chat's live CLI process, and what the record keeps."""
+"""Borrowing a chat's live CLI process for its next turn, and why one cannot be borrowed."""
 
 from __future__ import annotations
 
@@ -7,19 +7,14 @@ from dataclasses import replace
 
 import pytest
 from tests.support.archive_policy import hooked_supervisor
-from tests.support.process_state import flush_profiling_sink
 from tests.support.sandbox_manager_stand_ins import (
     SharedSupervisor,
     manager_app,
     session_descriptor,
 )
-from tests.support.turn_outcomes import completed_turn
-from tests.unit.test_agent_runner import (  # noqa: F401 - the autouse pytest fixture
+from tests.unit.test_agent_runner import (
     _configure_host,
-    _enable_profiling,
     _probe_then_replace,
-    _profiled_measurement,
-    _reset_profiling_cache,
     _run_shared_boundary_case,
 )
 from tests.unit.test_agent_sandbox_manager import _resident_launch, _runner_client
@@ -34,10 +29,8 @@ from tests.unit.test_shared_session_supervisor import (
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.sandbox_manager_client import SandboxManagerError
 from cloud_agent_host.session_lifecycle import SessionLeaseLost
-from cloud_agent_host.turn import live_resident, shared_live_attempt
-from cloud_agent_shared import operation_profiling
+from cloud_agent_shared.logging_utils import JsonLogFormatter
 from cloud_agent_shared.model_connections import ModelConnectionAccess
-from cloud_agent_shared.profiling.schema import ENV_PROFILING_SINK
 
 
 @pytest.mark.parametrize("borrow_only", [True], ids=["probe"])
@@ -118,6 +111,55 @@ def _settled_member(factory, launch):
     return supervisor, lease
 
 
+def _reuses_refused(caplog):
+    """The lines about a live process that could not serve its chat's next turn."""
+    event = "shared_member_process_not_reused"
+    return [record for record in caplog.records if getattr(record, "event", None) == event]
+
+
+@pytest.mark.parametrize(
+    ("change", "takes_a_turn", "differs"),
+    [
+        ({"model": "glm-5.2"}, True, ["model"]),
+        ({"mcp_server_ids": ("docs",), "mcp_credential": "mcp-secret"}, True, ["mcp"]),
+        (
+            {"model": "glm-5.2", "residency_generation": 9},
+            True,
+            ["model", "residency_generation"],
+        ),
+        ({}, False, []),
+    ],
+    ids=["model", "a credential", "two fields", "no field"],
+)
+def test_the_log_names_what_kept_a_live_process_from_the_next_turn(
+    caplog, change, takes_a_turn, differs
+):
+    """The refusal costs the turn a process restart, and only this line says why."""
+    factory = _TransportFactory()
+    launch = _launch("athr_source", native_session_id="native-source", slot=0)
+    supervisor, lease = _settled_member(factory, launch)
+    factory.transports[0].reserve = lambda: takes_a_turn
+    caplog.set_level("INFO")
+
+    with pytest.raises(SandboxError, match="requires a renewable credential"):
+        supervisor.ensure_resident(
+            "athr_source",
+            lease.token,
+            replace(launch, credential=None, **change),
+            borrow_only=True,
+        )
+
+    (line,) = _reuses_refused(caplog)
+    assert line.differs == differs
+    assert (line.thread_id, line.resident_slot_id, line.activation_generation) == (
+        "athr_source",
+        0,
+        2,
+    )
+    written = JsonLogFormatter().format(line)
+    assert not [value for value in ("glm-5", "provider-key", "mcp-secret") if value in written]
+
+
 def test_a_grant_on_its_owners_own_sign_in_replaces_the_process_a_probe_could_not_borrow():
     """Neither carries a key, so only the probe's own mark tells the two apart."""
     factory = _TransportFactory()
@@ -143,8 +185,9 @@ def test_a_grant_on_its_owners_own_sign_in_replaces_the_process_a_probe_could_no
 
 
 @pytest.mark.parametrize("signed_in", [True], ids=["sign-in"])
-def test_a_probe_never_opens_a_process_in_place_of_one_that_died(signed_in):
+def test_a_probe_never_opens_a_process_in_place_of_one_that_died(signed_in, caplog):
     """It carries none of the residency's credentials, so the process would run without them."""
+    caplog.set_level("INFO")
     factory = _TransportFactory()
     launch = _launch("athr_source", native_session_id="native-source", slot=0)
     launch = _signed_in(launch) if signed_in else launch
@@ -156,113 +199,14 @@ def test_a_probe_never_opens_a_process_in_place_of_one_that_died(signed_in):
             "athr_source", lease.token, replace(launch, credential=None), borrow_only=True
         )
     assert len(factory.opened) == 1
-
-
-@pytest.mark.parametrize(
-    ("message", "differs"),
-    [
-        # Free text that is not the field list stays out of the record.
-        ("member resident transport is not live: secret-token-123", "other"),
-    ],
-)
-def test_a_refused_probe_records_why_the_live_process_was_not_reused(
-    monkeypatch, tmp_path, message, differs
-):
-    """A probe that keeps failing turns follow-ups into restarts; the record says why."""
-    _configure_host(monkeypatch)
-    sink = tmp_path / "startup.jsonl"
-    _enable_profiling(monkeypatch)
-    monkeypatch.setenv(ENV_PROFILING_SINK, str(sink))
-    measurement = _profiled_measurement()
-    assert measurement is not None
-
-    def configure(control, supervisor, _finish):
-        _probe_then_replace(control, supervisor, residency={})
-        answer = supervisor.ensure_shared_resident.side_effect
-
-        def refuse_first(*args, **kwargs):
-            if supervisor.ensure_shared_resident.call_count == 1:
-                raise SandboxManagerError(503, message)
-            return answer(*args, **kwargs)
-
-        supervisor.ensure_shared_resident.side_effect = refuse_first
-
-        def stream(**kwargs):
-            operation_profiling.finish(kwargs.get("measurement"), outcome="dispatched")
-            return completed_turn()
-
-        monkeypatch.setattr(shared_live_attempt, "_stream_shared_agent_turn", stream)
-
-    result, _control, supervisor, _finish = _run_shared_boundary_case(
-        monkeypatch,
-        code=0,
-        frame={"kind": "result", "status": "completed", "exit_code": 0},
-        runtime_id="claude-code",
-        configure=configure,
-        measurement=measurement,
-        container_action="reuse",
-        resident_action="resume",
-    )
-
-    assert result == 0
-    assert supervisor.ensure_shared_resident.call_count == 2
-    flush_profiling_sink()
-    record = json.loads(sink.read_text().splitlines()[0])
-    facts = record["facts"]
-    assert facts["startup_path"] == "resume_running"
-    assert facts["resident_probe"] == "refused"
-    assert facts["resident_probe_status"] == 503
-    assert facts["resident_probe_differs"] == differs
-    assert facts["resident_probe_us"] >= 0
-    assert "secret-token-123" not in json.dumps(record)
-
-
-def test_an_accepted_probe_is_recorded_as_accepted(monkeypatch, tmp_path):
-    _configure_host(monkeypatch)
-    sink = tmp_path / "startup.jsonl"
-    _enable_profiling(monkeypatch)
-    monkeypatch.setenv(ENV_PROFILING_SINK, str(sink))
-    measurement = _profiled_measurement()
-    assert measurement is not None
-
-    def configure(_control, _supervisor, _finish):
-        def stream(**kwargs):
-            operation_profiling.finish(kwargs.get("measurement"), outcome="dispatched")
-            return completed_turn()
-
-        monkeypatch.setattr(shared_live_attempt, "_stream_shared_agent_turn", stream)
-
-    result, *_ = _run_shared_boundary_case(
-        monkeypatch,
-        code=0,
-        frame={"kind": "result", "status": "completed", "exit_code": 0},
-        runtime_id="claude-code",
-        configure=configure,
-        measurement=measurement,
-        container_action="reuse",
-        resident_action="reuse",
-    )
-
-    assert result == 0
-    flush_profiling_sink()
-    facts = json.loads(sink.read_text().splitlines()[0])["facts"]
-    assert facts["resident_probe"] == "accepted"
-    assert "resident_probe_differs" not in facts
-
-
-def test_probe_lease_state_keeps_to_a_known_vocabulary():
-    assert live_resident.probe_lease_state("restarting") == "restarting"
-    assert live_resident.probe_lease_state(None) == "absent"
-    assert live_resident.probe_lease_state("x" * 50) == "other"
+    assert _reuses_refused(caplog) == []
 
 
 def test_a_probe_reaches_the_supervisor_as_one_that_may_only_borrow():
     asked = []
 
     class RecordingSupervisor(SharedSupervisor):
-        def ensure_resident(
-            self, thread_id, token, launch, profiling=None, *, borrow_only=False, stages=None
-        ):
+        def ensure_resident(self, thread_id, token, launch, *, borrow_only=False, stages=None):
             asked.append(borrow_only)
             return session_descriptor(thread_id)
 

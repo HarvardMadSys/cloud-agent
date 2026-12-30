@@ -8,6 +8,10 @@ import { clearSetupDraft, readSetupDraft } from '@/lib/serverSetupDraft';
 import { coversHost } from '../../../hosts/SshKeyFacts';
 
 export type AutomaticSetupParameters = Omit<AutomaticComputeSetupRequest, 'request_id'>;
+/** What is saved in Settings: before the first run some of it may be absent. */
+export type SavedSetupValues =
+  | AutomaticSetupParameters
+  | NonNullable<AutomaticComputeSetupStatus['machine_defaults']>;
 export type SavedAutomaticSetup = {
   deployment_sha: string;
   request_id: string;
@@ -16,8 +20,8 @@ export type SavedAutomaticSetup = {
   made_from?: string | null;
 };
 
-export function setupSignature(parameters: AutomaticSetupParameters) {
-  const target = (machine: AutomaticSetupParameters['control']) => [
+export function setupSignature(parameters: SavedSetupValues) {
+  const target = (machine: Partial<AutomaticSetupParameters['control']>) => [
     machine.connection_id,
     machine.address,
     machine.port,

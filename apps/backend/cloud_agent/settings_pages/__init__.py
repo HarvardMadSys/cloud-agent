@@ -17,6 +17,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from cloud_agent.setting_definition import Setting
 from cloud_agent.settings_pages import (
     alerts_and_logs,
     autoscaling,
@@ -48,3 +49,14 @@ SETTINGS_PAGES: tuple[SettingsPage, ...] = (
     security.PAGE,
     alerts_and_logs.PAGE,
 )
+
+
+def settings_of(document: str) -> dict[str, Setting]:
+    """The settings of a document, by key; those of every server are declared elsewhere."""
+    return {
+        setting.key: setting
+        for page in SETTINGS_PAGES
+        for group in page.groups
+        for setting in group.settings
+        if isinstance(setting, Setting) and setting.document == document
+    }
