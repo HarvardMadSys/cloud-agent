@@ -8,12 +8,11 @@ from typing import Any, Protocol
 from cloud_agent.domain.attachments import (
     SANDBOX_UPLOAD_DIR,
     AttachmentError,
-    attachment_max_files,
-    attachment_max_total_bytes,
     attachment_size_label,
     check_paths,
 )
 from cloud_agent.schemas.attachments import AttachmentRef
+from cloud_agent.settings import attachment_max_files, attachment_max_total_bytes
 
 
 def check_selection(rows: list[dict[str, Any]]) -> None:

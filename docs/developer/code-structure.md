@@ -50,9 +50,8 @@ A module imports only from its own layer and the layers below it, and the
 packages of one layer do not import each other in a circle. Imports inside
 functions and for types count too.
 [`apps/backend/architecture.toml`](../../apps/backend/architecture.toml) names
-the layers and lists the imports that still break these rules.
-`tests/unit/test_layers.py` refuses a new one, and an exception that is no
-longer needed, so the list only gets shorter. After a change to a layer, run
+the layers. No import breaks these rules, and `tests/unit/test_layers.py`
+refuses one that does. After a change to a layer, run
 `uv run python scripts/render_layers.py`, which writes this picture and table.
 In the picture, `container` stands for the modules of `container/` that no other
 layer names.
@@ -74,9 +73,9 @@ CONTROL PLANE  cloud_agent/
                 source_control  usage
   ports         ports
   schemas       schemas
-  domain        domain  settings_pages  task_titles
-  foundation    crypto  logging_utils  outbound  processes  setting_definition  settings
-                tokens
+  settings      settings  settings_pages  tokens
+  domain        domain  task_titles
+  foundation    crypto  logging_utils  outbound  processes  setting_definition
 
 HOST  cloud_agent_host/
   programs      archive_relay  candidate_check  claimed_job  cli_versions
@@ -118,8 +117,9 @@ HOST  cloud_agent_host/
 | Control plane | `capabilities` | The rules and services of one feature each |
 | Control plane | `ports` | Interfaces that a layer above implements |
 | Control plane | `schemas` | The wire models of the API, the hosts and the workers |
+| Control plane | `settings` | The administrator's settings: declared by page, saved, checked and read, and the tokens signed with one of them |
 | Control plane | `domain` | Rules and vocabulary, without I/O |
-| Control plane | `foundation` | Requests to outside addresses, settings, encryption, tokens, logging, and work in a process of its own |
+| Control plane | `foundation` | Requests to outside addresses, encryption, logging, what declares a setting, and work in a process of its own |
 | Host | `programs` | The runner and the Sandbox Manager: their commands, routes, claims and turns |
 | Host | `supervisor` | The life of a sandbox group, with its archives and checkpoints |
 | Host | `sessions` | Live CLI sessions, the adapter of each CLI, and what a member gets before and beside its CLI |

@@ -49,7 +49,7 @@ const OLDER_TURN: Trajectory = new Map([['job-0', [attemptLog([], { job_id: 'job
 function show(jobs: AgentJobApi[], trajectory = NO_TRAJECTORY) {
   render(
     <LocaleProvider>
-      <ConversationMetricsProvider jobs={jobs} trajectory={trajectory} getSteps={() => []}>
+      <ConversationMetricsProvider jobs={jobs} trajectory={trajectory}>
         <TimingStats timing={TIMING} loading={false} />
       </ConversationMetricsProvider>
     </LocaleProvider>,
@@ -95,5 +95,15 @@ describe('Timing stats bar', () => {
     expect(await screen.findByText('Start-up and wrap-up')).toBeInTheDocument();
     expect(centre()).toHaveTextContent('12s');
     expect(centre()).not.toHaveAttribute('title', expect.stringMatching(/leaves out runs/));
+  });
+
+  it('says the seconds of an hour and more in its text: Elapsed in About, each part in its row', async () => {
+    show(turns(3_245_000));
+    expect(await screen.findByText('Start-up and wrap-up')).toBeInTheDocument();
+    expect(centre()).toHaveTextContent('1h 48m');
+    expect(centre()).not.toHaveTextContent('10s');
+    expect(screen.getByText('Start-up and wrap-up').closest('li')).toHaveTextContent('1h 48m');
+    fireEvent.click(screen.getByRole('button', { name: 'About Timing stats' }));
+    expect(screen.getByRole('dialog')).toHaveTextContent('1h 48m 10s · From each run’s start');
   });
 });

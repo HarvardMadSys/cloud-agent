@@ -2,6 +2,7 @@
 
 import { useT } from '@/components/providers';
 import { Fact, Facts } from '@/components/ui/Facts';
+import { Button } from '@/components/ui/Button';
 
 import { DelegationReplyDetails, ToolActivityDetails } from '../conversation/ToolActivityDetails';
 import {
@@ -20,6 +21,7 @@ import { isRecord } from '@/lib/record';
 import {
   DetailSection,
   EmptyNote,
+  NamedStep,
   STATUS_LABEL,
   TextBlock,
   TruncationNote,
@@ -160,13 +162,9 @@ export function ToolSummaryTab({
       <Facts look="small">
         <Fact label={t('stepDetails.hierarchy')}>
           {parent && onSelectStep ? (
-            <button
-              type="button"
-              onClick={() => onSelectStep(parent.key)}
-              className="text-left ui-link"
-            >
+            <Button look="link" onClick={() => onSelectStep(parent.key)} className="text-left">
               {t('stepDetails.assistantMessage')}
-            </button>
+            </Button>
           ) : (
             <span className="text-muted">{t('stepDetails.notRecorded')}</span>
           )}
@@ -200,23 +198,17 @@ export function ToolSummaryTab({
       {reply ? <DelegationReplyDetails reply={reply} /> : null}
       {delegatedSteps.length ? (
         <DetailSection title={t('subagent.activity')}>
-          <ul className="space-y-1 border-l border-border pl-3">
+          <ul className="space-y-1">
             {delegatedSteps.map((child) => (
-              <li key={child.key}>
-                <button
-                  type="button"
-                  onClick={() => onSelectStep?.(child.key)}
-                  className="flex w-full min-w-0 items-baseline gap-2 rounded px-2 py-1 text-left text-xs hover:bg-surface-hover/60"
-                >
-                  <span className="shrink-0 font-medium text-foreground">
-                    {t('stepDetails.step', { step: child.stepNo })}
-                  </span>
-                  <span className="min-w-0 flex-1 truncate text-secondary">
-                    {stepLabel(t, child)}
-                  </span>
-                  <span className="shrink-0 text-secondary">{t(STATUS_LABEL[child.status])}</span>
-                </button>
-              </li>
+              <NamedStep
+                key={child.key}
+                name={t('stepDetails.step', { step: child.stepNo })}
+                state={t(STATUS_LABEL[child.status])}
+                failed={child.status === 'failed'}
+                onOpen={() => onSelectStep?.(child.key)}
+              >
+                {stepLabel(t, child)}
+              </NamedStep>
             ))}
           </ul>
         </DetailSection>

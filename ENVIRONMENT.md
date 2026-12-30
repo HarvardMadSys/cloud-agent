@@ -479,10 +479,11 @@ minute. The MCP tunnel is a host setting
 
 The host settings in the table below are set from the admin pages, not in each
 host's `.env`. **Admin → Settings → Sandboxes** sets a value for every server
-(`PUT /admin/agent/host-settings`), with the terminal, workspace and storage
-limits and **Move a turn after silence of** under Advanced, and a server's
-settings under **Servers** set one for that server alone
-(`PUT /admin/agent/runner-hosts/<host>/settings`).
+(document `servers` of `PUT /admin/agent/configuration`), with the terminal,
+workspace and storage limits and **Move a turn after silence of** under Advanced,
+and a server's settings under **Servers** set one for that server alone
+(`PUT /admin/agent/runner-hosts/<host>/settings`). The
+[operations guide](docs/developer/operations.md#sandbox-settings) shows a request.
 A host uses, highest first:
 
 1. the value set for that server;

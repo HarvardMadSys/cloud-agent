@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { idOf } from '@/components/features/admin/values/words';
 import { configurationOf } from '@/test/settings';
 
-import { catalogueOf } from './catalogue';
+import { catalogueOf, hrefIn } from './catalogue';
 import { findSettings, type Found } from './searchSettings';
 import { SEARCH_PLACES, WORDS_OF_TITLES } from './searchWords';
 
@@ -59,6 +59,37 @@ describe('Find a setting', () => {
       field.key.startsWith('accounts.smtp_') ? provider : field,
     );
     expect(hits.map(name)).toEqual(['accounts.email_provider']);
+  });
+
+  it('leads to the form of a setting that has no row', () => {
+    const rows = new Set(catalogue.fields);
+    const inForms = catalogue.published.filter((field) => !rows.has(field));
+    expect(inForms).not.toHaveLength(0);
+    for (const field of inForms) {
+      const { key, label, path } = field;
+      const place = { label, path: path.join(' › '), href: hrefIn(catalogue, field) };
+      for (const asked of [label, key, `${path.at(-1)} ${label}`])
+        expect(find(asked), asked).toContainEqual({ place });
+    }
+    expect(keys('Lease length').slice(0, 2)).toEqual(['Lease length', 'Lease length']);
+    expect(keys('CloudLab')).toEqual(
+      expect.arrayContaining(['CloudLab defaults', 'Template name']),
+    );
+    // Found by its own words and by those of its form, it is one result.
+    expect(find('SSH key').filter((hit) => name(hit) === 'SSH key')).toHaveLength(1);
+  });
+
+  it('finds a form by the names of its settings where the server does not publish them', () => {
+    const { subjects, fields, published } = catalogue;
+    const older = { subjects, fields, published: published.filter((one) => fields.includes(one)) };
+    const labels = (query: string) => findSettings(older, query, (field) => field).map(name);
+    expect(labels('floating ip')).toEqual(['Chameleon defaults']);
+    expect(labels('template project')).toEqual(['CloudLab defaults']);
+    expect(labels('blocked networks')).toEqual(['Server setup']);
+    expect(labels('maximum hosts')).toEqual(['Auto-scaling settings']);
+    // With them published, each is found itself and the form is not.
+    expect(keys('floating ip')).not.toContain('Chameleon defaults');
+    expect(keys('blocked networks')).toEqual(['Blocked networks']);
   });
 
   it('finds nothing for nothing', () => {

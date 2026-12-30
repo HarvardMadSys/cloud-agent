@@ -5,7 +5,6 @@ import { usePathname } from 'next/navigation';
 import {
   useCallback,
   useEffect,
-  useLayoutEffect,
   useRef,
   useState,
   type MouseEvent,
@@ -20,9 +19,11 @@ import { BelowRead } from '@/components/ui/BelowRead';
 import { BackLink } from '@/components/ui/BackLink';
 import { useEscape } from '@/components/ui/escapeLayers';
 import { PageHeader } from '@/components/ui/PageHeader';
+import { PartWaiting } from '@/components/ui/PartWaiting';
 import { RefreshButton } from '@/components/ui/RefreshButton';
 import { RetryNotice } from '@/components/ui/RetryNotice';
 import { SearchField } from '@/components/ui/SearchField';
+import { onDemand } from '@/lib/onDemand';
 import { APIError } from '@/lib/utils/errors';
 
 import { AtFoot } from '../AdminNoticePlace';
@@ -40,16 +41,17 @@ import { useBackToAddServer } from '../servers/add/fromAddServer';
 import { AdminRequired, dateTime } from '../shared';
 import { AllSettings } from './AllSettings';
 import { rollout, rolloutOf, type ServerChoices, type Subject } from './catalogue';
-import ComputeSettings from './ComputeSettings';
+import type { ComputeSettingsProps } from './ComputeSettings';
 import { GitHubAppRow } from './GitHubAppRow';
 import { IssuerConsequence } from './IssuerChangeImpact';
 import { ListChips } from './ListChips';
-import { LastSaved } from './RecentChanges';
+import { LastSaved } from './LastSaved';
 import { SettingHistoryProvider } from './SettingHistoryProvider';
 import { found, foundInWords, SettingResults } from './SettingResults';
 import type { Found } from './searchSettings';
 import { IN_ONE_FORM, type Addressed } from './settingsInForms';
 import { setupLeft, type SetupLeft } from './setupLeft';
+import { provideSettingsMove } from './moveInSettings';
 import { missingIn } from './SetupRequired';
 import { SubjectGroups, SubjectOutline, type GroupParts } from './SubjectGroups';
 import {
@@ -61,8 +63,15 @@ import {
 } from './subjects';
 import { useTests } from './TestButtons';
 import { useConfiguration, type ConfigurationState } from './useConfiguration';
+import { provideValuesOnScreen } from './valuesOnScreen';
 import { useFindShortcut, useSearch } from './useSearch';
 import { useServerChoices } from './useServerChoices';
+
+/** The forms of the servers and of auto-scaling. No other subject needs their code. */
+const ComputeSettings = onDemand<ComputeSettingsProps>(
+  async () => (await import('./ComputeSettings')).default,
+  ({ subject }, waiting) => (subject ? <PartWaiting {...waiting} /> : null),
+);
 
 const COUNTS = { provider_links: IssuerConsequence };
 
@@ -91,6 +100,8 @@ function useSubjectAddress() {
   const [visits, setVisits] = useState(0);
   /** Set while the address is being answered: Back would otherwise return to it, and be sent on. */
   const replaces = useRef(false);
+  /** Set while the console's search leads to a page, whose heading then takes the focus. */
+  const searched = useRef(false);
   const go = useCallback((href: string) => {
     const to = new URL(href, window.location.href);
     // The way back to Add server stays on every page of the settings.
@@ -109,6 +120,14 @@ function useSubjectAddress() {
     if (!hash) document.getElementById('agents-workspace')?.scrollTo?.({ top: 0 });
     setVisits((count) => count + 1);
   }, []);
+  useEffect(
+    () =>
+      provideSettingsMove((href) => {
+        searched.current = !new URL(href, window.location.href).hash;
+        go(href);
+      }),
+    [go],
+  );
   const follow = (event: MouseEvent) => {
     const link = (event.target as Element).closest?.('a[href]');
     if (!(link instanceof HTMLAnchorElement) || link.target || !isPlain(event)) return;
@@ -117,7 +136,50 @@ function useSubjectAddress() {
     event.stopPropagation();
     go(link.href);
   };
-  return { subject, visits, go, replaces, follow };
+  return { subject, visits, go, replaces, searched, follow };
+}
+
+/**
+ * The heading of the page on screen. It takes the focus once a link has led there, unless the link
+ * is still on screen or the address names something on the page. The console's search would give
+ * the focus back to where it was opened, such as Find a setting.
+ */
+function useHeadingFocus(
+  { subject, visits, searched }: ReturnType<typeof useSubjectAddress>,
+  finding: boolean,
+) {
+  const heading = useRef<HTMLHeadingElement>(null);
+  const shown = useRef({ subject, visits });
+  useEffect(() => {
+    // The page that the link led to is drawn after this one.
+    if (finding || subject !== (subjectAt(window.location.pathname) ?? null)) return;
+    const before = shown.current;
+    if (before.subject === subject && before.visits === visits) return;
+    shown.current = { subject, visits };
+    const lost = document.activeElement === document.body;
+    if (lost || searched.current) heading.current?.focus({ preventScroll: true });
+    searched.current = false;
+  }, [subject, visits, searched, finding]);
+  return heading;
+}
+
+/** Brings the element `id` on screen, with the focus, once its list has been read and drawn. */
+function bringOnceDrawn(id: string): () => void {
+  const bring = () => {
+    const element = document.getElementById(id);
+    if (!element?.getClientRects().length) return false;
+    element.scrollIntoView?.({ block: 'start' });
+    const named = element.querySelector<HTMLElement>('h2, h3') ?? element;
+    if (named.tabIndex < 0) named.tabIndex = -1;
+    named.focus({ preventScroll: true });
+    return true;
+  };
+  if (bring()) return () => {};
+  const observer = new MutationObserver(() => {
+    if (bring()) observer.disconnect();
+  });
+  observer.observe(document.body, { childList: true, subtree: true, attributeFilter: ['hidden'] });
+  return () => observer.disconnect();
 }
 
 /** What stood before a setting's key in the addresses that the former pages gave. */
@@ -135,8 +197,8 @@ function useAddressedSetting(
   { subject, visits, replaces }: ReturnType<typeof useSubjectAddress>,
   { configuration, reveal }: ConfigurationState,
 ) {
-  const latest = useRef({ subject, reveal });
-  latest.current = { subject, reveal };
+  const latest = useRef(reveal);
+  latest.current = reveal;
   const ready = configuration !== null;
   const [addressed, setAddressed] = useState<Addressed | null>(null);
   // What a redirect from one of the former tabs left in the address.
@@ -159,18 +221,29 @@ function useAddressedSetting(
       setAddressed(at && name ? { subject: at, key: name } : null);
       if (!name) return;
       const compute = subjectOfComputeSection(name);
-      if (compute && compute !== latest.current.subject) {
-        const { search, hash } = window.location;
-        window.history.replaceState(null, '', `${subjectHref(compute)}${search}${hash}`);
-      } else if (!compute && at !== IN_ONE_FORM) {
+      if (compute) {
+        if (compute !== at) {
+          const { search, hash } = window.location;
+          window.history.replaceState(null, '', `${subjectHref(compute)}${search}${hash}`);
+        }
+        stopLooking = bringOnceDrawn(name);
+      } else if (at !== IN_ONE_FORM) {
         replaces.current = true;
-        latest.current.reveal(FORMER_KEYS[name] ?? name.replace(FORMER_IDS, ''), at);
+        latest.current(FORMER_KEYS[name] ?? name.replace(FORMER_IDS, ''), at);
         replaces.current = false;
       }
     };
+    let stopLooking = () => {};
+    const again = () => {
+      stopLooking();
+      show();
+    };
     show();
-    window.addEventListener('hashchange', show);
-    return () => window.removeEventListener('hashchange', show);
+    window.addEventListener('hashchange', again);
+    return () => {
+      stopLooking();
+      window.removeEventListener('hashchange', again);
+    };
   }, [ready, visits, replaces]);
   // Not before its subject is on screen, since nothing else can take the focus.
   return addressed?.subject === subject ? addressed : null;
@@ -264,27 +337,18 @@ function Rollout({ online, notYet }: { online: number; notYet: string[] }) {
 
 function SubjectHead({
   subject,
-  followed,
+  heading,
   children,
 }: {
   subject: Listed;
-  /** A link in the settings led here. */
-  followed: boolean;
+  heading: RefObject<HTMLHeadingElement>;
   children?: ReactNode;
 }) {
-  const title = useRef<HTMLHeadingElement>(null);
-  const shown = useRef(followed ? null : subject.key);
-  // The link that led here goes with the page it was on.
-  useLayoutEffect(() => {
-    if (shown.current === subject.key) return;
-    shown.current = subject.key;
-    if (document.activeElement === document.body) title.current?.focus({ preventScroll: true });
-  }, [subject.key]);
   const related = RELATED[subject.key];
   return (
     <div className="mb-8 flex min-h-8 flex-wrap items-center gap-x-3 gap-y-1">
       <h2
-        ref={title}
+        ref={heading}
         tabIndex={-1}
         className="text-lg font-semibold leading-6 tracking-[-0.012em] focus:outline-none max-[899px]:text-[1.75rem] max-[899px]:leading-9 max-[899px]:tracking-[-0.024em]"
       >
@@ -388,7 +452,7 @@ function SubjectContent({
   listed,
   settings,
   servers,
-  followed,
+  heading,
   onDenied,
 }: {
   current: string | null;
@@ -396,7 +460,7 @@ function SubjectContent({
   listed: Listed | undefined;
   settings: ConfigurationState;
   servers: ServerChoices;
-  followed: boolean;
+  heading: RefObject<HTMLHeadingElement>;
   onDenied: (cause: unknown) => void;
 }) {
   const { configuration, catalogue, failed } = settings;
@@ -404,7 +468,7 @@ function SubjectContent({
   return (
     <>
       {listed ? (
-        <SubjectHead subject={listed} followed={followed}>
+        <SubjectHead subject={listed} heading={heading}>
           {subject && configuration ? (
             <Rollout {...rollout(configuration, subject, servers)} />
           ) : null}
@@ -475,6 +539,7 @@ function useDenied(onDenied: (unsaved: string[]) => void) {
 /** The way back, the title and the field that finds a setting. */
 function SettingsHead({
   subject,
+  heading,
   search,
   field,
   found: said,
@@ -482,6 +547,7 @@ function SettingsHead({
   onRefresh,
 }: {
   subject: string | null;
+  heading: RefObject<HTMLHeadingElement>;
   search: ReturnType<typeof useSearch>;
   field: RefObject<HTMLInputElement>;
   /** What a screen reader hears of the results. */
@@ -513,6 +579,7 @@ function SettingsHead({
             ) : undefined
           }
           title="Settings"
+          titleRef={subject === null ? heading : undefined}
           actions={
             <div data-head-actions="" className="flex items-center gap-1 max-[480px]:w-full">
               <SearchField
@@ -604,8 +671,8 @@ function Overview({
 function SettingsView({ onDenied }: { onDenied: (unsaved: string[]) => void }) {
   const servers = useServerChoices();
   const address = useSubjectAddress();
-  const { subject: current, visits, go, follow } = address;
-  const search = useSearch(current, visits, go);
+  const { subject: current, go, follow } = address;
+  const search = useSearch(current, address.visits, go);
   const { unsaved, denied } = useDenied(onDenied);
   const settings = useConfiguration({
     servers,
@@ -616,9 +683,11 @@ function SettingsView({ onDenied }: { onDenied: (unsaved: string[]) => void }) {
     },
   });
   const addressed = useAddressedSetting(address, settings);
+  const heading = useHeadingFocus(address, search.searching);
   const { configuration, catalogue, editor, failed } = settings;
   unsaved.current = [...editor.unsaved, ...editor.leftOut].map(({ field }) => field.label);
   useSettingsRevision(configuration?.documents.application?.revision);
+  useEffect(() => provideValuesOnScreen(editor.valueOf), [editor.valueOf]);
 
   const setupRead = useAdminSetupRead();
   const left = setupLeft(setupRead.setup);
@@ -639,6 +708,7 @@ function SettingsView({ onDenied }: { onDenied: (unsaved: string[]) => void }) {
       <div onClickCapture={follow} className="contents">
         <SettingsHead
           subject={current}
+          heading={heading}
           search={search}
           field={field}
           found={hits ? foundInWords(search, hits, left) : ''}
@@ -652,7 +722,7 @@ function SettingsView({ onDenied }: { onDenied: (unsaved: string[]) => void }) {
             unsaved={unsavedIn(settings)}
           />
           <div className="min-w-0">
-            <SettingHistoryProvider settings={settings} onDenied={denied}>
+            <SettingHistoryProvider settings={settings} servers={servers} onDenied={denied}>
               {searching || !current ? (
                 <Overview
                   search={search}
@@ -672,7 +742,7 @@ function SettingsView({ onDenied }: { onDenied: (unsaved: string[]) => void }) {
                 listed={searching ? undefined : subjects.find(({ key }) => key === current)}
                 settings={settings}
                 servers={servers}
-                followed={visits > 0}
+                heading={heading}
                 onDenied={denied}
               />
               {configuration && failed ? <StaleNotice {...settings} /> : null}

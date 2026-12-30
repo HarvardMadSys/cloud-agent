@@ -10,6 +10,7 @@ import { Drawer } from '@/components/ui/Drawer';
 import { PartWaiting } from '@/components/ui/PartWaiting';
 import { onDemand } from '@/lib/onDemand';
 
+import type { ServerChoices } from './catalogue';
 import { placeOf } from './recorded';
 import { RowHistoryContext, type RowHistory } from './rowHistory';
 import type { ConfigurationState } from './useConfiguration';
@@ -50,10 +51,12 @@ const READING = (
 /** Gives the rows in it their history, which opens over the page. */
 export function SettingHistoryProvider({
   settings: { catalogue, editor, savedOf, failed, readAgain },
+  servers,
   onDenied,
   children,
 }: {
   settings: Pick<ConfigurationState, 'catalogue' | 'editor' | 'savedOf' | 'failed' | 'readAgain'>;
+  servers: ServerChoices;
   onDenied: (cause: unknown) => void;
   children: ReactNode;
 }) {
@@ -87,6 +90,7 @@ export function SettingHistoryProvider({
           key={idOf(field)}
           field={field}
           saved={savedOf(field)}
+          servers={servers}
           page={{ failed, readAgain }}
           onUse={(value) => {
             editor.edit(field, value);

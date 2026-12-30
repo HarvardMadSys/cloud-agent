@@ -80,5 +80,6 @@ describe('a server being created', () => {
     expect(elapsedSince('2026-12-20T05:09:30Z', now)).toBe('less than a minute');
     expect(elapsedSince('2026-12-20T05:04:00Z', now)).toBe('6 min');
     expect(elapsedSince('2026-12-20T04:05:00Z', now)).toBe('1h 5m');
+    expect(elapsedSince('2026-12-15T16:40:00Z', now)).toBe('4d 12h');
   });
 });
