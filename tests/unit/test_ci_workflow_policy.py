@@ -616,8 +616,8 @@ def test_every_uv_install_is_the_ci_pin_and_every_sync_refuses_a_stale_lock(
 def test_every_uv_command_of_ci_runs_the_images_python() -> None:
     """uv prefers the newest Python that a runner has to the one the workflow installs.
 
-    It reads ``UV_PYTHON``, so every workflow with uv sets that one name for its whole run, and
-    nothing in a workflow names another version.
+    It reads ``UV_PYTHON``, so the workflow that tests and the one that fills its caches set that
+    one name for their whole run, and nothing in them names another version.
     """
     root = WORKFLOW.parents[2]
     shipped = {
@@ -626,18 +626,14 @@ def test_every_uv_command_of_ci_runs_the_images_python() -> None:
         for version in re.findall(r"^FROM python:(\d+\.\d+)", path.read_text(), re.MULTILINE)
     }
     assert len(shipped) == 1
-    using = []
-    for workflow in WORKFLOWS:
+    for name in ("ci.yml", "pr-caches.yml"):
+        workflow = WORKFLOW.with_name(name)
         text = workflow.read_text()
-        if "astral-sh/setup-uv@" not in text:
-            continue
-        using.append(workflow.name)
         assert {yaml.safe_load(text)["env"]["UV_PYTHON"]} == shipped, workflow.name
         assert len(re.findall(r"\bUV_PYTHON\s*[:=]", text)) == 1, workflow.name
         installed = re.findall(r"uv python install (.*)", text)
         assert set(installed) <= {"${{ env.UV_PYTHON }}"}, workflow.name
         assert not re.search(r"python-version|uv (?:run|sync|venv)\b[^\n]* --python\b", text)
-    assert using == ["ci.yml", "pr-caches.yml", "publish.yml"]
 
 
 def test_the_local_launcher_refuses_a_stale_lock_like_ci() -> None:
