@@ -110,7 +110,7 @@ function detail(overrides: Partial<MeasurementDetail> = {}): MeasurementDetail {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  search.value = '';
+  search.value = 'view=samples';
   vi.mocked(listProfilingRuns).mockResolvedValue(catalogue([run()]));
   vi.mocked(listMeasurements).mockResolvedValue(page());
   vi.mocked(summarizeProfilingRun).mockResolvedValue(summary([group()]));
@@ -251,7 +251,7 @@ describe('admin measurements page', () => {
     expect(replace).not.toHaveBeenCalled();
     expect(screen.getByRole('link', { name: 'Show all measurements' })).toHaveAttribute(
       'href',
-      '/admin/measurements',
+      '/admin/measurements?view=samples',
     );
     replace.mockRestore();
   });
@@ -630,6 +630,7 @@ describe('admin measurements page', () => {
     expect(openAbout('Measurements')).toHaveTextContent(
       'With fewer than 20 counted samples a median or 95th percentile is only a rough figure.',
     );
+    expect(openAbout('Timings')).toHaveTextContent('95% were faster than the 95th percentile.');
   });
 
   it('offers the other runs when there are several, and reads the one picked', async () => {
@@ -732,10 +733,10 @@ describe('measurement collection control', () => {
     return title.closest('header')!.parentElement!.parentElement!;
   }
 
-  /** The switch, beside Refresh. */
+  /** The switch, beside Refresh. The page's two views stand in the same head. */
   function switches(): HTMLElement[] {
     const all = within(card()).queryAllByRole('button', { hidden: true });
-    return all.filter((button) => !button.matches('[aria-label]'));
+    return all.filter((button) => !button.matches('[aria-label], [aria-label="Views"] *'));
   }
 
   function dialog(): HTMLElement {
@@ -808,7 +809,6 @@ describe('measurement collection control', () => {
     await openForm();
 
     expect(startProfilingRun).not.toHaveBeenCalled();
-    expect(screen.getByRole('checkbox', { name: 'Sandbox startup' })).toBeChecked();
     expect(screen.getByRole('checkbox', { name: 'Terminal opening' })).toBeChecked();
     expect(screen.getByRole('checkbox', { name: 'File access' })).toBeChecked();
     expect(server()).toHaveTextContent('Choose a server…');
@@ -833,7 +833,7 @@ describe('measurement collection control', () => {
         status: 'on',
         run_active: true,
         run: controlRun({
-          operations: ['attempt.startup', 'files.list', 'files.open'],
+          operations: ['files.list', 'files.open'],
           expires_at: null,
           seconds_remaining: 0,
         }),
@@ -850,7 +850,7 @@ describe('measurement collection control', () => {
 
     await waitFor(() => expect(startProfilingRun).toHaveBeenCalledTimes(1));
     const body = vi.mocked(startProfilingRun).mock.calls[0][0];
-    expect(body.operations).toEqual(['attempt.startup', 'files.list', 'files.open']);
+    expect(body.operations).toEqual(['files.list', 'files.open']);
     expect(body.target).toEqual({ host: 'host-a' });
     expect(body.duration_seconds).toBeNull();
     expect(body.expected_revision).toBe(3);
@@ -858,7 +858,7 @@ describe('measurement collection control', () => {
     expect(body.request_id.length).toBeGreaterThan(0);
 
     expect(await within(card()).findByText('On')).toBeInTheDocument();
-    expect(within(card()).getByText('Sandbox startup, File access')).toBeInTheDocument();
+    expect(within(card()).getByText('File access')).toBeInTheDocument();
     expect(within(card()).getByText('host-a')).toBeInTheDocument();
     expect(within(card()).getByText('since Sep 21, 6:00 AM EDT')).toBeInTheDocument();
     expect(within(card()).queryByText(/stops/)).not.toBeInTheDocument();
@@ -869,13 +869,23 @@ describe('measurement collection control', () => {
     expect(screen.queryByRole('button', { name: 'Turn on' })).not.toBeInTheDocument();
   });
 
+  it('still names startups in a run that was turned on for them', async () => {
+    live = control({
+      status: 'on',
+      run_active: true,
+      run: controlRun({ operations: ['attempt.startup', 'terminal.open'] }),
+    });
+    render(<AdminMeasurementsPage />);
+    expect(await within(card()).findByText('Sandbox startup, Terminal opening')).toBeVisible();
+  });
+
   it('sends a null target when All servers is the choice', async () => {
     vi.mocked(startProfilingRun).mockImplementation(async () => {
       live = control({
         revision: 4,
         status: 'on',
         run_active: true,
-        run: controlRun({ target: {}, operations: ['attempt.startup'] }),
+        run: controlRun({ target: {}, operations: ['terminal.open'] }),
       });
       return accepted(live);
     });
@@ -898,7 +908,6 @@ describe('measurement collection control', () => {
     await screen.findByText(/Choose a server, or All servers/);
     expect(startProfilingRun).not.toHaveBeenCalled();
 
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Sandbox startup' }));
     fireEvent.click(screen.getByRole('checkbox', { name: 'Terminal opening' }));
     fireEvent.click(screen.getByRole('checkbox', { name: 'File access' }));
     submit();

@@ -33,6 +33,7 @@ import {
   type MeasurementSummaryResponse,
 } from '@/lib/api/adminMeasurements';
 import { deferred } from '@/test/deferred';
+import { search } from '../searchParamsTestFixtures';
 import { catalogue, group, page, run, summary } from './measurementTestFixtures';
 import AdminMeasurementsPage from './page';
 
@@ -43,6 +44,7 @@ const samplesShown = () =>
 let timings: ReturnType<typeof deferred<MeasurementSummaryResponse>>;
 beforeEach(async () => {
   vi.useFakeTimers();
+  search.value = 'view=samples';
   timings = deferred();
   vi.mocked(listProfilingRuns).mockResolvedValue(catalogue([run()]));
   vi.mocked(listMeasurements).mockResolvedValue(page());

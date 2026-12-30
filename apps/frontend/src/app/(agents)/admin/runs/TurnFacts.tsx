@@ -8,17 +8,12 @@ import { Section } from '@/components/ui/Section';
 import { runResourceCells, type TurnResourceCells } from './presentTurnResources';
 import { AccountName } from '../accountNames';
 import { adminSandboxHref } from '../adminLinks';
+import { isolationName } from '../isolation';
 import { ServerName } from '../serverName';
 import { EMPTY_VALUE, DETAIL_LINK as LINK, ID_LINK } from '../console';
 import { TimeWithUtc } from '../shared';
 import { agentName } from '../agents/agentNames';
 import { WorkplaceFact } from '../workplace';
-
-/** What keeps the sandbox apart from its server. */
-const ISOLATION: Record<string, string> = {
-  'untrusted-kata-v1': 'Virtual machine (Kata)',
-  'trusted-v1': 'Container',
-};
 
 const TERMINAL = new Set(['succeeded', 'failed', 'cancelled']);
 
@@ -47,7 +42,7 @@ export function TurnFacts({
   /** The run that produced, or is producing, the turn's result. */
   latest: AdminAttempt | undefined;
   first: AdminAttempt | undefined;
-  /** The latest run's startup time, when measurement recorded one. */
+  /** The startup time of each run; null before there is one. */
   startup: ReactNode | null;
   taskHref: string | null;
 }) {
@@ -61,7 +56,7 @@ export function TurnFacts({
     [
       'Isolation',
       <span key="isolation" title={run.execution_profile}>
-        {ISOLATION[run.execution_profile] ?? run.execution_profile}
+        {isolationName(run.execution_profile)}
       </span>,
     ],
     ['Created', <TimeWithUtc key="created" value={run.created_at} />],

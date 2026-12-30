@@ -6,7 +6,6 @@ import { adminRefusals } from './adminKept';
 import { sessions } from './reads/activity';
 import { auditLog } from './reads/audit';
 import { databaseBackup, databaseTables } from './reads/database';
-import { measurementWriter, profilingControl, profilingRuns, samples } from './reads/measurements';
 import { auditLosses, overviewSummary, securityChecks } from './reads/overview';
 import { sandboxCount, sandboxInventory } from './reads/sandboxes';
 import {
@@ -20,16 +19,21 @@ import {
 import { providedConnections } from './reads/models';
 import { adminGrants, administrators, adminTokens } from './reads/security';
 import { archiveSettings } from './reads/settings';
+import { startups } from './reads/startups';
 import { teams } from './reads/teams';
 import { accountMail, people, signupDomains } from './reads/users';
 import { selectionFromQuery as activitySelection } from './activity/filters';
-import { EMPTY_SELECTION, sampleFilters } from './measurements/selection';
+import {
+  listFilters,
+  NO_STARTUP_SELECTION,
+  rangeOf,
+} from './measurements/startups/startupSelection';
 
 /**
  * In the order of the pages' tabs, with the tabs inside a page last. Only what is cheap for the
  * control plane, since nobody has opened these pages yet. Left to the page that shows them:
- * the week's usage on the Overview and Usage and a measurement run's timings, which add up many
- * records, and pgAdmin's state and the agents' updates, for which the control plane asks other
+ * the week's usage on the Overview and Usage and the figures of the week's startups, which add up
+ * many records, and pgAdmin's state and the agents' updates, for which the control plane asks other
  * services.
  */
 const PRELOADS: Preload[] = [
@@ -51,13 +55,13 @@ const PRELOADS: Preload[] = [
     const { days, filters } = activitySelection('');
     return sessions.preload(account, days, filters);
   },
-  async (account) => {
-    const list = await profilingRuns.preload(account);
-    const newest = list?.runs[0]?.run_id;
-    if (newest) await samples.preload(account, sampleFilters(EMPTY_SELECTION, newest));
-  },
-  (account) => profilingControl.preload(account),
-  (account) => measurementWriter.preload(account),
+  (account) =>
+    startups.preload(
+      account,
+      rangeOf(NO_STARTUP_SELECTION),
+      listFilters(NO_STARTUP_SELECTION),
+      null,
+    ),
   (account) => databaseTables.preload(account),
   (account) => databaseBackup.preload(account),
   (account) => archiveSettings.preload(account),

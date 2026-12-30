@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// A later visit to Measurements opens with what the last one read, while it reads again.
+// A later visit to Measurements’ samples opens with what the last one read, while it reads again.
 import '@testing-library/jest-dom/vitest';
 
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
@@ -36,11 +36,13 @@ import {
   summarizeProfilingRun,
 } from '@/lib/api/adminMeasurements';
 import { deferred } from '@/test/deferred';
+import { search } from '../searchParamsTestFixtures';
 import { catalogue, group, page, row, run, summary } from './measurementTestFixtures';
 import AdminMeasurementsPage from './page';
 
 beforeEach(() => {
   vi.clearAllMocks();
+  search.value = 'view=samples';
   vi.mocked(listProfilingRuns).mockResolvedValue(catalogue([run()]));
   vi.mocked(listMeasurements).mockResolvedValue(page());
   vi.mocked(summarizeProfilingRun).mockResolvedValue(summary([group()]));

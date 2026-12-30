@@ -3,7 +3,7 @@ import type { ProfilingControlRun, ProfilingControlSnapshot } from '@/lib/api/ad
 export function controlRun(overrides: Partial<ProfilingControlRun> = {}): ProfilingControlRun {
   return {
     run_id: 'prun-1',
-    operations: ['attempt.startup', 'terminal.open'],
+    operations: ['terminal.open', 'files.open'],
     target: { host: 'host-a' },
     expires_at: '2026-09-21T10:10:00Z',
     continuous: false,
@@ -40,11 +40,10 @@ export function control(
       'sync; allow up to 30 seconds for a change to take effect everywhere',
     operations: {
       selectable: {
-        sandbox_startup: ['attempt.startup'],
         terminal_open: ['terminal.open'],
         file_access: ['files.list', 'files.open'],
       },
-      all: ['attempt.startup', 'files.list', 'files.open', 'terminal.open'],
+      all: ['files.list', 'files.open', 'terminal.open'],
     },
     bounds: { min_duration_seconds: 60, max_duration_seconds: 1800 },
     ...overrides,

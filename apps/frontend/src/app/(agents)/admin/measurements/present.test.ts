@@ -17,6 +17,7 @@ import {
   duration,
   isCompleteOutcome,
   measuredBetween,
+  milliseconds,
   operationLabel,
   operationName,
   outcomeLabel,
@@ -427,7 +428,7 @@ describe('timings', () => {
         group({ sample_count: 1, eligible_count: 0, failed_count: 1, incomplete_count: 0 }),
       ]),
     );
-    expect(failed.excluded?.label).toBe('1 failed');
+    expect(failed.excluded).toMatchObject({ label: '1 failed', failed: true });
     const [incomplete] = timingRows(
       response([
         group({ sample_count: 4, eligible_count: 3, failed_count: 0, incomplete_count: 1 }),
@@ -439,7 +440,7 @@ describe('timings', () => {
   it('counts what was kept out of the percentiles instead of hiding it', () => {
     const [row] = timingRows(response([group()]));
     expect(row).toMatchObject({ label: 'File listing', detail: null, samples: 30 });
-    expect(row.excluded?.label).toBe('5 not counted');
+    expect(row.excluded).toMatchObject({ label: '5 not counted', failed: false });
     expect(row.excluded?.title).toMatch(/3 with collection incomplete, 2 not successful/);
     expect(row.excluded?.title).toMatch(/one sample can be both/);
     expect([row.min.display, row.p50.display, row.p95.display, row.max.display]).toEqual([
@@ -537,5 +538,23 @@ describe('timings', () => {
       ]),
     );
     expect(rows.map((row) => row.detail)).toEqual(['region eu', 'region us']);
+  });
+});
+
+describe('milliseconds', () => {
+  it.each([
+    [0, '0 ms', '0 ms'],
+    [0.4, '0.4 ms', '0.4 ms'],
+    [31, '31 ms', '31 ms'],
+    [438.5, '439 ms', '438.5 ms'],
+    [6_930, '6.93 s', '6,930 ms'],
+    [125_000, '2 min 5 s', '125,000 ms'],
+  ])('writes %s as %s, with its exact length', (ms, display, exact) => {
+    expect(milliseconds(ms)).toEqual({ display, exact });
+  });
+
+  it('shows a length that is not known as missing, never as 0', () => {
+    for (const none of [null, undefined, Number.NaN])
+      expect(milliseconds(none)).toEqual({ display: '—', exact: null });
   });
 });
