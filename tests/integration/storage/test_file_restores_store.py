@@ -18,8 +18,8 @@ from tests.support.session_forks import (
     run_turn,
 )
 
-from cloud_agent.application.file_restores import record_ended_restore
-from cloud_agent.application.sandbox_incidents import sandbox_notes
+from cloud_agent.application.workspace.file_restores import record_ended_restore
+from cloud_agent.application.workspace.sandbox_incidents import sandbox_notes
 from cloud_agent.domain.file_restores import asked_at, was_given_up
 from cloud_agent_shared.sandbox_incidents import FILES_RESTORED_KIND
 

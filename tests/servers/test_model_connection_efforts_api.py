@@ -35,7 +35,10 @@ from tests.support.jobs import (  # noqa: F401 - shared pytest fixtures
 from tests.support.refusals import raises_http
 
 from cloud_agent.api.deps import get_owner_directory
-from cloud_agent.application import model_connection_save as save, owner_model_connections as owned
+from cloud_agent.application.models import (
+    model_connection_save as save,
+    owner_model_connections as owned,
+)
 from cloud_agent_shared.model_connections import PROTOCOLS
 
 #: What a provider's listings declared for a model, per API, as stored.

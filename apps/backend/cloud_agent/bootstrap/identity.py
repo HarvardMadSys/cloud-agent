@@ -36,7 +36,7 @@ async def _announce_setup(pool: asyncpg.Pool) -> None:
 def _check_model_connection_key() -> None:
     """Refuse to start where owners' connection keys, needed by every task, cannot be stored."""
     from cloud_agent.accounts.config import LocalAuthNotConfigured
-    from cloud_agent.application.model_connections import model_connection_cipher
+    from cloud_agent.application.models.model_connections import model_connection_cipher
     from cloud_agent.crypto.credential_cipher import CredentialCipherError
 
     try:
