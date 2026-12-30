@@ -44,7 +44,6 @@ const team = (name: string, changes: Partial<Team> = {}): Team => ({
   role: 'owner',
   revision: 1,
   member_count: 1,
-  owner_user_id: 'alice',
   created_at: TIME,
   ...changes,
 });

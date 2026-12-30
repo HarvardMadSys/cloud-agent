@@ -18,6 +18,7 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.responses import StreamingResponse
 
 from cloud_agent.api._job_views import _iso
+from cloud_agent.api._live_stream import SSE_HEADERS
 from cloud_agent.api._owner_auth import (
     OWNER_STREAM_MAX_S,
     owner_stream_closes_at,
@@ -46,12 +47,6 @@ router = APIRouter(prefix="/v1/agent")
 #: A comment frame after this long without one. The web client gives up a stream that delivers
 #: nothing for 45 s (``STREAM_IDLE_TIMEOUT_MS``), so keep this well under that.
 _KEEPALIVE_S = 15.0
-
-_SSE_HEADERS = {
-    "Cache-Control": "no-cache, no-transform",
-    "Connection": "keep-alive",
-    "X-Accel-Buffering": "no",
-}
 
 
 def _frame(event: str, data: dict[str, Any]) -> str:
@@ -195,5 +190,5 @@ async def stream_owner_changes(
                     yield ": keepalive\n\n"
 
     return StreamingResponse(
-        slot.hold(frames()), media_type="text/event-stream", headers=_SSE_HEADERS
+        slot.hold(frames()), media_type="text/event-stream", headers=SSE_HEADERS
     )

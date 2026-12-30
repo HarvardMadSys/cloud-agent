@@ -2,7 +2,7 @@
 
 - **Date**: 2026-12-29.
 - **Status**: Steps 1 to 3, 5 and 6 of the order of work are built. The Trajectory view, step 4, is not.
-- **Builds on**: [One trajectory](2026-12-29-trajectory.md), whose spans, records and storage it uses. Beside [What the service records, and where](2026-12-29-what-is-recorded.md).
+- **Builds on**: [One trajectory](2026-12-29-trajectory.md), whose spans, records and storage it uses.
 
 ## What is wrong today
 

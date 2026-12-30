@@ -616,7 +616,6 @@ describe('TaskComposer source-control onboarding', () => {
         repo: 'owner/new-repo',
         web_url: 'https://github.com/owner/new-repo',
         accessible: true,
-        default_branch: 'main',
       });
       render(<TaskComposer />);
       const task = await screen.findByRole('textbox');

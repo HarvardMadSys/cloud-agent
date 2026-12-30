@@ -253,9 +253,10 @@ class PostgresOperationMeasurementRepository:
 
         ``attempt_id`` and ``interaction_id`` are the two precise keys the
         Admin surface joins on. They are not interchangeable: an attempt names
-        one execution and only startup records carry one, while an interaction
-        correlates the list, create and stream-attach requests of one terminal
-        open and is the only way to read those three together.
+        one execution, and only the startup records of earlier releases carry
+        one, while an interaction correlates the list, create and stream-attach
+        requests of one terminal open and is the only way to read those three
+        together.
         """
         conditions: list[str] = []
         params: list[Any] = []

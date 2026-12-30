@@ -11,7 +11,7 @@ export function looksLikeImage(path: string): boolean {
 }
 
 export function basename(path: string): string {
-  return path.split('/').pop() || path;
+  return path.split('/').filter(Boolean).pop() ?? path;
 }
 
 /**

@@ -343,7 +343,6 @@ class AgentJobResponse(BaseModel):
         default_factory=list,
         description="All pull requests opened by this conversation through the GitHub relay, newest first.",
     )
-    workspace_epoch: int | None = None
     # The newest attempt's clocks, not queue time or a sum across attempts.
     started_at: str | None = None
     finished_at: str | None = None

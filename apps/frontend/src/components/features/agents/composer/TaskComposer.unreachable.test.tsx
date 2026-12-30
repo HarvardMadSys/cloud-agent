@@ -297,7 +297,6 @@ describe('New task while GitHub cannot be reached', () => {
       repo: 'owner/new',
       web_url: 'https://github.com/owner/new',
       accessible: true,
-      default_branch: 'main',
     });
     vi.mocked(getAgentConfig).mockResolvedValue(
       config({ repos: ['owner/new'], repos_incomplete: true }),
