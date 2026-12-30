@@ -113,7 +113,9 @@ class AdmittedBodyRoute(APIRoute):
     """Confirm the caller, then read at most ``body_limit`` bytes, then parse them.
 
     A subclass names its route's own check in ``admit``; the route declares it as well, for its
-    value. A large body holds one of its places until the route has answered.
+    value. The route's own check reads the session and the account anew, since either may have
+    ended while the body arrived. A large body holds one of its places until the route has
+    answered.
     """
 
     admit: ClassVar[Callable[..., Any]]
@@ -154,6 +156,7 @@ class AdmittedBodyRoute(APIRoute):
                 else nullcontext(None)
             ):
                 refusal = await self._read(request)
+                request.state.local_session = None
                 return refusal or await handler(request)
 
         return admitted

@@ -9,10 +9,14 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from fastapi import Depends
+from fastapi import APIRouter, Depends, FastAPI
+from httpx import ASGITransport, AsyncClient
 from tests.support.jobs import _build_app, store as store
+from tests.support.owners import CountedAccounts, use_session_secret
 from tests.support.services import use_services
 
+from cloud_agent.accounts.config import LOCAL_SESSION_COOKIE
+from cloud_agent.accounts.directory import LocalOwnerDirectory
 from cloud_agent.api import _admitted_bodies, admin_compute, session, uploads, user_profile
 from cloud_agent.api._admitted_bodies import (
     LARGE_BODIES_AT_A_TIME,
@@ -21,7 +25,7 @@ from cloud_agent.api._admitted_bodies import (
     least_characters,
     mostly_text,
 )
-from cloud_agent.api._owner_auth import authenticate_agent_owner
+from cloud_agent.api._owner_auth import authenticate_agent_owner, require_agent_owner
 from cloud_agent.api._parameters import refuse_unstorable_parameters
 from cloud_agent.api.deps import get_storage, verify_admin_access
 from cloud_agent.app import install_admin_no_store
@@ -33,9 +37,7 @@ from cloud_agent.schemas.workspace import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
-
-    from fastapi import FastAPI
+    from collections.abc import AsyncIterator, Callable
 
 pytestmark = pytest.mark.asyncio
 
@@ -136,6 +138,53 @@ async def test_a_large_structure_is_refused_unparsed(app, method, path, limit, m
     status, peak = await _peak(app, method, path, body)
     assert (status, parsed) == (422, [])
     assert peak < 2 * limit
+
+
+class _ProbeRoute(AdmittedBodyRoute):
+    admit = staticmethod(require_agent_owner)
+    body_limit = 1024
+    body_name = "A probe"
+    places = "probes"
+
+
+@pytest.mark.parametrize(
+    ("change", "status"), [("none", 200), ("withdrawn", 403), ("signed-out", 401)]
+)
+async def test_what_ends_while_the_body_arrives_refuses_it(monkeypatch, change, status) -> None:
+    """The route's own check reads the session and the account after the body, not before it."""
+    use_session_secret(monkeypatch)
+    accounts = CountedAccounts()
+    handled: list[Any] = []
+    router = APIRouter(route_class=_ProbeRoute)
+
+    @router.post("/probe")
+    async def probe(body: dict[str, Any], _user: Any = Depends(require_agent_owner)) -> None:
+        handled.append(body)
+
+    app = FastAPI()
+    app.include_router(router)
+    storage = SimpleNamespace(local_accounts=accounts)
+    use_services(app, storage=storage, owners=LocalOwnerDirectory(accounts))
+
+    async def body() -> AsyncIterator[bytes]:
+        # The caller was confirmed before any of this was asked for.
+        assert accounts.reads == ["browser_state"]
+        yield b'{"a":'
+        if change == "withdrawn":
+            accounts.add("user_1", approved=False)
+        elif change == "signed-out":
+            accounts.revoke_all()
+        yield b"1}"
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="https://test") as client:
+        client.cookies.set(LOCAL_SESSION_COOKIE, accounts.sign_in("user_1"))
+        response = await client.post(
+            "/probe", content=body(), headers={"content-type": "application/json"}
+        )
+
+    assert response.status_code == status
+    assert handled == ([{"a": 1}] if change == "none" else [])
+    assert accounts.reads == ["browser_state"] * 2
 
 
 async def _peak(app: FastAPI, method: str, path: str, body: bytes) -> tuple[int, int]:

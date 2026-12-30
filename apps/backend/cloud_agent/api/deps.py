@@ -198,8 +198,11 @@ async def require_agent_access(
     owners: Any, user_id: str, permission: str = "agent.use"
 ) -> AgentAccess:
     """Require an explicit current permission before accessing Agent data."""
-    decision = await resolve_agent_access(owners, user_id)
+    return require_permission(await resolve_agent_access(owners, user_id), permission)
 
+
+def require_permission(decision: AgentAccess, permission: str = "agent.use") -> AgentAccess:
+    """The decision, or a 403 when it does not grant ``permission``."""
     if not decision.permits(permission):
         raise HTTPException(
             status_code=403,
@@ -334,8 +337,11 @@ async def local_session_owner(
 ) -> SessionOwner | None:
     """The live account session a request presents, by cookie or a bearer of its shape.
 
-    One read per request. 503 when the store cannot be read; 409 ``account_switched``
-    when the request pins an account that is not the browser's active one.
+    One read per request, kept in ``request.state.local_session``. Whoever waits on the caller
+    or the clock clears it before asking again (``AdmittedBodyRoute``, ``owner_stream_guard``):
+    ``require_agent_owner`` takes the account's permissions from it. 503 when the store cannot
+    be read; 409 ``account_switched`` when the request pins an account that is not the browser's
+    active one.
     """
     from cloud_agent.accounts.session_cookie import presented_local_token
 
