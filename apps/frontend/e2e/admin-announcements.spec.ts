@@ -185,7 +185,7 @@ test.describe('on a phone', () => {
       ['/admin/users/announcements', 'Survey on the first month'],
       ['/admin/users/announcements/new', 'Send me a test'],
       ['/admin/users/announcements/mail-1', 'person1@example.test'],
-      ['/admin/users', 'Sign-up rules'],
+      ['/admin/users', 'Researcher 2'],
     ]) {
       await page.goto(path);
       await expect(page.getByText(ready).first()).toBeVisible();

@@ -122,6 +122,8 @@ test('a search and a view stay in the address, also on Back from a team', async 
   await page.getByRole('button', { name: 'All', exact: true }).click();
   await expect(page).toHaveURL(/teams\?q=arch&state=all$/);
   await expect.poll(() => asked.at(-1)?.toString()).toContain('state=all');
+  // The rows take no press until the answer is there.
+  await expect(page.getByRole('table')).not.toHaveAttribute('aria-busy');
   // A press beside the name opens the team as the name does.
   await page
     .getByRole('row', { name: /Archive/ })

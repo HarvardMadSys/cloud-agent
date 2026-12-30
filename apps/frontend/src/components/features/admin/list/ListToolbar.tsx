@@ -1,15 +1,20 @@
 'use client';
 
-import { useRef, type ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
+import { Bone } from '@/components/ui/Bone';
 import { Button } from '@/components/ui/Button';
 import { FilterChip } from '@/components/ui/FilterChip';
+import { MenuButton } from '@/components/ui/MenuButton';
 import { RefreshButton } from '@/components/ui/RefreshButton';
+import type { RowMenuItem } from '@/components/ui/RowMenu';
 import { SearchField } from '@/components/ui/SearchField';
 import { isComposingText } from '@/lib/keyboardShortcuts';
 import { useSearchText } from '@/lib/useSearchText';
 import { AppliedFilters, FilterButton } from './FilterPanel';
 import type { ListFilter } from './listFilters';
+import { FOLDS, type ListFold } from './listFolds';
 import { useSearchKey } from './listKeyboard';
+import { focusListStart, focusLost } from './listFocus';
 import { useListWords } from './listWords';
 
 export interface ListSearch {
@@ -25,7 +30,7 @@ export interface ListSearch {
 export interface ListView<T extends string = string> {
   value: T;
   label: string;
-  /** How many rows it has. Null while they are being counted, which keeps the number's room. */
+  /** How many rows it has. Null until they are first counted. */
   count?: number | null;
   /** Its rows wait for an administrator. */
   attention?: boolean;
@@ -38,10 +43,21 @@ export interface ListViews<T extends string = string> {
   onChange: (value: T) => void;
 }
 
+/** One thing to do with the rows that are ticked. */
+export interface ListAction extends RowMenuItem {
+  /** What the rows wait for, such as Approve. */
+  primary?: boolean;
+}
+
 /** What can be done with the rows that are ticked. It stands in the bar's place. */
 export interface ListSelection {
   count: number;
-  actions: ReactNode;
+  /** What became of rows that are no longer ticked. It keeps the bar, also where none are left. */
+  note?: string;
+  /** The first is always a button. Not shown where none are left. */
+  actions: ListAction[];
+  /** Other rows are on their way in the place of these. The actions wait, and keep the focus. */
+  held?: boolean;
   onClear: () => void;
 }
 
@@ -75,8 +91,19 @@ function Search({ value, onChange, ...field }: ListSearch) {
   );
 }
 
-/** Room for a number of three digits, so that the views after it stand still when it arrives. */
-const COUNT = 'inline-block min-w-[3ch] text-left';
+/**
+ * How many rows a view has, as wide as the number. Until it is first read a bone of two digits is
+ * in its place, so that the views after it move by a digit at most.
+ */
+function Count({ count, attention }: Pick<ListView, 'count' | 'attention'>) {
+  if (count == null)
+    return <Bone className="inline-block h-2.5 w-[2ch] !bg-foreground/10 align-middle" />;
+  return (
+    <span className={attention && count > 0 ? 'font-semibold text-status-info' : undefined}>
+      {count}
+    </span>
+  );
+}
 
 function Views<T extends string>({ items, current, onChange }: ListViews<T>) {
   const words = useListWords();
@@ -97,15 +124,7 @@ function Views<T extends string>({ items, current, onChange }: ListViews<T>) {
           key={value}
           size="bar"
           pressed={value === current}
-          count={
-            count === undefined ? undefined : (
-              <span
-                className={`${COUNT} ${attention && count ? 'font-semibold text-status-info' : ''}`}
-              >
-                {count}
-              </span>
-            )
-          }
+          count={count === undefined ? undefined : <Count count={count} attention={attention} />}
           onClick={() => onChange(value)}
           className="shrink-0"
         >
@@ -113,6 +132,44 @@ function Views<T extends string>({ items, current, onChange }: ListViews<T>) {
         </FilterChip>
       ))}
     </div>
+  );
+}
+
+/** Shown from the width down at which `FOLDS` hides. */
+const UNFOLDS: Record<ListFold, string> = {
+  narrow: 'hidden list-narrow:contents',
+  phone: 'hidden list-phone:contents',
+};
+
+/** A button each, and where they do not fit beside the count and Clear, a menu after the first. */
+function Actions({ actions, held }: Pick<ListSelection, 'actions' | 'held'>) {
+  const words = useListWords();
+  // Four do not fit in a narrow list, which is what a window of 1,024 px has room for.
+  const fold = actions.length > 3 ? 'narrow' : 'phone';
+  return (
+    <>
+      {actions.map(({ label, name, title, icon, primary, destructive, disabled, onSelect }, at) => (
+        <Button
+          key={label}
+          look={primary ? 'primary' : 'secondary'}
+          size="sm"
+          aria-label={name}
+          title={title}
+          disabled={disabled}
+          held={held}
+          onClick={(event) => onSelect(event.currentTarget)}
+          className={`shrink-0 ${destructive ? '!text-status-error' : ''} ${at > 0 ? FOLDS[fold] : ''}`}
+        >
+          {icon}
+          {label}
+        </Button>
+      ))}
+      {actions.length > 1 ? (
+        <span className={UNFOLDS[fold]}>
+          <MenuButton label={words.moreActions} items={actions.slice(1)} held={held} />
+        </span>
+      ) : null}
+    </>
   );
 }
 
@@ -148,9 +205,18 @@ export function ListToolbar<T extends string>({
   selection?: ListSelection | null;
 }) {
   const words = useListWords();
-  const selected = selection && selection.count > 0 ? selection : null;
+  const selected = selection && (selection.count > 0 || selection.note) ? selection : null;
+  const toolbar = useRef<HTMLDivElement>(null);
+  const filterButton = useRef<HTMLButtonElement>(null);
+  // Clear goes with the bar it is in, and would take the focus with it.
+  const cleared = useRef(false);
+  useEffect(() => {
+    if (!cleared.current || selected) return;
+    cleared.current = false;
+    if (focusLost()) focusListStart(toolbar.current);
+  }, [selected]);
   return (
-    <div className="flex min-w-0 flex-col gap-2">
+    <div ref={toolbar} className="flex min-w-0 flex-col gap-2">
       <div className="relative">
         {/* Under the bar for ticked rows it keeps its height, so the table stands still. Views on a
             line of their own stay in view. */}
@@ -163,7 +229,9 @@ export function ListToolbar<T extends string>({
             className={`ml-auto flex shrink-0 items-center gap-1 ${end ? 'list-phone:w-full list-phone:[&>:first-child]:mr-auto' : ''}`}
           >
             {end}
-            {filters.some((filter) => filter.field) ? <FilterButton filters={filters} /> : null}
+            {filters.some((filter) => filter.field) ? (
+              <FilterButton filters={filters} buttonRef={filterButton} />
+            ) : null}
             {onRefresh ? (
               <RefreshButton label={words.refresh} busy={refreshing} onClick={onRefresh} />
             ) : null}
@@ -173,13 +241,28 @@ export function ListToolbar<T extends string>({
           <div
             role="group"
             aria-label={words.selected(selected.count)}
-            className="absolute inset-x-0 top-0 flex min-h-9 items-center gap-2 overflow-x-auto bg-surface"
+            // The narrowest phone has no room to spare: Clear ends in the page's margin there.
+            className="absolute inset-x-0 top-0 flex min-h-9 items-center gap-2 bg-surface max-[374px]:-right-2 max-[374px]:gap-1 max-[374px]:[&_.ui-button]:!px-2"
           >
-            <p role="status" className="shrink-0 text-sm font-medium tabular-nums">
+            <p role="status" className="min-w-0 text-sm font-medium tabular-nums">
               {words.selected(selected.count)}
+              {selected.note ? (
+                <span className="ml-2 font-normal text-status-warning list-phone:ml-0 list-phone:block list-phone:text-xs">
+                  {selected.note}
+                </span>
+              ) : null}
             </p>
-            {selected.actions}
-            <Button look="ghost" onClick={selected.onClear} className="ml-auto shrink-0">
+            {selected.count > 0 ? (
+              <Actions actions={selected.actions} held={selected.held} />
+            ) : null}
+            <Button
+              look="ghost"
+              onClick={() => {
+                cleared.current = true;
+                selected.onClear();
+              }}
+              className="ml-auto shrink-0"
+            >
               {words.clearSelection}
             </Button>
           </div>
@@ -189,6 +272,11 @@ export function ListToolbar<T extends string>({
         filters={filters}
         searching={Boolean(search?.value)}
         onClear={onClearFilters}
+        onEmptied={() =>
+          (
+            filterButton.current ?? toolbar.current?.querySelector<HTMLElement>('input, button')
+          )?.focus()
+        }
       />
     </div>
   );

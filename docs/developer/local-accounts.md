@@ -8,20 +8,36 @@ their account there ([below](#signing-in-with-another-service)); what they get
 is an account of this system all the same. There is no mode to choose.
 
 Administrators work in **Admin → Users**. **People** lists every account with
-its application state, account state, teams, last sign-in and last activity,
-and **Review** opens an account's actions, note,
-[limit on running turns](operations.md#running-turns-per-user) and sign-in
-history. Each
-account also has a page of its own, `/admin/users/<account id>`, which its name
-in the list opens and which shows the same, and below it what the account has
-connected ([below](#what-an-account-has-connected)). An application waiting for
-review says how many days it has waited since it was sent. Its review names the
+its access, account state, first team, last activity and the day it joined.
+Ordered by _Recently signed in_, it shows the last sign-in in place of that
+day. A row opens the account's own page, `/admin/users/<account id>`, with its
+actions, note, [limit on running turns](operations.md#running-turns-per-user)
+and sign-in history, and below them what the account has connected
+([below](#what-an-account-has-connected)). An application waiting for review
+says how long it has waited since it was sent. Its page names the
 other accounts that already have the name it gave, compared without case or
 extra spaces, administrators first, by the email, login name or phone each signs
 in with: a name is chosen freely at sign-up. The action menu starts on
 _Choose an action…_ with the button disabled, for an application waiting for
 review as for any other account, so nothing is approved or taken away until you
-choose. **Withdrawn** lists the active
+choose.
+
+Under **Waiting**, applications can be ticked and approved or declined together.
+The question names each account ticked with the reason it gave, the accounts with
+the same name, and those left out, each with the reason: a suspended or closed
+account, or an email that is not verified. Each
+account is decided as it was when it was ticked: the service refuses one that has
+changed since, and the dialog says which and why. Another view, search or filter
+starts with none ticked, and an account that has left the list is no longer
+ticked, which the bar says.
+
+The accounts are decided one after another. The rest are not tried once one goes
+30 seconds without an answer, administrator access is refused or the session
+ends; the dialog lists what was done, what was not and why. Leaving the page
+stops after the request that is out, and a message says how many were done,
+failed and not tried. Closing the tab asks first.
+
+**Withdrawn** lists the active
 accounts whose access was withdrawn; suspending and closing an account
 withdraw access too, and those accounts are under **Suspended** and
 **Closed**. **Last
@@ -46,7 +62,8 @@ it out. A card shows the email in full, and the full ID with a Copy button. The
 card opens when the pointer rests on the name, when the name has keyboard focus,
 and on a click or tap on the initial, which is how a touch screen opens it; Escape or a press
 elsewhere closes it. People's rows keep their own columns, with the same
-initial, card and same-name mark. Where an ID is shortened, for an account
+initial, card and same-name mark; there the name opens the account, and only the
+pointer or the initial opens the card. Where an ID is shortened, for an account
 without a name or one that no longer exists, the page keeps its last six
 characters, as `…K8W9YZ`: an account ID begins with the time the account was
 made, so accounts imported together share its start. A mark beside a name says

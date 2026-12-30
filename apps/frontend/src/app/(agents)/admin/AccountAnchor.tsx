@@ -12,6 +12,7 @@ import {
   type ReactNode,
   type Ref,
 } from 'react';
+import { ROW_OPENER } from '@/components/features/admin/list/listKeyboard';
 import { useAnchoredPopover } from '@/components/ui/anchoredPopover';
 import { useEscape } from '@/components/ui/escapeLayers';
 import { useDismissOutside } from '@/components/ui/useDismissOutside';
@@ -30,7 +31,7 @@ type Opener = 'hover' | 'focus' | 'click';
 /** The card on screen; opening another closes it. */
 let shownCard: (() => void) | null = null;
 
-function useCardState() {
+function useCardState(onFocus: boolean) {
   const [open, setOpen] = useState(false);
   const timer = useRef<number | undefined>(undefined);
   const pressTimer = useRef<number | undefined>(undefined);
@@ -108,7 +109,7 @@ function useCardState() {
       const quiet = pressed.current || returning.current;
       pressed.current = false;
       returning.current = false;
-      if (!quiet) show('focus');
+      if (!quiet && onFocus) show('focus');
     },
   };
   return { open, toggle, wrapper, trigger, card, handlers };
@@ -117,26 +118,28 @@ function useCardState() {
 const TRIGGER =
   'ui-focus-ring flex min-w-0 items-baseline gap-1.5 overflow-hidden rounded-sm text-left';
 /**
- * The way in for touch, where a name only follows its link. Keyboard focus on the name opens the
- * card already, so Tab passes the initial by.
+ * The way in for touch, where a name only follows its link. Where keyboard focus on the name opens
+ * the card already, Tab passes the initial by.
  */
 function InitialButton({
   text,
   label,
   open,
+  tabStop,
   reach,
   onClick,
 }: {
   text: string;
   label: string;
   open: boolean;
+  tabStop: boolean;
   reach: string;
   onClick: () => void;
 }) {
   return (
     <button
       type="button"
-      tabIndex={-1}
+      tabIndex={tabStop ? undefined : -1}
       aria-label={label}
       aria-expanded={open}
       onClick={onClick}
@@ -163,6 +166,7 @@ export function AccountAnchor({
   badge,
   children,
   className = '',
+  opensRow = false,
 }: {
   id: string;
   shown: Shown;
@@ -181,8 +185,13 @@ export function AccountAnchor({
   badge?: ReactNode;
   children?: ReactNode;
   className?: string;
+  /**
+   * The link is the name of a `ListTable` row. The keys that walk the rows focus it, so focus opens
+   * no card over the rows after it; the initial does, and Tab stops there.
+   */
+  opensRow?: boolean;
 }) {
-  const { open, toggle, wrapper, trigger, card, handlers } = useCardState();
+  const { open, toggle, wrapper, trigger, card, handlers } = useCardState(!opensRow);
   const style = useAnchoredPopover(open, trigger, card, { width: 288, preferredHeight: 220 });
   const nameClass = `${TRIGGER} ${nameClassName} ${reach}`;
   return (
@@ -199,6 +208,7 @@ export function AccountAnchor({
           text={shown.primary}
           label={t('adminAccounts.identity.about', { label: shown.primary })}
           open={open}
+          tabStop={opensRow}
           reach={reach}
           onClick={toggle}
         />
@@ -207,6 +217,7 @@ export function AccountAnchor({
       )}
       {href ? (
         <Link
+          {...(opensRow ? { [ROW_OPENER]: '' } : {})}
           ref={trigger as Ref<HTMLAnchorElement>}
           href={href}
           aria-label={nameLabel}

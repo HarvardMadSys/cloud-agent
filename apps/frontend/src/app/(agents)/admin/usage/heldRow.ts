@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
 
+/** In place of a row's key, which is never empty. */
+const NO_ROW = '';
+
 /** The button of a ranked user or model, named by its key. */
 function rankedRow(key: string): HTMLElement | undefined {
   const rows = document.querySelectorAll<HTMLElement>('button[data-ranked]');
@@ -27,9 +30,10 @@ function focusRow(key: string): boolean {
 
 /**
  * Keeps a ranked row where it was pressed while the figures over it change their height, and the
- * focus on it. `press` is for a press on the row, `letGo` for one on what names it elsewhere.
+ * focus on it. `press` is for a press on the row, `letGo` for one on what names it elsewhere, or
+ * names something without a row. `onGone` takes the focus where there is no such row.
  */
-export function useHeldRow(loading: boolean) {
+export function useHeldRow(loading: boolean, onGone: () => void) {
   const focused = useRef<string | null>(null);
   const place = useRef<{ key: string; top: number; end: () => void } | null>(null);
 
@@ -56,7 +60,7 @@ export function useHeldRow(loading: boolean) {
     };
   }, []);
   const letGo = useCallback((key: string | null) => {
-    focused.current = key;
+    focused.current = key ?? NO_ROW;
   }, []);
 
   // The rows can come with any later answer, so both look after each one.
@@ -72,8 +76,13 @@ export function useHeldRow(loading: boolean) {
   });
   useEffect(() => () => place.current?.end(), []);
   useEffect(() => {
-    if (focused.current === null) return;
-    if (focusRow(focused.current) || !loading) focused.current = null;
+    const key = focused.current;
+    if (key === null) return;
+    const taken = focusRow(key);
+    // A row can still come with a later answer.
+    if (!taken && loading && key !== NO_ROW) return;
+    focused.current = null;
+    if (document.activeElement === document.body) onGone();
   });
   return { press, letGo };
 }
