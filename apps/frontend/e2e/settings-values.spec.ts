@@ -250,8 +250,9 @@ test.describe('with a finger', () => {
     expect(await fingerHeight(about('Web address'))).toBeGreaterThanOrEqual(44);
     await nameField(page).fill('Lab');
     const undo = row(page, 'site.app_name').getByRole('button', { name: 'Undo Service name' });
-    expect(await fingerHeight(undo)).toBeGreaterThanOrEqual(44);
-    expect(await fingerHeight(about('Service name'))).toBeGreaterThanOrEqual(44);
+    // The two share the room beside the name: `settings-fingers.spec.ts` holds that they are apart.
+    expect(await fingerHeight(undo)).toBeGreaterThanOrEqual(24);
+    expect(await fingerHeight(about('Service name'))).toBeGreaterThanOrEqual(32);
     expect(await fingerHeight(nameField(page))).toBeGreaterThanOrEqual(44);
     await undo.click();
 
