@@ -8,7 +8,6 @@ import { useAction } from '@/lib/useAction';
 
 import { questionAt, type Question } from './conflicts';
 import { focusAfterToast } from './focusSetting';
-import { sayItIsSaved } from './savedMessage';
 import { sayWithWarning } from './saveWarning';
 import type {
   Change,
@@ -424,8 +423,13 @@ export function useValueEditor(options: ValueEditorOptions) {
           ),
         ),
       );
-      if (warning === undefined) sayItIsSaved(sent, saved, latest.current.options.save, words);
-      else sayWithWarning(warning);
+      if (warning !== undefined) {
+        sayWithWarning(warning);
+        return;
+      }
+      const { save: send } = latest.current.options;
+      // It is there: the review, which every save starts from, came with it.
+      void import('./savedMessage').then((said) => said.sayItIsSaved(sent, saved, send, words));
     },
     [words],
   );
