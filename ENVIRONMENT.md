@@ -503,8 +503,8 @@ created with; Fork members share them. The sandbox manager applies terminal
 limits from its next sweep. The page shows a value as *applying* until the host
 confirms it.
 
-CPU is entered in vCPU and stored in millicores (1 vCPU = 1000); memory and disk
-take MiB or GiB.
+CPU is entered in cores and stored in millicores (1 core = 1000); memory and disk
+take MiB, GiB or TiB.
 
 A positive disk limit sets Docker's `--storage-opt size=<MiB>M` on the writable
 layer: the workspace, caches and installed files, not the image or memory-backed

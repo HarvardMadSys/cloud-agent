@@ -1,4 +1,5 @@
 import { agentApiBase } from '@/config/env';
+import { APIError } from '@/lib/utils/errors';
 
 import type { AdminAuditActor, SettingPlace } from './admin';
 import { fetchWithAuth, jsonOrThrow, safeFetch } from './client';
@@ -78,6 +79,41 @@ export async function saveConfiguration(
     },
   );
 }
+
+/**
+ * Saves one setting of the application, for a form that has no other. A refusal says what is wrong
+ * with the setting, where that of a save only counts what it refused.
+ */
+export async function saveApplicationSetting(
+  key: string,
+  value: string,
+  reviewedRevision: number,
+): Promise<void> {
+  try {
+    await saveConfiguration({
+      documents: [
+        {
+          document: 'application',
+          reviewed_revision: reviewedRevision,
+          changes: { [key]: value },
+        },
+      ],
+    });
+  } catch (cause) {
+    const refused = settingsIn<RefusedSetting>(cause, SETTINGS_REFUSED)[0];
+    if (refused) throw new APIError(SETTINGS_REFUSED, refused.message, 422);
+    throw cause;
+  }
+}
+
+/** What somebody else has saved for `key` since the revision that a save named, if it says so. */
+export const changedMeanwhile = (cause: unknown, key: string): ChangedSetting | undefined =>
+  settingsIn<ChangedSetting>(cause, CONFIGURATION_CHANGED).find((one) => one.key === key);
+
+const settingsIn = <Setting>(cause: unknown, code: string): Setting[] =>
+  cause instanceof APIError && cause.code === code && Array.isArray(cause.details?.settings)
+    ? (cause.details.settings as Setting[])
+    : [];
 
 async function readHistory(
   query: Partial<SettingPlace> & { before?: number; limit: number },

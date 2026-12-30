@@ -121,8 +121,11 @@ def main() -> int:
     print("[3/5] The session is the administrator's", flush=True)
     status, me = client.request("/api/v1/session/me")
     require(status == 200 and me.get("id"), f"session read failed: {status} {me}")
-    status, _ = client.request("/api/admin/agent/settings")
-    require(status == 200, f"the administrator could not read settings: {status}")
+    status, configuration = client.request("/api/admin/agent/configuration")
+    require(
+        status == 200 and "application" in configuration.get("documents", {}),
+        f"the administrator could not read settings: {status}",
+    )
 
     print("[4/5] Nothing can run until the owner connects a model", flush=True)
     status, agent = client.request("/api/v1/agent/config")

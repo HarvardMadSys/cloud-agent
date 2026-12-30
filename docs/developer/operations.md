@@ -224,7 +224,7 @@ goes with the SMTP host, port and security, the GitHub App's **Private key** and
 sign-in **Application secret** with the **Base URL**: while one is saved, a
 change to where it goes must replace it, or remove it, in the same save. The
 editor asks for it at the credential's field before the review, and the API
-refuses such an update with `422 invalid_setting` naming the credential.
+refuses such an update with `422 settings_refused` naming the credential.
 Entering the same value again is enough. A private key that the deployment
 mounts as a file is used while none is saved, and belongs to the address the
 deployment gives: `AGENT_GITHUB_API`, or the default. To change the address,
@@ -232,13 +232,14 @@ enter a key in the same save. That key can be removed once the address is the
 deployment's again. A deployment that already uses its mounted key at another
 address goes on until the address is changed.
 
-The API is `GET /admin/agent/settings` and `PUT /admin/agent/settings` with a
-partial body such as `{"settings": {"max_attempts": 3}}`. Add
-`"expected_revision"` with the `revision` you read to have the write refused with
-409 if someone changed one of the same settings in the meantime. The editor always
-sends it. After a 409 it reads the settings again and, unless one of your own
-changes was made elsewhere too, saves at the new revision. `null` returns a setting
-to its default and removes the saved value. Writes appear in the Audit log.
+The API is `GET` and `PUT` `/admin/agent/configuration`. Most settings are in its
+document `application`. A save names the settings that it changes and the
+`revision` of the document that you read, such as
+`{"documents": [{"document": "application", "reviewed_revision": 12, "changes":
+{"max_attempts": 3}}]}`. `null` returns a setting to its default and removes the
+saved value. Writes appear in the Audit log. `GET` and `PUT /admin/agent/settings`,
+which have only the settings of `application`, still answer. They go in a later
+release, so a script should use the configuration.
 
 `PUT /admin/agent/configuration` saves changes to several documents together, or
 none of them: `application`, `servers` (the settings of every server and the
@@ -355,8 +356,8 @@ length stays in use until you replace it. A GitHub API address that is not HTTPS
 or carries a user name, password, query or fragment, is kept instead of the
 default, which would send GitHub credentials somewhere you never chose: GitHub
 stays unavailable until you replace it. Save another
-valid value to clear the warning, or send `null` for the setting to
-`PUT /admin/agent/settings` to store the default. Stored credentials that cannot be
+valid value to clear the warning, or save `null` for the setting with
+`PUT /admin/agent/configuration` to store the default. Stored credentials that cannot be
 decrypted, or are not encrypted, still stop the listener.
 
 ### A new installation
@@ -2909,7 +2910,7 @@ Set a host's concurrency on its server's **Settings** tab (**Turns at once**), o
 with `PUT /admin/agent/runner-hosts/<host>/slots` and `{"slots": N}`. An empty
 field, or `null`, returns it to the host's `AGENT_HOST_SLOTS` default (3). The range is 2 (a side chat
 runs beside its parent) to 128. The limit is how many turns the host runs at
-once; the rest wait in the queue. A sandbox gets 2 vCPU and 4 GiB by default, so
+once; the rest wait in the queue. A sandbox gets 2 cores and 4 GiB by default, so
 budget roughly that per slot. Environment runs and [sign-ins made before a
 task](#bring-your-own-subscription) hold slots too. The host reads a new limit from its next heartbeat
 answer, so nothing restarts.
@@ -3088,7 +3089,7 @@ lifetime closes terminals already past it at the next sweep. The repository size
 limit holds for each new import: by a chat's first turn, an environment test or a
 prebuild.
 
-Container size applies to each new group (default 2 vCPU, 4 GiB, disk 0, meaning
+Container size applies to each new group (default 2 cores, 4 GiB, disk 0, meaning
 no quota) and stays with it through follow-ups, restarts, snapshots and Fork. An
 environment test or a prebuild gets a container of the size set when it starts.
 The CPU and memory also size an agent-version download's containers and its
