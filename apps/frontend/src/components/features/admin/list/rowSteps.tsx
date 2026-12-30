@@ -26,11 +26,11 @@ export function useRowSteps(total: number, set = 0, to = -1): number {
   if (to >= drawn) setDrawn(to + NEXT_ROWS);
   useEffect(() => {
     if (drawn >= total) return;
-    const frame = requestAnimationFrame(() =>
-      setDrawn((current) => Math.min(current + NEXT_ROWS, total)),
-    );
+    // It only adds: a frame of a shorter list may still run, and one that left `drawn` as it was
+    // would be the last.
+    const frame = requestAnimationFrame(() => setDrawn((current) => current + NEXT_ROWS));
     return () => cancelAnimationFrame(frame);
-  }, [drawn, total]);
+  }, [drawn, total, set]);
   return Math.min(drawn, total);
 }
 

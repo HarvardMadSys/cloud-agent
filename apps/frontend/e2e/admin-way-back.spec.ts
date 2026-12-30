@@ -178,7 +178,7 @@ test('Back returns to the row from a page that its menu led to', async ({ page }
   const before = (await next.boundingBox())!.y;
   await next.getByRole('button', { name: /^Actions for/ }).click();
   await page.getByRole('menuitem', { name: 'Open user' }).click();
-  await expect(page.getByText('Connected credentials')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Connected credentials' })).toBeVisible();
   await page.goBack();
   await expect(next.getByRole('link', { name: `Task ${MENU}` })).toBeFocused();
   expect(Math.abs((await next.boundingBox())!.y - before)).toBeLessThan(2);
