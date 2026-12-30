@@ -7,9 +7,10 @@ import { Fragment, type ReactNode } from 'react';
 
 import { useT } from '@/components/providers';
 import { About } from '@/components/ui/About';
+import { Duration } from '@/components/ui/Duration';
 import { Fact, Facts } from '@/components/ui/Facts';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
-import { formatDuration } from '@/lib/metricFormat';
+import { durationTip, formatDuration, wholeDuration } from '@/lib/metricFormat';
 
 import { scriptFailureMessage } from '../adapt/jobState';
 import {
@@ -64,7 +65,10 @@ export function SetupDuration({ setup, className }: { setup: SandboxSetup; class
   return (
     <span
       data-step-duration
-      title={t(whole === undefined ? 'trajectory.setup.workspaceTook' : 'trajectory.setup.took')}
+      title={durationTip(
+        whole ?? workspace,
+        t(whole === undefined ? 'trajectory.setup.workspaceTook' : 'trajectory.setup.took'),
+      )}
       className={className}
     >
       {duration}
@@ -91,7 +95,9 @@ function ScriptRow({ script }: { script: SetupScript }) {
           </span>
         ) : null}
       </td>
-      <td className={FIGURE}>{formatDuration(script.durationMs) ?? '—'}</td>
+      <td className={FIGURE}>
+        <Duration whole ms={script.durationMs} none="—" />
+      </td>
     </tr>
   );
 }
@@ -160,9 +166,11 @@ function SetupStages({ setup, failureNote }: { setup: SandboxSetup; failureNote?
                   ) : null}
                 </td>
                 <td className={FIGURE}>
-                  {offsetMs === null ? '—' : `+${formatDuration(offsetMs)}`}
+                  {offsetMs === null ? '—' : `+${wholeDuration(offsetMs)}`}
                 </td>
-                <td className={FIGURE}>{formatDuration(tookMs) ?? '—'}</td>
+                <td className={FIGURE}>
+                  <Duration whole ms={tookMs} none="—" />
+                </td>
               </tr>
               {stage.scripts.map((script, at) => (
                 <ScriptRow key={`${script.phase}:${at}`} script={script} />
@@ -208,10 +216,14 @@ export function SetupStepDetails({
           {t(STATE_LABEL[setup.state] ?? STATUS_LABEL[step.status])}
         </Fact>
         {container !== undefined ? (
-          <Fact label={t('stepDetails.setup.container')}>{formatDuration(container)}</Fact>
+          <Fact label={t('stepDetails.setup.container')}>
+            <Duration whole ms={container} />
+          </Fact>
         ) : null}
         {workspace !== undefined ? (
-          <Fact label={t('stepDetails.setup.workspace')}>{formatDuration(workspace)}</Fact>
+          <Fact label={t('stepDetails.setup.workspace')}>
+            <Duration whole ms={workspace} />
+          </Fact>
         ) : null}
         <Fact label={t('stepDetails.recordedAt')}>{recordedAt(step.at, t)}</Fact>
         <Fact label={t('stepDetails.attempt')}>{step.attemptNo}</Fact>

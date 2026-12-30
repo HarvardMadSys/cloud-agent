@@ -76,7 +76,7 @@ export function TrendLegend({
           {t('dashboard.cat.folded')}
         </Entry>
       ) : null}
-      <Entry mark="h-0.5 w-3 rounded-full bg-foreground">
+      <Entry mark="h-0.5 w-3 rounded-full bg-foreground forced-colors:bg-[CanvasText]">
         {t('dashboard.trend.observedLegend')}
       </Entry>
       {gap ? (
