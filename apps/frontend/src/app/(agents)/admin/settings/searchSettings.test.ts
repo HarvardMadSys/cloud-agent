@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { idOf } from '@/components/features/admin/values/words';
 import { configurationOf } from '@/test/settings';
 
-import { catalogueOf, hrefIn } from './catalogue';
+import { catalogueOf } from './catalogue';
 import { findSettings, type Found } from './searchSettings';
 import { SEARCH_PLACES, WORDS_OF_TITLES } from './searchWords';
 
@@ -24,6 +24,28 @@ describe('Find a setting', () => {
       expect(sameName(field.label), field.label).toContain(idOf(field));
       if (field.former) expect(sameName(field.former), field.former).toContain(idOf(field));
     }
+  });
+
+  it.each([
+    ['Preferred node types', 'cloudlab.node_types'],
+    ['Preferred node types', 'chameleon.node_types'],
+    ['Node type profile parameter', 'cloudlab.node_type_binding'],
+    ['Minimum hosts', 'min_hosts'],
+    ['minimum', 'min_hosts'],
+    ['Maximum hosts', 'max_hosts'],
+    ['Verified CloudLab account', 'connection_id'],
+    ['Verified Chameleon account', 'connection_id'],
+    ['Allow guarded scale-down', 'scale_down_enabled'],
+    ['Enable CloudLab auto-scaling', 'enabled'],
+    ['Enable Chameleon auto-scaling', 'enabled'],
+    ['Initial duration', 'cloudlab.duration'],
+    ['Deployment profiles', 'deployment_profiles'],
+    ['Decision cooldown', 'cooldown_seconds'],
+    ['Request renewal automatically', 'renewal_policy.enabled'],
+    ['CloudLab defaults', 'cloudlab.project'],
+    ['this node', 'server_setup.control.address'],
+  ])('finds what the old forms of servers and auto-scaling called %s', (asked, key) => {
+    expect(keys(asked)).toContain(key);
   });
 
   it('says the former name only where the search named that', () => {
@@ -49,7 +71,11 @@ describe('Find a setting', () => {
     expect(keys('域名 白名单')).toContain('accounts.signup_domains');
     expect(keys('提供的模型')).toEqual(['Provided models']);
     expect(keys('令牌')).toEqual(['Admin tokens']);
-    expect(keys('authorized_keys')).toEqual(['SSH key', 'SSH keys']);
+    expect(keys('authorized_keys')).toEqual(['SSH keys']);
+    expect(keys('initial duration')).toEqual(
+      expect.arrayContaining(['cloudlab.duration', 'chameleon.duration']),
+    );
+    expect(keys('自动扩缩容')).toContain('enabled');
     expect(keys('Codex')).toContain('Codex');
     expect(keys('agent versions')).toEqual(expect.arrayContaining(['Claude Code', 'Antigravity']));
   });
@@ -82,35 +108,13 @@ describe('Find a setting', () => {
     expect(hits.map(name)).toEqual(['accounts.email_provider']);
   });
 
-  it('leads to the form of a setting that has no row', () => {
-    const rows = new Set(catalogue.fields);
-    const inForms = catalogue.published.filter((field) => !rows.has(field));
-    expect(inForms).not.toHaveLength(0);
-    for (const field of inForms) {
-      const { key, label, path } = field;
-      const place = { label, path: path.join(' › '), href: hrefIn(catalogue, field) };
-      for (const asked of [label, key, `${path.at(-1)} ${label}`])
-        expect(find(asked), asked).toContainEqual({ place });
-    }
-    expect(keys('Lease length').slice(0, 2)).toEqual(['Lease length', 'Lease length']);
-    expect(keys('CloudLab')).toEqual(
-      expect.arrayContaining(['CloudLab defaults', 'Template name']),
-    );
-    // Found by its own words and by those of its form, it is one result.
-    expect(find('SSH key').filter((hit) => name(hit) === 'SSH key')).toHaveLength(1);
-  });
-
   it('finds a form by the names of its settings where the server does not publish them', () => {
-    const { subjects, fields, published } = catalogue;
-    const older = { subjects, fields, published: published.filter((one) => fields.includes(one)) };
+    const { subjects, fields } = catalogue;
+    const older = { subjects, fields: fields.filter(({ document }) => document !== 'compute') };
     const labels = (query: string) => findSettings(older, query, (field) => field).map(name);
-    expect(labels('floating ip')).toEqual(['Chameleon defaults']);
-    expect(labels('template project')).toEqual(['CloudLab defaults']);
     expect(labels('blocked networks')).toEqual(['Server setup']);
-    expect(labels('maximum hosts')).toEqual(['Auto-scaling settings']);
     // With them published, each is found itself and the form is not.
-    expect(keys('floating ip')).not.toContain('Chameleon defaults');
-    expect(keys('blocked networks')).toEqual(['Blocked networks']);
+    expect(keys('blocked networks')).toEqual(['server_setup.protected_cidrs']);
   });
 
   it('finds nothing for nothing', () => {

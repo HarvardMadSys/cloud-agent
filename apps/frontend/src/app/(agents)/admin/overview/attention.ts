@@ -9,10 +9,11 @@ import type { AdminQueueStatus } from '@/lib/api/queueStatus';
 
 import { queueNoticeText } from '../AdminQueueNotice';
 import { listed } from '../settings/catalogue';
+import { settingHref } from '../settings/subjects';
 import { number } from '../shared';
 import { countedOver, namesOf, whenExactly, type AttentionItem } from './attentionItem';
 import { AUDIT_HREF, failedTurnsHref, PENDING_HREF, sandboxHref, spanSince } from './present';
-import { checkRow, settingHref } from './security';
+import { checkRow } from './security';
 import { poolItems, serverItems } from './serverAttention';
 import type { OverviewServers } from './servers';
 

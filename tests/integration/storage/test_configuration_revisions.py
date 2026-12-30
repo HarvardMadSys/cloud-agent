@@ -13,7 +13,6 @@ from tests.support.storage import partial_storage
 
 from cloud_agent.application.host_pool_view import pool_snapshot
 from cloud_agent.domain.host_pool import hash_secret
-from cloud_agent.ports.errors import ConflictCode, StorageConflict
 from cloud_agent_shared.host_settings import default_values
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
@@ -223,24 +222,3 @@ async def test_a_finished_setup_changes_no_value(host_pool_store):
 
     assert (await repo.provider_defaults("automatic_setup"))["completed"] is True
     assert await repo.compute_defaults_revision() == 1
-
-
-async def test_provider_defaults_reviewed_before_another_change_do_not_undo_it(host_pool_store):
-    repo = host_pool_store.compute_resources
-    read = {"project": "research", "duration": 12}
-    reviewed = await repo.set_provider_defaults("cloudlab", read, **BY_ADMIN)
-    theirs = {**read, "project": "teaching"}
-    await repo.set_provider_defaults("cloudlab", theirs, expected_revision=reviewed, **BY_ADMIN)
-
-    mine = {**read, "duration": 24}
-    with pytest.raises(StorageConflict) as conflict:
-        await repo.set_provider_defaults("cloudlab", mine, expected_revision=reviewed, **BY_ADMIN)
-
-    assert conflict.value.code is ConflictCode.REVISION_CONFLICT
-    assert await repo.provider_defaults("cloudlab") == theirs
-    # The other provider's form is no part of it, although they share the revision.
-    other = {"network": "test"}
-    await repo.set_provider_defaults("chameleon", other, expected_revision=reviewed, **BY_ADMIN)
-    # A client that names no revision replaces them whatever they are.
-    await repo.set_provider_defaults("cloudlab", mine, **BY_ADMIN)
-    assert await repo.provider_defaults("cloudlab") == mine

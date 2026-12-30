@@ -32064,142 +32064,6 @@
         "title": "SandboxResourceSample",
         "type": "object"
       },
-      "SaveChameleonDefaults": {
-        "additionalProperties": false,
-        "description": "Every Chameleon default, and the revision they were reviewed at.",
-        "properties": {
-          "duration": {
-            "default": 24,
-            "maximum": 168.0,
-            "minimum": 1.0,
-            "title": "Duration",
-            "type": "integer"
-          },
-          "expected_revision": {
-            "anyOf": [
-              {
-                "maximum": 9.223372036854776e+18,
-                "minimum": 0.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Expected Revision"
-          },
-          "flavor": {
-            "default": "baremetal",
-            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
-            "title": "Flavor",
-            "type": "string"
-          },
-          "image": {
-            "default": "CC-Ubuntu24.04",
-            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
-            "title": "Image",
-            "type": "string"
-          },
-          "network": {
-            "default": "sharednet1",
-            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
-            "title": "Network",
-            "type": "string"
-          },
-          "node_types": {
-            "items": {
-              "pattern": "^[A-Za-z0-9_.-]{1,64}$",
-              "type": "string"
-            },
-            "maxItems": 20,
-            "title": "Node Types",
-            "type": "array"
-          },
-          "public_network": {
-            "default": "public",
-            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
-            "title": "Public Network",
-            "type": "string"
-          },
-          "ssh_username": {
-            "default": "cc",
-            "maxLength": 64,
-            "pattern": "^[a-zA-Z_][a-zA-Z0-9_.-]*$",
-            "title": "Ssh Username",
-            "type": "string"
-          }
-        },
-        "title": "SaveChameleonDefaults",
-        "type": "object"
-      },
-      "SaveCloudLabDefaults": {
-        "additionalProperties": false,
-        "description": "Every CloudLab default, and the revision they were reviewed at.",
-        "properties": {
-          "duration": {
-            "default": 4,
-            "maximum": 168.0,
-            "minimum": 1.0,
-            "title": "Duration",
-            "type": "integer"
-          },
-          "expected_revision": {
-            "anyOf": [
-              {
-                "maximum": 9.223372036854776e+18,
-                "minimum": 0.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Expected Revision"
-          },
-          "node_type_binding": {
-            "default": "phystype",
-            "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$",
-            "title": "Node Type Binding",
-            "type": "string"
-          },
-          "node_types": {
-            "items": {
-              "pattern": "^[A-Za-z0-9_-]{1,32}$",
-              "type": "string"
-            },
-            "maxItems": 40,
-            "title": "Node Types",
-            "type": "array"
-          },
-          "profile_name": {
-            "default": "",
-            "maxLength": 128,
-            "title": "Profile Name",
-            "type": "string"
-          },
-          "profile_project": {
-            "default": "",
-            "maxLength": 128,
-            "title": "Profile Project",
-            "type": "string"
-          },
-          "project": {
-            "default": "",
-            "maxLength": 128,
-            "title": "Project",
-            "type": "string"
-          },
-          "ssh_username": {
-            "default": "",
-            "maxLength": 64,
-            "pattern": "^(?:[a-zA-Z_][a-zA-Z0-9_.-]*)?$",
-            "title": "Ssh Username",
-            "type": "string"
-          }
-        },
-        "title": "SaveCloudLabDefaults",
-        "type": "object"
-      },
       "SaveConfigurationRequest": {
         "additionalProperties": false,
         "description": "Changes to one or more documents, saved together or not at all.",
@@ -33353,6 +33217,19 @@
               }
             ]
           },
+          "costs": {
+            "anyOf": [
+              {
+                "const": true,
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What cloud servers cost, or how many there are, follows from it: a list of what somebody else changed never folds it away.",
+            "title": "Costs"
+          },
           "default": {
             "anyOf": [
               {
@@ -33411,6 +33288,18 @@
             ],
             "title": "Document",
             "type": "string"
+          },
+          "empty": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What an empty text means where the default is another one, such as \"Any type\".",
+            "title": "Empty"
           },
           "entries": {
             "anyOf": [
@@ -33771,6 +33660,18 @@
               }
             ],
             "description": "What is used while nothing is saved, where that is not value."
+          },
+          "follows_default": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Of a setting with default_from: it has no value of its own, so value is the default of now and changes with it.",
+            "title": "Follows Default"
           },
           "problem": {
             "anyOf": [
@@ -43175,7 +43076,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/SaveChameleonDefaults"
+                "$ref": "#/components/schemas/ChameleonDefaults"
               }
             }
           },
@@ -43277,7 +43178,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/SaveCloudLabDefaults"
+                "$ref": "#/components/schemas/CloudLabDefaults"
               }
             }
           },

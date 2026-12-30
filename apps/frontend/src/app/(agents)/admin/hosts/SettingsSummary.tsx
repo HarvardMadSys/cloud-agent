@@ -10,11 +10,10 @@ import { Badge } from '@/components/ui/Badge';
 import { Fact, Facts } from '@/components/ui/Facts';
 import { Section } from '@/components/ui/Section';
 
-import { CREDENTIALS_SETUP, SSH_KEY_SECTION, providerSettingsSection } from './ComputeCredentials';
+import { providerSetting, SSH_KEY_SETTING } from './ComputeCredentials';
 import { EMPTY_VALUE, LINK_REACH } from '../console';
 import { fromAddServer } from '../servers/add/fromAddServer';
 import { buttonClass, TEXT_LINK, WARNING_TEXT } from './compute-ui';
-import { oneSshKey } from './OneSshKey';
 import SshKeyFacts from './SshKeyFacts';
 import SshKeyName from './SshKeyName';
 
@@ -23,6 +22,17 @@ export function settingShown(field: ComputeField): string {
   const value = field.default;
   if (Array.isArray(value)) return value.join(', ');
   return value === undefined || value === null ? '' : String(value).trim();
+}
+
+/** The one saved SSH key every machine signs in with, as the catalog names it. */
+function oneSshKey(
+  catalog: ComputeCatalog,
+  connections: ComputeConnection[],
+): ComputeConnection | undefined {
+  return connections.find(
+    (connection) =>
+      connection.provider_id === 'existing_ssh' && connection.id === catalog.ssh_connection_id,
+  );
 }
 
 /**
@@ -96,7 +106,9 @@ export function FromSettings({
 }) {
   if (!fields.length && !needed) return null;
   const missing = missingSettings(fields);
-  const href = fromAddServer(`${CREDENTIALS_SETUP}#${providerSettingsSection(provider.id)}`);
+  // The first that is missing, or where they begin.
+  const [first] = [...missing, ...fields];
+  const href = fromAddServer(providerSetting(provider.id, first?.key ?? 'duration'));
   return (
     <Section
       title="From settings"
@@ -131,7 +143,7 @@ export function FromSettings({
                 <SshKeyName sshKey={key} />
                 <Link
                   className={`text-sm ${TEXT_LINK} ${LINK_REACH}`}
-                  href={fromAddServer(`${CREDENTIALS_SETUP}#${SSH_KEY_SECTION}`)}
+                  href={fromAddServer(SSH_KEY_SETTING)}
                 >
                   Change the SSH key
                 </Link>

@@ -11,7 +11,7 @@ import { Section } from '@/components/ui/Section';
 import { ShowMore } from '@/components/ui/ShowMore';
 import { StatusText } from '@/components/ui/StatusText';
 import type { CloudLabAutoscalingSnapshot } from '@/lib/api/compute';
-import { LiveText } from '@/lib/liveClock';
+import { LiveText, useLiveClock } from '@/lib/liveClock';
 
 import { LIST_LINK } from '../console';
 import { ReadNotice } from '../ReadNotice';
@@ -19,7 +19,6 @@ import type { PoolAnswer } from '../reads/servers';
 import { serverHref } from '../serverName';
 import { number, Time } from '../shared';
 import type { PartRead } from '../useAdminRead';
-import { Cooldown, SERVER_TURNS } from './autoscaling-ui';
 import {
   failedServers,
   lastDecision,
@@ -40,7 +39,9 @@ import {
 import { AUTOSCALING_SETTINGS } from './ComputeCredentials';
 import { TryAutoscalingAgain } from './TryAutoscalingAgain';
 
-const TURNS_AT_ONCE = `What its servers run together now. One that is not ready, does not report or has no confirmed limit is not counted. ${SERVER_TURNS}`;
+/** How the controller sizes a server: `desired_slots_v1`. */
+const TURNS_AT_ONCE =
+  'What its servers run together now. One that is not ready, does not report or has no confirmed limit is not counted. Each runs 3 turns for every 8 logical cores, or 1 for every 4 GiB of memory after the first 8, whichever is fewer, and at most 128. One too small for 2 turns gets no limit.';
 
 /** The read of the pool, and the two ways to a newer answer. */
 export interface PoolRead extends PartRead<PoolAnswer> {
@@ -160,11 +161,22 @@ function Pool({
           {decided && <Under value={decided} />}
         </Fact>
         <Fact label="Cooldown">
-          <Cooldown until={runtime.cooldown_until} form="short" />
+          <Cooldown until={runtime.cooldown_until} />
         </Fact>
         <Failures pool={pool} />
       </Facts>
       <Servers servers={servers} names={names} />
+    </>
+  );
+}
+
+/** The controller keeps the time after it has passed. */
+function Cooldown({ until }: { until: string | null }) {
+  const waits = useLiveClock(() => Date.parse(until ?? '') > Date.now());
+  if (until === null || !waits) return <>None</>;
+  return (
+    <>
+      Until <Time value={until} form="short" />
     </>
   );
 }

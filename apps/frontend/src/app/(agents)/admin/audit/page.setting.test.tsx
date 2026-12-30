@@ -213,7 +213,7 @@ describe('an entry about settings', () => {
         'server_setup.slots': { previous: 2, value: 3 },
       }),
       name: 'Servers prepared for',
-      href: '/admin/settings/servers/setup#server_setup.slots',
+      href: '/admin/settings/servers#server_setup.slots',
     },
   ])('says $of, and leads to the row of each', async ({ of, saved, name, href }) => {
     vi.mocked(listAdminAuditLog).mockResolvedValue({

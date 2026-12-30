@@ -378,7 +378,7 @@ describe('the page of a sandbox', () => {
     expect(fact('Terminals')).toHaveTextContent('0, 3m ago');
     expect(fact('CPU measured over')).toHaveTextContent('30 s');
     expect(fact('Sampled')).toHaveTextContent('Oct 10, 2026, 5:59:55 AM EDT');
-    expect(fact('Limits set')).toHaveTextContent('2 CPU, 4g memory, 20 GiB disk');
+    expect(fact('Limits set')).toHaveTextContent('2 cores, 4 GiB memory, 20 GiB disk');
     expect(fact('Sandbox’s age')).toHaveTextContent(/^2d 3h 4m \ds$/);
     expect(fact('Container ID')).toHaveTextContent('container-sandbox/one');
   });
@@ -840,7 +840,7 @@ describe('its deletion', () => {
     await open();
     expect(screen.queryByRole('region', { name: 'Now' })).not.toBeInTheDocument();
     expect(screen.queryByText('No reading')).not.toBeInTheDocument();
-    expect(fact('Limits set')).toHaveTextContent('2 CPU, 4g memory');
+    expect(fact('Limits set')).toHaveTextContent('2 cores, 4 GiB memory');
     expect(fact('Container name')).toHaveTextContent('name-sandbox/one');
     expect(fact('Container ID')).toHaveTextContent('c0ffee');
   });

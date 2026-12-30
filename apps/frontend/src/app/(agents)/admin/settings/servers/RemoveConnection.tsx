@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import type { ReactNode } from 'react';
 
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { removeComputeConnection, type ComputeConnection } from '@/lib/api/compute';
@@ -29,12 +30,18 @@ function UsesList({ uses }: { uses: ConnectionUses }) {
   );
 }
 
-/** The same as a section of an account's or a key's drawer. */
-export function UsedBy({ uses }: { uses?: ConnectionUses }) {
+/** The same as a section of an account's or a key's drawer. `children` is in its place unread. */
+export function UsedBy({
+  uses,
+  children = <p className="text-sm text-muted">Nothing</p>,
+}: {
+  uses?: ConnectionUses;
+  children?: ReactNode;
+}) {
   return (
     <section className="space-y-1">
       <h3 className="text-sm leading-6 text-secondary">Used by</h3>
-      {uses ? <UsesList uses={uses} /> : <p className="text-sm text-muted">Nothing</p>}
+      {uses ? <UsesList uses={uses} /> : children}
     </section>
   );
 }

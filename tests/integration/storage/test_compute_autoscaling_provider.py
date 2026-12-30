@@ -111,7 +111,42 @@ async def test_a_chameleon_pool_creates_chameleon_servers(host_pool_db, host_poo
             **BY_ADMIN,
         )
     assert refused.value.code is ConflictCode.AUTOSCALING_PROVIDER_IN_USE
-    assert (await repo.get_cloudlab_autoscaling())["policy"]["provider_id"] == "chameleon"
+    pool = await repo.get_cloudlab_autoscaling()
+    assert pool["policy"]["provider_id"] == "chameleon"
+    assert [member["ended"] for member in pool["members"]] == [False]
+
+
+async def test_a_pool_whose_server_ended_by_itself_switches_provider(host_pool_db, host_pool_store):
+    """Its lease ended and nobody has removed it here, so it is still a member."""
+    repo = host_pool_store.compute_resources
+    await _connections(repo)
+    saved = await repo.update_cloudlab_autoscaling(
+        expected_revision=0,
+        policy=_policy(),
+        profile_snapshots={"route-a": {"id": "route-a"}},
+        **BY_ADMIN,
+    )
+    await repo.create_autoscale_allocation_operation(
+        expected_revision=1,
+        expected_generation=1,
+        request_id="ended",
+        fingerprint="ended",
+        name="pool member",
+        parameters={},
+        requested_by="system:cloudlab-autoscaler",
+        decision={"action": "scale_up"},
+        cooldown_seconds=60,
+    )
+    await host_pool_db.execute("UPDATE agent_compute_allocations SET observed_state='terminated'")
+    (member,) = (await repo.get_cloudlab_autoscaling())["members"]
+    assert (member["state"], member["ended"]) == ("blocked", True)
+    switched = await repo.update_cloudlab_autoscaling(
+        expected_revision=saved["policy"]["revision"],
+        policy=_policy(provider_id="cloudlab", connection_id="lab-account", enabled=False),
+        profile_snapshots={"route-a": {"id": "route-a"}},
+        **BY_ADMIN,
+    )
+    assert switched["policy"]["provider_id"] == "cloudlab"
 
 
 async def test_the_account_must_belong_to_the_pools_provider(host_pool_db, host_pool_store):

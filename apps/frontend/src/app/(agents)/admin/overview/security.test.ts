@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 
 import type { SecurityCheck } from '@/lib/api/adminOverview';
 
-import { checkRow, settingHref, sharedTokenAuditHref } from './security';
+import { settingHref } from '../settings/subjects';
+import { checkRow, sharedTokenAuditHref } from './security';
 
 const NOW = Date.UTC(2026, 11, 21, 12);
 const GENERATED = new Date(NOW).toISOString();

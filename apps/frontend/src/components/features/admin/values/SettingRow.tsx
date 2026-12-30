@@ -6,19 +6,22 @@ import { memo, type KeyboardEvent, type ReactNode } from 'react';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { isComposingText } from '@/lib/keyboardShortcuts';
 
+import { NeededSettings } from './NeededSettings';
 import { SettingControl } from './SettingControl';
 import { SettingInfo } from './SettingInfo';
 import { SETTING_FIELD_ROW, SETTING_ROW_BOX } from './SettingRowsOutline';
-import type { Rollout, Saved, SettingField, SettingValue } from './types';
+import type { Needed, Rollout, Saved, SettingField, SettingValue } from './types';
 import { useValueWords, type ValueWords } from './valueWords';
 import {
   defaultInLine,
   followsAll,
   idOf,
   isChange,
+  isEmpty,
   sourceOf,
   valueInLine,
   valueInWords,
+  valueNow,
   valueWithout,
 } from './words';
 
@@ -98,6 +101,15 @@ interface LineProps {
   onKeep?: () => void;
 }
 
+/** Where the default of a setting comes from while it is used, or else what it is. */
+function besideDefault(field: SettingField, saved: Saved, words: ValueWords): ReactNode {
+  if (saved.followsDefault && field.defaultOf && !isEmpty(field.default)) {
+    return words.settings.followsDefault(field.defaultOf);
+  }
+  const usual = defaultInLine(field, saved.value, words);
+  return usual && <span className="min-w-0 truncate">{usual}</span>;
+}
+
 /** The one thing there is to say under a name, if any. It never explains the setting. */
 function lineUnder({
   words,
@@ -122,7 +134,7 @@ function lineUnder({
         className={link}
         tone="font-medium text-status-info"
       >
-        {words.was(valueInLine(field, saved.value, words))}
+        {words.was(valueInLine(field, valueNow(field, saved), words))}
         {followsAll(saved) ? shared.after : null}
       </LineWithLink>
     );
@@ -158,8 +170,7 @@ function lineUnder({
       </span>
     );
   }
-  const usual = defaultInLine(field, saved.value, words);
-  return usual && <span className="min-w-0 truncate">{usual}</span>;
+  return besideDefault(field, saved, words);
 }
 
 export interface SettingRowProps {
@@ -172,6 +183,8 @@ export interface SettingRowProps {
   own?: boolean;
   /** What this server still uses, until it has taken up `value`. */
   inUse?: SettingValue;
+  /** It has no value of its own, so it shows the default and changes with it. */
+  followsDefault?: boolean;
   /** Why the stored value cannot be used. */
   problem?: string;
   /** The servers with a value of their own. The same array while they are the same. */
@@ -182,6 +195,8 @@ export interface SettingRowProps {
   draft?: SettingValue | null;
   /** Why the value is not accepted. */
   refusal?: string;
+  /** What the entered value needs from elsewhere, and the way to each. */
+  needs?: Needed[];
   /** The saved secret that has to be entered again because of what is entered here. */
   secret?: SettingField;
   /** Brings another setting on screen. */
@@ -206,9 +221,19 @@ export interface SettingRowProps {
 }
 
 function useRow(row: SettingRowProps) {
-  const { field, value, everyServer, own, inUse, problem, ownOn, rollout } = row;
+  const { field, everyServer, own, inUse, followsDefault, problem, ownOn, rollout } = row;
   const { draft, onChange, onUndo, onKeep } = row;
-  const saved: Saved = { value, everyServer, own, inUse, problem, ownOn, rollout };
+  const value = valueNow(field, row);
+  const saved: Saved = {
+    value,
+    everyServer,
+    own,
+    inUse,
+    followsDefault,
+    problem,
+    ownOn,
+    rollout,
+  };
   const unsaved = draft !== undefined && isChange(field, saved, draft);
   const shown = draft === undefined ? value : (draft ?? valueWithout(field, saved));
   return {
@@ -370,6 +395,16 @@ function warningAt(
   return field.warn?.(shown) ?? null;
 }
 
+/** What a switch needs before it can be on, said quietly while it is off. */
+const neededFirst = ({ needs }: SettingField, { value }: Saved, shown: SettingValue) =>
+  needs?.length && value === false && shown === false ? needs : undefined;
+
+/** The ids of what there is to say of a control. */
+const describedBy = (id: string, parts: Record<string, unknown>) =>
+  Object.keys(parts)
+    .filter((part) => parts[part])
+    .map((part) => `${id}-${part}`)
+    .join(' ') || undefined;
 /** At an address that a saved secret goes to: the secret has to be entered again, further away. */
 function SecretAgain({ id, secret, onShow }: Pick<SettingRowProps, 'id' | 'secret' | 'onShow'>) {
   const { settings } = useValueWords();
@@ -397,6 +432,8 @@ function Row(props: SettingRowProps) {
     document.getElementById(id)?.focus();
   };
   const warning = warningAt(props, saved, unsaved, shown);
+  const needs = props.needs ?? neededFirst(field, saved, shown);
+  const note = field.note?.(shown);
   const layout = field.kind === 'boolean' || field.kind === 'number' ? BESIDE : UNDER;
   const over = layout === UNDER;
   const line = lineUnder({
@@ -410,11 +447,15 @@ function Row(props: SettingRowProps) {
     onUndo: then(undo),
     onKeep: keep && then(keep),
   });
-  const parts = { place: props.href, line, warning, error: refusal, secret };
-  const said =
-    Object.entries(parts)
-      .flatMap(([part, shows]) => (shows ? [`${id}-${part}`] : []))
-      .join(' ') || undefined;
+  const said = describedBy(id, {
+    place: props.href,
+    line,
+    warning,
+    note,
+    error: refusal,
+    needs,
+    secret,
+  });
   return (
     <div
       data-setting={idOf(field)}
@@ -446,7 +487,7 @@ function Row(props: SettingRowProps) {
               onUndo={undo}
               id={id}
               aria-describedby={said}
-              aria-invalid={refusal ? true : undefined}
+              aria-invalid={refusal || props.needs ? true : undefined}
             />
           ) : (
             <FixedValue id={id} aria-describedby={said}>
@@ -456,12 +497,29 @@ function Row(props: SettingRowProps) {
         </div>
         {refusal ? <Refusal id={`${id}-error`}>{refusal}</Refusal> : null}
       </div>
+      {needs ? (
+        <NeededSettings
+          id={`${id}-needs`}
+          needs={needs}
+          quiet={!props.needs}
+          onGo={onShow}
+          className="col-span-full mt-1.5 space-y-0.5 justify-self-end text-left text-xs leading-4 max-[899px]:justify-self-start"
+        />
+      ) : null}
       {warning ? (
         <p
           id={`${id}-warning`}
           className="col-span-full mt-1 break-words text-right text-xs leading-4 text-status-warning max-[899px]:mt-0 max-[899px]:text-left"
         >
           {warning}
+        </p>
+      ) : null}
+      {note ? (
+        <p
+          id={`${id}-note`}
+          className="col-span-full mt-1 break-words text-right text-xs leading-4 text-muted max-[899px]:mt-0 max-[899px]:text-left"
+        >
+          {note}
         </p>
       ) : null}
       <SecretAgain id={id} secret={secret} onShow={onShow} />

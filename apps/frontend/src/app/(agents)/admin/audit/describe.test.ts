@@ -129,13 +129,13 @@ describe('describeAuditEntry', () => {
         [TIMEOUT],
       );
     expect(change('agent.host_settings.set', null, 7200)).toBe(
-      'Set Longest turn to 2 h for all servers (was the deployment default)',
+      'Set Longest turn to 2 hours for all servers (was the deployment default)',
     );
     expect(change('agent.runner_host.set_settings', 1800, null)).toBe(
-      'Reset Longest turn on runner-a to the value of every server (was 30 min)',
+      'Reset Longest turn on runner-a to the value of every server (was 30 minutes)',
     );
     expect(change('agent.runner_host.set_settings', 1800, 7200)).toBe(
-      'Set Longest turn to 2 h on runner-a (was 30 min)',
+      'Set Longest turn to 2 hours on runner-a (was 30 minutes)',
     );
   });
 
@@ -145,7 +145,7 @@ describe('describeAuditEntry', () => {
       old_values: { agent_timeout_s: null },
     });
     expect(describeAuditEntry(global, [TIMEOUT])).toBe(
-      'Set Longest turn to 2 h for all servers (was the deployment default)',
+      'Set Longest turn to 2 hours for all servers (was the deployment default)',
     );
     const cleared = entry('agent.runner_host.set_settings', {
       host: 'rtx6000b',
@@ -153,14 +153,14 @@ describe('describeAuditEntry', () => {
       old_values: { agent_timeout_s: 1800 },
     });
     expect(describeAuditEntry(cleared, [TIMEOUT])).toBe(
-      'Reset Longest turn on rtx6000b to the value of every server (was 30 min)',
+      'Reset Longest turn on rtx6000b to the value of every server (was 30 minutes)',
     );
     const reset = entry('agent.host_settings.set', {
       changes: { agent_timeout_s: null },
       old_values: { agent_timeout_s: 7200 },
     });
     expect(describeAuditEntry(reset, [TIMEOUT])).toBe(
-      'Reset Longest turn for all servers to the deployment default (was 2 h)',
+      'Reset Longest turn for all servers to the deployment default (was 2 hours)',
     );
   });
 
@@ -700,7 +700,7 @@ describe('an entry in a list', () => {
     expect(row('agent.host_settings.set', { changes })).toEqual({
       what: 'Changed 3 settings',
       target: 'All servers',
-      values: ['Memory: Default → 8 GiB', 'Longest turn: 1 h → 2 h', 'kata: Off → On'],
+      values: ['Memory: Default → 8 GiB', 'Longest turn: 1 hour → 2 hours', 'kata: Off → On'],
     });
   });
 

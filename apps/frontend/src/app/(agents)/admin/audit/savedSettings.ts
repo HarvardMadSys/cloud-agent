@@ -2,7 +2,7 @@
 import type { AdminAuditLogEntry } from '@/lib/api/admin';
 
 import { serverHref } from '../serverName';
-import { settingHref } from '../settings/settingsInForms';
+import { subjectHref } from '../settings/subjects';
 import type { NamedSetting } from './changes';
 
 /** What they are of, and the document that they are published with. */
@@ -50,7 +50,7 @@ export function hrefOfChange(
     definitions.find((one) => one.key === key && documents.includes(one.document ?? '')) ?? {};
   if (!document) return undefined;
   const { target_type: type, target_id: id } = entry;
-  if (type === 'setting') return page && settingHref(document, page, key);
+  if (type === 'setting') return page && subjectHref(page, key);
   const tab = document === 'lease' ? 'lease' : 'settings';
   return servers.has(id) ? `${serverHref(id, tab)}#${key}` : undefined;
 }

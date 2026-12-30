@@ -13,7 +13,7 @@ import type { ComputeProvider } from '@/lib/api/compute';
 import { useAction } from '@/lib/useAction';
 
 import { useAdminView } from '../../adminKept';
-import { SSH_KEY_SECTION, CREDENTIALS_SETUP } from '../../hosts/ComputeCredentials';
+import { SSH_KEY_SETTING } from '../../hosts/ComputeCredentials';
 import { serverSetup, type ServerChoices } from '../../reads/connections';
 import { SERVER_SETUP } from '../../settings/servers/addresses';
 import { ConnectionDialog } from '../../settings/servers/ConnectionDialog';
@@ -208,7 +208,7 @@ export function NeededFirst({
                 catalog={data.catalog}
                 connections={data.connections}
                 onChanged={retry}
-                chooseAt={fromAddServer(`${CREDENTIALS_SETUP}#${SSH_KEY_SECTION}`)}
+                chooseAt={fromAddServer(SSH_KEY_SETTING)}
                 row={(buttons, error) => (
                   <Line label={keyLabel} error={error}>
                     {buttons}

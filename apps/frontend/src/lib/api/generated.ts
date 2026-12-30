@@ -5659,28 +5659,6 @@ export interface ApiSchemas {
     scope?: 'container';
     source?: 'docker-stats';
   };
-  /** Every Chameleon default, and the revision they were reviewed at. */
-  SaveChameleonDefaults: {
-    duration?: number;
-    expected_revision?: number | null;
-    flavor?: string;
-    image?: string;
-    network?: string;
-    node_types?: string[];
-    public_network?: string;
-    ssh_username?: string;
-  };
-  /** Every CloudLab default, and the revision they were reviewed at. */
-  SaveCloudLabDefaults: {
-    duration?: number;
-    expected_revision?: number | null;
-    node_type_binding?: string;
-    node_types?: string[];
-    profile_name?: string;
-    profile_project?: string;
-    project?: string;
-    ssh_username?: string;
-  };
   /** Changes to one or more documents, saved together or not at all. */
   SaveConfigurationRequest: {
     documents: ApiSchemas['DocumentChanges'][];
@@ -5885,6 +5863,8 @@ export interface ApiSchemas {
     /** A text of entries separated by commas. */
     comma_separated?: boolean;
     consequence?: ApiSchemas['SettingConsequence'] | null;
+    /** What cloud servers cost, or how many there are, follows from it: a list of what somebody else changed never folds it away. */
+    costs?: true | null;
     /** What it is now, where default_from has a value. Absent where unset says what no value means. */
     default?: string | number | boolean | null;
     /** The document whose setting of the same key the default is. A save that changes both takes the new value. The default is stored when a save uses it, and stays then. */
@@ -5892,6 +5872,8 @@ export interface ApiSchemas {
     description?: string | null;
     /** The settings that are stored and saved together with it. */
     document: 'application' | 'servers' | 'server' | 'sandbox-archive' | 'compute' | 'autoscaling' | 'lease';
+    /** What an empty text means where the default is another one, such as "Any type". */
+    empty?: string | null;
     /** What each of the entries is; `*.` before a domain means its subdomains. */
     entries?: 'domain' | null;
     /** The name the admin pages showed before, a search word. */
@@ -5952,6 +5934,8 @@ export interface ApiSchemas {
     configured?: boolean | null;
     /** What is used while nothing is saved, where that is not value. */
     deployment?: ApiSchemas['DeploymentValue'] | null;
+    /** Of a setting with default_from: it has no value of its own, so value is the default of now and changes with it. */
+    follows_default?: boolean | null;
     /** Why the stored value cannot be used; value is then the default. */
     problem?: string | null;
     /** Why it cannot be changed now. */

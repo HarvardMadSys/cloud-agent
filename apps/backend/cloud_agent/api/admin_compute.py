@@ -25,6 +25,8 @@ from cloud_agent.domain.audit import actor_account_id
 from cloud_agent.domain.compute import ComputeRefusal
 from cloud_agent.domain.compute_values import (
     AutomaticDeploymentSetup,  # noqa: TC001 — FastAPI resolves annotations at runtime.
+    ChameleonDefaults,  # noqa: TC001 — FastAPI resolves annotations at runtime.
+    CloudLabDefaults,  # noqa: TC001 — FastAPI resolves annotations at runtime.
 )
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.ports.errors import ConflictCode
@@ -43,8 +45,6 @@ from cloud_agent.schemas.compute import (
     ResolveComputeOperation,
     RetireComputeRequest,
     RotateComputeRequest,
-    SaveChameleonDefaults,
-    SaveCloudLabDefaults,
     SignInKey,
     UpdateCloudLabAutoscaling,
     UpdateComputeConnection,
@@ -273,17 +273,13 @@ async def cloudlab_defaults(
 @router.put("/compute-defaults/cloudlab", **_answers(CloudLabDefaultsResponse))
 async def set_cloudlab_defaults(
     request: Request,
-    payload: SaveCloudLabDefaults,
+    payload: CloudLabDefaults,
     actor: str = Depends(verify_admin_access),
     commands: ComputeCommands = Depends(get_compute_commands),
 ) -> dict[str, Any]:
     """Replace non-secret defaults for new CloudLab servers."""
     return await commands.set_provider_defaults(
-        "cloudlab",
-        payload,
-        expected_revision=payload.expected_revision,
-        actor_id=actor,
-        admin_ip=get_client_ip(request),
+        "cloudlab", payload, actor_id=actor, admin_ip=get_client_ip(request)
     )
 
 
@@ -299,17 +295,13 @@ async def chameleon_defaults(
 @router.put("/compute-defaults/chameleon", **_answers(ChameleonDefaultsResponse))
 async def set_chameleon_defaults(
     request: Request,
-    payload: SaveChameleonDefaults,
+    payload: ChameleonDefaults,
     actor: str = Depends(verify_admin_access),
     commands: ComputeCommands = Depends(get_compute_commands),
 ) -> dict[str, Any]:
     """Replace non-secret defaults for new Chameleon servers and auto-scaling policies."""
     return await commands.set_provider_defaults(
-        "chameleon",
-        payload,
-        expected_revision=payload.expected_revision,
-        actor_id=actor,
-        admin_ip=get_client_ip(request),
+        "chameleon", payload, actor_id=actor, admin_ip=get_client_ip(request)
     )
 
 
