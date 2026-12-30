@@ -333,7 +333,7 @@ function Rows<Row>({
   const table = useRef<HTMLTableElement>(null);
   const returned = rowToReturnTo(rows.map(rowKey), opened, !pages?.hasMore);
   const drawn = useRowSteps(rows.length, useRowSet(rows, rowKey), returned);
-  useReturnToRow(table, opened, returned);
+  useReturnToRow(table, opened, !pages?.hasMore);
   useRowKeys(table);
   useRowWalk(rows.map(rowKey), open, onWalk);
   return (
@@ -416,7 +416,7 @@ function NoRows({
 }) {
   const words = useListWords();
   const place = useRef<HTMLDivElement>(null);
-  useReturnToRow(place, opened, -1);
+  useReturnToRow(place, opened, true);
   return (
     <div ref={place}>
       <EmptyState as="div" className="flex flex-col items-center gap-3 py-10 text-sm">
