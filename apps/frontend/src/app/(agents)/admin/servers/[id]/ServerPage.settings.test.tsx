@@ -382,11 +382,11 @@ describe('the address of a setting', () => {
 });
 
 it('works out the settings of a server again only once something is read', async () => {
-  answerSettings();
+  answerSettings({ allocations: [managed({ allowed_actions: ['policy', 'retire'] })] });
   await openSettings();
   vi.mocked(settingsOf).mockClear();
-  // The page itself is drawn anew for its menu's dialog.
-  await chooseAction('Remove server');
+  // The page itself is drawn anew for its menu's dialog. The one that removes a server reads it.
+  await chooseAction('Release server');
   expect(await screen.findByRole('dialog')).toBeVisible();
   expect(settingsOf).not.toHaveBeenCalled();
 });
