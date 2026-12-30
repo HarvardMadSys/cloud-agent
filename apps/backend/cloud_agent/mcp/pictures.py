@@ -19,8 +19,8 @@ from typing import Any
 
 from PIL import Image, ImageOps
 
-from cloud_agent.application.process_lane import ProcessLane
 from cloud_agent.logging_utils import get_logger
+from cloud_agent.processes.lane import ProcessLane
 
 logger = get_logger(__name__)
 

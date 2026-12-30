@@ -487,7 +487,7 @@ export function IntegrationsView({
   return (
     <SettingsPage title={t('settings.integrations')}>
       {notice ? (
-        <p role="status" className="mt-6 break-words text-[13px] leading-5 text-foreground/80">
+        <p role="status" className="mt-6 break-words text-[13px] leading-5 text-secondary">
           {say(t, notice)}
         </p>
       ) : null}

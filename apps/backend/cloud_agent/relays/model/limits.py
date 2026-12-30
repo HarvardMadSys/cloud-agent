@@ -7,8 +7,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from cloud_agent.application.process_lane import LaneFailed as ReadFailed, ProcessLane
 from cloud_agent.domain.model_request import read_model_request
+from cloud_agent.processes.lane import LaneFailed as ReadFailed, ProcessLane
 from cloud_agent.relays.limits import (
     MAX_BODY_BYTES_HELD,
     MAX_IN_FLIGHT,

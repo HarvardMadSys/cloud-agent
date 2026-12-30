@@ -30,11 +30,21 @@ class MemberSupervisor(SharedSupervisor):
         #: Whether this host has no container of a sandbox that it is asked about.
         self.unmade = True
         self.history = SimpleNamespace(point_for_run=self._point_for_run)
+        self.turn_leases = SimpleNamespace(
+            origin=self._origin,
+            holds=lambda _thread_id, _token: True,
+            at_work=lambda _thread_id, _token: False,
+            is_over=lambda _thread_id, _token: False,
+        )
 
     def _step(self, name: str, thread_id: str, *asked: Any) -> None:
         if self.failure is not None:
             raise self.failure
         self.calls.append((name, thread_id, *asked))
+
+    def _origin(self, thread_id: str, token: str) -> str:
+        self._step("turn_leases.origin", thread_id, token)
+        return thread_id
 
     def _point_for_run(self, thread_id: str, token: str, **asked: Any) -> dict[str, Any]:
         self._step("point_for_run", thread_id, token, asked)

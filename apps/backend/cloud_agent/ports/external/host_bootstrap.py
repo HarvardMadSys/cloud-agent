@@ -2,70 +2,12 @@
 
 from __future__ import annotations
 
-import re
 from typing import Any, Protocol
 
 from pydantic import Field, SecretStr, field_validator
 
+from cloud_agent.domain.compute import validate_sandbox_storage_path
 from cloud_agent.ports.external.compute_provider import ComputeValue, NodeObservation, SshConnection
-
-
-def validate_sandbox_storage_path(value: str) -> str:
-    """Require a dedicated absolute storage directory without traversal.
-
-    The host verifies the directory is an existing mount before deploying.
-    Docker and containerd keep their default paths and store their data in
-    this mount's ``docker`` and ``containerd`` child directories.
-    """
-    if not re.fullmatch(r"/[a-zA-Z0-9/_-]+", value) or "//" in value:
-        raise ValueError("Sandbox storage must be an absolute path without traversal")
-    value = value.rstrip("/") or "/"
-    system_roots = {
-        "/",
-        "/bin",
-        "/boot",
-        "/dev",
-        "/etc",
-        "/home",
-        "/lib",
-        "/lib64",
-        "/media",
-        "/mnt",
-        "/opt",
-        "/proc",
-        "/root",
-        "/run",
-        "/sbin",
-        "/srv",
-        "/sys",
-        "/tmp",
-        "/usr",
-        "/var",
-        "/var/lib",
-    }
-    protected_roots = (
-        "/bin",
-        "/boot",
-        "/dev",
-        "/etc",
-        "/lib",
-        "/lib64",
-        "/proc",
-        "/run",
-        "/sbin",
-        "/sys",
-        "/usr",
-        "/var/lib/docker",
-        "/var/lib/containerd",
-        "/var/lib/cloud-agent",
-        "/var/lib/hybridinference",
-    )
-    if value in system_roots or any(
-        value == root or value.startswith(root + "/") for root in protected_roots
-    ):
-        raise ValueError("Choose a dedicated sandbox storage directory")
-    return value
-
 
 #: How long a stop whose connection was lost may still hold the node: the grace periods of the
 #: runner, the sandbox manager and the other containers.

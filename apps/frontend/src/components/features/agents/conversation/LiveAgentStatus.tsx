@@ -104,7 +104,7 @@ export function StatusWords({
         {call?.command ? (
           <>
             {t('liveStatus.running')}{' '}
-            <code className="rounded bg-gray-100 px-1 py-px font-mono text-[12px] leading-4 text-gray-800 dark:bg-white/10 dark:text-gray-200">
+            <code className="rounded bg-surface-hover px-1 py-px font-mono text-[12px] leading-4 text-foreground">
               {call.command}
             </code>
           </>
@@ -129,7 +129,7 @@ export function LatestOutput({ output }: { output: string }) {
     <div
       role="group"
       aria-label={t('liveStatus.output')}
-      className="ml-[18px] mt-1 h-14 overflow-hidden rounded-md bg-gray-50 px-2 py-1 font-mono text-[12px] leading-4 text-gray-600 dark:bg-white/5 dark:text-gray-300"
+      className="ml-[18px] mt-1 h-14 overflow-hidden rounded-md bg-surface-hover/60 px-2 py-1 font-mono text-[12px] leading-4 text-secondary"
     >
       {lines.map((line, index) => (
         <div key={index} className="overflow-hidden text-ellipsis whitespace-pre">
@@ -230,9 +230,7 @@ function StatusLine({
       data-glide-row={shown ? '' : undefined}
       data-ground-end={shown && grounded ? '' : undefined}
       className={
-        shown
-          ? `leading-5 text-gray-600 dark:text-gray-300 ${room} ${grounded ? GROUND_END : ''}`
-          : 'sr-only'
+        shown ? `leading-5 text-secondary ${room} ${grounded ? GROUND_END : ''}` : 'sr-only'
       }
     >
       <div

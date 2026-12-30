@@ -13,10 +13,10 @@ import pytest
 from fastapi import FastAPI
 from tests.support.owners import SESSIONS, use_session_secret
 
-from cloud_agent.accounts.agent_access import AgentAccess
 from cloud_agent.api import queue_status
 from cloud_agent.api.deps import get_owner_directory, get_storage, verify_admin_access
 from cloud_agent.deployment import operational_health as health
+from cloud_agent.domain.agent_access import AgentAccess
 from cloud_agent.domain.turn_endings import Tries, wait_before_retry
 from cloud_agent.tokens import ENV_SIGNING_SECRET
 from cloud_agent_host.service.host_runtime import HANDOVER_TIMEOUT_S

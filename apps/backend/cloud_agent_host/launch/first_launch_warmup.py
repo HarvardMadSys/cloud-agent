@@ -19,8 +19,8 @@ import logging
 import threading
 from typing import TYPE_CHECKING
 
+from cloud_agent_host.container.github_relay_trust import ensure_github_relay_trust
 from cloud_agent_host.container.sandbox import KATA_RUNTIME, runtime_bin_dir
-from cloud_agent_host.github_relay_trust import ensure_github_relay_trust
 from cloud_agent_host.member_setup.compat_helper import install_compat_helper
 from cloud_agent_host.runtimes import get_runtime
 from cloud_agent_shared.log_context import bind

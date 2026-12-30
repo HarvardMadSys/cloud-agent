@@ -44,7 +44,6 @@ from cloud_agent_host.archive.sandbox_checkpoints import (
     SandboxCheckpointCapture,
     SandboxCheckpointError,
     SandboxCheckpointStore,
-    checkpoint_image_reference,
     export_checkpoint_archive,
     prepare_restore_archive,
 )
@@ -57,7 +56,10 @@ from cloud_agent_host.container.chat_sandbox import (
     ChatSandboxSpec,
     ChatSandboxStatus,
 )
-from cloud_agent_host.container.chat_sandbox_models import SandboxRestoreFailed
+from cloud_agent_host.container.chat_sandbox_models import (
+    SandboxRestoreFailed,
+    checkpoint_image_reference,
+)
 from cloud_agent_host.container.sandbox import ContainerBackend, SandboxError
 from cloud_agent_host.network.chat_sandbox_network import ChatSandboxNetwork
 from cloud_agent_host.session_lifecycle import SessionBusy, SessionLeaseLost

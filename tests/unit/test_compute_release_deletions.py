@@ -17,12 +17,12 @@ from tests.support.host_docker import Docker, sandbox
 from tests.unit.test_compute_host_bootstrap import INTENT, _host_archives, _run_inventory
 from tests.unit.test_sandbox_deletion_backup import _Manager, _upload
 
-from cloud_agent_host.archive.sandbox_deletion_backup import (
+from cloud_agent_host.container.chat_sandbox import ChatSandboxSpec
+from cloud_agent_host.member_manifest import SharedMemberManifest
+from cloud_agent_host.supervisor.sandbox_deletion_backup import (
     ArchiveIdentity,
     SandboxDeletionBackupService,
 )
-from cloud_agent_host.container.chat_sandbox import ChatSandboxSpec
-from cloud_agent_host.supervisor.shared_session_state import SharedMemberManifest
 
 KEY = "sandbox-archives/deletion/sandbox-1/delete-1/archive.tar"
 IDENTITY = ArchiveIdentity("thread-origin", "delete-1", 2, "container-1", KEY)

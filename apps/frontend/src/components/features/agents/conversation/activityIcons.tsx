@@ -45,7 +45,7 @@ export function ToolIcon({ kind, className = '' }: { kind: ToolKind; className?:
     <svg
       aria-hidden="true"
       data-tool-kind={kind}
-      className={`h-4 w-4 shrink-0 ${className || 'text-gray-500 dark:text-gray-400'}`}
+      className={`h-4 w-4 shrink-0 ${className || 'text-muted'}`}
       fill="none"
       viewBox="0 0 24 24"
       stroke="currentColor"

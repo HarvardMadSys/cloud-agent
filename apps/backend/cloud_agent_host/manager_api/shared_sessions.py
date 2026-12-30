@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import time
 from dataclasses import asdict
 from typing import TYPE_CHECKING, Annotated, Any
@@ -32,6 +33,7 @@ from cloud_agent_host.manager_api.models import (  # noqa: TC001 — FastAPI res
     SharedStopTurnRequest,
 )
 from cloud_agent_host.manager_api.routing import route, serves
+from cloud_agent_host.manager_api.turn_suspensions import TurnSuspension
 from cloud_agent_host.refused_call import Refused
 from cloud_agent_host.resident_launch_config import resident_launch
 from cloud_agent_host.session_lifecycle import (
@@ -60,10 +62,12 @@ from cloud_agent_shared.contract.manager_members import (
     POINT_BEFORE_RUN,
     REQUIRE_UNMADE,
     RESIDENCY_LOST,
+    RESUME_UNDER_LEASE,
     SANDBOX_MADE,
     SETTLE,
     SIGN_IN_WAIT,
     STOP_IDLE,
+    SUSPEND_UNDER_LEASE,
     ChangedLogin,
     MemberState,
     NativeNote,
@@ -77,6 +81,7 @@ from cloud_agent_shared.contract.manager_members import (
     SharedResidencyLostRequest,
     SharedRestorePointRequest,
     SharedSettleRequest,
+    SharedSuspensionRequest,
     SharedUnusedRequest,
     SignInWait,
 )
@@ -99,9 +104,12 @@ from cloud_agent_shared.secret_redaction import merged_secrets
 from cloud_agent_shared.trajectory.stages import StageLog
 
 if TYPE_CHECKING:
+    from collections.abc import AsyncIterator, Callable
+
     from cloud_agent_host.manager_api.context import ManagerContext
     from cloud_agent_host.supervisor.shared_session_state import SharedSessionLease
     from cloud_agent_host.supervisor.shared_session_supervisor import SharedChatSessionSupervisor
+    from cloud_agent_host.supervisor.turn_leases import TurnLeases
 
 logger = get_logger("cloud_agent_host.sandbox_manager")
 
@@ -213,13 +221,16 @@ class SharedSessionRoutes:
     @serves(FORGET_INSTALLATION)
     async def forget_shared_installation(self, thread_id: str, body: SharedLeaseRequest) -> Done:
         """Let the install script run again in the workspace that a leased member empties next."""
-        await self._context.supervisor_call(
-            lambda owner: owner.forget_installation(
-                thread_id, self._context.environment_preparation, activation_owner=body.token
-            ),
-            SandboxError,
-            executor=self._context.container_pool,
-        )
+        try:
+            await self._context.supervisor_call(
+                lambda owner: owner.forget_installation(
+                    thread_id, self._context.environment_preparation, activation_owner=body.token
+                ),
+                SandboxError,
+                executor=self._context.container_pool,
+            )
+        finally:
+            await self._context.resume_left_terminals(thread_id)
         return Done.model_construct(ok=True)
 
     @serves(OPEN_RESIDENT)
@@ -378,15 +389,16 @@ class SharedSessionRoutes:
         self, thread_id: str, body: SharedSettleRequest
     ) -> MemberState:
         """Release a successful member activation while keeping its process."""
-        descriptor = await self._context.supervisor_call(
-            lambda owner: owner.settle(
-                thread_id, body.token, job_id=body.job_id, context_status=body.context_status
-            ),
-            DriverError,
-            SandboxError,
-            ValueError,
-            executor=self._context.container_pool,
-        )
+        async with self._resuming_terminals_after(thread_id, body.token):
+            descriptor = await self._context.supervisor_call(
+                lambda owner: owner.settle(
+                    thread_id, body.token, job_id=body.job_id, context_status=body.context_status
+                ),
+                DriverError,
+                SandboxError,
+                ValueError,
+                executor=self._context.container_pool,
+            )
         return MemberState.model_construct(**asdict(descriptor))
 
     @serves(KEPT_LOGIN)
@@ -457,17 +469,57 @@ class SharedSessionRoutes:
         self, thread_id: str, body: SharedAbandonRequest
     ) -> MemberState:
         """Release one failed member without stopping healthy siblings."""
-        descriptor = await self._context.supervisor_call(
-            lambda owner: owner.abandon(
-                thread_id,
-                body.token,
-                lost=body.lost,
-                interrupted_job_id=body.interrupted_job_id,
-            ),
-            SandboxError,
-            executor=self._context.container_pool,
-        )
+        async with self._resuming_terminals_after(thread_id, body.token):
+            descriptor = await self._context.supervisor_call(
+                lambda owner: owner.abandon(
+                    thread_id,
+                    body.token,
+                    lost=body.lost,
+                    interrupted_job_id=body.interrupted_job_id,
+                ),
+                SandboxError,
+                executor=self._context.container_pool,
+            )
         return MemberState.model_construct(**asdict(descriptor))
+
+    @serves(SUSPEND_UNDER_LEASE)
+    async def suspend_terminals(self, thread_id: str, body: SharedSuspensionRequest) -> Done:
+        """Freeze the group's terminals while a leased member's turn prepares the workspace."""
+        await self._suspension_step(self._context.turn_suspensions.suspend, thread_id, body)
+        return Done.model_construct(ok=True)
+
+    @serves(RESUME_UNDER_LEASE)
+    async def resume_terminals(self, thread_id: str, body: SharedSuspensionRequest) -> Done:
+        """End the suspension of a leased member's turn, and what older turns left behind."""
+        async with self._resuming_terminals_after(thread_id, body.token):
+            await self._suspension_step(self._context.turn_suspensions.resume, thread_id, body)
+        return Done.model_construct(ok=True)
+
+    async def _suspension_step(
+        self,
+        step: Callable[[TurnSuspension, TurnLeases], None],
+        thread_id: str,
+        body: SharedSuspensionRequest,
+    ) -> None:
+        origin = await self._context.supervisor_call(
+            lambda owner: owner.turn_leases.origin(thread_id, body.token), SandboxError
+        )
+        turn = TurnSuspension(thread_id, body.token, body.job_id, origin)
+        with supervised(SandboxError):
+            leases = self._context.supervisor.turn_leases
+            await self._context.ordered_step(origin, step, turn, leases)
+
+    @contextlib.asynccontextmanager
+    async def _resuming_terminals_after(self, thread_id: str, token: str) -> AsyncIterator[None]:
+        """End the turn's suspension after a request that says the turn is done, or a refusal.
+
+        The supervisor refuses it if it has ended the lease by itself.
+        """
+        try:
+            yield
+        finally:
+            self._context.turn_suspensions.turn_done(thread_id, token)
+            await self._context.resume_left_terminals(thread_id)
 
     @route("GET", "/shared-sandboxes/{thread_id}")
     async def shared_chat_sandbox_status(self, thread_id: str) -> dict[str, Any]:

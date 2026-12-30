@@ -21,7 +21,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from cloud_agent_host.container.chat_sandbox import ChatSandboxInspection, ChatSandboxSpec
-    from cloud_agent_host.supervisor.shared_session_state import SharedMemberManifest
+    from cloud_agent_host.member_manifest import SharedMemberManifest
 
 logger = logging.getLogger("cloud_agent_host.sandbox_checkpoints")
 

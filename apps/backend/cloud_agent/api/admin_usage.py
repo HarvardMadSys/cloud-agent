@@ -20,7 +20,6 @@ from cloud_agent.ports.admin_queries import (
 from cloud_agent.usage.admin_usage import (
     MAX_USAGE_RESPONSE_BYTES,
     AdminUsageAccount,
-    AdminUsageBreakdown,
     AdminUsageDayCost,
     AdminUsagePreviousCost,
     AdminUsageProvidedCost,
@@ -35,6 +34,8 @@ from cloud_agent.usage.usage_range import buckets
 
 if TYPE_CHECKING:
     from datetime import date
+
+    from cloud_agent.domain.usage_sums import AdminUsageBreakdown
 
 logger = get_logger(__name__)
 

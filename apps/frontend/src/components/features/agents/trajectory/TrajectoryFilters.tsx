@@ -103,7 +103,7 @@ export function LaneLabel({
   const content = (
     <>
       <span aria-hidden="true" className={`h-1.5 w-1.5 shrink-0 rounded-[2px] ${tone}`} />
-      <span className="text-[12px] font-medium text-gray-600 dark:text-gray-300">
+      <span className="text-[12px] font-medium text-secondary">
         {t(`trajectory.lane.${lane}`)}
       </span>{' '}
       <span className="ml-auto text-[12px] tabular-nums text-muted">{count}</span>

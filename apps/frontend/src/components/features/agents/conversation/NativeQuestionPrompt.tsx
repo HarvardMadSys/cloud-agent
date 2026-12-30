@@ -1,6 +1,7 @@
 'use client';
 
 import { useT } from '@/components/providers';
+import { Button } from '@/components/ui/Button';
 import { DialogFrame } from '@/components/ui/DialogFrame';
 import { DisclosureChevron } from '@/components/ui/DisclosureChevron';
 import { SCROLL_AREA } from '@/components/ui/ScrollArea';
@@ -190,7 +191,7 @@ function QuestionDialog({
               )}
             </legend>
             {question.kind === 'plan_approval' ? (
-              <div className="mt-3 max-h-[50vh] overflow-y-auto rounded-lg border border-gray-200 px-4 py-3 text-foreground dark:border-white/10">
+              <div className="mt-3 max-h-[50vh] overflow-y-auto rounded-lg border border-border px-4 py-3 text-foreground">
                 <Markdown text={question.question} />
               </div>
             ) : null}
@@ -204,7 +205,7 @@ function QuestionDialog({
                 return (
                   <label
                     key={optionIndex}
-                    className="flex cursor-pointer items-start gap-3 rounded-lg border border-gray-200 px-3 py-2.5 text-sm text-foreground focus-within:ring-2 focus-within:ring-focus phone:min-h-12 phone:rounded-xl phone:text-base phone:leading-6 dark:border-white/10"
+                    className="flex cursor-pointer items-start gap-3 rounded-lg border border-border px-3 py-2.5 text-sm text-foreground focus-within:ring-2 focus-within:ring-focus phone:min-h-12 phone:rounded-xl phone:text-base phone:leading-6"
                   >
                     <input
                       type={question.multiple ? 'checkbox' : 'radio'}
@@ -244,7 +245,7 @@ function QuestionDialog({
                 );
               })}
               {question.allow_custom && question.options.length ? (
-                <label className="flex cursor-pointer items-center gap-3 rounded-lg border border-gray-200 px-3 py-2.5 text-sm text-foreground phone:min-h-12 phone:rounded-xl phone:text-base dark:border-white/10">
+                <label className="flex cursor-pointer items-center gap-3 rounded-lg border border-border px-3 py-2.5 text-sm text-foreground phone:min-h-12 phone:rounded-xl phone:text-base">
                   <input
                     type={question.multiple ? 'checkbox' : 'radio'}
                     name={name}
@@ -298,25 +299,19 @@ function QuestionDialog({
     </>
   );
   const skip = (
-    <button
-      type="button"
-      aria-disabled={submitting}
+    <Button
+      look={phone ? 'secondary' : 'ghost'}
+      held={submitting}
       onClick={() => onAnswer({}, true)}
-      className={`ui-button ui-button-held ${phone ? 'ui-button-secondary' : 'ui-button-ghost -ml-3 mr-auto'}`}
+      className={phone ? undefined : '-ml-3 mr-auto'}
     >
       {t('nativeQuestion.skip')}
-    </button>
+    </Button>
   );
   const send = (
-    <button
-      type="submit"
-      disabled={!complete}
-      aria-disabled={submitting}
-      aria-busy={submitting}
-      className="ui-button ui-button-primary ui-button-held"
-    >
+    <Button type="submit" look="primary" disabled={!complete} busy={submitting}>
       {t(submitting ? 'nativeQuestion.sending' : 'nativeQuestion.send')}
-    </button>
+    </Button>
   );
   if (phone)
     return (
@@ -352,14 +347,9 @@ function QuestionDialog({
         <>
           {skip}
           <div className="flex gap-3">
-            <button
-              type="button"
-              disabled={submitting}
-              onClick={onDismiss}
-              className="ui-button ui-button-ghost"
-            >
+            <Button look="ghost" disabled={submitting} onClick={onDismiss}>
               {t('nativeQuestion.later')}
-            </button>
+            </Button>
             {send}
           </div>
         </>
@@ -395,7 +385,7 @@ export function NativeQuestionPrompt(props: {
   return (
     <>
       {dismissed === key && !phone ? (
-        <p role="status" className="mb-3 text-sm text-gray-600 dark:text-gray-400">
+        <p role="status" className="mb-3 text-sm text-secondary">
           {t('nativeQuestion.waiting')}
           <button
             type="button"

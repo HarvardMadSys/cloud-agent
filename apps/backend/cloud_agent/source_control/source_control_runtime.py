@@ -17,7 +17,7 @@ import asyncio
 import threading
 import time
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Literal, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 from weakref import WeakSet
 
 from cloud_agent.logging_utils import get_logger
@@ -42,11 +42,10 @@ from cloud_agent.source_control.source_control import (
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
 
+    from cloud_agent.domain.source_control import LoadStatus
+
 #: The deployment's log selection is on this name, not this module's.
 logger = get_logger("cloud_agent.app")
-
-LoadStatus = Literal["unconfigured", "unavailable", "ready"]
-
 
 #: The one variable that says a deployment uses a GitHub App. The compose file always sets the key
 #: path, to ``/dev/null`` when no App exists.

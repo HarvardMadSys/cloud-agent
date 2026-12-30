@@ -21,7 +21,6 @@ from cloud_agent.logging_utils import get_logger
 from cloud_agent.settings import boolean_setting, number_setting
 from cloud_agent.source_control.source_control_runtime import (
     GitHubAppState,
-    LoadStatus,
     SourceControlRuntime,
     SourceControlUnavailable,
 )
@@ -38,8 +37,9 @@ _StoreT = TypeVar("_StoreT")
 if TYPE_CHECKING:
     import httpx
 
-    from cloud_agent.accounts.agent_access import AgentAccess
     from cloud_agent.accounts.directory import LocalOwnerDirectory
+    from cloud_agent.domain.agent_access import AgentAccess
+    from cloud_agent.domain.source_control import LoadStatus
     from cloud_agent.ports.accounts import BrowserState, SessionOwner
     from cloud_agent.storage.assembly import Storage
     from cloud_agent.workers.job_event_signal import JobEventSignal

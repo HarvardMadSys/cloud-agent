@@ -33,7 +33,7 @@ export function FirstRunOutcome(left: FirstRunLeft) {
   useGuideOnPage(next !== null);
   const [open, setOpen] = useState(false);
   return (
-    <div className="mt-6 flex gap-3 rounded-xl border border-gray-200 dark:border-white/10 bg-gray-50 dark:bg-gray-950 px-4 py-3.5">
+    <div className="mt-6 flex gap-3 rounded-xl border border-border bg-surface-muted px-4 py-3.5">
       <span
         aria-hidden="true"
         className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-status-success-tint text-status-success ring-1 ring-inset ring-status-success/20"
@@ -41,7 +41,7 @@ export function FirstRunOutcome(left: FirstRunLeft) {
         <CheckIcon size={14} />
       </span>
       <div className="min-w-0 flex-1">
-        <p className="text-sm font-medium text-gray-900 dark:text-gray-50">
+        <p className="text-sm font-medium text-foreground">
           {t(left.pullRequest ? 'firstRun.doneTitle' : 'firstRun.taskDoneTitle')}
         </p>
         <p className="mt-0.5 text-xs leading-relaxed text-secondary">{t(whatNext(left))}</p>

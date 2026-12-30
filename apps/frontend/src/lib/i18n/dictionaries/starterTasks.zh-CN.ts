@@ -13,7 +13,7 @@ export const starterTasksZhCN: Record<keyof typeof starterTasksEn, string> = {
     '编一份全年每月的销售数据，存为 sales.csv。画成折线图存为 sales.png，再告诉我哪里值得注意。',
   'starterTasks.script.title': '找出重复文件',
   'starterTasks.script.task':
-    '写一个 Python 脚本，找出文件夹里的重复文件。用几个示例文件试一下，把输出给我看。',
+    '写一个 Python 脚本，找出文件夹里的重复文件。用几个小的文本文件试一下，把输出给我看。',
   'starterTasks.explain.title': '讲解这个项目',
   'starterTasks.explain.task':
     '讲讲这个项目是做什么的、代码怎么组织、应该从哪里读起。不要改动任何文件。',

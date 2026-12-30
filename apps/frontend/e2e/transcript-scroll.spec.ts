@@ -285,15 +285,15 @@ test.describe('at 1084x685', () => {
     const resting = page.getByRole('button', { name: 'Go to run 1' }).locator('span');
     const current = page.getByRole('button', { name: 'Go to run 2' });
     await expect(current).toHaveAttribute('aria-current', 'true');
-    // zinc-300 at rest, zinc-500 while the pointer is on the rail.
+    // `border-control` at rest, `border-strong` while the pointer is on the rail.
     await expect(resting).toHaveCSS('background-color', 'rgb(212, 212, 216)');
     await current.hover();
-    await expect(resting).toHaveCSS('background-color', 'rgb(113, 113, 122)');
+    await expect(resting).toHaveCSS('background-color', 'rgb(161, 161, 170)');
     const preview = page.getByRole('tooltip');
     await expect(preview).toBeVisible();
-    // A previewed mark is zinc-600; the current mark is zinc-900.
+    // A previewed mark is `secondary`; the current mark is `foreground`.
     await page.getByRole('button', { name: 'Go to run 1' }).hover();
-    await expect(resting).toHaveCSS('background-color', 'rgb(82, 82, 91)');
+    await expect(resting).toHaveCSS('background-color', 'rgb(48, 48, 53)');
     await expect(current.locator('span')).toHaveCSS('background-color', 'rgb(24, 24, 27)');
 
     await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
@@ -304,7 +304,7 @@ test.describe('at 1084x685', () => {
     await expect(resting).toHaveCSS('background-color', 'rgb(212, 212, 216)');
 
     await current.focus();
-    await expect(resting).toHaveCSS('background-color', 'rgb(113, 113, 122)');
+    await expect(resting).toHaveCSS('background-color', 'rgb(161, 161, 170)');
   });
 });
 

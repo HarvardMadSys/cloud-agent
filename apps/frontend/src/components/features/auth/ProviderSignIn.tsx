@@ -17,7 +17,7 @@ import '@/lib/i18n/dictionaries/providerSignIn';
 
 const TERMS_LINK = 'ui-focus-ring rounded-sm font-medium ui-link';
 /** Beside the deployment's own form: a small link-like line, so the form stays the way in. */
-const QUIET_CHOICE = 'ui-focus-ring rounded-sm text-[13px] font-medium ui-link ui-button-held';
+const QUIET_CHOICE = 'ui-focus-ring rounded-sm text-[13px] font-medium';
 
 /** Off to the provider's page, noting where to land once signed in. */
 function useProviderSignInStart(name: string, kind: 'sign_in' | 'again') {
@@ -78,14 +78,14 @@ function ProviderChoice({
   const { busy, error, start } = useProviderSignInStart(name, 'sign_in');
   return (
     <div className={alone ? 'space-y-2' : 'space-y-1 text-center'}>
-      <button
-        type="button"
-        className={alone ? 'ui-button ui-button-secondary ui-button-held w-full' : QUIET_CHOICE}
-        aria-disabled={busy}
+      <Button
+        look={alone ? 'secondary' : 'link'}
+        className={alone ? 'w-full' : QUIET_CHOICE}
+        held={busy}
         onClick={() => void start(returnTo)}
       >
         {t(busy ? 'providerSignIn.leaving' : 'providerSignIn.continue', { name })}
-      </button>
+      </Button>
       <p className="text-center text-xs leading-5 text-secondary">
         {t('providerSignIn.termsBefore', { name })}{' '}
         <Link className={TERMS_LINK} href="/terms">

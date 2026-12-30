@@ -207,18 +207,18 @@ export function ToolSummaryTab({
       {reply ? <DelegationReplyDetails reply={reply} /> : null}
       {delegatedSteps.length ? (
         <DetailSection title={t('subagent.activity')}>
-          <ul className="space-y-1 border-l border-gray-200 pl-3 dark:border-white/10">
+          <ul className="space-y-1 border-l border-border pl-3">
             {delegatedSteps.map((child) => (
               <li key={child.key}>
                 <button
                   type="button"
                   onClick={() => onSelectStep?.(child.key)}
-                  className="flex w-full min-w-0 items-baseline gap-2 rounded px-2 py-1 text-left text-xs hover:bg-gray-50 dark:hover:bg-white/5"
+                  className="flex w-full min-w-0 items-baseline gap-2 rounded px-2 py-1 text-left text-xs hover:bg-surface-hover/60"
                 >
                   <span className="shrink-0 font-medium text-foreground">
                     {t('stepDetails.step', { step: child.stepNo })}
                   </span>
-                  <span className="min-w-0 flex-1 truncate text-gray-700 dark:text-gray-300">
+                  <span className="min-w-0 flex-1 truncate text-secondary">
                     {stepLabel(t, child)}
                   </span>
                   <span className="shrink-0 text-secondary">{t(STATUS_LABEL[child.status])}</span>

@@ -14,10 +14,10 @@ from tests.support.owners import SESSIONS, account_record, use_session_secret
 from tests.support.services import use_services
 from tests.support.storage import capability_mock, partial_storage
 
-from cloud_agent.accounts.agent_access import AgentAccess
 from cloud_agent.accounts.directory import LocalOwnerDirectory, OwnerDirectoryError
 from cloud_agent.api import teams
 from cloud_agent.api.deps import get_owner_directory, get_storage
+from cloud_agent.domain.agent_access import AgentAccess
 from cloud_agent.domain.teams import (
     ApplicantRecord,
     InvitationRecord,

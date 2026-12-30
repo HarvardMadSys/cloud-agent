@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from tests.support.model_urls import connection_url
 from tests.support.native_answers import answer_question
+from tests.support.runner_fakes import settlements
 from tests.support.sandbox_manager_stand_ins import SharedSupervisor, manager_app
 from tests.unit.test_agent_runner import _run_shared_boundary_case
 
@@ -1261,7 +1262,7 @@ def test_a_completed_resident_turn_finishes_the_platform_attempt(resident, monke
     assert frame["final_output"] == "All 214 tests pass."
     assert owner.completed == [owner.turn] and owner.aborted == []
     assert exit_code == 0
-    supervisor.send_step.assert_called_once()
+    assert len(settlements(supervisor)) == 1
     supervisor.abandon_shared.assert_not_called()
     supervisor.interrupt_shared.assert_not_called()
     finish.assert_called_once()
