@@ -491,7 +491,16 @@ async def _changed_defaults(
     """
     defaults, after = document.defaults, document.edit.defaults_revision
     stored = {key: keys for key in document.edit.changes if (keys := document.takes_defaults(key))}
-    if defaults is None or not stored:
+    if defaults is None:
+        return {}
+    if after is None:
+        # An empty default is not stored. With a revision it is compared: it may have had a value.
+        stored = {
+            key: keys
+            for key, keys in stored.items()
+            if any(defaults.now(one) not in (None, "") for one in keys)
+        }
+    if not stored:
         return {}
     if after is None or after > defaults.revision:
         return {key: (defaults.revision, []) for key in stored}

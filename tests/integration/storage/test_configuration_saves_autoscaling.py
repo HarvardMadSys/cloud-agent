@@ -591,6 +591,30 @@ async def test_defaults_that_nobody_can_compare_are_a_conflict(admin, reviewed):
     assert answer.status_code == 200, answer.text
 
 
+async def test_an_empty_default_is_not_stored(admin):
+    """So a save that takes no other needs no revision of the defaults."""
+    await admin.save(compute=(0, {**_CLOUDLAB_DEFAULTS, "cloudlab.node_types": "r650"}))
+    await admin.save(compute=(1, {"cloudlab.node_types": ""}))
+    of_its_own = {key: value for key, value in _POOL.items() if key != "cloudlab.node_types"}
+    body = {
+        "document": "autoscaling",
+        "reviewed_revision": 0,
+        "defaults_revision": 1,
+        "changes": {**of_its_own, "cloudlab.duration": 4, "cloudlab.node_type_binding": "phystype"},
+    }
+    # Reviewed with node types that somebody took away since.
+    answer = await admin.client.put(_URL, json={"documents": [body]})
+    assert answer.status_code == 409, answer.text
+    [conflict] = answer.json()["detail"]["error"]["settings"]
+    assert [(one["key"], one["value"]) for one in conflict["also_changed"]] == [
+        ("cloudlab.node_types", "")
+    ]
+    del body["defaults_revision"]
+    answer = await admin.client.put(_URL, json={"documents": [body]})
+    assert answer.status_code == 200, answer.text
+    assert not (await _configuration(admin)).get("node_types")
+
+
 async def test_a_default_whose_record_is_missing_is_a_conflict(admin):
     """The save of the defaults stands when its record could not be written."""
     await admin.save(compute=(0, _CLOUDLAB_DEFAULTS))
