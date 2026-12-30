@@ -45,44 +45,34 @@ def _entries(*kinds: int | str, moves: dict[int, int] | None = None) -> dict[str
 _MESSAGE_COMMAND_MESSAGE = _entries(1, "user", "answer", 2, 3, "user", "answer")
 
 
-@pytest.mark.parametrize(
-    ("session", "turn_no", "end"),
-    [
-        pytest.param(_MESSAGE_COMMAND_MESSAGE, 1, "e2", id="message-before-command"),
-        pytest.param(_MESSAGE_COMMAND_MESSAGE, 2, "e3", id="command"),
-        pytest.param(_MESSAGE_COMMAND_MESSAGE, 3, "e6", id="message-after-command"),
-        pytest.param(_entries(1, 2, "user", "answer", 3), 2, "e3", id="command-first"),
-        pytest.param(_entries(1, "user", "answer", 2, "note", 3), 2, "e4", id="command-adds"),
-        pytest.param(
-            _entries(1, "user", "answer", 2, "user", "answer", "user", "answer", 3, "user"),
-            2,
-            "e7",
-            id="command-with-two-messages",
-        ),
-        pytest.param(_MESSAGE_COMMAND_MESSAGE, 4, None, id="no-such-turn"),
-        pytest.param(_entries("user", "answer"), 1, None, id="without-numbers"),
-        pytest.param(_entries(), 1, None, id="empty"),
-        pytest.param(_entries(1, 2, "user", "answer"), 1, None, id="nothing-to-save-yet"),
-    ],
-)
-def test_a_turn_ends_before_the_next_ones_number(session, turn_no, end):
-    assert end_of_turn(session, turn_no) == end
+def test_a_turn_ends_before_the_next_ones_number():
+    cases = [
+        (_MESSAGE_COMMAND_MESSAGE, 1, "e2"),
+        (_MESSAGE_COMMAND_MESSAGE, 2, "e3"),
+        (_MESSAGE_COMMAND_MESSAGE, 3, "e6"),
+        (_entries(1, 2, "user", "answer", 3), 2, "e3"),
+        (_entries(1, "user", "answer", 2, "note", 3), 2, "e4"),
+        (_entries(1, "user", "answer", 2, "user", "answer", "user", "answer", 3, "user"), 2, "e7"),
+        (_MESSAGE_COMMAND_MESSAGE, 4, None),
+        (_entries("user", "answer"), 1, None),
+        (_entries(), 1, None),
+        (_entries(1, 2, "user", "answer"), 1, None),
+    ]
+    assert not [case for case in cases if end_of_turn(*case[:2]) != case[2]]
 
 
-@pytest.mark.parametrize(("turn_no", "end"), [(1, "e2"), (2, "e5"), (3, None), (4, None)])
-def test_turns_after_a_plugin_went_back_are_refused(turn_no, end):
+def test_turns_after_a_plugin_went_back_are_refused():
     """The third turn moves pi back to the end of the first, and the fourth goes on there."""
     session = _entries(1, "user", "answer", 2, "user", "answer", 3, 4, "user", moves={7: 2})
 
-    assert end_of_turn(session, turn_no) == end
+    assert [end_of_turn(session, turn_no) for turn_no in (1, 2, 3, 4)] == ["e2", "e5", None, None]
 
 
-@pytest.mark.parametrize(("turn_no", "end"), [(1, "e2"), (2, None), (3, None), (4, None)])
-def test_turns_after_a_plugin_left_the_session_are_refused(turn_no, end):
+def test_turns_after_a_plugin_left_the_session_are_refused():
     """The second turn moves pi to another session, where the third is; the fourth is back here."""
     session = _entries(1, "user", "answer", 2, 0, 4, "user", "answer")
 
-    assert end_of_turn(session, turn_no) == end
+    assert [end_of_turn(session, turn_no) for turn_no in (1, 2, 3, 4)] == ["e2", None, None, None]
 
 
 @pytest.mark.timeout(10)

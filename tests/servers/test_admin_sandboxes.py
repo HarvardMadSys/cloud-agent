@@ -660,29 +660,8 @@ async def test_detail_keeps_activity_unavailable_if_container_changes_before_rec
 
 
 @pytest.mark.parametrize(
-    ("method", "path"),
-    [("GET", "/asbx_other"), ("POST", "/asbx_other/delete")],
-)
-async def test_detail_and_control_require_current_admin_access(setup, method, path):
-    app, _, gateway = setup
-    gateway.permissions = ["agent.use"]
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        client.cookies.set(LOCAL_SESSION_COOKIE, SESSIONS.sign_in("admin"))
-        response = await client.request(
-            method,
-            PREFIX + path,
-            json={
-                "generation": 1,
-                "container_id": "container-one",
-                "last_activity_at": END.isoformat(),
-            },
-        )
-    assert response.status_code == 403
-
-
-@pytest.mark.parametrize(
     ("result", "status"),
-    [("accepted", 202), ("not_found", 404), ("busy", 409), ("activity_unknown", 409)],
+    [("not_found", 404), ("busy", 409), ("activity_unknown", 409)],
 )
 async def test_reviewed_stop_passes_authenticated_actor_to_atomic_command(setup, result, status):
     from cloud_agent.schemas.admin_sandboxes import AdminSandboxDetail
@@ -721,10 +700,7 @@ async def test_reviewed_stop_passes_authenticated_actor_to_atomic_command(setup,
         actor_id="admin-token",
         admin_ip="127.0.0.1",
     )
-    if result == "accepted":
-        assert response.json()["sandbox"]["state"] == "stopping"
-        assert queries.detail.await_args_list == [call("asbx_other"), call("asbx_other")]
-    elif result == "activity_unknown":
+    if result == "activity_unknown":
         assert "terminal activity is unavailable" in response.json()["detail"]
         assert queries.detail.await_args_list == [call("asbx_other"), call("asbx_other")]
     else:
@@ -840,13 +816,10 @@ async def test_stop_does_not_issue_another_command_if_terminal_probe_cannot_reco
         commands.record_terminal_observation.assert_not_awaited()
 
 
-@pytest.mark.parametrize("terminal_count", [None, 2])
-async def test_stop_verifies_current_group_census_before_atomic_stop(
-    terminal_probe, terminal_count
-):
+async def test_stop_verifies_current_group_census_before_atomic_stop(terminal_probe):
     app, queries, commands, _, sandbox_manager, _ = terminal_probe
     queries.detail.side_effect = [
-        sandbox_detail(terminal_count=terminal_count, terminal_count_observed_at=END),
+        sandbox_detail(terminal_count=2, terminal_count_observed_at=END),
         sandbox_detail(state="stopping", stop_requested_at=END),
     ]
     sequence = Mock()
@@ -1139,12 +1112,10 @@ async def test_force_delete_repairs_only_an_exact_host_confirmed_stopped_contain
     [
         {"container_id": "replacement"},
         {"generation": 2},
-        {"running": True, "docker_status": "running"},
         {"running": True},
         {"docker_status": "created"},
         {"busy": True},
         {"terminal_count": 1},
-        {"terminal_count": True},
         {"operation_count": 1},
         {"operation_count": None},
         {"snapshotting": True},

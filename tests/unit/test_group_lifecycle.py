@@ -298,31 +298,15 @@ _CASES: list[tuple[Operation, dict[str, Any], bool, type[Exception] | None, str 
 ]
 
 
-@pytest.mark.parametrize(
-    ("operation", "fields", "allow_lifecycle_check", "error", "message"), _CASES
-)
-def test_admission_table_refuses_with_the_rows_exception_and_message(
-    operation: Operation,
-    fields: dict[str, Any],
-    allow_lifecycle_check: bool,
-    error: type[Exception] | None,
-    message: str | None,
-) -> None:
-    fields = dict(fields)
-    group = _group(running=fields.pop("running", True), **fields)
-
-    refused = group.lifecycle.refusal(operation, allow_lifecycle_check=allow_lifecycle_check)
-
-    if error is None:
-        assert refused is None
-        group.lifecycle.admit(operation, allow_lifecycle_check=allow_lifecycle_check)
-        return
-    assert type(refused) is error
-    assert str(refused) == message
-    with pytest.raises(error) as raised:
-        group.lifecycle.admit(operation, allow_lifecycle_check=allow_lifecycle_check)
-    assert type(raised.value) is error
-    assert str(raised.value) == message
+def test_admission_table_refuses_with_the_rows_exception_and_message() -> None:
+    wrong = []
+    for operation, fields, allow_check, error, message in _CASES:
+        fields = {"running": True, **fields}
+        lifecycle = _group(**fields).lifecycle
+        refused = lifecycle.refusal(operation, allow_lifecycle_check=allow_check)
+        if (type(refused), str(refused)) != (error or type(None), str(message)):
+            wrong.append((operation, fields, allow_check, refused))
+    assert not wrong
 
 
 def test_every_operation_has_a_row_and_every_case_set_names_each_operation() -> None:
@@ -330,9 +314,8 @@ def test_every_operation_has_a_row_and_every_case_set_names_each_operation() -> 
     assert {case[0] for case in _CASES} == set(Operation)
 
 
-@pytest.mark.parametrize(
-    ("operation", "fields", "reason"),
-    [
+def test_busy_reason_names_the_first_refusing_message() -> None:
+    cases = [
         (Operation.START_WAIT, {"starting": True}, START),
         (Operation.START_WAIT, {}, None),
         (
@@ -342,12 +325,8 @@ def test_every_operation_has_a_row_and_every_case_set_names_each_operation() -> 
         ),
         (Operation.ACTIVATION_WAIT, {"stopping": True}, STOP),
         (Operation.ACTIVATION_WAIT, {}, None),
-    ],
-)
-def test_busy_reason_names_the_first_refusing_message(
-    operation: Operation, fields: dict[str, Any], reason: str | None
-) -> None:
-    assert _group(**fields).lifecycle.busy_reason(operation) == reason
+    ]
+    assert [(op, on, _group(**on).lifecycle.busy_reason(op)) for op, on, _ in cases] == cases
 
 
 @pytest.mark.parametrize(

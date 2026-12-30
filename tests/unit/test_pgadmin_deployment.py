@@ -161,18 +161,15 @@ def test_pgadmin_imports_the_filled_definition_at_its_first_start_only(
         assert "PGADMIN_DEFAULT_PASSWORD_FILE" not in os.environ
 
 
-@pytest.mark.parametrize(
-    ("reference", "pinned"),
-    [
-        ("postgres:16.16-alpine@sha256:" + "a" * 64, True),
-        ("nginx:1.27.5-alpine@sha256:" + "b" * 64, True),
-        ("dpage/pgadmin4:9.18@sha256:" + "c" * 64, True),
-        ("registry.example:5000/postgres:16.16-alpine@sha256:" + "d" * 64, True),
-        ("postgres:16-alpine@sha256:" + "a" * 64, False),
-        ("postgres:latest@sha256:" + "a" * 64, False),
-        ("postgres:16.16-alpine", False),
-        ("postgres@sha256:" + "a" * 64, False),
-    ],
-)
-def test_a_pin_names_a_dotted_version_and_an_index_digest(reference: str, pinned: bool) -> None:
-    assert is_pinned(reference) is pinned
+def test_a_pin_names_a_dotted_version_and_an_index_digest() -> None:
+    references = {
+        "postgres:16.16-alpine@sha256:" + "a" * 64: True,
+        "nginx:1.27.5-alpine@sha256:" + "b" * 64: True,
+        "dpage/pgadmin4:9.18@sha256:" + "c" * 64: True,
+        "registry.example:5000/postgres:16.16-alpine@sha256:" + "d" * 64: True,
+        "postgres:16-alpine@sha256:" + "a" * 64: False,
+        "postgres:latest@sha256:" + "a" * 64: False,
+        "postgres:16.16-alpine": False,
+        "postgres@sha256:" + "a" * 64: False,
+    }
+    assert {reference: is_pinned(reference) for reference in references} == references

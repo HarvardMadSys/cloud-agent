@@ -75,21 +75,19 @@ def _notes_in(branch: list[dict[str, Any]]) -> list[str]:
     return [message["content"] for message, _options in sent]
 
 
-@pytest.mark.parametrize(
-    "after",
-    [
-        [_answer("aborted")],
-        # Stopped between two tries of a provider that fails.
-        [_answer("error")],
-        [_answer("toolUse", _text("I look")), _RESULT, _answer("error")],
-        [_answer("toolUse"), _RESULT, _answer("aborted")],
-        [_answer("toolUse"), _RESULT],
-        [],
-    ],
-    ids=["aborted", "failed", "failed after a tool", "after a tool", "in a tool", "nothing yet"],
-)
-def test_the_model_is_told_once_that_a_message_was_stopped(after):
-    assert _notes(_USER, _answer("stop"), _USER, *after) == [f"{_NOTE}]"]
+def test_the_model_is_told_once_that_a_message_was_stopped():
+    notes = {
+        case: _notes(_USER, _answer("stop"), _USER, *after)
+        for case, after in {
+            "aborted": [_answer("aborted")],
+            "failed between two tries of a provider": [_answer("error")],
+            "failed after a tool": [_answer("toolUse", _text("I look")), _RESULT, _answer("error")],
+            "after a tool": [_answer("toolUse"), _RESULT, _answer("aborted")],
+            "in a tool": [_answer("toolUse"), _RESULT],
+            "nothing yet": [],
+        }.items()
+    }
+    assert notes == {key: [f"{_NOTE}]"] for key in notes}
 
 
 @pytest.mark.parametrize("stop", ["stop", "length"])

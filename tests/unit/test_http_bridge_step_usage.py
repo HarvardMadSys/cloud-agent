@@ -8,10 +8,13 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
-from tests.unit.test_http_bridge_turn_errors import BOTH, Server, _message, _of
+from tests.unit.test_http_bridge_turn_errors import Server, _message, _of
 from tests.unit.test_live_sessions import _turn_lines
 from tests.unit.test_runtime_context_events import _bridge_turn, _event
 
+from cloud_agent_host.runtimes import KiloRuntime, OpencodeRuntime
+
+BOTH = pytest.mark.parametrize("runtime", [OpencodeRuntime, KiloRuntime])
 COUNTED = {"input": 2900, "output": 50, "reasoning": 10, "cache": {"read": 100, "write": 7}}
 NOTHING = {"input": 0, "output": 0, "reasoning": 0, "cache": {"read": 0, "write": 0}}
 TASK = {

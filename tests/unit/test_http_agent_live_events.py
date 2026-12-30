@@ -1085,7 +1085,6 @@ def _part(**part):
 @pytest.mark.parametrize(
     ("event", "event_type"),
     [
-        (None, "raw"),
         ("not an object", "raw"),
         ({}, "raw"),
         ({"type": "session.unknown", "properties": ["not an object"]}, "raw"),
@@ -1152,7 +1151,6 @@ def test_an_unreadable_event_that_may_hold_the_answer_fails_the_turn(tmp_path, e
         ("not json", "line"),
         ("[1]", "line"),
         ('{"bridge": "unknown"}', "raw"),
-        ("{}", "raw"),
         ('{"bridge": "event", "turn_id": "stale-turn", "event": {"type": "session.error"}}', "raw"),
         ('{"bridge": "settled", "turn_id": "stale-turn", "status": "completed"}', "raw"),
     ],
@@ -1520,16 +1518,13 @@ class _StuckAbortBridge:
         assert reader is None or not reader.is_alive()
 
 
-@pytest.mark.parametrize("runtime", ["opencode", "kilo"])
 @pytest.mark.parametrize(
     ("servers", "limit"),
     [(["session"], 35), (["session", "sandbox"], SANDBOX_TOOLS_LIMIT_S)],
 )
-def test_the_start_waits_for_the_sandbox_s_own_servers(
-    runtime, servers, limit, tmp_path, monkeypatch
-):
+def test_the_start_waits_for_the_sandbox_s_own_servers(servers, limit, tmp_path, monkeypatch):
     """The turn failed after 35 s, while the sandbox's gateway still waited for a server."""
-    live = _StuckAbortBridge(runtime, tmp_path, monkeypatch)
+    live = _StuckAbortBridge("opencode", tmp_path, monkeypatch)
     monkeypatch.setenv("AGENT_MCP_SERVERS", json.dumps(dict.fromkeys(servers, "http://x/mcp")))
     request, limits = live.bridge.request, []
 

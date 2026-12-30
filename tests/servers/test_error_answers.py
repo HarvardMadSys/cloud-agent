@@ -7,6 +7,7 @@ clients read these, so a case changes only when the answer is meant to.
 
 from __future__ import annotations
 
+import functools
 import json
 import logging
 from dataclasses import dataclass, field
@@ -669,12 +670,17 @@ CASES = {
 }
 
 
-@pytest.mark.parametrize("case", CASES.values(), ids=CASES)
-async def test_a_refusal_keeps_its_whole_answer(app: FastAPI, case: _Case) -> None:
-    response = await _ask(app, _store(**case.store), case.method, case.path, case.body)
-    _assert_answer(
-        response, case.status, case.detail, cache=case.cache, retry_after=case.retry_after
-    )
+async def test_a_refusal_keeps_its_whole_answer(app: FastAPI) -> None:
+    changed = []
+    for name, case in CASES.items():
+        response = await _ask(app, _store(**case.store), case.method, case.path, case.body)
+        try:
+            _assert_answer(
+                response, case.status, case.detail, cache=case.cache, retry_after=case.retry_after
+            )
+        except AssertionError as failed:
+            changed.append(f"{name}: {failed}")
+    assert changed == []
 
 
 # --- Skills read from GitHub ---------------------------------------------------------------
@@ -1066,22 +1072,23 @@ async def test_repository_access_that_cannot_be_checked_keeps_its_answer(
     _assert_answer(response, 503, _ACCESS_UNKNOWN, retry_after="30")
 
 
-@pytest.mark.parametrize("error_class", [RepoNotAllowed, GitHubReconnectRequired])
 @pytest.mark.parametrize("ask", _ASKS)
 async def test_a_repository_the_owner_cannot_use_keeps_its_answer(
-    app: FastAPI, monkeypatch, ask, error_class
+    app: FastAPI, monkeypatch, ask
 ) -> None:
-    error = error_class(_NO_ACCESS)
-    response = await _ASKS[ask](app, monkeypatch, lambda: _refuse_repository(monkeypatch, error))
-    if ask == "environment":
-        _assert_answer(response, 403, "Repository is not available to this owner")
-        return
-    message = _NO_ACCESS
-    if ask == "project_job" and error_class is RepoNotAllowed:
-        message = response.json()["detail"]["error"]["message"]
-        assert "'Shop'" in message and _REPO in message
-    cache = "no-store" if ask in _UNCACHED else None
-    _assert_answer(response, 403, _typed("repo_not_allowed", message), cache=cache)
+    for error_class in (RepoNotAllowed, GitHubReconnectRequired):
+        with monkeypatch.context() as patch:
+            refuse = functools.partial(_refuse_repository, patch, error_class(_NO_ACCESS))
+            response = await _ASKS[ask](app, patch, refuse)
+        if ask == "environment":
+            _assert_answer(response, 403, "Repository is not available to this owner")
+            continue
+        message = _NO_ACCESS
+        if ask == "project_job" and error_class is RepoNotAllowed:
+            message = response.json()["detail"]["error"]["message"]
+            assert "'Shop'" in message and _REPO in message
+        cache = "no-store" if ask in _UNCACHED else None
+        _assert_answer(response, 403, _typed("repo_not_allowed", message), cache=cache)
 
 
 @pytest.mark.parametrize("ask", ["job", "message", "branches", "project", "environment"])

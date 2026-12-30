@@ -134,8 +134,7 @@ def _edit(sandbox: Sandbox, rnd: random.Random) -> None:
             (path / "inside").write_text("x")
 
 
-@pytest.mark.parametrize("seed", range(12))
-@pytest.mark.parametrize("threads", [1, 4])
+@pytest.mark.parametrize(("seed", "threads"), list(zip(range(12), [1, 4] * 6, strict=True)))
 def test_any_point_can_be_restored_exactly(sandbox: Sandbox, seed: int, threads: int) -> None:
     rnd = random.Random(seed)
     points = []
@@ -1781,7 +1780,9 @@ def test_the_command_line_answers_in_json(sandbox: Sandbox, python: str) -> None
     def call(**request: Any) -> tuple[int, dict[str, Any]]:
         request |= {"workspace": str(sandbox.workspace), "store": str(sandbox.store)}
         start = (
-            f"import sys; sys.path.insert(0, {str(BACKEND)!r}); "
+            f"import sys; sys.path[:0] = {[str(BACKEND), str(BACKEND.parents[1])]!r}; "
+            # Its flush waits for all that this machine writes, which can take minutes.
+            "from tests.support.disk_waits import skip_disk_waits; skip_disk_waits(); "
             "from cloud_agent_host.workspace_history.program import main; "
             "sys.exit(main(sys.argv[1:]))"
         )

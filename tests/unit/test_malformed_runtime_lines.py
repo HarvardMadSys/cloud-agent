@@ -187,7 +187,8 @@ def _asks(runtime_id: str, state_dir: str, line: dict[str, Any]) -> bool | None:
     return bool(turn.pending_questions()) or bool(answered)
 
 
-@pytest.mark.parametrize("runtime_id", RUNTIME_IDS)
+# Kilo's session and lines are OpenCode's.
+@pytest.mark.parametrize("runtime_id", [name for name in RUNTIME_IDS if name != "kilo"])
 def test_a_cli_that_asks_with_a_wrong_type_is_answered_or_its_turn_fails(tmp_path, runtime_id):
     """The CLI waits for the answer, so a request nobody saw would hold the turn for ever."""
     asking = [
@@ -212,33 +213,24 @@ def _claude(kind: str, **fields: Any) -> dict[str, Any]:
 _AGENT = {"task_id": "a1", "task_type": "local_agent"}
 
 
-@pytest.mark.parametrize(
-    ("tasks", "before"),
-    [
-        (7, [_AGENT]),
-        ({}, [_AGENT]),
-        ([1], [_AGENT]),
-        ([{"task_id": ["a1"]}], [_AGENT]),
-        ([{**_AGENT, "task_type": []}], [_AGENT]),
-        ([1], []),
-    ],
-)
-def test_claude_never_settles_on_a_task_list_nobody_could_read(tmp_path, tasks, before):
+def test_claude_never_settles_on_a_task_list_nobody_could_read(tmp_path):
     said = _claude("assistant", message={"id": "m", "content": [{"type": "text", "text": ANSWER}]})
     end = _claude("result", subtype="success", is_error=False)
-    lines = [
-        _claude("system", subtype="background_tasks_changed", tasks=before),
-        _claude("system", subtype="background_tasks_changed", tasks=tasks),
-        said,
-    ]
 
-    # An agent may still be at work, and may not: neither a success nor a wait.
-    assert _outcome("claude-code", str(tmp_path), [*lines, end])[0] == "unreadable"
-    # The next list Claude sends says which, and the turn goes on by it.
-    listed = _claude("system", subtype="background_tasks_changed", tasks=[])
-    assert _outcome("claude-code", str(tmp_path), [*lines, listed, end]) == ("completed", ANSWER)
-    running = _claude("system", subtype="background_tasks_changed", tasks=[_AGENT])
-    assert _outcome("claude-code", str(tmp_path), [*lines, running, end])[0] == "waiting"
+    def listed(tasks: Any) -> dict[str, Any]:
+        return _claude("system", subtype="background_tasks_changed", tasks=tasks)
+
+    unreadable = [7, {}, [1], [{"task_id": ["a1"]}], [{**_AGENT, "task_type": []}]]
+    outcomes = []
+    for before, tasks in [*(([_AGENT], tasks) for tasks in unreadable), ([], [1])]:
+        lines = [listed(before), listed(tasks), said]
+        ends = ([end], [listed([]), end], [listed([_AGENT]), end])
+        outcomes.append([_outcome("claude-code", str(tmp_path), [*lines, *rest]) for rest in ends])
+
+    # An agent may still be at work, and may not: neither a success nor a wait. The next list
+    # Claude sends says which, and the turn goes on by it.
+    expected = [("unreadable", ""), ("completed", ANSWER), ("waiting", "")]
+    assert outcomes == [expected] * len(outcomes)
 
 
 def test_claude_does_not_wait_for_a_notification_it_could_not_read(tmp_path):
@@ -266,11 +258,13 @@ def test_claude_does_not_wait_for_a_notification_it_could_not_read(tmp_path):
                 assert outcome == whole or outcome[0] == "unreadable", (path, value)
 
 
-@pytest.mark.parametrize("content", [[1], ["Done."], [{"type": ["text"], "text": "Done."}]])
-def test_a_block_of_claudes_answer_nobody_could_read_fails_the_turn(tmp_path, content):
-    said = _claude("assistant", message={"id": "m", "content": content})
-    lines = [said, *closing_lines("claude-code")]
-    assert _outcome("claude-code", str(tmp_path), lines)[0] == "failed"
+def test_a_block_of_claudes_answer_nobody_could_read_fails_the_turn(tmp_path):
+    ends = []
+    for content in ([1], ["Done."], [{"type": ["text"], "text": "Done."}]):
+        said = _claude("assistant", message={"id": "m", "content": content})
+        lines = [said, *closing_lines("claude-code")]
+        ends.append(_outcome("claude-code", str(tmp_path), lines)[0])
+    assert ends == ["failed"] * 3
 
 
 @pytest.mark.parametrize("messages", [[1], [{"role": ["assistant"], "stopReason": "error"}]])
@@ -284,10 +278,9 @@ def test_a_failed_pi_prompt_with_an_unreadable_id_fails_the_turn(tmp_path):
     assert _outcome("pi", str(tmp_path), [line])[0] == "unreadable"
 
 
-@pytest.mark.parametrize("runtime_id", ["opencode", "kilo"])
-def test_a_failed_bridge_command_with_an_unreadable_id_fails_the_turn(tmp_path, runtime_id):
+def test_a_failed_bridge_command_with_an_unreadable_id_fails_the_turn(tmp_path):
     line = {"bridge": "command_error", "id": ["turn-1"], "detail": "no"}
-    assert _outcome(runtime_id, str(tmp_path), [line])[0] == "unreadable"
+    assert _outcome("opencode", str(tmp_path), [line])[0] == "unreadable"
 
 
 def test_text_where_codex_lists_belong_is_not_split_into_characters(tmp_path):
@@ -308,9 +301,8 @@ def test_text_where_codex_lists_belong_is_not_split_into_characters(tmp_path):
     assert session._agent_calls == {}
 
 
-@pytest.mark.parametrize(
-    ("runtime_id", "path"),
-    [
+def test_null_means_none_where_that_hides_neither_an_answer_nor_an_end(tmp_path):
+    fields = [
         ("codex", ("params", "threadId")),
         ("opencode", ("event", "properties", "part", "synthetic")),
         ("pi", ("willRetry",)),
@@ -320,19 +312,20 @@ def test_text_where_codex_lists_belong_is_not_split_into_characters(tmp_path):
         ("grok", ("result", "stopReason")),
         ("claude-code", ("is_error",)),
         ("claude-code", ("terminal_reason",)),
-    ],
-)
-def test_null_means_none_where_that_hides_neither_an_answer_nor_an_end(tmp_path, runtime_id, path):
-    lines = closing_lines(runtime_id)
-    whole = _outcome(runtime_id, str(tmp_path), lines)
-    for line in lines:
-        held: Any = line
-        for key in path[:-1]:
-            held = held.get(key, {}) if isinstance(held, dict) else held[key]
-        if path[-1] in held or path[-1] == "synthetic":
-            held[path[-1]] = None
+    ]
+    outcomes = {}
+    for runtime_id, path in fields:
+        lines = closing_lines(runtime_id)
+        whole = _outcome(runtime_id, str(tmp_path), lines)
+        for line in lines:
+            held: Any = line
+            for key in path[:-1]:
+                held = held.get(key, {}) if isinstance(held, dict) else held[key]
+            if path[-1] in held or path[-1] == "synthetic":
+                held[path[-1]] = None
+        outcomes[runtime_id, path] = (whole, _outcome(runtime_id, str(tmp_path), lines))
 
-    assert _outcome(runtime_id, str(tmp_path), lines) == whole == ("completed", ANSWER)
+    assert outcomes == dict.fromkeys(fields, (("completed", ANSWER), ("completed", ANSWER)))
 
 
 @pytest.mark.parametrize("runtime_id", ["codex", "grok"])
@@ -347,27 +340,37 @@ def test_an_error_answer_to_no_known_request_does_not_end_the_turn(tmp_path, run
         assert _outcome(runtime_id, str(tmp_path), [answer])[0] == "unreadable"
 
 
-@pytest.mark.parametrize("fields", [{"id": None, "success": False}, {"success": None}])
-def test_a_pi_answer_to_no_known_request_does_not_end_the_turn(tmp_path, fields):
-    lines = [{"type": "response", "command": "parse", **fields}, *closing_lines("pi")]
-    assert _outcome("pi", str(tmp_path), lines) == ("completed", ANSWER)
-
-
-@pytest.mark.parametrize(
-    "tasks",
-    [None, [{"task_id": None, "task_type": "local_agent"}], [{"task_id": "a1", "task_type": None}]],
-)
-def test_claude_lists_no_agent_where_null_stands(tmp_path, tasks):
-    lines = [
-        _claude("system", subtype="background_tasks_changed", tasks=[_AGENT]),
-        _claude("system", subtype="background_tasks_changed", tasks=tasks),
-        _claude("assistant", message={"id": "m", "content": [{"type": "text", "text": ANSWER}]}),
-        _claude("result", subtype="success", is_error=False, origin={"kind": None}),
+def test_a_pi_answer_to_no_known_request_does_not_end_the_turn(tmp_path):
+    outcomes = [
+        _outcome(
+            "pi",
+            str(tmp_path),
+            [{"type": "response", "command": "parse", **fields}, *closing_lines("pi")],
+        )
+        for fields in ({"id": None, "success": False}, {"success": None})
     ]
-    assert _outcome("claude-code", str(tmp_path), lines) == ("completed", ANSWER)
+    assert outcomes == [("completed", ANSWER)] * 2
 
 
-@pytest.mark.parametrize("runtime_id", [name for name in RUNTIME_IDS if name != "claude-code"])
+def test_claude_lists_no_agent_where_null_stands(tmp_path):
+    said = {"id": "m", "content": [{"type": "text", "text": ANSWER}]}
+    outcomes = []
+    for tasks in (
+        None,
+        [{"task_id": None, "task_type": "local_agent"}],
+        [{"task_id": "a1", "task_type": None}],
+    ):
+        lines = [
+            _claude("system", subtype="background_tasks_changed", tasks=[_AGENT]),
+            _claude("system", subtype="background_tasks_changed", tasks=tasks),
+            _claude("assistant", message=said),
+            _claude("result", subtype="success", is_error=False, origin={"kind": None}),
+        ]
+        outcomes.append(_outcome("claude-code", str(tmp_path), lines))
+    assert outcomes == [("completed", ANSWER)] * 3
+
+
+@pytest.mark.parametrize("runtime_id", sorted({*RUNTIME_IDS} - {"claude-code", "kilo"}))
 def test_a_line_is_parsed_once_for_all_that_read_it(tmp_path, monkeypatch, runtime_id):
     """By the session: Pi's adapter, which takes the line itself, parses it once more."""
     process, turn = opened_turn(runtime_id, str(tmp_path))

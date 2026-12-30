@@ -63,12 +63,12 @@ async def database_api(monkeypatch):
     settings.reset_settings()
 
 
-@pytest.mark.parametrize("path", ["/database-tools", "/pgadmin/static/app.js"])
-async def test_every_entry_point_requires_admin_before_contacting_pgadmin(database_api, path):
+async def test_every_entry_point_requires_admin_before_contacting_pgadmin(database_api):
     client, seen, _, _, _, _ = database_api
-    response = await client.get(f"/admin/agent{path}")
-    assert response.status_code == 401
-    assert response.headers["cache-control"] == "no-store"
+    for path in ("/database-tools", "/pgadmin/static/app.js"):
+        response = await client.get(f"/admin/agent{path}")
+        assert response.status_code == 401, path
+        assert response.headers["cache-control"] == "no-store", path
     assert seen == []
 
 
@@ -193,9 +193,9 @@ async def redirected(database_api, monkeypatch, location: str) -> str:
     return response.headers["location"]
 
 
-@pytest.mark.parametrize(
-    "location",
-    [
+async def test_a_redirect_cannot_take_pgadmin_off_its_path(database_api, monkeypatch):
+    """After a redirect CSP checks the host but not the path, so the proxy keeps the path."""
+    locations = [
         # A dot segment after the prefix, which the browser resolves.
         f"{API_ROOT}/../settings",
         # A relative address, which the browser resolves against the page.
@@ -210,32 +210,26 @@ async def redirected(database_api, monkeypatch, location: str) -> str:
         # This origin, spelled another way.
         f"//user@agents.example.org{API_ROOT}/../settings",
         f"http://2130706433{API_ROOT}/../settings",
-    ],
-)
-async def test_a_redirect_cannot_take_pgadmin_off_its_path(database_api, monkeypatch, location):
-    """After a redirect CSP checks the host but not the path, so the proxy keeps the path."""
-    assert await redirected(database_api, monkeypatch, location) == f"{API_ROOT}/"
+    ]
+    sent = {at: await redirected(database_api, monkeypatch, at) for at in locations}
+    assert sent == dict.fromkeys(locations, f"{API_ROOT}/")
 
 
-@pytest.mark.parametrize(
-    ("location", "expected"),
-    [
-        # pgAdmin's own address from its root gains the prefix, and keeps its query.
-        ("/browser/?next=%2F..%2F", f"{API_ROOT}/browser/?next=%2F..%2F"),
-        ("http://pgadmin:5050/login?next=%2Fbrowser", f"{API_ROOT}/login?next=%2Fbrowser"),
-        # A relative address resolves against the page the browser asked for.
-        ("../misc/ping", f"{API_ROOT}/misc/ping"),
-        # Another host's address passes unchanged; CSP refuses it by its host.
-        (
-            "https://login.example.com/authorize?state=1",
-            "https://login.example.com/authorize?state=1",
-        ),
-    ],
-)
 async def test_a_redirect_within_pgadmin_or_to_another_host_keeps_its_target(
-    database_api, monkeypatch, location, expected
+    database_api, monkeypatch
 ):
-    assert await redirected(database_api, monkeypatch, location) == expected
+    elsewhere = "https://login.example.com/authorize?state=1"
+    expected = {
+        # pgAdmin's own address from its root gains the prefix, and keeps its query.
+        "/browser/?next=%2F..%2F": f"{API_ROOT}/browser/?next=%2F..%2F",
+        "http://pgadmin:5050/login?next=%2Fbrowser": f"{API_ROOT}/login?next=%2Fbrowser",
+        # A relative address resolves against the page the browser asked for.
+        "../misc/ping": f"{API_ROOT}/misc/ping",
+        # Another host's address passes unchanged; CSP refuses it by its host.
+        elsewhere: elsewhere,
+    }
+    sent = {at: await redirected(database_api, monkeypatch, at) for at in expected}
+    assert sent == expected
 
 
 #: The proxy's framing policy, which every proxied page carries as well.
@@ -310,21 +304,15 @@ async def test_the_proxys_own_answers_are_sandboxed(database_api, path, error, s
     assert len(seen) == (1 if status == 503 else 0)
 
 
-@pytest.mark.parametrize(
-    "path",
-    [
-        "..%2Fsettings",
-        "%2e%2E/x",
-        "browser%5C..%5Cx",
-        "browser/.%2Fx",
-    ],
-)
-async def test_a_dot_segment_is_refused_before_pgadmin_is_asked(database_api, path):
+async def test_a_dot_segment_is_refused_before_pgadmin_is_asked(database_api):
     """A browser resolves dot segments before sending, and the edges refuse escaped ones."""
     client, seen, _, _, _, _ = database_api
-    response = await client.get(f"{ROOT}/{path}", headers=ADMIN)
-    assert response.status_code == 404
-    assert response.headers["content-security-policy"] == "sandbox"
+    answers = {}
+    for path in ("..%2Fsettings", "%2e%2E/x", "browser%5C..%5Cx", "browser/.%2Fx"):
+        response = await client.get(f"{ROOT}/{path}", headers=ADMIN)
+        policy = response.headers.get("content-security-policy")
+        answers[path] = (response.status_code, policy)
+    assert answers == dict.fromkeys(answers, (404, "sandbox"))
     assert seen == []
 
 

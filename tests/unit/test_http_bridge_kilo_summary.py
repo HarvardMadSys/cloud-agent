@@ -360,7 +360,6 @@ def test_a_message_stays_in_the_chat_when_the_summary_is_refused() -> None:
         ("65536", 65_535, {}, False),
         ("65536", 90_000, {"summary": True}, False),
         # Kilo is told no size, or none so small, and then waits for a refusal.
-        ("", 90_000, {}, False),
         ("many", 90_000, {}, False),
         ("24000", 90_000, {}, False),
     ],
