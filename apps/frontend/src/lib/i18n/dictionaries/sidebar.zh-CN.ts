@@ -68,4 +68,5 @@ export const sidebarZhCN: Record<keyof typeof sidebarEn, string> = {
   'sidebar.moreActionsTask': '更多操作',
   'sidebar.deleteForever': '永久删除…',
   'sidebar.pinFailed': '置顶失败。',
+  'sidebar.unpinFailed': '取消置顶失败。',
 };

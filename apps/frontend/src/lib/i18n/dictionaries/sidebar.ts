@@ -66,4 +66,5 @@ export const sidebarEn = {
   'sidebar.moreActionsTask': 'More actions',
   'sidebar.deleteForever': 'Permanently delete…',
   'sidebar.pinFailed': 'Could not pin the task.',
+  'sidebar.unpinFailed': 'Could not unpin the task.',
 };

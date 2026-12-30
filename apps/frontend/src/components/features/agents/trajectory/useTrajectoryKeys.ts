@@ -7,7 +7,7 @@ import {
   trajectoryKeyAction,
   type TrajectoryKeyAction,
 } from '@/lib/keyboardShortcuts';
-import { takesSingleKeys } from '../job-detail/singleKeys';
+import { takesSingleKeys } from '../pageKeys';
 import { adjacentRun, adjacentStep, nextError, type StepFilter } from './trajectoryNavigation';
 import type { TrajectoryStep } from './trajectorySteps';
 

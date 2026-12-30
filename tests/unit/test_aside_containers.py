@@ -21,6 +21,7 @@ from tests.unit.test_unreadable_container import SPECS, _Host
 
 from cloud_agent.application.superseded_removal import discard_container
 from cloud_agent.providers.compute.keep_scripts import _LIST_ASIDE, _PUT_BACK, _SET_ASIDE, KEPT
+from cloud_agent.sandbox_manager.sandbox_commands import held_sandboxes
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerClient
 from cloud_agent_host.archive.aside_containers import DEFAULT_ASIDE_DIR
 from cloud_agent_host.container.chat_sandbox import ChatSandboxSpec
@@ -176,10 +177,10 @@ async def test_the_control_plane_finds_and_deletes_what_was_set_aside(tmp_path, 
     app.state.context.deletion_backup = service
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app)) as client:
         manager = SandboxManagerClient("http://manager", "secret", client=client)
-        [held] = [row for row in await manager.list_sandboxes() if row["sandbox_id"] == "sandbox-1"]
+        [held] = [row for row in await held_sandboxes(manager) if row["sandbox_id"] == "sandbox-1"]
         assert held["container_id"] == "container-lost" and held["running"] is False
         assert await discard_container(manager, {**held, "request_id": "delete-1"})
-        left = {row["sandbox_id"] for row in await manager.list_sandboxes()}
+        left = {row["sandbox_id"] for row in await held_sandboxes(manager)}
         assert left == {spec.sandbox_id for spec in SPECS}
     assert not place.exists()
 

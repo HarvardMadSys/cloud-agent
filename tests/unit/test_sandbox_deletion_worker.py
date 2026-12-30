@@ -10,6 +10,8 @@ from unittest.mock import AsyncMock, patch
 
 import httpx
 import pytest
+from tests.support.deletions import OwningHost
+from tests.support.host_calls import UNREADABLE, Asked, member_state
 
 from cloud_agent.domain.sandbox_deletion import DELETION_RETRY_MAX_ATTEMPTS, DeletionFailureDecision
 from cloud_agent.logging_utils import JsonLogFormatter
@@ -19,9 +21,13 @@ from cloud_agent.sandbox_archive.sandbox_archive import (
     SandboxArchiveMissing,
     SandboxArchiveVerificationError,
 )
-from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
+from cloud_agent.sandbox_manager.sandbox_manager_client import (
+    SandboxManagerClient,
+    SandboxManagerError,
+)
 from cloud_agent.tokens import ENV_SIGNING_SECRET
 from cloud_agent.workers import sandbox_deletion as worker
+from cloud_agent_shared.contract.manager_deletion import SandboxArchiveDiscardRequest
 
 SHA256 = "a" * 64
 PART_SHA256 = base64.b64encode(b"p" * 32).decode()
@@ -85,38 +91,34 @@ def setup(monkeypatch, *, state="pending", attempt=1):
         update_admin_sandbox_deletion_attempt_stage=AsyncMock(return_value=True),
         finish_admin_sandbox_deletion_attempt=AsyncMock(return_value=True),
     )
-    sandbox_manager = SimpleNamespace(
-        shared_chat_sandbox_status=AsyncMock(
+    sandbox_manager = OwningHost(
+        state=AsyncMock(
             side_effect=event(
                 "status",
-                {
-                    "thread_id": "origin",
-                    "origin_thread_id": "origin",
-                    "sandbox_id": "group",
-                    "generation": 4,
-                    "container_id": "container-one",
-                    "running": False,
-                    "docker_status": "stopped",
-                    "terminal_count": 0,
-                    "operation_count": 0,
-                    "busy": False,
-                    "group_busy": False,
-                    "snapshotting": False,
-                },
+                member_state(
+                    thread_id="origin", origin_thread_id="origin", sandbox_id="group", generation=4
+                ),
             )
         ),
-        prepare_sandbox_deletion=AsyncMock(
+        prepare=AsyncMock(
             side_effect=event(
-                "prepare", {**receipt, "part_bytes": 1024, "part_sha256s": [PART_SHA256]}
+                "prepare",
+                {**receipt, "part_bytes": 1024, "part_sha256s": [PART_SHA256], "upload_ids": []},
             )
         ),
-        upload_sandbox_deletion_archive=AsyncMock(
+        send_archive=AsyncMock(
             side_effect=event("upload", {**receipt, "parts": [{"number": 1, "etag": "etag-1"}]})
         ),
-        commit_sandbox_deletion=AsyncMock(
-            side_effect=event("delete", {**receipt, "deleted": True})
+        delete=AsyncMock(side_effect=event("delete", {**receipt, "deleted": True})),
+        abort=AsyncMock(
+            return_value={
+                "request_id": "request",
+                "container_id": "container-one",
+                "archive_key": KEY,
+                "aborted": True,
+                "upload_ids": [],
+            }
         ),
-        abort_sandbox_deletion=AsyncMock(return_value={**receipt, "aborted": True}),
     )
 
     async def verify(*_):
@@ -154,7 +156,7 @@ async def test_discard_removes_the_container_without_an_archive(monkeypatch):
     store, sandbox_manager, archives, events = setup(monkeypatch)
     claim = store.sandbox.claim_due_admin_sandbox_deletion.return_value
     claim["deletion_discard"] = True
-    sandbox_manager.discard_sandbox_deletion = AsyncMock(
+    sandbox_manager.discard = AsyncMock(
         return_value={
             "request_id": "request",
             "container_id": "container-one",
@@ -164,23 +166,26 @@ async def test_discard_removes_the_container_without_an_archive(monkeypatch):
     store.sandbox.complete_admin_sandbox_discard = AsyncMock(return_value=True)
     assert await run(store, archives)
     assert events == []
-    sandbox_manager.prepare_sandbox_deletion.assert_not_awaited()
-    sandbox_manager.upload_sandbox_deletion_archive.assert_not_awaited()
-    sandbox_manager.commit_sandbox_deletion.assert_not_awaited()
-    sandbox_manager.abort_sandbox_deletion.assert_not_awaited()
+    sandbox_manager.prepare.assert_not_awaited()
+    sandbox_manager.send_archive.assert_not_awaited()
+    sandbox_manager.delete.assert_not_awaited()
+    sandbox_manager.abort.assert_not_awaited()
     archives.start_upload.assert_not_awaited()
     archives.verify_archive.assert_not_awaited()
     store.sandbox.record_admin_sandbox_archive.assert_not_awaited()
     store.sandbox.complete_admin_sandbox_deletion.assert_not_awaited()
     store.sandbox.complete_admin_sandbox_discard.assert_awaited_once()
-    sandbox_manager.discard_sandbox_deletion.assert_awaited_once_with(
-        "origin",
-        {
-            "request_id": "request",
-            "generation": 4,
-            "expected_container_id": "container-one",
-            "sandbox_id": "group",
-        },
+    sandbox_manager.discard.assert_awaited_once_with(
+        Asked(
+            "",
+            SandboxArchiveDiscardRequest(
+                request_id="request",
+                generation=4,
+                expected_container_id="container-one",
+                sandbox_id="group",
+            ),
+            path={"thread_id": "origin"},
+        )
     )
 
 
@@ -200,7 +205,7 @@ async def test_attempt_stage_telemetry_failure_does_not_block_deletion(monkeypat
         record.message == "Sandbox deletion attempt telemetry update failed"
         for record in caplog.records
     )
-    sandbox_manager.commit_sandbox_deletion.assert_awaited_once()
+    sandbox_manager.delete.assert_awaited_once()
 
 
 @pytest.mark.asyncio
@@ -209,7 +214,7 @@ async def test_discard_on_a_reclaimed_machine_finishes_without_its_host(monkeypa
     store, sandbox_manager, archives, _ = setup(monkeypatch)
     store.sandbox.claim_due_admin_sandbox_deletion.return_value["deletion_discard"] = True
     store.host_pool.get_host.return_value = {"host": "host-one", "compute_node_id": "node-one"}
-    sandbox_manager.discard_sandbox_deletion = AsyncMock()
+    sandbox_manager.discard = AsyncMock()
     store.sandbox.complete_admin_sandbox_discard = AsyncMock(return_value=True)
 
     assert await run(store, archives)
@@ -223,7 +228,7 @@ async def test_discard_on_a_reclaimed_machine_finishes_without_its_host(monkeypa
         attempt_correlation_id="00000000-0000-0000-0000-000000000001",
         reclaimed_quiet_seconds=600,
     )
-    sandbox_manager.discard_sandbox_deletion.assert_not_awaited()
+    sandbox_manager.discard.assert_not_awaited()
     store.sandbox.fail_admin_sandbox_deletion.assert_not_awaited()
 
 
@@ -234,7 +239,7 @@ async def test_discard_on_a_provider_machine_still_asks_its_host_until_it_is_rec
     store, sandbox_manager, archives, _ = setup(monkeypatch)
     store.sandbox.claim_due_admin_sandbox_deletion.return_value["deletion_discard"] = True
     store.host_pool.get_host.return_value = {"host": "host-one", "compute_node_id": "node-one"}
-    sandbox_manager.discard_sandbox_deletion = AsyncMock(
+    sandbox_manager.discard = AsyncMock(
         return_value={"request_id": "request", "container_id": "container-one", "deleted": True}
     )
     store.sandbox.complete_admin_sandbox_discard = AsyncMock(
@@ -243,7 +248,7 @@ async def test_discard_on_a_provider_machine_still_asks_its_host_until_it_is_rec
 
     assert await run(store, archives)
 
-    sandbox_manager.discard_sandbox_deletion.assert_awaited_once()
+    sandbox_manager.discard.assert_awaited_once()
     calls = store.sandbox.complete_admin_sandbox_discard.await_args_list
     assert [call.kwargs.get("reclaimed_quiet_seconds") for call in calls] == [600, None]
     assert all(
@@ -257,7 +262,7 @@ async def test_discard_on_a_provider_machine_still_asks_its_host_until_it_is_rec
 async def test_reclaimed_recovery_runs_before_claiming_external_attempt(monkeypatch):
     store, sandbox_manager, archives, _events = setup(monkeypatch)
     store.sandbox.recover_reclaimed_admin_sandbox_discard.return_value = True
-    sandbox_manager.discard_sandbox_deletion = AsyncMock()
+    sandbox_manager.discard = AsyncMock()
 
     assert await run(store, archives)
 
@@ -266,7 +271,7 @@ async def test_reclaimed_recovery_runs_before_claiming_external_attempt(monkeypa
     )
     store.sandbox.claim_due_admin_sandbox_deletion.assert_not_awaited()
     store.host_pool.get_host.assert_not_awaited()
-    sandbox_manager.discard_sandbox_deletion.assert_not_awaited()
+    sandbox_manager.discard.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -274,12 +279,10 @@ async def test_unconfirmed_discard_retries_without_aborting_or_uploading(monkeyp
     store, sandbox_manager, archives, _events = setup(monkeypatch)
     claim = store.sandbox.claim_due_admin_sandbox_deletion.return_value
     claim["deletion_discard"] = True
-    sandbox_manager.discard_sandbox_deletion = AsyncMock(
-        side_effect=RuntimeError("lost acknowledgement")
-    )
+    sandbox_manager.discard = AsyncMock(side_effect=RuntimeError("lost acknowledgement"))
     assert await run(store, archives)
-    sandbox_manager.prepare_sandbox_deletion.assert_not_awaited()
-    sandbox_manager.abort_sandbox_deletion.assert_not_awaited()
+    sandbox_manager.prepare.assert_not_awaited()
+    sandbox_manager.abort.assert_not_awaited()
     archives.start_upload.assert_not_awaited()
     failure = store.sandbox.fail_admin_sandbox_deletion.call_args.kwargs
     assert failure["retain_pending"] is True
@@ -306,7 +309,7 @@ async def test_discard_reports_safe_sandbox_manager_status_without_exposing_deta
     store, broker, archives, _ = setup(monkeypatch)
     claim = store.sandbox.claim_due_admin_sandbox_deletion.return_value
     claim["deletion_discard"] = True
-    broker.discard_sandbox_deletion = AsyncMock(
+    broker.discard = AsyncMock(
         side_effect=SandboxManagerError(
             status, "PRIVATE credential at https://private.invalid/?token=PRIVATE"
         )
@@ -319,7 +322,7 @@ async def test_discard_reports_safe_sandbox_manager_status_without_exposing_deta
     assert failure["request_id"] == "request"
     assert failure["container_id"] == "container-one"
     store.sandbox.complete_admin_sandbox_discard.assert_not_awaited()
-    broker.abort_sandbox_deletion.assert_not_awaited()
+    broker.abort.assert_not_awaited()
     archives.start_upload.assert_not_awaited()
     record = caplog.records[-1]
     assert record.sandbox_manager_status == status
@@ -345,7 +348,7 @@ async def test_discard_distinguishes_timeout_from_connection_failure(
     store.sandbox.claim_due_admin_sandbox_deletion.return_value["deletion_discard"] = True
     failure_cause = SandboxManagerError(503, "PRIVATE broker credential")
     failure_cause.__cause__ = transport_error("https://private.invalid/?token=PRIVATE")
-    broker.discard_sandbox_deletion = AsyncMock(side_effect=failure_cause)
+    broker.discard = AsyncMock(side_effect=failure_cause)
     assert await run(store, archives)
     failure = store.sandbox.fail_admin_sandbox_deletion.call_args.kwargs
     assert reason in failure["error"]
@@ -416,7 +419,7 @@ async def test_discard_says_which_host_it_waits_for_and_what_ends_the_wait(
     store.sandbox.complete_admin_sandbox_discard = AsyncMock(return_value=False)
     failure_cause = SandboxManagerError(503, "PRIVATE broker credential")
     failure_cause.__cause__ = httpx.ConnectError("https://private.invalid/?token=PRIVATE")
-    broker.discard_sandbox_deletion = AsyncMock(side_effect=failure_cause)
+    broker.discard = AsyncMock(side_effect=failure_cause)
 
     assert await run(store, archives)
 
@@ -466,7 +469,7 @@ async def test_discard_reports_safe_sandbox_manager_configuration_errors(
     output = failure["error"] + JsonLogFormatter().format(record)
     assert "PRIVATE" not in output
     assert "private.invalid" not in output
-    broker.prepare_sandbox_deletion.assert_not_awaited()
+    broker.prepare.assert_not_awaited()
     archives.start_upload.assert_not_awaited()
 
 
@@ -480,7 +483,7 @@ async def test_discard_receipt_failure_keeps_exact_request_pending(
 ):
     store, broker, archives, _ = setup(monkeypatch)
     store.sandbox.claim_due_admin_sandbox_deletion.return_value["deletion_discard"] = True
-    broker.discard_sandbox_deletion = AsyncMock(
+    broker.discard = AsyncMock(
         return_value={
             "request_id": "request",
             "container_id": "container-one",
@@ -501,7 +504,7 @@ async def test_discard_receipt_failure_keeps_exact_request_pending(
 @pytest.mark.asyncio
 async def test_archive_broker_failures_keep_generic_private_diagnostics(monkeypatch, caplog):
     store, broker, archives, _ = setup(monkeypatch)
-    broker.upload_sandbox_deletion_archive.side_effect = SandboxManagerError(
+    broker.send_archive.side_effect = SandboxManagerError(
         401, "PRIVATE https://private.invalid/?token=PRIVATE"
     )
     assert await run(store, archives)
@@ -549,7 +552,7 @@ async def test_deletion_waits_for_verified_s3_object_and_committed_receipt(monke
         archive_version_id="version",
         composite_sha256=COMPOSITE,
     )
-    sandbox_manager.abort_sandbox_deletion.assert_not_awaited()
+    sandbox_manager.abort.assert_not_awaited()
     stages = [
         call.kwargs["stage"]
         for call in store.sandbox.update_admin_sandbox_deletion_attempt_stage.await_args_list
@@ -588,15 +591,13 @@ async def test_preflight_failure_never_starts_archive_preparation(
     monkeypatch, status_code, retain_pending, outcome, failure_code, retry_class
 ):
     store, sandbox_manager, archives, _events = setup(monkeypatch)
-    sandbox_manager.shared_chat_sandbox_status.side_effect = SandboxManagerError(
-        status_code, "private host response"
-    )
+    sandbox_manager.state.side_effect = SandboxManagerError(status_code, "private host response")
 
     assert await run(store, archives)
 
-    sandbox_manager.prepare_sandbox_deletion.assert_not_awaited()
-    sandbox_manager.commit_sandbox_deletion.assert_not_awaited()
-    sandbox_manager.abort_sandbox_deletion.assert_not_awaited()
+    sandbox_manager.prepare.assert_not_awaited()
+    sandbox_manager.delete.assert_not_awaited()
+    sandbox_manager.abort.assert_not_awaited()
     store.sandbox.complete_admin_sandbox_deletion.assert_not_awaited()
     archives.start_upload.assert_not_awaited()
     failure = store.sandbox.fail_admin_sandbox_deletion.call_args.kwargs
@@ -617,10 +618,10 @@ async def test_preflight_failure_never_starts_archive_preparation(
 async def test_a_dead_container_is_archived_and_deleted(monkeypatch):
     """Force deletion accepts a dead container, and so does the host's export."""
     store, sandbox_manager, archives, events = setup(monkeypatch)
-    status = await sandbox_manager.shared_chat_sandbox_status("origin", timeout=10)
+    status = await sandbox_manager.state()
     events.clear()
-    sandbox_manager.shared_chat_sandbox_status.side_effect = None
-    sandbox_manager.shared_chat_sandbox_status.return_value = {**status, "docker_status": "dead"}
+    sandbox_manager.state.side_effect = None
+    sandbox_manager.state.return_value = {**status, "docker_status": "dead"}
 
     assert await run(store, archives)
 
@@ -640,16 +641,16 @@ async def test_a_dead_container_is_archived_and_deleted(monkeypatch):
 @pytest.mark.parametrize("docker_status", ["running", None])
 async def test_a_container_neither_stopped_nor_dead_is_never_prepared(monkeypatch, docker_status):
     store, sandbox_manager, archives, _events = setup(monkeypatch)
-    status = await sandbox_manager.shared_chat_sandbox_status("origin", timeout=10)
-    sandbox_manager.shared_chat_sandbox_status.side_effect = None
-    sandbox_manager.shared_chat_sandbox_status.return_value = {
+    status = await sandbox_manager.state()
+    sandbox_manager.state.side_effect = None
+    sandbox_manager.state.return_value = {
         **status,
         "docker_status": docker_status,
     }
 
     assert await run(store, archives)
 
-    sandbox_manager.prepare_sandbox_deletion.assert_not_awaited()
+    sandbox_manager.prepare.assert_not_awaited()
     failure = store.sandbox.fail_admin_sandbox_deletion.call_args.kwargs
     assert failure["failure_code"] == "stop_verification_rejected"
 
@@ -657,26 +658,14 @@ async def test_a_container_neither_stopped_nor_dead_is_never_prepared(monkeypatc
 @pytest.mark.asyncio
 async def test_busy_host_preflight_never_starts_archive_preparation(monkeypatch):
     store, sandbox_manager, archives, _events = setup(monkeypatch)
-    sandbox_manager.shared_chat_sandbox_status.side_effect = None
-    sandbox_manager.shared_chat_sandbox_status.return_value = {
-        "thread_id": "origin",
-        "origin_thread_id": "origin",
-        "sandbox_id": "group",
-        "generation": 4,
-        "container_id": "container-one",
-        "running": False,
-        "docker_status": "stopped",
-        "terminal_count": 0,
-        "operation_count": 1,
-        "busy": False,
-        "group_busy": False,
-        "snapshotting": False,
-    }
+    status = await sandbox_manager.state()
+    sandbox_manager.state.side_effect = None
+    sandbox_manager.state.return_value = {**status, "operation_count": 1}
 
     assert await run(store, archives)
 
-    sandbox_manager.prepare_sandbox_deletion.assert_not_awaited()
-    sandbox_manager.abort_sandbox_deletion.assert_not_awaited()
+    sandbox_manager.prepare.assert_not_awaited()
+    sandbox_manager.abort.assert_not_awaited()
     archives.start_upload.assert_not_awaited()
     failure = store.sandbox.fail_admin_sandbox_deletion.call_args.kwargs
     assert failure["retain_pending"] is False
@@ -700,7 +689,7 @@ async def test_stalled_telemetry_is_bounded_and_does_not_gate_deletion(monkeypat
     store.sandbox.update_admin_sandbox_deletion_attempt_stage.side_effect = update_stage
 
     assert await asyncio.wait_for(run(store, archives), timeout=1.5)
-    sandbox_manager.commit_sandbox_deletion.assert_awaited_once()
+    sandbox_manager.delete.assert_awaited_once()
     store.sandbox.complete_admin_sandbox_deletion.assert_awaited_once()
 
 
@@ -709,7 +698,7 @@ async def test_failure_diagnostics_do_not_change_retry_or_cleanup_policy(monkeyp
     store, sandbox_manager, archives, _events = setup(
         monkeypatch, attempt=DELETION_RETRY_MAX_ATTEMPTS
     )
-    sandbox_manager.upload_sandbox_deletion_archive.side_effect = SandboxManagerError(
+    sandbox_manager.send_archive.side_effect = SandboxManagerError(
         500, "private https://signed.invalid/token"
     )
     store.sandbox.fail_admin_sandbox_deletion.return_value = DeletionFailureDecision(
@@ -748,11 +737,11 @@ async def test_the_last_attempt_asks_no_absent_host_to_drop_its_archive(
     store, sandbox_manager, archives, _events = setup(
         monkeypatch, attempt=DELETION_RETRY_MAX_ATTEMPTS
     )
-    sandbox_manager.upload_sandbox_deletion_archive.side_effect = SandboxManagerError(
+    sandbox_manager.send_archive.side_effect = SandboxManagerError(
         status, "away", answered=answered
     )
     assert await run(store, archives)
-    sandbox_manager.abort_sandbox_deletion.assert_not_awaited()
+    sandbox_manager.abort.assert_not_awaited()
     store.sandbox.renew_admin_sandbox_deletion_claim.assert_not_awaited()
     result = store.sandbox.fail_admin_sandbox_deletion.call_args.kwargs
     assert (result["retain_pending"], result["cleanup_outcome"]) == (True, "not_required")
@@ -764,19 +753,68 @@ async def test_a_host_that_keeps_failing_releases_the_sandbox_after_the_last_att
     store, sandbox_manager, archives, _events = setup(
         monkeypatch, attempt=DELETION_RETRY_MAX_ATTEMPTS
     )
-    sandbox_manager.prepare_sandbox_deletion.side_effect = SandboxManagerError(
+    sandbox_manager.prepare.side_effect = SandboxManagerError(
         503, "sandbox archive filesystem export failed"
     )
     assert await run(store, archives)
-    sandbox_manager.abort_sandbox_deletion.assert_awaited_once()
+    sandbox_manager.abort.assert_awaited_once()
     result = store.sandbox.fail_admin_sandbox_deletion.call_args.kwargs
     assert (result["retain_pending"], result["cleanup_outcome"]) == (False, "acknowledged")
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("attempt", [1, DELETION_RETRY_MAX_ATTEMPTS])
+async def test_a_host_too_old_to_describe_the_parts_is_told_to_let_the_sandbox_go(
+    monkeypatch, attempt
+):
+    """It answers, so it is not away: the archive that it packed would hold the sandbox for good."""
+    store, stand_in, archives, _events = setup(monkeypatch, attempt=attempt)
+    state = await stand_in.state()
+    receipt = {"request_id": "request", "container_id": "container-one", "archive_key": KEY}
+    answers = {
+        "origin": state,
+        "prepare": {**receipt, "sha256": SHA256, "size_bytes": 1024},
+        "abort": {**receipt, "aborted": True},
+    }
+    asked = []
+
+    def host(request: httpx.Request) -> httpx.Response:
+        step = request.url.path.rpartition("/")[2]
+        asked.append(step)
+        return httpx.Response(200, json=answers[step])
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(host)) as http:
+        client = SandboxManagerClient("http://manager", "token", client=http)
+        monkeypatch.setattr(worker, "sandbox_manager_for_host", lambda _: client)
+        assert await run(store, archives)
+
+    assert asked == ["origin", "prepare", "abort"]
+    failure = store.sandbox.fail_admin_sandbox_deletion.call_args.kwargs
+    assert (failure["retain_pending"], failure["cleanup_outcome"]) == (False, "acknowledged")
+    assert (failure["failure_code"], failure["sandbox_manager_status"]) == (
+        "archive_prepare_rejected",
+        None,
+    )
+    assert failure["retry_class"] == "operator_action"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("step", "aborts"), [("prepare", 1), ("send_archive", 1), ("delete", 0)])
+async def test_an_answer_that_cannot_be_read_waits_for_an_administrator(monkeypatch, step, aborts):
+    """Its host would answer the same again."""
+    store, sandbox_manager, archives, _events = setup(monkeypatch)
+    getattr(sandbox_manager, step).side_effect = UNREADABLE
+    assert await run(store, archives)
+    assert sandbox_manager.abort.await_count == aborts
+    failure = store.sandbox.fail_admin_sandbox_deletion.call_args.kwargs
+    assert failure["failure_code"].endswith("_rejected")
+    assert (failure["sandbox_manager_status"], failure["retry_class"]) == (None, "operator_action")
+
+
+@pytest.mark.asyncio
 async def test_unknown_failure_state_write_does_not_claim_lease_expired(monkeypatch):
     store, sandbox_manager, archives, _events = setup(monkeypatch)
-    sandbox_manager.upload_sandbox_deletion_archive.side_effect = SandboxManagerError(
+    sandbox_manager.send_archive.side_effect = SandboxManagerError(
         503, "sandbox manager unavailable"
     )
     store.sandbox.fail_admin_sandbox_deletion.side_effect = RuntimeError("database unavailable")
@@ -795,13 +833,13 @@ async def test_upload_failure_preserves_container_and_releases_only_accepted_cla
     """The host drops the archive it packed only once no attempt follows."""
     store, sandbox_manager, archives, _ = setup(monkeypatch, attempt=attempt)
     last = attempt == DELETION_RETRY_MAX_ATTEMPTS
-    sandbox_manager.upload_sandbox_deletion_archive.side_effect = RuntimeError("private signed URL")
+    sandbox_manager.send_archive.side_effect = RuntimeError("private signed URL")
     assert await run(store, archives)
-    sandbox_manager.commit_sandbox_deletion.assert_not_awaited()
+    sandbox_manager.delete.assert_not_awaited()
     archives.complete_upload.assert_not_awaited()
     archives.abort_upload.assert_awaited_once_with(KEY, "upload-id")
     store.sandbox.record_admin_sandbox_archive.assert_not_awaited()
-    assert sandbox_manager.abort_sandbox_deletion.await_count == last
+    assert sandbox_manager.abort.await_count == last
     failure = store.sandbox.fail_admin_sandbox_deletion.call_args.kwargs
     assert failure["retain_pending"] is not last
     assert "private signed URL" not in failure["error"]
@@ -810,20 +848,20 @@ async def test_upload_failure_preserves_container_and_releases_only_accepted_cla
 @pytest.mark.asyncio
 async def test_expired_claim_cannot_abort_a_newer_workers_host_barrier(monkeypatch):
     store, sandbox_manager, archives, _ = setup(monkeypatch, attempt=DELETION_RETRY_MAX_ATTEMPTS)
-    sandbox_manager.upload_sandbox_deletion_archive.side_effect = RuntimeError("upload failed")
+    sandbox_manager.send_archive.side_effect = RuntimeError("upload failed")
     store.sandbox.renew_admin_sandbox_deletion_claim.return_value = False
     assert await run(store, archives)
-    sandbox_manager.abort_sandbox_deletion.assert_not_awaited()
-    sandbox_manager.commit_sandbox_deletion.assert_not_awaited()
+    sandbox_manager.abort.assert_not_awaited()
+    sandbox_manager.delete.assert_not_awaited()
 
 
 @pytest.mark.asyncio
 async def test_failed_abort_keeps_request_retryable_and_admission_closed(monkeypatch):
     store, sandbox_manager, archives, _ = setup(monkeypatch, attempt=DELETION_RETRY_MAX_ATTEMPTS)
-    sandbox_manager.upload_sandbox_deletion_archive.side_effect = RuntimeError("upload failed")
-    sandbox_manager.abort_sandbox_deletion.side_effect = RuntimeError("host unreachable")
+    sandbox_manager.send_archive.side_effect = RuntimeError("upload failed")
+    sandbox_manager.abort.side_effect = RuntimeError("host unreachable")
     assert await run(store, archives)
-    sandbox_manager.commit_sandbox_deletion.assert_not_awaited()
+    sandbox_manager.delete.assert_not_awaited()
     assert store.sandbox.fail_admin_sandbox_deletion.call_args.kwargs["retain_pending"] is True
     renewal = store.sandbox.renew_admin_sandbox_deletion_claim.call_args.kwargs
     assert renewal["for_cleanup"] is True
@@ -837,36 +875,40 @@ async def test_uncertain_abort_retry_only_cleans_up_original_request(monkeypatch
     claim["deletion_cleanup_required"] = True
     claim["deletion_cleanup_archive_key"] = "original-prefix/group/request/archive.tar"
     archives.available = False
-    sandbox_manager.abort_sandbox_deletion.return_value = {
+    sandbox_manager.abort.return_value = {
         "request_id": "request",
         "container_id": "container-one",
         "archive_key": claim["deletion_cleanup_archive_key"],
         "aborted": True,
+        "upload_ids": [],
     }
     assert await run(store, archives)
-    sandbox_manager.prepare_sandbox_deletion.assert_not_awaited()
-    sandbox_manager.upload_sandbox_deletion_archive.assert_not_awaited()
-    sandbox_manager.commit_sandbox_deletion.assert_not_awaited()
+    sandbox_manager.prepare.assert_not_awaited()
+    sandbox_manager.send_archive.assert_not_awaited()
+    sandbox_manager.delete.assert_not_awaited()
     archives.verify_archive.assert_not_awaited()
-    sandbox_manager.abort_sandbox_deletion.assert_awaited_once()
+    sandbox_manager.abort.assert_awaited_once()
     assert store.sandbox.fail_admin_sandbox_deletion.call_args.kwargs["retain_pending"] is False
 
 
 @pytest.mark.asyncio
 async def test_wrong_container_receipt_never_uploads_or_deletes(monkeypatch):
     store, sandbox_manager, archives, _ = setup(monkeypatch)
-    sandbox_manager.prepare_sandbox_deletion.side_effect = None
-    sandbox_manager.prepare_sandbox_deletion.return_value = {
+    sandbox_manager.prepare.side_effect = None
+    sandbox_manager.prepare.return_value = {
         "request_id": "request",
         "container_id": "another-container",
         "archive_key": KEY,
         "sha256": SHA256,
         "size_bytes": 1024,
+        "part_bytes": 1024,
+        "part_sha256s": [PART_SHA256],
+        "upload_ids": [],
     }
     assert await run(store, archives)
     archives.start_upload.assert_not_awaited()
-    sandbox_manager.upload_sandbox_deletion_archive.assert_not_awaited()
-    sandbox_manager.commit_sandbox_deletion.assert_not_awaited()
+    sandbox_manager.send_archive.assert_not_awaited()
+    sandbox_manager.delete.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -878,7 +920,7 @@ async def test_s3_verification_failure_never_permits_deletion(monkeypatch):
     ]
     assert await run(store, archives)
     archives.complete_upload.assert_awaited_once()
-    sandbox_manager.commit_sandbox_deletion.assert_not_awaited()
+    sandbox_manager.delete.assert_not_awaited()
     store.sandbox.record_admin_sandbox_archive.assert_not_awaited()
 
 
@@ -887,8 +929,8 @@ async def test_ambiguous_database_checkpoint_keeps_admission_and_host_barrier_cl
     store, sandbox_manager, archives, _ = setup(monkeypatch)
     store.sandbox.record_admin_sandbox_archive.side_effect = RuntimeError("connection lost")
     assert await run(store, archives)
-    sandbox_manager.commit_sandbox_deletion.assert_not_awaited()
-    sandbox_manager.abort_sandbox_deletion.assert_not_awaited()
+    sandbox_manager.delete.assert_not_awaited()
+    sandbox_manager.abort.assert_not_awaited()
     assert store.sandbox.fail_admin_sandbox_deletion.call_args.kwargs["retain_pending"] is True
 
 
@@ -898,17 +940,17 @@ async def test_durable_archive_retry_checks_original_object_without_overwriting_
     assert await run(store, archives)
     assert events == ["verify", "delete", "complete"]
     archives.verify_archive.assert_awaited_once_with(URI, SHA256, 1024, COMPOSITE)
-    sandbox_manager.prepare_sandbox_deletion.assert_not_awaited()
-    sandbox_manager.upload_sandbox_deletion_archive.assert_not_awaited()
+    sandbox_manager.prepare.assert_not_awaited()
+    sandbox_manager.send_archive.assert_not_awaited()
     store.sandbox.record_admin_sandbox_archive.assert_not_awaited()
 
 
 @pytest.mark.asyncio
 async def test_ambiguous_delete_response_retains_archive_and_retries_without_reopening(monkeypatch):
     store, sandbox_manager, archives, _ = setup(monkeypatch, state="archived")
-    sandbox_manager.commit_sandbox_deletion.side_effect = RuntimeError("lost acknowledgement")
+    sandbox_manager.delete.side_effect = RuntimeError("lost acknowledgement")
     assert await run(store, archives)
-    sandbox_manager.abort_sandbox_deletion.assert_not_awaited()
+    sandbox_manager.abort.assert_not_awaited()
     store.sandbox.complete_admin_sandbox_deletion.assert_not_awaited()
     failure = store.sandbox.fail_admin_sandbox_deletion.call_args.kwargs
     assert failure["retain_pending"] is True
@@ -920,17 +962,17 @@ async def test_unconfigured_s3_refuses_all_host_actions(monkeypatch):
     store, sandbox_manager, archives, _ = setup(monkeypatch)
     archives.available = False
     assert await run(store, archives)
-    sandbox_manager.prepare_sandbox_deletion.assert_not_awaited()
-    sandbox_manager.commit_sandbox_deletion.assert_not_awaited()
+    sandbox_manager.prepare.assert_not_awaited()
+    sandbox_manager.delete.assert_not_awaited()
 
 
 @pytest.mark.asyncio
 async def test_cancellation_preserves_checkpoint_for_restart(monkeypatch):
     store, sandbox_manager, archives, _ = setup(monkeypatch, state="archived")
-    sandbox_manager.commit_sandbox_deletion.side_effect = asyncio.CancelledError
+    sandbox_manager.delete.side_effect = asyncio.CancelledError
     with pytest.raises(asyncio.CancelledError):
         await run(store, archives)
-    sandbox_manager.abort_sandbox_deletion.assert_not_awaited()
+    sandbox_manager.abort.assert_not_awaited()
     assert store.sandbox.fail_admin_sandbox_deletion.call_args.kwargs["retain_pending"] is True
 
 
@@ -1027,7 +1069,7 @@ async def test_work_ends_before_a_claim_that_cannot_be_renewed_expires(monkeypat
         await asyncio.Event().wait()
 
     store.sandbox.renew_admin_sandbox_deletion_claim = AsyncMock(side_effect=renew)
-    sandbox_manager.upload_sandbox_deletion_archive.side_effect = hours
+    sandbox_manager.send_archive.side_effect = hours
     loop = asyncio.get_running_loop()
     started = loop.time()
     assert await asyncio.wait_for(run(store, archives), timeout=5)
@@ -1035,7 +1077,7 @@ async def test_work_ends_before_a_claim_that_cannot_be_renewed_expires(monkeypat
     assert 0.55 < loop.time() - started < 1.1
     archives.abort_upload.assert_awaited_once_with(KEY, "upload-id")
     # Another worker may have the request soon, so the host keeps what it packed for it.
-    sandbox_manager.abort_sandbox_deletion.assert_not_awaited()
+    sandbox_manager.abort.assert_not_awaited()
     failure = store.sandbox.fail_admin_sandbox_deletion.call_args.kwargs
     assert (failure["retry_class"], failure["retain_pending"]) == ("transient", True)
 
