@@ -30,13 +30,7 @@ import {
 } from './catalogue';
 import type { ConfigurationStore } from './configurationSave';
 import { domainsRefused } from './domainEntries';
-import {
-  accountWith,
-  keepsDefaults,
-  poolField,
-  unfitTogether,
-  type NeedsOfPool,
-} from './poolRules';
+import { accountWith, keepsDefaults, poolField, unfitTogether } from './poolRules';
 import { setupConfiguration } from './setupReads';
 
 const POLL_MS = 30_000;
@@ -214,14 +208,11 @@ export type Wanted = Pick<SettingField, 'document' | 'key'>;
  */
 export function useConfiguration({
   servers,
-  needsOf,
   onDenied,
   onSubject,
   recoveryToken,
 }: {
   servers: ServerChoices;
-  /** What auto-scaling needs before it can be on, once the code for it is there. */
-  needsOf: NeedsOfPool | undefined;
   onDenied: (cause: unknown) => void;
   onSubject: (subject: Subject) => void;
   /** For administrator setup, which has no session. */
@@ -248,8 +239,8 @@ export function useConfiguration({
     [saved],
   );
   const resolve = useMemo(
-    () => poolField(catalogue, servers, (field) => savedOf(field).value, needsOf),
-    [catalogue, servers, savedOf, needsOf],
+    () => poolField(catalogue, servers, (field) => savedOf(field).value),
+    [catalogue, servers, savedOf],
   );
   const [wanted, setWanted] = useState<Wanted | null>(null);
   const show = (field: SettingField) => {

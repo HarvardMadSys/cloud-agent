@@ -25,7 +25,7 @@ import { PartWaiting } from '@/components/ui/PartWaiting';
 import { RefreshButton } from '@/components/ui/RefreshButton';
 import { RetryNotice } from '@/components/ui/RetryNotice';
 import { SearchField } from '@/components/ui/SearchField';
-import { onDemand, useArrived, useLoadWhen } from '@/lib/onDemand';
+import { onDemand, useLoadWhen } from '@/lib/onDemand';
 import { APIError } from '@/lib/utils/errors';
 
 import { AtFoot } from '../AdminNoticePlace';
@@ -41,7 +41,7 @@ import { fieldsOf, rollout, rolloutOf, type ServerChoices, type Subject } from '
 import { COUNTS } from './counts';
 import { GitHubAppRow } from './GitHubAppRow';
 import { ListChips } from './ListChips';
-import { keepTheirs, type NeedsOfPool } from './poolRules';
+import { keepTheirs } from './poolRules';
 import { SettingHistoryProvider } from './SettingHistoryProvider';
 import { found, foundInWords, SettingResults } from './SettingResults';
 import type { Found } from './searchSettings';
@@ -66,14 +66,8 @@ const LastSaved = onDemand(
 
 type Listed = (typeof EXPECTED_SUBJECTS)[number];
 
-/** What auto-scaling needs, from the same file. */
-let needsOfPool: NeedsOfPool | undefined;
 const ComputeGroups = onDemand<ComputeGroupsProps>(
-  async () => {
-    const file = await import('./servers/ComputeGroups');
-    needsOfPool = file.poolNeeds;
-    return file.ComputeGroups;
-  },
+  () => import('./servers/ComputeGroups').then((module) => module.ComputeGroups),
   (_, waiting) => (waiting.failed || waiting.retry ? <PartWaiting {...waiting} /> : OUTLINE),
 );
 const OUTLINE = <SubjectOutline />;
@@ -692,7 +686,6 @@ function SettingsView({ onDenied }: { onDenied: (unsaved: string[]) => void }) {
   const { unsaved, denied } = useDenied(onDenied);
   const settings = useConfiguration({
     servers,
-    needsOf: useArrived(ComputeGroups) ? needsOfPool : undefined,
     onDenied: denied,
     onSubject: ({ key }) => {
       search.clear();
