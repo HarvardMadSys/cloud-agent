@@ -1,5 +1,5 @@
 import { type APIRequestContext, type Page } from '@playwright/test';
-import { ago, configure, hold, noUnknownCalls } from './fixture';
+import { ago, configure, hold, noUnknownCalls, outlineGone } from './fixture';
 import { expect, test } from './network-change';
 import { at, attempt, text } from './turns';
 
@@ -153,6 +153,7 @@ test.describe('on a phone', () => {
       native_fork_unavailable: 'forking',
     });
     await expect(actions.fork).toHaveAttribute('aria-disabled', 'true');
+    await outlineGone(page);
     // Playwright waits for an enabled button before it taps one.
     await actions.fork.tap({ force: true });
     const reason = page.getByRole('tooltip');
