@@ -7,10 +7,9 @@ import { useState, type ReactNode } from 'react';
 
 import { useT } from '@/components/providers';
 import { say, type Message, type TranslationKey, type Translator } from '@/lib/i18n/translate';
-import { formatDuration } from '@/lib/metricFormat';
+import { formatDuration, runClock, wholeDuration } from '@/lib/metricFormat';
 import { useNow } from '@/lib/useNow';
 import { lifecyclePhaseLabel } from '../adapt/events';
-import { runClock } from '../runState';
 import { useChanged } from '@/components/features/agents/useArrivals';
 import type { AgentEvent } from '../types';
 import {
@@ -189,7 +188,7 @@ function SetupTook({ whole, workspace }: SetupSpans) {
 }
 
 function setupParts({ container, workspace }: SetupSpans, t: Translator): string | undefined {
-  const parts = [formatDuration(container), formatDuration(workspace)];
+  const parts = [wholeDuration(container), wholeDuration(workspace)];
   if (parts[1] === null) return undefined;
   return parts[0] === null
     ? t('runStatus.setupWorkspace', { workspace: parts[1] })

@@ -1,7 +1,8 @@
 'use client';
 
 import { useT } from '@/components/providers';
-import { formatBytes, formatCpu, formatDuration } from '@/lib/metricFormat';
+import { Duration } from '@/components/ui/Duration';
+import { cpuMs, formatBytes, wholeDuration } from '@/lib/metricFormat';
 import type { Span } from '@/lib/api/agents/spans';
 import { callPlaces } from '@/lib/trajectory/spans';
 
@@ -72,7 +73,7 @@ export function ProcessObservationTable({
               {processes.map((process) => {
                 const { facts } = process;
                 const program = facts.executable ?? process.name;
-                const start = formatDuration(Date.parse(process.started_at ?? '') - attemptStart);
+                const start = wholeDuration(Date.parse(process.started_at ?? '') - attemptStart);
                 return (
                   <tr key={process.no} className="border-t border-border/60">
                     <td
@@ -82,14 +83,18 @@ export function ProcessObservationTable({
                       {program}
                     </td>
                     <td className="py-1 text-right tabular-nums">{facts.pid}</td>
-                    <td className="py-1 pl-3 text-right tabular-nums">
+                    <td className="whitespace-nowrap py-1 pl-3 text-right tabular-nums">
                       {start === null ? '—' : `+${start}`}
                     </td>
-                    <td className="py-1 pl-3 text-right tabular-nums">
-                      {formatDuration(process.duration_ms) ?? t('measurements.stillRunning')}
+                    <td className="whitespace-nowrap py-1 pl-3 text-right tabular-nums">
+                      <Duration
+                        whole
+                        ms={process.duration_ms}
+                        none={t('measurements.stillRunning')}
+                      />
                     </td>
-                    <td className="py-1 pl-3 text-right tabular-nums">
-                      {formatCpu(facts.cpu_usec) ?? '—'}
+                    <td className="whitespace-nowrap py-1 pl-3 text-right tabular-nums">
+                      <Duration whole ms={cpuMs(facts.cpu_usec)} none="—" />
                     </td>
                     <td className="py-1 pl-3 text-right tabular-nums">
                       {formatBytes(facts.mem_peak_bytes) ?? '—'}
