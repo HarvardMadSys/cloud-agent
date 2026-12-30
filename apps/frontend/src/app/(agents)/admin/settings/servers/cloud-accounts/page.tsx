@@ -170,6 +170,7 @@ export default function CloudAccountsPage() {
     <ServerSettingsPage
       title="Cloud accounts"
       titleRef={title}
+      about="Add server and auto-scaling choose from these accounts."
       denied={connections.denied}
       read={connections}
       actions={

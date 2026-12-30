@@ -31,6 +31,7 @@ import {
   type Subject,
 } from './catalogue';
 import type { ConfigurationStore } from './configurationSave';
+import { domainsRefused } from './domainEntries';
 import { setupConfiguration } from './setupReads';
 
 const POLL_MS = 30_000;
@@ -223,10 +224,11 @@ export function useConfiguration({
     readAgain: async (field) => savedIn(await read.readAgain(), catalogue, servers, field),
     applies,
     governor: (field, valueOf) => governorOf(catalogue, field, valueOf),
-    check: (changes: Change[]) =>
-      configuration
-        ? secretsToEnterAgain(new Set(changes.map(idOf)), configuration, catalogue)
-        : {},
+    check: (changes: Change[]) => ({
+      ...domainsRefused(changes, catalogue),
+      ...(configuration &&
+        secretsToEnterAgain(new Set(changes.map(idOf)), configuration, catalogue)),
+    }),
     onShow: show,
   });
   useLoadWhen(editor.unsaved.length > 0, SAVING);

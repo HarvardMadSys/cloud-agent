@@ -1833,12 +1833,12 @@ msgstr ""
 #: ../developer/configuration.md:1
 msgid ""
 "`manual` (default): every account waits for an administrator. `domains`: "
-"a verified account whose proven email domain is on the signup domain list"
-" (Admin → Users → Sign-up policy) is approved at once; with an empty "
-"list, every verified account is."
+"a verified account whose proven email domain is on the list **Domains "
+"that need no approval** (Admin → Settings → Sign-in) is approved at once;"
+" with an empty list, every verified account is."
 msgstr ""
-"`manual`（默认）：每个账号都等待管理员审核。`domains`：已证明邮箱的域名在注册域名名单（Admin → Users "
-"中的“注册策略与登录记录”）中的已验证账号会被立即批准；名单为空时，所有已验证账号都会被批准。"
+"`manual`（默认）：每个账号都等待管理员审核。`domains`：已证明邮箱的域名在名单 **Domains that need no "
+"approval**（Admin → Settings → Sign-in）中的已验证账号会被立即批准；名单为空时，所有已验证账号都会被批准。"
 
 #: ../developer/configuration.md:1
 msgid "`AGENT_LOCAL_SIGNUP_ADMIN_NOTIFY` / `AGENT_LOCAL_SIGNUP_NOTIFY_EMAILS`"

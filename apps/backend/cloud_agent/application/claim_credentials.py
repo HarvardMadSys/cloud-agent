@@ -11,7 +11,7 @@ from cloud_agent.source_control.github_app import AppNotInstalled, InstallationR
 
 if TYPE_CHECKING:
     from cloud_agent.domain.execution import ClaimRow
-    from cloud_agent.ports import AttemptCommands
+    from cloud_agent.storage.assembly import Storage
 
 logger = get_logger("cloud_agent.api.routes")
 
@@ -22,7 +22,7 @@ _MINT_CONCURRENCY = 5
 
 
 async def mint_clone_token(
-    attempt_commands: AttemptCommands,
+    store: Storage,
     claim: ClaimRow,
     *,
     app_credentials: Any | None,
@@ -51,11 +51,11 @@ async def mint_clone_token(
     except InstallationRefused:
         raise
     except Exception as exc:
-        await _hand_back(attempt_commands, claim, exc)
+        await _hand_back(store, claim, exc)
 
 
 async def mint_repository_clone_tokens(
-    attempt_commands: AttemptCommands,
+    store: Storage,
     claim: ClaimRow,
     *,
     app_credentials: Any | None,
@@ -100,15 +100,13 @@ async def mint_repository_clone_tokens(
         if isinstance(failure, InstallationRefused):
             raise failure
     if failures:
-        await _hand_back(attempt_commands, claim, failures[0])
+        await _hand_back(store, claim, failures[0])
     return {repo: task.result() for repo, task in mints.items()}
 
 
-async def _hand_back(
-    attempt_commands: AttemptCommands, claim: ClaimRow, exc: Exception
-) -> NoReturn:
+async def _hand_back(store: Storage, claim: ClaimRow, exc: Exception) -> NoReturn:
     """Return the claim to the queue: a GitHub outage must spend no attempt."""
-    await attempt_commands.release_claim(
+    await store.attempt_commands.release_claim(
         job_id=claim["id"],
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
