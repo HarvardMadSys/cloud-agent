@@ -14,7 +14,7 @@ import contextlib
 import os
 import secrets
 import threading
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Protocol
 
 from cloud_agent.crypto.credential_cipher import CredentialCipher, CredentialCipherError
 from cloud_agent.crypto.domain_cipher import settings_root_key
@@ -35,7 +35,13 @@ from cloud_agent.settings_pages.tab_categories import TAB_CATEGORIES
 if TYPE_CHECKING:
     from collections.abc import Collection, Iterator, Mapping, Sequence
 
-    from cloud_agent.ports.settings import SettingsRepository
+
+class _StoredSettings(Protocol):
+    """What this module asks of ``Storage.settings``."""
+
+    async def read_settings(self, *, after_revision: int = -1) -> tuple[int, dict[str, Any]]: ...
+
+    async def seed_settings(self, values: Mapping[str, Any]) -> tuple[int, dict[str, Any]]: ...
 
 
 class SettingsEncryptionError(Exception):
@@ -634,7 +640,7 @@ def first_settings() -> tuple[dict[str, Any], list[str]]:
     return encoded, generated
 
 
-async def initialize_settings(repository: SettingsRepository, *, seed: bool = True) -> None:
+async def initialize_settings(repository: _StoredSettings, *, seed: bool = True) -> None:
     """Seed once, then adopt the database rather than reimporting the environment."""
     revision, encoded = await repository.read_settings()
     if revision < 0:
@@ -675,7 +681,7 @@ SYNCHRONIZE_INTERVAL_S = 5.0
 SETTINGS_READ_DEADLINE_S = 30.0
 
 
-async def synchronize_settings(repository: SettingsRepository) -> None:
+async def synchronize_settings(repository: _StoredSettings) -> None:
     """Refresh every listener's snapshot; failed reads retain the last committed values."""
     logger = get_logger(__name__)
     succeeded = pass_recorder()

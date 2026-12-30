@@ -13,7 +13,8 @@ import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from cloud_agent_host.bounded_output import OutputPump, TextTail, pump_process
+from cloud_agent_host.bounded_output import OutputPump, TextTail
+from cloud_agent_host.container.process_output import pump_process
 from cloud_agent_shared.secret_redaction import SecretRedactor
 
 if TYPE_CHECKING:

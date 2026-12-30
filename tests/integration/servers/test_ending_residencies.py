@@ -94,7 +94,7 @@ async def _change(api: Api) -> None:
 async def _end_access(api: Api) -> None:
     ended = await api.store.owner_work.end_owner_work(_OWNER)
     await close_released_residencies(
-        api.store.host_pool, ended["released_residencies"], ended["stopping_turns"]
+        api.store, ended["released_residencies"], ended["stopping_turns"]
     )
 
 

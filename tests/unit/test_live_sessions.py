@@ -25,8 +25,8 @@ from cloud_agent_host.drivers import (
     LaunchContext,
     TurnInput,
 )
+from cloud_agent_host.normalized_event import ERROR
 from cloud_agent_host.runtimes import (
-    ERROR,
     ClaudeCodeRuntime,
     CodexRuntime,
     GrokRuntime,

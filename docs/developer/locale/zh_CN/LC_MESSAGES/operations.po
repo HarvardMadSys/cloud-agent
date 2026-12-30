@@ -221,8 +221,8 @@ msgid "[Local weather](#local-weather)"
 msgstr "[本地天气](#local-weather)"
 
 #: ../developer/operations.md
-msgid "Measure startup, terminal and file latency"
-msgstr "测量启动、终端和文件操作的延迟"
+msgid "See how long turns take to start, and measure terminals and files"
+msgstr "查看轮次启动用了多久，并测量终端和文件操作"
 
 #: ../developer/operations.md
 msgid "[Operation measurements](#operation-measurements)"
@@ -2968,45 +2968,55 @@ msgstr ""
 msgid "Operation measurements"
 msgstr "操作耗时测量"
 
-#: ../developer/operations.md:1120
+#: ../developer/operations.md:1257
 msgid ""
-"**Admin → Measurements** times sandbox startups, terminal opens, and file"
-" listings and reads while an administrator has turned collection on, and "
-"shows the timings and samples below its switch. It needs no "
-"configuration; the [profiling variables](../../ENVIRONMENT.md#sandbox-"
-"manager-runtime-and-reporting) can override who controls it. The page "
-"uses `GET /admin/agent/profiling-control`, `POST /admin/agent/profiling-"
-"runs` and `POST /admin/agent/profiling-runs/<run>/stop`, and the audit "
-"log records every **Turn on** and **Turn off** under `measurements`."
+"**Admin → Measurements** has two views. **Startup** shows how long every "
+"turn took to start, from [the stages it recorded](#the-stages-of-every-"
+"startup), and nothing has to be turned on for it. The rest of this "
+"section is about the other view, **Terminals and files**."
 msgstr ""
-"管理员开启采集后，**Admin → Measurements** "
-"会记录沙箱启动、终端打开以及文件列出和读取的耗时，并在开关下方显示耗时数据和样本。这个页面不需要任何配置；[采集相关变量](../../ENVIRONMENT.md"
-"#sandbox-manager-runtime-and-reporting)可以覆盖由谁来控制它。页面使用 `GET /admin/agent"
-"/profiling-control`、`POST /admin/agent/profiling-runs` 和 `POST "
-"/admin/agent/profiling-runs/<run>/stop`，审计日志会在 `measurements` 下记录每一次 "
-"**Turn on** 和 **Turn off**。"
+"**Admin → Measurements** 有两个视图。**Startup** 根据[每一轮记录的各个阶段](#the-stages-of-"
+"every-startup)显示它启动用了多久，不需要开启任何东西。本节其余部分讲另一个视图 **Terminals and files**。"
 
-#: ../developer/operations.md:1129
+#: ../developer/operations.md:1268
 msgid ""
-"**Turn on** asks what to measure (**Sandbox startup**, **Terminal "
-"opening**, **File access**) and where (one online or draining server, or "
-"**All servers**), then collects until **Turn off**, whether or not the "
-"page stays open."
+"It times terminal opens, and file listings and reads, while an "
+"administrator has turned collection on, and shows the timings and samples"
+" below its switch. It needs no configuration; the [profiling "
+"variables](../../ENVIRONMENT.md#sandbox-manager-runtime-and-reporting) "
+"can override who controls it. The view uses `GET /admin/agent/profiling-"
+"control`, `POST /admin/agent/profiling-runs` and `POST /admin/agent"
+"/profiling-runs/<run>/stop`, and the audit log records every **Turn on** "
+"and **Turn off** under `measurements`."
 msgstr ""
-"**Turn on** 会询问要测量什么（**Sandbox startup**、**Terminal opening**、**File "
+"管理员开启采集后，它会记录终端打开以及文件列出和读取的耗时，并在开关下方显示耗时数据和样本。它不需要任何配置；[采集相关变量](../../ENVIRONMENT.md"
+"#sandbox-manager-runtime-and-reporting)可以覆盖由谁来控制它。这个视图使用 `GET "
+"/admin/agent/profiling-control`、`POST /admin/agent/profiling-runs` 和 "
+"`POST /admin/agent/profiling-runs/<run>/stop`，审计日志会在 `measurements` "
+"下记录每一次 **Turn on** 和 **Turn off**。"
+
+#: ../developer/operations.md:1277
+msgid ""
+"**Turn on** asks what to measure (**Terminal opening**, **File access**) "
+"and where (one online or draining server, or **All servers**), then "
+"collects until **Turn off**, whether or not the page stays open."
+msgstr ""
+"**Turn on** 会询问要测量什么（**Terminal opening**、**File "
 "access**）以及在哪里测量（某一台在线或正在排空的服务器，或 **All servers**），然后持续采集，直到点 **Turn "
 "off** 为止，不管页面是否一直开着。"
 
-#: ../developer/operations.md:1132
+#: ../developer/operations.md:1280
 msgid ""
-"**Samples come only from real use.** Sandbox startup times each claimed "
-"turn from its claim to the prompt reaching the agent; the other two time "
-"opening a terminal and listing or opening files in a workspace. The "
-"switch starts no work of its own. One terminal interaction can store "
-"several samples."
-msgstr ""
-"**样本只来自真实使用**。沙箱启动这一项测量每个被认领的轮次从认领到提示词送达 agent "
-"的时间；另外两项测量在工作区中打开终端、列出或打开文件的时间。开关本身不会启动任何工作。一次终端交互可能存下多个样本。"
+"**Samples come only from real use:** opening a terminal, and listing or "
+"opening files in a workspace. The switch starts no work of its own. One "
+"terminal interaction can store several samples."
+msgstr "**样本只来自真实使用**：在工作区中打开终端，以及列出或打开文件。开关本身不会启动任何工作。一次终端交互可能存下多个样本。"
+
+#: ../developer/operations.md:1283
+msgid ""
+"**Startup samples** are from when the page still measured startups. They "
+"stay in the list."
+msgstr "**启动样本**来自这个页面仍测量启动的时候。它们会留在列表中。"
 
 #: ../developer/operations.md:1136
 msgid ""
@@ -3124,9 +3134,41 @@ msgstr ""
 "这些事件不会在提示词之前增加上传，也没有任何步骤等待它们：它们随这一轮的下一个事件一起发送，或在五秒后单独发送。各阶段的名称在 "
 "`cloud_agent_shared/trajectory/stages.py` 中。"
 
-#: ../developer/operations.md
-msgid "The page above does not show them yet. Three admin routes read them:"
-msgstr "上面的页面还不显示它们。有三个管理路由读取它们："
+#: ../developer/operations.md:1317
+msgid ""
+"**Admin → Measurements → Startup** shows the startups of a period, on one"
+" server or on all:"
+msgstr "**Admin → Measurements → Startup** 显示某一时间段内的启动，可以只看一台服务器，也可以看全部服务器："
+
+#: ../developer/operations.md:1320
+msgid ""
+"**Medians, percentiles, the shortest and the longest** are of the "
+"startups that ended well. **Not finished** counts the others: failed, "
+"stopped, cut off or still under way."
+msgstr "**中位数、百分位数、最短和最长**只计算正常结束的启动。**Not finished** 统计其余的启动：失败、被停止、中断或仍在进行。"
+
+#: ../developer/operations.md:1323
+msgid ""
+"**A row of By path and agent** holds the stages and the list below it to "
+"that path, agent, version and execution profile."
+msgstr "**By path and agent 中的一行**会把下方的阶段和列表限定为该路径、agent、版本和执行配置。"
+
+#: ../developer/operations.md:1325
+msgid ""
+"**Stages overlap,** so their times do not add up to the startup. Those "
+"that the sandbox manager timed stand below the runner's stage that called"
+" it."
+msgstr "**各阶段会重叠**，所以它们的时间加起来不等于整个启动。由沙箱管理器计时的阶段列在调用它的 runner 阶段下方。"
+
+#: ../developer/operations.md:1327
+msgid ""
+"**A startup** opens with its stages on a timeline. A turn's page in "
+"**Activity** links to the startup of each of its runs."
+msgstr "**打开一次启动**会在时间线上显示它的各个阶段。**Activity** 中某一轮的页面会链接到它每次运行的启动。"
+
+#: ../developer/operations.md:1330
+msgid "Three admin routes read them:"
+msgstr "有三个管理路由读取它们："
 
 #: ../developer/operations.md
 msgid "Answer"

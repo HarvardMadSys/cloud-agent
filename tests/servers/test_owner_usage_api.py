@@ -17,7 +17,7 @@ from cloud_agent.api import owner_usage
 from cloud_agent.api.deps import get_owner_directory, get_storage
 from cloud_agent.domain.agent_access import AgentAccess
 from cloud_agent.domain.cursors import encode_cursor
-from cloud_agent.ports.admin_queries import UsageQueryUnavailable, UsageSelection
+from cloud_agent.domain.usage_sums import UsageQueryUnavailable, UsageSelection
 from cloud_agent.usage.owner_usage import (
     CONTAINER_CURSOR_SCOPE,
     OwnerContainerCursor,

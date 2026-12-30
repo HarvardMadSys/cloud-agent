@@ -7,6 +7,7 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from tests.support.storage import partial_storage
 
 from cloud_agent.workers import attempts, offline_hosts
 from cloud_agent.workers.offline_hosts import OfflineHostAlerts
@@ -32,7 +33,7 @@ class _Bench:
         self.sending: set[str] = set()
         self.unreadable = False
         self._found: list[str] = []
-        self.alerts = OfflineHostAlerts(self, clock=lambda: self.now)  # type: ignore[arg-type]
+        self.alerts = OfflineHostAlerts(partial_storage(host_pool=self), clock=lambda: self.now)
 
     async def reap_offline_hosts(self, **_limits: Any) -> list[str]:
         found, self._found = self._found, []
@@ -60,7 +61,7 @@ class _Bench:
         self.offline |= dict.fromkeys(hosts, False)
 
     async def run_pass(self) -> None:
-        await attempts._reap_offline_hosts(self, self.alerts)  # type: ignore[arg-type]
+        await attempts._reap_offline_hosts(partial_storage(host_pool=self), self.alerts)
         for _ in range(10):
             await asyncio.sleep(0)
 

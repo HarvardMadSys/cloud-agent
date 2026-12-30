@@ -783,7 +783,7 @@ RAW_SETTING_READS: dict[tuple[str, str, str], str] = {
 #: Where a host process reads a HOST_SETTINGS variable from its own
 #: environment, by (module, function), and why that is its bootstrap value.
 HOST_BOOTSTRAP_READS: dict[tuple[str, str], str] = {
-    ("apps/backend/cloud_agent_host/service/local_settings.py", "host_setting"): (
+    ("apps/backend/cloud_agent_host/local_settings.py", "host_setting"): (
         "the runner's own value of each setting it applies, reported as settings_local. The "
         "first settings heartbeat replaces them; an unusable sessions-per-sandbox value is the "
         "default, so it cannot withhold the shared-live capabilities"
@@ -798,7 +798,7 @@ HOST_BOOTSTRAP_READS: dict[tuple[str, str], str] = {
 #: registry), by (module, function), naming the registry.
 REGISTRY_READS: dict[tuple[str, str], Literal["HOST_SETTINGS"]] = {
     (
-        "apps/backend/cloud_agent_host/service/local_settings.py",
+        "apps/backend/cloud_agent_host/local_settings.py",
         "host_setting",
     ): "HOST_SETTINGS",
     ("apps/backend/cloud_agent_host/sandbox_manager.py", "_local_settings"): "HOST_SETTINGS",

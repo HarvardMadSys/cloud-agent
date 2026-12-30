@@ -26,9 +26,9 @@ from cloud_agent_host.container.chat_sandbox_models import (
     MEMBER_TMPFS_ROOT,
     MEMBER_UID_BASE,
 )
+from cloud_agent_host.container.environment_process import ACTION_UIDS
 from cloud_agent_host.container.process_headroom import SANDBOX_PIDS_LIMIT
 from cloud_agent_host.container.sandbox import ContainerBackend
-from cloud_agent_host.environment_process import ACTION_UIDS
 from cloud_agent_host.member_setup.member_homes import (
     close_member_home_step,
     member_home,

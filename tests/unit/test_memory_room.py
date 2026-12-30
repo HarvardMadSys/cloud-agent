@@ -12,7 +12,7 @@ import yaml
 from tests.support.process_backend import ProcessBackend
 from tests.unit.test_runner_host_service import FakeHeartbeat, service as service
 
-from cloud_agent_host import host_capacity, memory_room
+from cloud_agent_host import host_capacity, local_settings, memory_room
 from cloud_agent_host.container.sandbox import KATA_RUNTIME
 from cloud_agent_host.memory_room import (
     NEW_SANDBOX_BYTES,
@@ -22,7 +22,7 @@ from cloud_agent_host.memory_room import (
     new_sandbox_memory_error,
     no_new_sandbox,
 )
-from cloud_agent_host.service import host_service, local_settings, runner_stop
+from cloud_agent_host.service import host_service, runner_stop
 
 GIB = 1024**3
 COMPOSE = Path(__file__).parents[2] / "deploy/host/docker-compose.sandbox.yml"

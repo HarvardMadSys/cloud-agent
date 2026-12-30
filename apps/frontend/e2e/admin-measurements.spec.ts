@@ -4,6 +4,8 @@ import { COLLECTING, routeMeasurements } from './adminMeasurementsFixtures';
 import { settled } from './motion';
 import { expect, test } from './network-change';
 
+/** The second view. An address without parameters opens the first. */
+const SAMPLES = '/admin/measurements?view=samples';
 const timings = (page: Page) => page.getByRole('table', { name: 'Timings' });
 const samples = (page: Page) => page.getByRole('table', { name: 'Samples' });
 const names = (page: Page) => samples(page).getByRole('button');
@@ -94,7 +96,7 @@ test.describe('an address of before', () => {
       await section(page)
         .getByRole('button', { name: `Remove the filter ${label}`, exact: true })
         .click();
-      await expect.poll(() => query(page)).toBe('');
+      await expect.poll(() => query(page)).toBe('?view=samples');
     });
 
   test('measurement=msm_1 opens the sample over its list', async ({ page }) => {
@@ -111,9 +113,9 @@ test.describe('an address of before', () => {
 
   test('one that the page cannot read stays as it is, and reads nothing', async ({ page }) => {
     const reads = await routeMeasurements(page);
-    await page.goto('/admin/measurements?host=runner-a');
+    await page.goto('/admin/measurements?run=prun-1&host=runner-a');
     await expect(page.getByText(/Unsupported filter: host.* Nothing was read\./)).toBeVisible();
-    expect(query(page)).toBe('?host=runner-a');
+    expect(query(page)).toBe('?run=prun-1&host=runner-a');
     expect(reads).toHaveLength(0);
     await page.getByRole('link', { name: 'Show all measurements' }).click();
     await expect(names(page).first()).toBeVisible();
@@ -122,7 +124,7 @@ test.describe('an address of before', () => {
 
 test('the timings and the samples are read by keyboard alone', async ({ page }) => {
   const reads = await routeMeasurements(page);
-  await page.goto('/admin/measurements');
+  await page.goto(SAMPLES);
   await timings(page).getByRole('button', { name: 'File opening · read file' }).focus();
   await page.keyboard.press('Enter');
   await expect.poll(() => query(page)).toBe('?operation=files.open&request_kind=files.read');
@@ -152,7 +154,7 @@ test('the timings and the samples are read by keyboard alone', async ({ page }) 
   await page.keyboard.press('Escape');
   await expect(drawer).toHaveCount(0);
   await expect(first).toBeFocused();
-  expect(query(page)).toBe('');
+  expect(query(page)).toBe('?view=samples');
 
   // Back closes the drawer too, and does not leave the page.
   await page.keyboard.press('Enter');
@@ -177,7 +179,7 @@ test('measurement is turned on in a dialog, by keyboard, for a server that was c
     answered = COLLECTING;
     return route.fulfill({ status: 202, json: { control: COLLECTING } });
   });
-  await page.goto('/admin/measurements');
+  await page.goto(SAMPLES);
   await expect(names(page).first()).toBeVisible();
   const turnOn = page.getByRole('button', { name: 'Turn on' });
   await turnOn.press('Enter');
@@ -201,7 +203,7 @@ test('measurement is turned on in a dialog, by keyboard, for a server that was c
   expect(sent).toHaveLength(1);
   expect(sent[0]).toMatchObject({
     expected_revision: 3,
-    operations: ['attempt.startup', 'terminal.open'],
+    operations: ['terminal.open'],
     target: { host: null },
     duration_seconds: null,
   });
@@ -234,7 +236,7 @@ for (const { width, touch } of [
             return { heading, x: place?.x, y: place?.y };
           }),
         );
-      await page.goto('/admin/measurements');
+      await page.goto(SAMPLES);
       await expect(page.getByRole('heading', { name: 'Timings' })).toBeVisible();
       await expect.poll(() => held.has('profiling-runs')).toBe(true);
       const answer = async (path: string) => {
@@ -261,7 +263,7 @@ for (const { width, touch } of [
 
     test('its tables fit, and so does a sample in its drawer', async ({ page }) => {
       await routeMeasurements(page, { control: COLLECTING });
-      await page.goto('/admin/measurements');
+      await page.goto(SAMPLES);
       await expect(names(page).first()).toBeVisible();
       await expect(timings(page).getByRole('button').first()).toBeVisible();
       await expectNoSpill(page);

@@ -37,7 +37,7 @@ from cloud_agent.domain.conversation_context import (
     SpanText,
 )
 from cloud_agent.domain.tool_calls import ConversationCalls
-from cloud_agent.ports.admin_queries import UsageQueryUnavailable, UsageSelection
+from cloud_agent.domain.usage_sums import UsageQueryUnavailable, UsageSelection
 
 NOW = datetime(2026, 10, 15, 12, tzinfo=UTC)
 NO_CALLS = ConversationCalls(turns=1, copied_turns=0, attempts=1, total=0, calls=[])

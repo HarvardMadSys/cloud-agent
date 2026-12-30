@@ -14,6 +14,7 @@ from types import SimpleNamespace
 import pytest
 from tests.support.process_backend import ProcessBackend
 
+from cloud_agent_host import source_preparation
 from cloud_agent_host.bounded_output import (
     OUTPUT_CHUNK_BYTES,
     OVERFLOW_TAIL_BYTES,
@@ -44,7 +45,6 @@ from cloud_agent_host.resident_transport import (
     ResidentTransportFactory,
 )
 from cloud_agent_host.setup import run_setup
-from cloud_agent_host.turn import source_preparation
 
 #: Larger than every bound involved, the retained stderr tail included.
 _FLOOD_CHARS = 16 * 1024 * 1024

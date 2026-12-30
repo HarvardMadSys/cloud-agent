@@ -19,6 +19,7 @@ from tests.support.compute_rotation import (
     successor_of,
 )
 from tests.support.saved_settings import adopt_settings
+from tests.support.storage import partial_storage
 
 from cloud_agent.application.compute_reconcile import ComputeReconciler
 from cloud_agent.application.compute_release import NEVER_CREATED
@@ -196,7 +197,9 @@ async def rig(db, store, hosts, monkeypatch, *, node_types=("t1", "t2")):
         "cloud_agent.application.compute_reconcile.load_control_plane_host_release",
         lambda: None,
     )
-    reconciler = ComputeReconciler(commands=commands, host_pool=hosts, bootstrap=nodes)
+    reconciler = ComputeReconciler(
+        commands=commands, store=partial_storage(host_pool=hosts), bootstrap=nodes
+    )
     request_id = str(uuid4())
     first = await repository.create_allocation_operation(
         request_id=request_id,

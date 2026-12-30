@@ -19,7 +19,8 @@ from cloud_agent.settings import integer_setting
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
 
-    from cloud_agent.ports import HostPoolRepository
+    from cloud_agent.storage.assembly import Storage
+
 
 logger = logging.getLogger(__name__)
 
@@ -91,7 +92,7 @@ class ServiceLoadReader:
         #: When a measurement last gave the level, or a higher one.
         self._confirmed_at = 0.0
 
-    async def level(self, store: HostPoolRepository | None) -> ServiceLoad:
+    async def level(self, store: Storage | None) -> ServiceLoad:
         """The last level if it is younger than the TTL, otherwise a new one."""
         async with self._lock:
             if self._level is None or self._clock() - self._read_at >= self._ttl:
@@ -99,13 +100,13 @@ class ServiceLoadReader:
                 self._read_at = self._clock()
             return self._level
 
-    async def _look(self, store: HostPoolRepository | None) -> ServiceLoad:
+    async def _look(self, store: Storage | None) -> ServiceLoad:
         current: ServiceLoad = self._level or "normal"
         try:
             if store is None:
                 return "normal"
             async with asyncio.timeout(READ_TIMEOUT_S):
-                observation = await store.autoscaling_observation(
+                observation = await store.host_pool.autoscaling_observation(
                     expected_deployment_sha=os.environ.get("AGENT_DEPLOYMENT_SHA", ""),
                     max_running_turns_per_user=integer_setting("turns.max_running_per_user"),
                     running_turn_exceptions=running_turn_exceptions_may_exist(),

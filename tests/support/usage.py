@@ -13,10 +13,12 @@ from cloud_agent.domain.trajectory_events import EventReader
 from cloud_agent.domain.usage_sums import (
     USAGE_METRICS,
     AdminUsageAggregate,
+    SummedUsage,
+    UsageKey,
+    UsageSelection,
     UsageSums,
     UsageUnknownRows,
 )
-from cloud_agent.ports.admin_queries import SummedUsage, UsageKey, UsageSelection
 from cloud_agent.usage.admin_usage import merge_aggregates
 from cloud_agent_shared.trajectory.records import ATTEMPT
 from cloud_agent_shared.trajectory.spans import fold
@@ -93,7 +95,7 @@ def reported_run(**tokens: int) -> AdminUsageAggregate:
 
 
 class FakeUsageSums:
-    """``AdminUsageQueries.sums`` over groups that a test puts there."""
+    """``Storage.admin_usage.sums`` over groups that a test puts there."""
 
     def __init__(self) -> None:
         #: The runs by each key, the same runs whichever key it is.

@@ -1,8 +1,9 @@
-"""The host's half of importing the notes an agent's CLI keeps in its sandbox.
+"""Read the notes an agent's CLI keeps in its sandbox.
 
 The protocol is :mod:`cloud_agent_shared.native_memories`. At a turn's settlement, under the
-member's lease, the sandbox manager reads the notes as that member and the runner gives them
-to the control plane, which turns each into a durable memory of the chat's repository.
+member's lease, the sandbox manager reads the notes as that member
+(``supervisor/member_notes.py``) and the runner gives them to the control plane
+(``turn/memory_import.py``), which turns each into a durable memory of the chat's repository.
 """
 
 from __future__ import annotations
@@ -13,14 +14,9 @@ from typing import TYPE_CHECKING
 
 from pydantic import ValidationError
 
-from cloud_agent_host.claimed_job import LeaseLost
-from cloud_agent_host.container.chat_sandbox_models import MEMBER_UID_BASE
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.guest_json import load_guest_json
-from cloud_agent_host.launch.facets import launch_secrets
-from cloud_agent_host.logging_utils import get_logger
 from cloud_agent_host.runtimes.registry import agent_clis
-from cloud_agent_host.session_lifecycle import SessionBusy
 from cloud_agent_shared.native_memories import (
     NATIVE_MEMORY_INDEX,
     NATIVE_MEMORY_MAX_NOTE_BYTES,
@@ -29,19 +25,10 @@ from cloud_agent_shared.native_memories import (
     NATIVE_MEMORY_NAME_PATTERN,
     NativeMemoryNote,
     is_note_name,
-    keeps_native_memory,
 )
-from cloud_agent_shared.secret_redaction import SecretRedactor, merged_secrets
 
 if TYPE_CHECKING:
-    from typing import Any
-
-    from cloud_agent_host.claimed_job import ClaimedJob
     from cloud_agent_host.container.chat_sandbox import ChatSandboxManager, ChatSandboxSpec
-    from cloud_agent_host.control_plane_client import ControlPlane
-    from cloud_agent_host.sandbox_manager_client import SandboxManagerClient
-
-logger = get_logger("cloud_agent_host.runner")
 
 #: How long the read may take; every settled Claude Code turn waits for it.
 NATIVE_MEMORY_STEP_TIMEOUT_S = 5.0
@@ -181,97 +168,3 @@ def read_native_memories(
     if result.returncode != 0:
         raise SandboxError("the sandbox's notes could not be read")
     return _notes(result.stdout)
-
-
-def leased_member_notes(
-    state: Any, manager: ChatSandboxManager, thread_id: str, token: str
-) -> list[NativeMemoryNote]:
-    """The notes of a leased member's CLI, read as the member between its turns.
-
-    They are read outside the lock: the lease keeps every other turn off the member. The
-    directory is the whole group's and the runner masks only its own claim's secrets, so a note
-    holding any live member's launch secret is left out here.
-    """
-    with state.lock:
-        group, member = state.leased_member(thread_id, token)
-        if member.current_turn is not None:
-            raise SessionBusy("cannot read a member's notes while its turn is running")
-        transport = member.transport
-        if transport is None:
-            raise SandboxError("no process of this member is running")
-        launch, spec = transport.launch, group.spec
-        group_secrets = merged_secrets(
-            *(
-                launch_secrets(other.transport.launch)
-                for other in group.members.values()
-                if other.transport is not None
-            )
-        )
-    notes = read_native_memories(
-        manager,
-        spec,
-        runtime_id=launch.runtime_id,
-        user_uid=MEMBER_UID_BASE + launch.slot_id,
-        user_gid=manager.backend.gid,
-    )
-    if not group_secrets:
-        return notes
-    redactor = SecretRedactor(group_secrets)
-    kept = [
-        note
-        for note in notes
-        if redactor.text(note.content) == note.content and redactor.text(note.name) == note.name
-    ]
-    if len(kept) < len(notes):
-        logger.info(
-            "sandbox notes holding a member's secret were left out",
-            extra={
-                "event": "native_memories_withheld",
-                "thread_id": thread_id,
-                "withheld": len(notes) - len(kept),
-            },
-        )
-    return kept
-
-
-def give_native_memories(
-    job: ClaimedJob, supervisor: SandboxManagerClient, control: ControlPlane, token: str
-) -> None:
-    """Give the control plane the notes the chat's CLI keeps, to import as memory.
-
-    Anything but a lost lease leaves the notes where they are, for the next settled turn; only
-    the error's type is logged.
-    """
-    has_repo_or_project = bool(job.repo or getattr(job, "repositories", ()))
-    if (
-        not job.native_memory_import
-        or not keeps_native_memory(job.runtime)
-        or not has_repo_or_project
-    ):
-        return
-    try:
-        answer = supervisor.capture_native_memories(job.thread_id, token=token)
-        notes = answer.get("notes")
-        if not isinstance(notes, list) or not notes:
-            return
-        outcome = control.import_native_memories(runtime=job.runtime, notes=notes)
-        logger.info(
-            "sandbox notes given to the control plane",
-            extra={
-                "event": "native_memories_given",
-                "job_id": job.job_id,
-                "notes": len(notes),
-                "imported": outcome.get("imported"),
-            },
-        )
-    except LeaseLost:
-        raise
-    except Exception as exc:
-        logger.warning(
-            "sandbox notes were not given to the control plane",
-            extra={
-                "event": "native_memories_not_given",
-                "job_id": job.job_id,
-                "error_type": type(exc).__name__,
-            },
-        )

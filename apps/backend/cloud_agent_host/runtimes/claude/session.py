@@ -36,13 +36,9 @@ from cloud_agent_host.drivers import (
 )
 from cloud_agent_host.harness_event import LINE, HarnessEvent
 from cloud_agent_host.line_guard import events_or_raw_line
+from cloud_agent_host.normalized_event import ERROR, LIFECYCLE, one_of
 from cloud_agent_host.observe.tool_windows import hook_settings
-from cloud_agent_host.runtimes import (
-    ERROR,
-    LIFECYCLE,
-    ClaudeCodeRuntime,
-    one_of,
-)
+from cloud_agent_host.runtimes import ClaudeCodeRuntime
 from cloud_agent_host.runtimes.claude.background import (
     BackgroundWork,
     SessionTasks,

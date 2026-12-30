@@ -68,7 +68,7 @@ async def test_a_superseded_upgrade_ends_cancelled_and_keeps_why_it_waited(
             repository=repo,
             queue_inspection=AsyncMock(),
         ),
-        host_pool=host_pool_store.host_pool,
+        store=host_pool_store,
         bootstrap=bootstrap,
     )
     await reconciler.execute(claimed)

@@ -68,7 +68,7 @@ from cloud_agent_host.supervisor.shared_session_state import (
     _Member,
     _SameRun,
 )
-from cloud_agent_host.upload_import import forget_deleted_container_uploads
+from cloud_agent_host.upload_receipts import forget_deleted_container_uploads
 from cloud_agent_shared.log_context import bind, carry
 
 if TYPE_CHECKING:

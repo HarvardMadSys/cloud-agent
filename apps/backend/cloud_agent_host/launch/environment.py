@@ -44,7 +44,7 @@ class EnvironmentFacet(LaunchFacet):
     def env(self) -> dict[str, str]:
         if self.environment is None:
             return {}
-        from cloud_agent_host.environment_process import tool_environment
+        from cloud_agent_host.container.environment_process import tool_environment
 
         runtime_values, inference_script = self._handoff
         env = {**tool_environment(), **runtime_values}

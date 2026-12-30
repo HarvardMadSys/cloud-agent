@@ -51,13 +51,13 @@ from cloud_agent_host.container.runtime_images import (
     short_id,
 )
 from cloud_agent_host.container.sandbox import runtime_bin_dir
+from cloud_agent_host.local_settings import host_setting
 from cloud_agent_host.runtime_probe import (
     ContainerBounds,
     ProbeResult,
     probe_runtime,
     sandbox_bounds,
 )
-from cloud_agent_host.service.local_settings import host_setting
 from cloud_agent_shared.runtime_catalog import downloadable_runtimes, runtime_release
 from cloud_agent_shared.runtime_downloads import (
     DOWNLOAD_ERROR_MAX_CHARS,

@@ -19,13 +19,13 @@ from tests.support.runner_fakes import decide_retries
 from tests.unit.test_agent_runner_worktree import _ProbeEnds, remote as remote
 from tests.unit.test_runner_host_settings import _JOB, _stamp
 
-from cloud_agent_host import control_plane_client
+from cloud_agent_host import control_plane_client, source_preparation
 from cloud_agent_host.container.chat_sandbox import CHAT_WORKDIR
 from cloud_agent_host.container.sandbox import ContainerBackend, SandboxError
 from cloud_agent_host.runtimes import get_runtime
 from cloud_agent_host.sandbox_manager_client import SandboxManagerError
-from cloud_agent_host.turn import group_reservation, shared_live_attempt, source_preparation
-from cloud_agent_host.turn.source_preparation import RepositoryNotFetched, WorktreeError
+from cloud_agent_host.source_preparation import RepositoryNotFetched, WorktreeError
+from cloud_agent_host.turn import group_reservation, shared_live_attempt
 from cloud_agent_shared.environment import BoundEnvironment
 from cloud_agent_shared.git.source_cancellation import check_source_stop
 from cloud_agent_shared.secret_redaction import SecretRedactor

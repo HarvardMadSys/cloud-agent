@@ -31,7 +31,6 @@ from cloud_agent_host.drivers import (
 )
 from cloud_agent_host.launch.facets import launch_secrets
 from cloud_agent_host.launch.first_launch_warmup import warm_first_launch
-from cloud_agent_host.native_memories import leased_member_notes
 from cloud_agent_host.observe.guest_observer import (
     GUEST_OBSERVER_SOURCE,
     GuestObservation,
@@ -48,6 +47,7 @@ from cloud_agent_host.session_lifecycle import (
     resident_start_deadline,
 )
 from cloud_agent_host.supervisor.group_lifecycle import Operation
+from cloud_agent_host.supervisor.member_notes import leased_member_notes
 from cloud_agent_host.supervisor.member_sign_ins import (
     leased_kept_login,
     remember_stop,

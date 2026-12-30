@@ -12,6 +12,7 @@ import httpx
 import pytest
 from fastapi import FastAPI
 from tests.support.owners import SESSIONS, use_session_secret
+from tests.support.storage import partial_storage
 
 from cloud_agent.api import queue_status
 from cloud_agent.api.deps import get_owner_directory, get_storage, verify_admin_access
@@ -150,7 +151,7 @@ async def test_readers_within_the_ttl_share_one_look(app):
 
 async def test_a_look_older_than_the_ttl_is_taken_again(monkeypatch):
     monkeypatch.setenv(ENV_SIGNING_SECRET, "a-signing-key-only-this-test-uses")
-    store = SimpleNamespace(
+    hosts = SimpleNamespace(
         queue_health=AsyncMock(
             side_effect=[
                 {"queued": 1, "unavailable": 1, "running": 0},
@@ -158,6 +159,7 @@ async def test_a_look_older_than_the_ttl_is_taken_again(monkeypatch):
             ]
         )
     )
+    store = partial_storage(host_pool=hosts)
     reader = health.QueueStatusReader(ttl_seconds=0)
     assert (await reader.status(store)).alarm == "queued_without_host"
     assert (await reader.status(store)).alarm == ""

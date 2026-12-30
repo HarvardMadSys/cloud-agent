@@ -10,12 +10,13 @@ from fastapi import FastAPI  # noqa: TC002 — used in a runtime annotation.
 from httpx import ASGITransport, AsyncClient
 from tests.support.owners import use_session_secret
 from tests.support.services import use_services
+from tests.support.storage import partial_storage
 from tests.support.usage import FakeUsageSums, reported_run
 
 from cloud_agent.api import admin_usage
 from cloud_agent.api.deps import get_storage
 from cloud_agent.app import create_app
-from cloud_agent.ports.admin_queries import UsageQueryUnavailable, UsageSelection
+from cloud_agent.domain.usage_sums import UsageQueryUnavailable, UsageSelection
 from cloud_agent.usage.admin_usage import MAX_USAGE_RESPONSE_BYTES
 
 ADMIN = {"Authorization": "Bearer admin-usage-test"}
@@ -58,8 +59,8 @@ def full_app():
 def setup(monkeypatch, queries, full_app):
     monkeypatch.setenv("ADMIN_TOKEN", "admin-usage-test")
     use_session_secret(monkeypatch)
-    full_app.dependency_overrides[admin_usage.get_admin_usage_queries] = lambda: queries
-    full_app.dependency_overrides[get_storage] = lambda: None
+    store = partial_storage(admin_usage=queries)
+    full_app.dependency_overrides[get_storage] = lambda: store
     yield full_app, queries
     full_app.dependency_overrides.clear()
 

@@ -92,15 +92,9 @@ if TYPE_CHECKING:
         ConversationQueries,
         ExecutionQueries,
         GoalWakeupRepository,
-        HostPoolRepository,
         LocalAccountRepository,
         PendingMessageRepository,
-        SettingsRepository,
         SubscriptionLoginRepository,
-    )
-    from cloud_agent.ports.admin_queries import (
-        AdminRunQueries,
-        AdminUsageQueries,
     )
     from cloud_agent.ports.change_wakes import ChangeWakes
     from cloud_agent.ports.metrics import MetricsQueries
@@ -132,7 +126,7 @@ class Storage:
         self.goals = PostgresGoalRepository(pool)
         self.goal_wakeups: GoalWakeupRepository = PostgresGoalWakeupRepository(pool)
         self.host_capacity = PostgresHostCapacityRepository(pool)
-        self.host_pool: HostPoolRepository = PostgresHostPoolRepository(pool)
+        self.host_pool = PostgresHostPoolRepository(pool)
         self.mcp = PostgresMcpConnectionRepository(pool)
         self.operation_measurements = PostgresOperationMeasurementRepository(pool)
         self.mcp_catalog = PostgresMcpCatalogRepository(pool)
@@ -184,7 +178,7 @@ class Storage:
 
     def _configuration(self, pool: asyncpg.Pool) -> None:
         """What administrators configure: the application settings, and the save of everything."""
-        self.settings: SettingsRepository = PostgresSettingsRepository(pool)
+        self.settings = PostgresSettingsRepository(pool)
         self.configuration = PostgresConfigurationRepository(pool)
 
     def _subscriptions(self, pool: asyncpg.Pool) -> None:
@@ -201,8 +195,8 @@ class Storage:
         self.admin_credentials = PostgresAdminCredentialQueries(pool)
         self.admin_database = PostgresAdminDatabaseQueries(pool)
         self.admin_overview = PostgresAdminOverviewQueries(pool)
-        self.admin_runs: AdminRunQueries = PostgresAdminRunQueries(pool)
+        self.admin_runs = PostgresAdminRunQueries(pool)
         self.admin_sandboxes = PostgresAdminSandboxQueries(pool)
         self.admin_startups = PostgresAdminStartupQueries(pool)
-        self.admin_usage: AdminUsageQueries = PostgresAdminUsageQueries(pool)
+        self.admin_usage = PostgresAdminUsageQueries(pool)
         self.metrics: MetricsQueries = PostgresMetricsQueries(pool)

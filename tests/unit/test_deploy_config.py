@@ -41,8 +41,8 @@ from cloud_agent.schemas.workspace import (
     MAX_WORKSPACE_WRITE_REQUEST_BYTES,
     AgentWorkspaceWriteRequest,
 )
+from cloud_agent_host.local_settings import _runner_local_settings
 from cloud_agent_host.runner import build_parser
-from cloud_agent_host.service.local_settings import _runner_local_settings
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 _COMPOSE = REPO_ROOT / "deploy/host/docker-compose.sandbox.yml"

@@ -15,10 +15,10 @@ from typing import TYPE_CHECKING, Any
 
 from cloud_agent_host.container.chat_sandbox import CHAT_WORKDIR
 from cloud_agent_host.container.chat_sandbox_models import MEMBER_UID_BASE, SandboxNotRunning
+from cloud_agent_host.container.environment_process import ACTION_UIDS, ENVIRONMENT_UIDS
 from cloud_agent_host.container.sandbox import SandboxError
-from cloud_agent_host.environment_process import ACTION_UIDS, ENVIRONMENT_UIDS
 from cloud_agent_host.guest_json import load_guest_json
-from cloud_agent_host.manager_api.workspace_commands import log_command_failure
+from cloud_agent_host.workspace_commands import log_command_failure
 from cloud_agent_shared.contract.call import CONFLICT, UNAVAILABLE
 from cloud_agent_shared.contract.manager_workspaces import (
     FAILED,

@@ -6,11 +6,10 @@ is a separate, single-event operation.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, override
+from typing import TYPE_CHECKING, Any
 
 from cloud_agent.domain.cursors import cursor_scope, encode_cursor
 from cloud_agent.domain.turn_failures import EXIT_CODE_PATTERN, FAILURE_PATTERNS
-from cloud_agent.ports.admin_queries import AdminRunQueries
 from cloud_agent.schemas.admin_observability import (
     AdminRun,
     AdminRunCount,
@@ -92,14 +91,16 @@ def _fold_run_resource_summary(row: dict[str, Any]) -> dict[str, Any]:
     return row
 
 
-class PostgresAdminRunQueries(AdminRunQueries):
-    """Admin-only queries, kept separate from ownership-enforcing store reads."""
+class PostgresAdminRunQueries:
+    """Content-free run metadata and attempts, kept separate from ownership-enforcing store reads.
+
+    Nothing here is fenced by ownership: its routes require an Agent administrator.
+    """
 
     def __init__(self, pool: asyncpg.Pool) -> None:
         """Use the Agent database's existing connection pool."""
         self._pool = pool
 
-    @override
     async def list_runs(
         self,
         *,
@@ -109,6 +110,11 @@ class PostgresAdminRunQueries(AdminRunQueries):
         cursor: RunCursor | None,
         limit: int,
     ) -> AdminRunList:
+        """A creation-time window of runs and a keyset page within it.
+
+        A Fork's copies of its source's turns are left out: they never ran.
+        ``Storage.admin_conversations.detail`` returns them.
+        """
         async with read_view(self._pool) as conn:
             rows = await conn.fetch(
                 f"""
@@ -142,10 +148,13 @@ class PostgresAdminRunQueries(AdminRunQueries):
             )
         return AdminRunList(runs=page, since=since, until=until, next_cursor=next_cursor)
 
-    @override
     async def count_runs(
         self, *, filters: RunFilters, since: datetime, until: datetime, step_hours: int
     ) -> AdminRunCounts:
+        """Count the runs that :meth:`list_runs` lists, by the step they were created in.
+
+        Steps are counted from midnight UTC, so one of 24 hours is a UTC day.
+        """
         async with read_view(self._pool) as conn:
             rows = await conn.fetch(
                 f"""
@@ -168,8 +177,14 @@ class PostgresAdminRunQueries(AdminRunQueries):
             counts=[AdminRunCount.model_validate(dict(row)) for row in rows],
         )
 
-    @override
     async def get_run(self, job_id: str) -> dict[str, Any] | None:
+        """Fetch the list's metadata fields, the session's sandbox and a failure's reason name.
+
+        Never SELECT *, and never a failure's stored message. For a failed turn
+        the reason is the name of the first failure pattern its stored message
+        matches, and the exit code the message names; the message itself stays
+        in the database (:mod:`cloud_agent.domain.turn_failures`).
+        """
         reasons, patterns = zip(*FAILURE_PATTERNS, strict=True)
         async with read_view(self._pool) as conn:
             row = await conn.fetchrow(
@@ -198,8 +213,8 @@ class PostgresAdminRunQueries(AdminRunQueries):
             return None
         return _fold_run_resource_summary(dict(row))
 
-    @override
     async def attempts(self, job_id: str) -> list[dict[str, Any]]:
+        """Read execution identities and their server names, without credentials or failure text."""
         async with read_view(self._pool) as conn:
             rows = await conn.fetch(
                 f"""

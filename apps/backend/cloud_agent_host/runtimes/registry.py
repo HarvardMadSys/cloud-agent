@@ -42,9 +42,9 @@ class AgentCli:
 def agent_clis() -> Mapping[str, AgentCli]:
     """Every CLI this host can run, by its id.
 
-    Read at the first call, since the ``cli`` modules import the sessions, which build on
-    :mod:`cloud_agent_host.drivers`, and that imports this package. A package without a ``cli``
-    module and an id that two packages have are mistakes, and raise.
+    Read at the first call, since the ``cli`` modules import the sessions, which import this
+    package. A package without a ``cli`` module and an id that two packages have are mistakes, and
+    raise.
     """
     found: dict[str, AgentCli] = {}
     packages: dict[str, str] = {}

@@ -93,7 +93,7 @@ from cloud_agent_shared.shared_protocol import shared_deployment_capability
 if TYPE_CHECKING:
     from cloud_agent.application.compute_resources import ComputeCommands
     from cloud_agent.ports.external.host_bootstrap import HostBootstrap
-    from cloud_agent.ports.host_pool import HostPoolRepository
+    from cloud_agent.storage.assembly import Storage
 
 logger = get_logger(__name__)
 
@@ -237,11 +237,11 @@ class ComputeReconciler:
     """Explicit workflows over narrow ports, without a generic workflow engine."""
 
     def __init__(
-        self, *, commands: ComputeCommands, host_pool: HostPoolRepository, bootstrap: HostBootstrap
+        self, *, commands: ComputeCommands, store: Storage, bootstrap: HostBootstrap
     ) -> None:
         self.commands = commands
         self.repository = commands.repository
-        self.host_pool = host_pool
+        self.store = store
         self.bootstrap = bootstrap
         self.steps = OperationSteps(self.repository)
         self.update_recovery = ComputeUpdateRecovery(self)
@@ -729,7 +729,7 @@ class ComputeReconciler:
             # A server returns to an earlier commit after a rollback: a request of its own.
             request_id = f"{request_id}:{last['id']}"
         unanswered = last is not None and rollout_unanswered(last)
-        host = await self.host_pool.get_host(host=hosts[0]["host"])
+        host = await self.store.host_pool.get_host(host=hosts[0]["host"])
         if host is None or not host.get("enrolled"):
             return
         if not unanswered and (host.get("removal_requested_at") or not host_answers(host)):
@@ -770,7 +770,7 @@ class ComputeReconciler:
         now: datetime,
     ) -> None:
         """Alert once when a deployment drain fence keeps a Host off this release."""
-        host = await self.host_pool.get_host(host=row["hosts"][0]["host"])
+        host = await self.store.host_pool.get_host(host=row["hosts"][0]["host"])
         if host is None or not host.get("enrolled") or self._on_release(host, profile, release):
             self._release_fenced_since.pop(row["id"], None)
             return
@@ -874,7 +874,7 @@ class ComputeReconciler:
                 )
                 return
             await self.steps.checkpoint(operation, "verifying_host", {ROLLOUT_UNANSWERED: None})
-            host = await self.host_pool.get_host(host=intent.host)
+            host = await self.store.host_pool.get_host(host=intent.host)
             if (
                 host is None
                 or not host_answers(host)
@@ -911,7 +911,7 @@ class ComputeReconciler:
         self, operation: dict[str, Any], intent: BootstrapIntent
     ) -> dict[str, Any] | None:
         """The registered Host that no other deployment drains, or None while waiting for it."""
-        host = await self.host_pool.get_host(host=intent.host)
+        host = await self.store.host_pool.get_host(host=intent.host)
         if await self.update_recovery.ends_or_waits_for_admin(operation, host):
             return None
         if host is None or not host.get("enrolled"):
