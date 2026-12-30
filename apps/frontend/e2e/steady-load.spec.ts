@@ -2,7 +2,7 @@
 // read that confirms them when the reader comes back moves nothing.
 import { type Page } from '@playwright/test';
 import { chooseLevel, stepRow, workLines, type Level } from './chatLevels';
-import { ago, box, configure, noUnknownCalls, view } from './fixture';
+import { ago, box, configure, listButton, noUnknownCalls, view } from './fixture';
 import { settled } from './motion';
 import { expect, test } from './network-change';
 import { at, attempt, call, happened, text } from './turns';
@@ -131,11 +131,10 @@ for (const size of [
         expect(await shifted()).toBeLessThan(0.01);
 
         // Coming back to it reads it again.
-        const list = page.getByRole('button', { name: 'Expand task list', exact: true });
-        if (await list.isVisible()) await list.click();
+        if (await listButton(page).isVisible()) await listButton(page).click();
         await page
           .locator('#agents-sidebar')
-          .getByRole('link', { name: 'Other conversation', exact: true })
+          .getByRole('link', { name: /^Other conversation/ })
           .click();
         await expect(transcript.getByText(REPLY)).toHaveCount(0);
         await page.goBack();
