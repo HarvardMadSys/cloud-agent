@@ -311,7 +311,7 @@ accounts.
 Everything else is under **Sign-in** and **Email and SMS** in **Admin → Settings**, imported once from
 its variable ([ENVIRONMENT.md](../../ENVIRONMENT.md)): public sign-up and
 email verification, the approval policy (`manual`, or `domains` with the
-signup domain list), administrator notices and email addresses, the Terms of
+**Domains that need no approval**), administrator notices and email addresses, the Terms of
 Service, the session lifetime, the sign-in and sign-up limits, the email
 transport (SMTP or Tencent SES), phone sign-in with Tencent
 SMS, and Turnstile. Secrets are encrypted and never shown again. While
@@ -583,9 +583,17 @@ With the `domains` policy, an account whose proven email domain is on the
 list (exactly, or under a `*.` entry) is approved, audited as
 `signup-policy`, as soon as it is verified. With an empty list every verified
 account is approved, phone accounts included; otherwise a phone account, which
-has no domain, waits for review. The policy never approves an account that was
-rejected or whose access was withdrawn: when it applies again, it waits for an
-administrator.
+has no domain, waits for review. The list is the setting **Domains that need no
+approval** (`accounts.signup_domains`), which **Settings → Sign-in** shows while
+the policy is `domains`. An entry is a domain such as `example.edu`, or
+`*.example.edu` for its subdomains without the domain itself; it is saved in lower
+case, and an international one in its `xn--` form. A change of the list or of the
+policy counts for every account that is verified after it was saved, as one of
+**Approve sign-ups from this provider automatically** does. While the saved settings
+cannot be read, no account is verified, and an emailed link or code still works
+afterwards. The audit record of a change names the domains it added and removed. The
+policy never approves an account that was rejected or whose access was withdrawn:
+when it applies again, it waits for an administrator.
 
 The administrator flag grants nothing on its own, and granting it never
 approves an account. Suspension revokes the account's sessions, clears the
@@ -764,7 +772,7 @@ repeating a password or token.
 | `GET /v1/admin/accounts/{id}/login-events`, `POST /{id}/erase`, `GET /{id}/teams`, `POST /{id}/teams/{team}/transfer` | Sign-in history, erasure, and the teams a closed account owns |
 | `GET /v1/admin/accounts/{id}/impact`, `GET /v1/admin/accounts/provider-links?issuer=`, `GET /v1/admin/accounts/github-tokens` | What withdrawing access, suspending, closing or erasing the account would reach, counted now ([below](#what-an-action-reaches)); the accounts linked at an issuer, which the review of an Issuer change counts; how many users have a GitHub token saved, which the review of a new GitHub API address counts. All only read |
 | `GET /v1/admin/accounts/{id}/credentials` | [What the account has connected](#what-an-account-has-connected), read-only and without any secret; 404 `not_found` for an id no account has |
-| `GET`/`POST /v1/admin/accounts/signup-domains`, `DELETE /v1/admin/accounts/signup-domains/{domain}` | The signup domain list |
+| `GET`/`POST /v1/admin/accounts/signup-domains`, `DELETE /v1/admin/accounts/signup-domains/{domain}` | The domains that need no approval, as the page before the setting asks for them. They write the setting, and go in a later release |
 | `GET /v1/admin/accounts/login-events?before=`, `DELETE /v1/admin/accounts/login-events` | How many sign-in events are older than a moment, and when the oldest of all was; deleting them. The deletion takes exactly one of `before`, `older_than_days`, which counts back from now, and `account_id`, for all of one account; 400 `invalid_purge` otherwise, and for a `before` within the last day |
 | `/v1/admin/account-mail` | [Mail to accounts](#mail-to-accounts): `POST /preview`, `POST /test`, `GET /audience`, create (`request_key?`, 409 `request_key_reused`), list, detail and cancel |
 | `GET`/`POST /admin/agent/admin-tokens`, `POST /admin/agent/admin-tokens/{id}/revoke` | [Admin tokens](#admin-tokens): list, create (`{name, purpose, scope, expires_in_days?, owner_account_id?}`, 201 with the `secret`, 409 `admin_token_name_taken` or `admin_token_owner_not_admin`) and revoke; 500 `admin_token_audit_failed` changes nothing. An administrator's session or `ADMIN_TOKEN` only |
