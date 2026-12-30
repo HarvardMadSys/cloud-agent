@@ -1,4 +1,4 @@
-The loop finds a message behind a turn that the reaper ended as its host had decided.
+The sweep finds a message behind a turn that the reaper ended as its host had decided.
 
 starts turn-2
 

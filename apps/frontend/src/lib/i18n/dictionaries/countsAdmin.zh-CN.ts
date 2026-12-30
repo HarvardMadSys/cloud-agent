@@ -1,8 +1,6 @@
-import type { countsEn } from './counts';
+import type { countsAdminEn } from './countsAdmin';
 
-type AdminCountKey = Extract<keyof typeof countsEn, `adminAccounts.${string}`>;
-
-export const countsAdminZhCN: Record<AdminCountKey, string> = {
+export const countsAdminZhCN: Record<keyof typeof countsAdminEn, string> = {
   'adminAccounts.totalOne': '共 1 个账号',
   'adminAccounts.total': '共 {count} 个账号',
   'adminAccounts.membersOfOne': '{team} 的 1 名成员',

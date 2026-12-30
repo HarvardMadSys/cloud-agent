@@ -7,7 +7,7 @@ import type { ToldSpan } from '@/lib/api/agents/spans';
 import { endOf } from '@/lib/trajectory/spans';
 
 import { AGENT_START, setupSpans, type SetupSpans } from '../conversation/transcriptStatus';
-import { asText } from './payload';
+import { asText } from '@/lib/payload';
 
 const STAGE_LABEL = {
   started: 'trajectory.setup.started',

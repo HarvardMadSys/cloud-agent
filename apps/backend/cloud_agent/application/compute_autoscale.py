@@ -90,7 +90,7 @@ def _autoscale_gate(
         return None, None, {"action": "disabled"}, in_flight
     if active_host is not None:
         code = "placement_pinned"
-        message = "Set the server for new sandboxes to Any server. Until then no server is added."
+        message = "Set New sandbox location on Servers to Any server before enabling autoscaling."
     elif (failed := acquire(_NEEDS_RESOLUTION)) is not None:
         code = f"acquire_{failed['latest_acquire_state']}"
         message = (

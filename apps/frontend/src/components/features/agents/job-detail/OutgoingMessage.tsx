@@ -85,7 +85,14 @@ export function outgoingTurnParts(
  * Stands after the last turn. When a message is sent, the conversation moves up to make room for
  * its turn, which comes up under it.
  */
-export function OutgoingArrival({ message }: { message: OutgoingMessageView | null }) {
+export function OutgoingArrival({
+  message,
+  sending,
+}: {
+  message: OutgoingMessageView | null;
+  /** Retry, Resume or Watch PR is sending a message, which is not drawn until its turn is. */
+  sending: boolean;
+}) {
   const t = useT();
   const place = useRef<HTMLDivElement>(null);
   const shown = message !== null;
@@ -104,7 +111,7 @@ export function OutgoingArrival({ message }: { message: OutgoingMessageView | nu
       <p role="status" className="sr-only">
         {message?.waiting
           ? t('transcript.waitsForConnection')
-          : message?.sending
+          : sending || message?.sending
             ? t('transcript.sending')
             : ''}
       </p>

@@ -1,4 +1,4 @@
-The loop finds a message behind a lost finish, and the GitHub App cannot be loaded.
+The sweep finds a message behind a lost finish, and the GitHub App cannot be loaded.
 
 starts nothing
 

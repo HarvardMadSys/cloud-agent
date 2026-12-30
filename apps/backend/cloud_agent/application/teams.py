@@ -45,6 +45,7 @@ if TYPE_CHECKING:
         OwnJoinRequestRecord,
         TeamRecord,
     )
+    from cloud_agent.schemas.user_profile import CompanionSpecies
     from cloud_agent.storage.assembly import Storage
 
 
@@ -64,6 +65,8 @@ class _People(NamedTuple):
 
     #: Without an account that could not be read.
     accounts: dict[str, AccountRecord]
+    #: Of those who chose one.
+    companions: dict[str, CompanionSpecies]
 
     def display_name(self, user_id: str, first_name: str, last_name: str) -> str:
         """The name of their profile, else their email, else their account's name.
@@ -83,7 +86,9 @@ class _People(NamedTuple):
             "user_id": user_id,
             "display_name": self.display_name(user_id, first_name, last_name),
             "email": account and (account.email or ""),
-            "avatar_data_url": generate_user_avatar(user_id).data_url,
+            "avatar_data_url": generate_user_avatar(
+                user_id, companion=self.companions.get(user_id)
+            ).data_url,
         }
 
     def standing(self, user_id: str) -> AccountStanding | None:
@@ -92,11 +97,17 @@ class _People(NamedTuple):
         return account_standing(account) if account else None
 
 
-async def _people(owners: Any, user_ids: Iterable[str]) -> _People:
+async def _accounts(owners: Any, user_ids: Iterable[str]) -> dict[str, AccountRecord]:
+    """The accounts that can be read: none while the directory does not answer."""
     try:
-        return _People(await owners.accounts(dict.fromkeys(user_ids)))
+        return await owners.accounts(dict.fromkeys(user_ids))
     except OwnerDirectoryError:
-        return _People({})
+        return {}
+
+
+async def _people(store: Storage, owners: Any, user_ids: Iterable[str]) -> _People:
+    ids = dict.fromkeys(user_ids)
+    return _People(await _accounts(owners, ids), await store.user_profile.companions(ids))
 
 
 async def _require_admitted(owners: Any, user_id: str, *, message: str, code: str) -> None:
@@ -107,10 +118,10 @@ async def _require_admitted(owners: Any, user_id: str, *, message: str, code: st
 
 
 async def member_responses(
-    owners: Any, actor: str, members: list[MemberRecord]
+    store: Storage, owners: Any, actor: str, members: list[MemberRecord]
 ) -> list[TeamMemberResponse]:
     """Attach display names, emails and companions to the roster."""
-    people = await _people(owners, (member.user_id for member in members))
+    people = await _people(store, owners, (member.user_id for member in members))
     return [
         TeamMemberResponse(
             **people.person(member.user_id, member.first_name, member.last_name),
@@ -123,10 +134,10 @@ async def member_responses(
 
 
 async def applicant_responses(
-    owners: Any, applicants: list[ApplicantRecord]
+    store: Storage, owners: Any, applicants: list[ApplicantRecord]
 ) -> list[JoinRequestResponse]:
     """Show each applicant the way the owner needs to recognize them."""
-    people = await _people(owners, (applicant.user_id for applicant in applicants))
+    people = await _people(store, owners, (applicant.user_id for applicant in applicants))
     return [
         JoinRequestResponse(
             **people.person(applicant.user_id, applicant.first_name, applicant.last_name),
@@ -148,7 +159,7 @@ async def own_request_responses(
         for request in requests
         if not (request.inviter_first_name or request.inviter_last_name)
     )
-    people = await _people(owners, unnamed)
+    people = _People(await _accounts(owners, unnamed), {})
     return [
         OwnJoinRequestResponse(
             id=request.id,
@@ -211,7 +222,7 @@ async def decide_join_request(
                 code="applicant_not_admitted",
             )
     decided = await store.teams.decide_join_request(actor, team_id, request_id, approve=approve)
-    (response,) = await applicant_responses(owners, [decided])
+    (response,) = await applicant_responses(store, owners, [decided])
     return response
 
 
@@ -261,15 +272,20 @@ def _summary(team: AdminTeamRecord, people: _People) -> AdminTeamSummary:
     )
 
 
-async def admin_team_summaries(owners: Any, teams: list[AdminTeamRecord]) -> list[AdminTeamSummary]:
+async def admin_team_summaries(
+    store: Storage, owners: Any, teams: list[AdminTeamRecord]
+) -> list[AdminTeamSummary]:
     """Name each team's owner and say whether it may use Agent; what cannot be read is left out."""
-    people = await _people(owners, (team.owner_user_id for team in teams))
+    people = await _people(store, owners, (team.owner_user_id for team in teams))
     return [_summary(team, people) for team in teams]
 
 
-async def admin_team_detail(owners: Any, detail: AdminTeamDetail) -> AdminTeamDetailResponse:
+async def admin_team_detail(
+    store: Storage, owners: Any, detail: AdminTeamDetail
+) -> AdminTeamDetailResponse:
     """The roster in every membership state, open requests and link counts."""
     people = await _people(
+        store,
         owners,
         [
             detail.team.owner_user_id,
@@ -306,10 +322,11 @@ async def admin_team_detail(owners: Any, detail: AdminTeamDetail) -> AdminTeamDe
 
 
 async def admin_audit_events(
-    owners: Any, events: list[AdminAuditRecord]
+    store: Storage, owners: Any, events: list[AdminAuditRecord]
 ) -> list[AdminTeamAuditEvent]:
     """Name each event's actor and target the way the roster names them."""
     people = await _people(
+        store,
         owners,
         [
             *(event.actor_user_id for event in events),

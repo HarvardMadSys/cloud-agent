@@ -32,6 +32,7 @@ export const settingsZhCN: Record<keyof typeof settingsEn, string> = {
   'settings.profile.image': '头像',
   'settings.profile.upload': '上传图片',
   'settings.profile.remove': '移除头像',
+  'settings.profile.companion': '宝可梦',
   'settings.profile.imageHelp': '支持 PNG、JPEG 或 WebP，最大 2 MB',
   'settings.profile.firstName': '名',
   'settings.profile.lastName': '姓',

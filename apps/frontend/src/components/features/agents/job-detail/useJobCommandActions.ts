@@ -7,7 +7,7 @@ import { failure, say, type TranslationKey } from '@/lib/i18n/translate';
 import { isActiveJobState } from '../conversationJob';
 import type { ActionCommandName } from '../composer/composerCommands';
 import type { ComposerAction, ComposerActions } from '../goal/useGoalCommand';
-import { saveTaskLog } from '../trajectory/taskLog';
+import { saveTaskLog } from '@/components/features/agents/taskLog';
 import type { AgentJob } from '../types';
 import type { JobDetailPanels } from './useJobDetailPanels';
 import type { useJobRunActions } from './useJobRunActions';

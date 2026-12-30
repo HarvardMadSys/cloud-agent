@@ -1,5 +1,5 @@
 == all granted
-consumed 1
+advanced 1
 turn human succeeded
 turn goal queued
 goal active
@@ -7,33 +7,33 @@ wakeup processed, attempts 1: None
 github GET /repos/owner/name
 github GET /repos/owner/name/installation
 == account withdrawn
-consumed 1
+advanced 1
 turn human succeeded
 goal paused for access_denied: Agent access has not been granted for this account. Resume the goal once access is restored.
 wakeup processed, attempts 1: goal paused
 log agent_goal_owner_access_withdrawn
 == account unknown
-consumed 1
+advanced 1
 turn human succeeded
 goal paused for access_denied: Agent access has not been granted for this account. Resume the goal once access is restored.
 wakeup processed, attempts 1: goal paused
 log agent_goal_owner_access_withdrawn
 == account store silent
-consumed 1
+advanced 1
 turn human succeeded
 goal active
 wakeup pending for later, attempts 0: Agent access could not be confirmed; retrying
 log agent_local_directory_unavailable
 log agent_goal_owner_access_unavailable
 == repository lost
-consumed 1
+advanced 1
 turn human succeeded
 goal paused for access_denied: this conversation no longer has access to its repository
 wakeup processed, attempts 1: goal paused
 github GET /repos/owner/name/installation
 log agent_goal_repo_not_allowed
 == repository renamed
-consumed 1
+advanced 1
 turn human succeeded
 goal paused for access_denied: 'owner/name' is now 'owner/new-name' on GitHub. Start a new chat with 'owner/new-name'. A chat that started under the old name cannot continue, but its files, changes and terminals stay open.
 wakeup processed, attempts 1: goal paused
@@ -42,7 +42,7 @@ github GET /repositories/7
 github GET /repositories/7/installation
 log agent_goal_repo_not_allowed
 == repository withheld
-consumed 1
+advanced 1
 turn human succeeded
 goal paused for access_denied: 'owner' opens 'owner/name' only after its single sign-on. Sign in on GitHub and then connect GitHub again in Settings, under Integrations.
 wakeup processed, attempts 1: goal paused
@@ -50,41 +50,41 @@ github GET /repos/owner/name
 github GET /repos/owner/name/installation
 log agent_goal_repo_not_allowed
 == GitHub to reconnect
-consumed 1
+advanced 1
 turn human succeeded
 goal paused for access_denied: this conversation no longer has access to its repository
 wakeup processed, attempts 1: goal paused
 log agent_goal_repo_not_allowed
 == GitHub silent
-consumed 1
+advanced 1
 turn human succeeded
 goal active
 wakeup pending for later, attempts 0: repository access is temporarily unavailable; retrying
 github GET /repos/owner/name/installation
 == connection store silent
-consumed 1
+advanced 1
 turn human succeeded
 goal active
 wakeup pending for later, attempts 0: repository access is temporarily unavailable; retrying
 == on the allowlist
-consumed 1
+advanced 1
 turn human succeeded
 turn goal queued
 goal active
 wakeup processed, attempts 1: None
 == no App
-consumed 1
+advanced 1
 turn human succeeded
 goal paused for access_denied: this conversation no longer has access to its repository
 wakeup processed, attempts 1: goal paused
 log agent_goal_repo_not_allowed
 == App not loaded
-consumed 0
+advanced 1
 turn human succeeded
 goal active
 wakeup pending, attempts 0: None
 == team left
-consumed 1
+advanced 1
 turn human succeeded
 turn goal queued
 goal active
@@ -92,32 +92,32 @@ wakeup processed, attempts 1: None
 github GET /repos/owner/name
 github GET /repos/owner/name/installation
 == everything lost
-consumed 1
+advanced 1
 turn human succeeded
 goal paused for access_denied: Agent access has not been granted for this account. Resume the goal once access is restored.
 wakeup processed, attempts 1: goal paused
 log agent_goal_owner_access_withdrawn
 == repository lost, account store silent
-consumed 1
+advanced 1
 turn human succeeded
 goal active
 wakeup pending for later, attempts 0: Agent access could not be confirmed; retrying
 log agent_local_directory_unavailable
 log agent_goal_owner_access_unavailable
 == team left, GitHub silent
-consumed 1
+advanced 1
 turn human succeeded
 goal active
 wakeup pending for later, attempts 0: repository access is temporarily unavailable; retrying
 github GET /repos/owner/name/installation
 == no repository
-consumed 1
+advanced 1
 turn human succeeded
 turn goal queued
 goal active
 wakeup processed, attempts 1: None
 == project: all granted
-consumed 1
+advanced 1
 turn human succeeded
 turn goal queued
 goal active
@@ -127,7 +127,7 @@ github GET /repos/owner/name/installation
 github GET /repos/owner/second
 github GET /repos/owner/second/installation
 == project: one repository lost
-consumed 1
+advanced 1
 turn human succeeded
 goal paused for access_denied: this conversation no longer has access to its repository
 wakeup processed, attempts 1: goal paused
@@ -136,7 +136,7 @@ github GET /repos/owner/second
 github GET /repos/owner/second/installation
 log agent_goal_repo_not_allowed
 == project: one repository renamed
-consumed 1
+advanced 1
 turn human succeeded
 goal paused for access_denied: 'owner/name' is now 'owner/new-name' on GitHub. Edit the project 'Shop': replace 'owner/name' with 'owner/new-name', then start a new chat in it. A chat that started under the old name cannot continue, but its files, changes and terminals stay open.
 wakeup processed, attempts 1: goal paused
@@ -147,7 +147,7 @@ github GET /repositories/7
 github GET /repositories/7/installation
 log agent_goal_repo_not_allowed
 == project: one repository silent
-consumed 1
+advanced 1
 turn human succeeded
 goal active
 wakeup pending for later, attempts 0: repository access is temporarily unavailable; retrying
@@ -155,7 +155,7 @@ github GET /repos/owner/name
 github GET /repos/owner/name/installation
 github GET /repos/owner/second/installation
 == project: one lost and one silent
-consumed 1
+advanced 1
 turn human succeeded
 goal paused for access_denied: this conversation no longer has access to its repository
 wakeup processed, attempts 1: goal paused

@@ -15,6 +15,7 @@ import type { AdminSandboxMember } from '@/lib/api/adminSandboxes';
 import { AccountName } from '../../accountNames';
 import { EMPTY_VALUE } from '../../console';
 import { countOf } from '../../shared';
+import { TaskTitle } from '../../taskTitle';
 
 /** What the server records of a task in a sandbox, in the console's words. */
 const IN_MEMORY: Record<string, string> = {
@@ -29,13 +30,17 @@ const CONTEXT: Record<string, string> = {
   live: 'Kept',
   restored: 'Restored',
   lost: 'Lost',
+  deleted: 'Deleted',
 };
 const AGENT_SESSION: Record<string, string> = {
   new: 'Not started',
   ready: 'Can be resumed',
   fork_preparing: 'Being forked',
   lost: 'Lost',
+  deleted: 'Deleted',
 };
+/** A deletion leaves neither, whatever was last recorded of the task. */
+const DELETED = { resident_state: 'stopped', context_status: 'deleted', native_state: 'deleted' };
 
 function Word({ value, words }: { value: string | null | undefined; words: typeof CONTEXT }) {
   if (!value) return <span className={EMPTY_VALUE}>Unknown</span>;
@@ -48,7 +53,10 @@ const COLUMNS: ListColumn<AdminSandboxMember>[] = [
     label: 'Task',
     cell: (task) => (
       <>
-        <RowName href={conversationHref(task.thread_id)}>{task.title ?? task.thread_id}</RowName>
+        <RowName href={conversationHref(task.thread_id)}>
+          <TaskTitle title={task.title} />
+        </RowName>
+        {task.title ? null : <RowLine>{task.thread_id}</RowLine>}
         {task.active_attempt_id ? <RowLine>Running a turn</RowLine> : null}
         <RowLine className={PHONE_LINE}>
           <AccountName id={task.user_id} />
@@ -100,19 +108,23 @@ export function SandboxTasks({
   now,
   totalCount,
   truncated,
+  deleted,
 }: {
   members: AdminSandboxMember[];
   /** The tasks that are in it now, read more often than the others. */
   now: AdminSandboxMember[] | null;
   totalCount: number;
   truncated: boolean;
+  /** The sandbox has been deleted, with the files and the sessions of its tasks. */
+  deleted: boolean;
 }) {
   const rows = useMemo(() => {
     const current = new Map((now ?? []).map((task) => [task.thread_id, task]));
     const known = members.map((task) => current.get(task.thread_id) ?? task);
     const listed = new Set(members.map(taskKey));
-    return [...known, ...[...current.values()].filter((task) => !listed.has(task.thread_id))];
-  }, [members, now]);
+    const all = [...known, ...[...current.values()].filter((task) => !listed.has(task.thread_id))];
+    return deleted ? all.map((task) => ({ ...task, ...DELETED })) : all;
+  }, [members, now, deleted]);
   return (
     <Section
       id="sandbox-members-heading"

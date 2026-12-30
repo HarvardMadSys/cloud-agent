@@ -248,19 +248,3 @@ class PendingMessageRepository(Protocol):
         outcome says ``over_limit``. The periodic sweep tries it again.
         """
         ...
-
-    async def threads_to_settle(
-        self, *, limit: int = 50, after: str | None = None, max_queued_turns_per_user: int = 0
-    ) -> list[str]:
-        """Threads whose queue a settlement could move or pause right now.
-
-        For the periodic sweep: a turn that ended without the finish route —
-        the reaper's verdict, a control plane restarted mid-request — still
-        gets its queue acted on. In thread order, from past ``after`` when
-        given, so a sweep can page through them all.
-
-        A thread that has only a message to send is left out while its owner
-        has ``max_queued_turns_per_user`` queued turns (0: no limit): the
-        settlement would leave it as it is.
-        """
-        ...

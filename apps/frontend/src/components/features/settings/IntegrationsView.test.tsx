@@ -112,7 +112,11 @@ const mockedListMcpConnections = listMcpConnections as unknown as ReturnType<typ
 const COMPANION = 'data:image/svg+xml;base64,Zml4ZWQ=';
 
 const insights: WorkInsights = {
-  avatar: { data_url: 'data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=', style: 'illustrated' },
+  avatar: {
+    data_url: 'data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=',
+    species: 'pikachu',
+    style: 'illustrated',
+  },
   suggestions: [
     {
       id: 'suggestion-1',
@@ -201,6 +205,8 @@ beforeEach(() => {
     last_name: '',
     image_data_url: null,
     revision: 0,
+    companion: 'pikachu',
+    companion_chosen: false,
     companion_data_url: COMPANION,
   });
   localStorage.clear();
@@ -352,6 +358,8 @@ describe('IntegrationsView', () => {
       last_name: '',
       image_data_url: photo,
       revision: 1,
+      companion: 'pikachu',
+      companion_chosen: false,
       companion_data_url: COMPANION,
     });
     mockedGetIntegrations.mockResolvedValue(integrations);

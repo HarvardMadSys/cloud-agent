@@ -127,8 +127,7 @@ class FakeGoalWakeups:
     async def claim_wakeups(
         self,
         *,
-        thread_id: str | None = None,
-        max_queued_turns_per_user: int = 0,
+        thread_id: str,
         limit: int = 8,
         unchanged_since: datetime | None = None,
     ) -> list[dict[str, Any]]:

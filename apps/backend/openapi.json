@@ -14122,6 +14122,30 @@
         "title": "CheckServerRequest",
         "type": "object"
       },
+      "ChooseCompanion": {
+        "additionalProperties": false,
+        "description": "The companion the owner picked.",
+        "properties": {
+          "companion": {
+            "enum": [
+              "pikachu",
+              "bulbasaur",
+              "charmander",
+              "squirtle",
+              "eevee",
+              "gengar",
+              "jigglypuff"
+            ],
+            "title": "Companion",
+            "type": "string"
+          }
+        },
+        "required": [
+          "companion"
+        ],
+        "title": "ChooseCompanion",
+        "type": "object"
+      },
       "ClaimInvitationRequest": {
         "additionalProperties": false,
         "description": "Turn a link's token into the caller's join request.",
@@ -14878,6 +14902,84 @@
           "background"
         ],
         "title": "CommandSummary",
+        "type": "object"
+      },
+      "CompanionChoice": {
+        "description": "One companion as it would look on this account.",
+        "properties": {
+          "companion": {
+            "enum": [
+              "pikachu",
+              "bulbasaur",
+              "charmander",
+              "squirtle",
+              "eevee",
+              "gengar",
+              "jigglypuff"
+            ],
+            "title": "Companion",
+            "type": "string"
+          },
+          "data_url": {
+            "title": "Data Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "companion",
+          "data_url"
+        ],
+        "title": "CompanionChoice",
+        "type": "object"
+      },
+      "CompanionChoices": {
+        "description": "Every companion an owner can choose, in the order they are offered.",
+        "properties": {
+          "companions": {
+            "items": {
+              "$ref": "#/components/schemas/CompanionChoice"
+            },
+            "title": "Companions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "companions"
+        ],
+        "title": "CompanionChoices",
+        "type": "object"
+      },
+      "CompanionResponse": {
+        "description": "The account's companion, in its plain habitat, and whether the owner chose it.",
+        "properties": {
+          "companion": {
+            "enum": [
+              "pikachu",
+              "bulbasaur",
+              "charmander",
+              "squirtle",
+              "eevee",
+              "gengar",
+              "jigglypuff"
+            ],
+            "title": "Companion",
+            "type": "string"
+          },
+          "companion_chosen": {
+            "title": "Companion Chosen",
+            "type": "boolean"
+          },
+          "companion_data_url": {
+            "title": "Companion Data Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "companion",
+          "companion_chosen",
+          "companion_data_url"
+        ],
+        "title": "CompanionResponse",
         "type": "object"
       },
       "CompleteArchiveMultipartUpload": {
@@ -28380,8 +28482,25 @@
         "type": "object"
       },
       "ProfileResponse": {
-        "description": "The profile, the account email, and the account's fixed companion picture.",
+        "description": "The saved profile, the account email and the account's companion.",
         "properties": {
+          "companion": {
+            "enum": [
+              "pikachu",
+              "bulbasaur",
+              "charmander",
+              "squirtle",
+              "eevee",
+              "gengar",
+              "jigglypuff"
+            ],
+            "title": "Companion",
+            "type": "string"
+          },
+          "companion_chosen": {
+            "title": "Companion Chosen",
+            "type": "boolean"
+          },
           "companion_data_url": {
             "title": "Companion Data Url",
             "type": "string"
@@ -28391,7 +28510,6 @@
             "type": "string"
           },
           "first_name": {
-            "default": "",
             "title": "First Name",
             "type": "string"
           },
@@ -28407,19 +28525,23 @@
             "title": "Image Data Url"
           },
           "last_name": {
-            "default": "",
             "title": "Last Name",
             "type": "string"
           },
           "revision": {
-            "default": 0,
             "title": "Revision",
             "type": "integer"
           }
         },
         "required": [
-          "email",
-          "companion_data_url"
+          "companion",
+          "companion_chosen",
+          "companion_data_url",
+          "first_name",
+          "last_name",
+          "image_data_url",
+          "revision",
+          "email"
         ],
         "title": "ProfileResponse",
         "type": "object"
@@ -37695,6 +37817,19 @@
             "title": "Data Url",
             "type": "string"
           },
+          "species": {
+            "enum": [
+              "pikachu",
+              "bulbasaur",
+              "charmander",
+              "squirtle",
+              "eevee",
+              "gengar",
+              "jigglypuff"
+            ],
+            "title": "Species",
+            "type": "string"
+          },
           "style": {
             "const": "illustrated",
             "default": "illustrated",
@@ -37703,7 +37838,8 @@
           }
         },
         "required": [
-          "data_url"
+          "data_url",
+          "species"
         ],
         "title": "UserAvatar",
         "type": "object"
@@ -60777,6 +60913,116 @@
           }
         },
         "summary": "Save Profile",
+        "tags": [
+          "profile"
+        ]
+      }
+    },
+    "/v1/agent/profile/companion": {
+      "put": {
+        "description": "Save the owner's choice.\n\nThe last choice wins. It leaves the profile's revision alone, so a form open on the names\ncan still be saved.",
+        "operationId": "choose_companion_v1_agent_profile_companion_put",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChooseCompanion"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompanionResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Choose Companion",
+        "tags": [
+          "profile"
+        ]
+      }
+    },
+    "/v1/agent/profile/companions": {
+      "get": {
+        "description": "Draw every companion with this account's pose and expression.",
+        "operationId": "read_companions_v1_agent_profile_companions_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompanionChoices"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Companions",
         "tags": [
           "profile"
         ]

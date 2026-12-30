@@ -721,7 +721,7 @@ export const PAGES = {
     'hosts',
     'capacityHistory',
   ],
-  '/admin/sandboxes': ['sandboxes', 'servers'],
+  '/admin/sandboxes': ['overview', 'sandboxes', 'servers'],
   '/admin/agents': ['hosts', 'upgrades'],
   '/admin/models': ['modelConnections', 'modelUsage'],
   '/admin/security': ['security', 'administrators', 'listed', 'grants', 'tokens'],
