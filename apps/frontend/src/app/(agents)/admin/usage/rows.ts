@@ -11,7 +11,7 @@ import type {
 } from '@/lib/api/adminUsage';
 import { accountAdminEn } from '@/lib/i18n/dictionaries/accountAdmin';
 
-import { csvCell } from '../csv';
+import { csvFile } from '../csv';
 import { number } from '../shared';
 import { reportedTokens, share } from './dashboard';
 
@@ -156,7 +156,7 @@ export function rankingCsv({
       ...(costs ? [cost === undefined ? null : dollars(cost)] : []),
     ];
   });
-  return `${[header, ...lines].map((line) => line.map(csvCell).join(',')).join('\r\n')}\r\n`;
+  return csvFile([header, ...lines]);
 }
 
 export function rankingFileName(noun: RankedNoun, filters: AdminUsageFilters): string {

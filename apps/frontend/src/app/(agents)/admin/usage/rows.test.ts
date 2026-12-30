@@ -119,7 +119,8 @@ describe('rankingCsv', () => {
       accounts: { 'owner-one': { status: 'suspended', admission: 'revoked' } },
     });
     expect(csv.split('\r\n')).toEqual([
-      'User,Account status,Turns,Tokens,Input tokens,Output tokens,Share of selection (%)',
+      // The mark a spreadsheet needs to read non-English names as UTF-8.
+      '\uFEFFUser,Account status,Turns,Tokens,Input tokens,Output tokens,Share of selection (%)',
       'owner-one,Suspended,3,609000,600000,9000,61',
       // A name a spreadsheet would run as a formula is kept as text.
       '"\'=HYPERLINK(""x"")",,1,,,,0',
@@ -139,7 +140,7 @@ describe('rankingCsv', () => {
     const [header, first, second] = csv.split('\r\n');
     // The other columns count the window; the cost, every UTC day it touches.
     expect(header).toBe(
-      'User,Account status,Turns,Tokens,Input tokens,Output tokens,Share of selection (%),' +
+      '\uFEFFUser,Account status,Turns,Tokens,Input tokens,Output tokens,Share of selection (%),' +
         'Estimated cost of provided models (USD) over the whole UTC days 2026-09-03 to 2026-09-10',
     );
     expect(first).toBe('owner-one,Active,3,609000,600000,9000,61,1.250000');
@@ -158,7 +159,7 @@ describe('rankingCsv', () => {
       costs: rankedCosts({ ...cost, last_day: cost.first_day }, 'model'),
     });
     expect(csv).toBe(
-      'Model,Turns,Tokens,Input tokens,Output tokens,Share of selection (%),' +
+      '\uFEFFModel,Turns,Tokens,Input tokens,Output tokens,Share of selection (%),' +
         'Estimated cost of provided models (USD) over the whole UTC day 2026-09-03\r\n' +
         'model-a,6,1000000,981000,19000,100,2.000000\r\n',
     );
@@ -175,7 +176,7 @@ describe('rankingCsv', () => {
       costs: null,
     });
     expect(csv).toBe(
-      'Model,Turns,Tokens,Input tokens,Output tokens,Share of selection (%)\r\n' +
+      '\uFEFFModel,Turns,Tokens,Input tokens,Output tokens,Share of selection (%)\r\n' +
         'model-a,6,1000000,981000,19000,100\r\n',
     );
   });

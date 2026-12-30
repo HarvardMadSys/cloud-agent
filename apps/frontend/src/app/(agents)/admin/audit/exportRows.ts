@@ -1,7 +1,7 @@
 import type { AdminAuditLogEntry, AdminAuditLogQuery } from '@/lib/api/admin';
 import { listAdminAuditLog } from '@/lib/api/admin';
 
-import { csvCell } from '../csv';
+import { csvFile } from '../csv';
 import type { NamedSetting } from './changes';
 import { describeAuditEntry } from './describe';
 import type { RecordNames } from './recordNames';
@@ -41,7 +41,6 @@ function exported(entry: AdminAuditLogEntry, definitions: NamedSetting[], names:
   return { id, created_at, action, description, ...rest };
 }
 
-/** A byte-order mark first, so a spreadsheet reads non-English names as UTF-8. */
 export function auditCsv(
   entries: AdminAuditLogEntry[],
   definitions: NamedSetting[],
@@ -49,13 +48,10 @@ export function auditCsv(
 ): string {
   const rows = entries.map((entry) => exported(entry, definitions, names));
   const columns = rows.length > 0 ? Object.keys(rows[0]) : ['id', 'created_at', 'action'];
-  const lines = [
-    columns.join(','),
-    ...rows.map((row) =>
-      columns.map((column) => csvCell(row[column as keyof typeof row])).join(','),
-    ),
-  ];
-  return `\uFEFF${lines.join('\r\n')}\r\n`;
+  return csvFile([
+    columns,
+    ...rows.map((row) => columns.map((column) => row[column as keyof typeof row])),
+  ]);
 }
 
 export function auditJson(
