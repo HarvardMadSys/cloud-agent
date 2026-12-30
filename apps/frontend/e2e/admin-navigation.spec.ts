@@ -144,27 +144,35 @@ test('the sections are in named groups, and Servers keeps what its old address s
 });
 
 // 632px is what a 1366 by 768 laptop leaves a page, about the lowest window in use.
-for (const height of [900, 780, 779, 720, 719, 632]) {
-  test(`every section is in sight without scrolling in a window ${height}px high`, async ({
+for (const height of [900, 632]) {
+  test(`a section's row is as tall as the account menu's in a window ${height}px high`, async ({
     page,
   }) => {
     await page.setViewportSize({ width: 1366, height });
     await page.goto('/admin');
     await expect(sections(page).getByRole('link')).toHaveCount(13);
-    await expect(sections(page).getByRole('link', { name: 'Database' })).toBeInViewport({
-      ratio: 1,
-    });
-    expect(await sections(page).evaluate((nav) => nav.scrollHeight - nav.clientHeight)).toBe(0);
-    await expect(page.locator('[data-more-below]')).toHaveCount(0);
+    const rows = await sections(page)
+      .getByRole('link')
+      .evaluateAll((links) => links.map((link) => link.getBoundingClientRect().height));
+    await page
+      .getByRole('button', { name: /^Account menu/ })
+      .first()
+      .click();
+    const item = page.getByRole('menuitem', { name: 'My settings' });
+    await expect(item).toBeVisible();
+    // Not `boundingBox`: the menu grows as it opens.
+    const itemHeight = await item.evaluate((element) => (element as HTMLElement).offsetHeight);
+    expect(new Set(rows)).toEqual(new Set([itemHeight]));
   });
 }
 
-test('a window too low for every section shows that there are more', async ({ page }) => {
-  await page.setViewportSize({ width: 1366, height: 480 });
+test('a list too long for the window scrolls, and shows that there are more', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 632 });
   await page.goto('/admin');
   await expect(page.locator('[data-more-below]')).toBeVisible();
   await sections(page).evaluate((nav) => nav.scrollTo(0, nav.scrollHeight));
   await expect(page.locator('[data-more-below]')).toHaveCount(0);
+  await expect(sections(page).getByRole('link', { name: 'Database' })).toBeInViewport({ ratio: 1 });
 });
 
 test('an admin address that matches no page says so and keeps the sections', async ({ page }) => {

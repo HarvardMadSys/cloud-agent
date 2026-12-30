@@ -15,7 +15,7 @@ from tests.unit.test_runner_host_service import service as service
 from cloud_agent import settings
 from cloud_agent.application.compute import runtime_upgrades
 from cloud_agent.schemas.hosts import HostHeartbeatRequest
-from cloud_agent_host import local_settings
+from cloud_agent_host import control_plane_client, local_settings
 from cloud_agent_host.cli_versions.runtime_downloads import RuntimeDownloads
 from cloud_agent_host.container.sandbox import ContainerBackend
 from cloud_agent_host.service import attempt_lease, host_capabilities, host_service, runner_stop
@@ -40,8 +40,9 @@ def test_the_lease_is_a_bounded_runner_setting() -> None:
     assert lease.env == "AGENT_LEASE_TTL"
     assert lease.scope == "runner"
     assert "lease_ttl_s" in RUNNER_SETTING_KEYS
-    # Above one heartbeat interval plus one request timeout, at most the cap.
-    assert lease.minimum > attempt_lease._UNRENEWABLE_LEASE_S
+    # A renewal is sent one interval after the last and may take a whole request timeout.
+    unrenewable = attempt_lease.HEARTBEAT_INTERVAL_S + control_plane_client._HEARTBEAT_TIMEOUT_S
+    assert lease.minimum > unrenewable
     assert lease.maximum == 900
     with pytest.raises(ValueError, match="Move a turn after silence of"):
         validate_admin_change({"lease_ttl_s": 40})

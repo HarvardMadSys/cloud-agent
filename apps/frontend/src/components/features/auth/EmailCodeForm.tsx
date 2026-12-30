@@ -4,7 +4,6 @@
 // (`verification_needs_password`); a refusal leaves the code usable. `email_link_required` means
 // only the mail's link proves this address.
 import { useState, type FormEvent } from 'react';
-import Link from 'next/link';
 import { FormField } from '@/components/ui/FormField';
 import { useT } from '@/components/providers/LocaleProvider';
 import { useSiteConfig } from '@/components/providers/SiteConfigProvider';
@@ -12,7 +11,7 @@ import { Button } from '@/components/ui/Button';
 import { verifyAccountEmailCode } from '@/lib/api/accounts';
 import { useAction } from '@/lib/useAction';
 import { APIError, worded } from '@/lib/utils/errors';
-import { AccountNotice } from './AccountFrame';
+import { AccountNotice, ForgotPassword } from './AccountFrame';
 import { PasswordInput } from './PasswordInput';
 
 const CODE_LENGTH = 6;
@@ -93,17 +92,7 @@ export function EmailCodeForm({
         />
       </FormField>
       {needsPassword && (
-        <FormField
-          label={t('account.password')}
-          action={
-            <Link
-              className="ui-focus-ring rounded-sm text-[13px] font-medium ui-link"
-              href="/forgot-password"
-            >
-              {t('account.forgot')}
-            </Link>
-          }
-        >
+        <FormField label={t('account.password')} action={<ForgotPassword />}>
           <PasswordInput
             className="ui-input w-full"
             id="email-code-password"

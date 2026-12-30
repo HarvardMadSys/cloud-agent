@@ -46,6 +46,10 @@ export const skillLibraryEn = english({
   'skillLibrary.instructionsTooLarge': 'Skill instructions must be no larger than {size}.',
   'skillLibrary.saving': 'Saving…',
   'skillLibrary.saveChanges': 'Save changes',
+  'skillLibrary.discardTitle': 'Discard unsaved changes?',
+  'skillLibrary.discardText': 'What you changed here is lost.',
+  'skillLibrary.discard': 'Discard',
+  'skillLibrary.keepEditing': 'Keep editing',
 
   'skillLibrary.importSource': 'Import source',
   'skillLibrary.upload': 'Upload SKILL.md',

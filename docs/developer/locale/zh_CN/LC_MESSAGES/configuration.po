@@ -2106,17 +2106,20 @@ msgstr ""
 msgid "`AGENT_CONTROL_PLANE_COMPOSE_OVERRIDE_FILE`"
 msgstr ""
 
-#: ../developer/configuration.md:1
+#: ../developer/configuration.md
 msgid ""
 "*Optional.* Absolute path to a private Compose override, kept outside the"
 " checkout and limited to the main `control-plane` service, apart from a "
 "service's `logging` ([request logs](docs/developer/operations.md#the-"
-"edge-and-request-logs)). `deploy.sh` requires a readable regular file and"
-" applies it after the release's own overlays."
+"edge-and-request-logs)) and the model relay's [direct "
+"route](docs/developer/operations.md#a-provider-on-the-same-machine). "
+"`deploy.sh` requires a readable regular file and applies it after the "
+"release's own overlays."
 msgstr ""
 "*可选*。私有 Compose 覆盖文件的绝对路径，放在仓库副本之外，只作用于主 `control-plane` 服务；各服务的 "
 "`logging` 除外（[请求日志](docs/developer/operations.md#the-edge-and-request-"
-"logs)）。`deploy.sh` 要求它是可读的普通文件，并在发布自带的覆盖文件之后应用它。"
+"logs)）以及模型中继的[直连路由](docs/developer/operations.md#a-provider-on-the-same-"
+"machine)。`deploy.sh` 要求它是可读的普通文件，并在发布自带的覆盖文件之后应用它。"
 
 #: ../developer/configuration.md:1
 msgid "Standard AWS SDK credentials"
@@ -2223,6 +2226,14 @@ msgstr ""
 "服务始终运行，在没有部署提供的连接时拒绝所有请求。它会给带有运行中轮次占位凭据的请求加上部署的服务商密钥，所以只应让各主机的 `model-"
 "tunnel` 访问它；不要把它暴露在公开的边缘代理上。见[部署提供的模型](docs/developer/operations.md"
 "#provided-models)。"
+
+#: ../developer/configuration.md
+msgid "`AGENT_MODEL_RELAY_DIRECT_ROUTE`"
+msgstr ""
+
+#: ../developer/configuration.md
+msgid "*Optional.* `<provider's https:// origin>=<its address inside>`, for example `https://models.example=http://gateway:3001`: the model relay sends its requests for that one provider to the address inside, which must be private. Read by the `model-relay` service alone, which does not start on a value it cannot use. A Compose override must also join the relay to the provider's network. See [A provider on the same machine](docs/developer/operations.md#a-provider-on-the-same-machine)."
+msgstr "*可选。* `<provider's https:// origin>=<its address inside>`（提供商的 https:// 源和它的内部地址），例如 `https://models.example=http://gateway:3001`：模型中继把发往这一个提供商的请求改发到内部地址，该地址必须是私有地址。只有 `model-relay` 服务读取它，值无法使用时该服务不会启动。还需要用 Compose 覆盖文件把中继接入提供商的网络。见[同一台机器上的提供商](docs/developer/operations.md#a-provider-on-the-same-machine)。"
 
 #: ../developer/configuration.md:1
 msgid "`AGENT_WEB_BIND` / `AGENT_WEB_PORT`"

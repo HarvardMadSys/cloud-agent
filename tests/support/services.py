@@ -112,7 +112,11 @@ def _defaults(app: Starlette, kind: type[ListenerServices]) -> dict[str, Any]:
     if kind is GitHubRelayServices:
         services |= {"upstream": _NotGiven("upstream"), "certificate_end": None}
     if kind is ModelRelayServices:
-        services |= {"upstream": _NotGiven("upstream"), "key_checks": KeyChecks()}
+        services |= {
+            "upstream": _NotGiven("upstream"),
+            "key_checks": KeyChecks(),
+            "direct_route": None,
+        }
     return services
 
 

@@ -19,7 +19,13 @@ import {
 import type { TranslationKey } from '@/lib/i18n/translate';
 import { useAction } from '@/lib/useAction';
 import { Refusal } from '@/lib/utils/errors';
-import { AccountNotice, AccountSteps, BackToLogin } from './AccountFrame';
+import {
+  ACCOUNT_LINK,
+  ACCOUNT_LINK_LINE,
+  AccountNotice,
+  AccountSteps,
+  BackToLogin,
+} from './AccountFrame';
 import { AuthFormFrame } from './AuthFormFrame';
 import { EmailCodeForm } from './EmailCodeForm';
 import { NewPasswordFields } from './NewPasswordFields';
@@ -95,7 +101,7 @@ function HaveAccount() {
   return (
     <p className="border-t border-border pt-5 text-center text-sm text-secondary">
       {t('signup.haveAccount')}{' '}
-      <Link className="ui-focus-ring rounded-sm font-medium ui-link" href="/login">
+      <Link className={ACCOUNT_LINK} href="/login">
         {t('account.login')}
       </Link>
     </p>
@@ -174,7 +180,7 @@ function SignupCompleted({
       )}
       {withCode && <EmailCodeForm email={email} onVerified={onVerified} />}
       {!verified && (
-        <Link href="/resend-verification" className="block text-sm ui-link">
+        <Link href="/resend-verification" className={`block ${ACCOUNT_LINK_LINE}`}>
           {t('account.resend')}
         </Link>
       )}

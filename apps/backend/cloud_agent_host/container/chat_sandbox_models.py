@@ -92,6 +92,13 @@ BROWSER_SERVICE_UID = 10002
 #: The sandbox MCP gateway's user; slot N's sandbox MCP servers run as MCP_RUNNER_UID_BASE + N.
 MCP_SERVICE_UID = 10003
 MCP_RUNNER_UID_BASE = 12001
+#: The tmpfs that Docker, and Kata in its guest, gives every container. Every user can create in it,
+#: and only a file's owner can remove it.
+SHARED_TMPFS = "/dev/shm"
+
+#: A Kata guest's root-only tmpfs, on every Kata container: the guest observer keeps its journal
+#: there, and guest root's helpers take the locks there that no sandbox process may hold.
+GUEST_OBSERVER_ROOT = "/run/freeinference-observer"
 
 CHAT_WORKDIR = "/workspace"
 #: Where uploaded files land, root-owned and read-only to the sandbox. Outside the worktree on
