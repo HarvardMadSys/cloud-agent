@@ -2,10 +2,9 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, override
+from typing import TYPE_CHECKING
 
 from cloud_agent.domain.notices import WORKSPACE_PREPARING, WORKSPACE_READY
-from cloud_agent.ports.attempt_commands import AttemptCommands
 from cloud_agent.ports.change_wakes import OwnerChange
 from cloud_agent.storage._sql.fences import lock_live_attempt
 from cloud_agent.storage._sql.turn_log import add_notice, store_upload
@@ -16,13 +15,21 @@ if TYPE_CHECKING:
     from cloud_agent.domain.record_uploads import RecordUpload
 
 
-class RecordsMixin(AttemptCommandsBase, AttemptCommands):
+class RecordsMixin(AttemptCommandsBase):
     """Write the log of a running attempt."""
 
-    @override
     async def store_upload(
         self, *, attempt_id: int, lease_generation: int, upload: RecordUpload
     ) -> bool | None:
+        """Store the records a host sent of its turn, and act on what else it says, once.
+
+        Returns whether the turn's owner asked it to stop, or ``None`` when the caller lost the
+        lease, or claimed the turn as one that it tells of in events. The stop is the job's flag as
+        this transaction read it: a runner sends an upload every few hundred milliseconds while a
+        turn's output flows, so the answer brings an owner's Stop well before the next heartbeat
+        does. An upload whose number was stored already changes nothing and answers the same.
+        """
+
         async def store() -> bool | None:
             async with self._pool.acquire() as conn, conn.transaction():
                 stored = await store_upload(
@@ -41,10 +48,14 @@ class RecordsMixin(AttemptCommandsBase, AttemptCommands):
 
         return await retry_deadlock_victim("store_upload", store)
 
-    @override
     async def set_workspace_ready(
         self, *, attempt_id: int, lease_generation: int, ready: bool
     ) -> bool:
+        """Say whether the turn's workspace may be written to beside the agent, and log it.
+
+        False when the caller lost the lease.
+        """
+
         async def set_ready() -> bool:
             async with self._pool.acquire() as conn, conn.transaction():
                 job_id = await lock_live_attempt(conn, attempt_id, lease_generation)
