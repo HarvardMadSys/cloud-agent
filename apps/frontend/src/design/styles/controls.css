@@ -216,6 +216,12 @@
     @apply grid h-3.5 w-3.5 shrink-0 place-items-center;
   }
 
+  @media theme('phone') {
+    .ui-button-quiet {
+      font-size: 13px;
+    }
+  }
+
   /* On a phone the words stand alone, so that the row keeps to one line. A
      spinner takes the place of its button's word, which keeps its room. */
   @media (max-width: 419px) {

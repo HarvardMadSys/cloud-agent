@@ -147,7 +147,9 @@ export function JobDetail({
   });
   const selectedAttemptIsCurrent = attemptNo === 0 || attemptNo === liveAttempt;
 
-  const conversation = useJobConversation({ job, panels, attemptNo, liveAttempt, setAttemptNo });
+  const conversation = useJobConversation({
+    ...{ job, panels, attemptNo, liveAttempt, setAttemptNo, userId, events, eventsLoading },
+  });
   const {
     historyTurns,
     currentTurn,

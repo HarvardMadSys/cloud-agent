@@ -1446,11 +1446,13 @@ the row. The card of a turn that stopped or failed has actions of its own,
 The answer and its files come first, so the row is quiet: muted 12px words and
 thin icons at one height, with no border and no fill until the pointer or the
 keyboard is on one (`ui-button-quiet`). Its first word or icon starts on the
-column's edge. On a phone the words lose their icons, which keeps a chat's row
-on one line, and each action is a 44px target of its own that reaches into the
-space above and below the row. While a download is prepared, a spinner takes
-its icon's room, or on a phone its word's, so nothing in the row moves; an
-error takes a line under the row.
+column's edge. In a narrow window the words lose their icons, which keeps a
+chat's row on one line, and under a finger each action is a 44px target of its
+own that reaches into the space above and below the row. On a phone **View
+changes** says how many files changed, on a grey ground, and **Download** is an
+icon. While a download is prepared, a spinner takes its icon's room, or in a
+narrow window its word's, so nothing in the row moves; an error takes a line
+under the row.
 
 The reply draws its own Copy and Fork from here, since it knows its text, and
 puts them in the row
@@ -2780,6 +2782,20 @@ half as high as the page, with its options scrolling and its two buttons in view
 It takes no focus, since that would open the keyboard, and its title folds it.
 One message that waits is one line that starts with **Next**; more fold into a
 line with their number.
+
+The conversation is set for reading there. An answer is 16px on lines of 26px,
+and a step 15px. An answer's code and tables, and the ground under a group of
+steps, reach both edges of the screen, so long lines keep more of their width
+(`reading.css`), and a table has lines only between its rows.
+
+A task whose last run was done and whose owner has not read the answer opens
+at the answer's first line, where the answer is longer than the screen. Opened
+again, or after a run that failed, it is at its end as in a wider window
+(`useFirstLook` in `useJobConversation.ts`, `startAtAnswer` in
+`useConversationScroll.ts`).
+
+In **Files** and **Changes** a row is 44px high under a finger. The strip with
+the open file's name shows once a file is open.
 
 A dialog with `sheet` rises from the foot of a window narrower than 900px and
 goes back there (`.ui-sheet-panel` in `motion.css`, `exitGhost.tsx`). Its lists

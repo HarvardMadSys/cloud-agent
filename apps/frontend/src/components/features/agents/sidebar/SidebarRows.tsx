@@ -235,7 +235,7 @@ function RowQuickActions({
 export interface RowActions {
   activeKey: string | null;
   isUnread: (row: SidebarConversation) => boolean;
-  onRead: (row: SidebarConversation) => void;
+  onRead: (row: SidebarConversation, pressed?: boolean) => void;
   archiving: string | null;
   pinning: string | null;
   /** The row whose permanent deletion is being confirmed or sent. */
@@ -332,7 +332,7 @@ export function TaskRow({
         {...opening.handlers}
         onClick={(event) => {
           if (press.claimClick(event)) return;
-          onRead(row);
+          onRead(row, true);
           opening.open(event);
         }}
         aria-label={rowAriaLabel(row, tree, flat && place, t)}

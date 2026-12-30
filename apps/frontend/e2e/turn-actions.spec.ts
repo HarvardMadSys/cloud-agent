@@ -6,6 +6,9 @@ const REPLY = 'The plots are in the workspace.';
 
 test.afterEach(noUnknownCalls);
 
+/** On a phone the button says how much changed. */
+const CHANGES = /^(View changes|1 changed file)$/;
+
 /** Opens a settled chat with changed files and a reply, and gives its row's actions. */
 async function open(page: Page, request: APIRequestContext, job: object = {}) {
   await page.addInitScript(() => localStorage.setItem('agents.locale', 'en'));
@@ -28,7 +31,7 @@ async function open(page: Page, request: APIRequestContext, job: object = {}) {
   await page.goto('/source');
   const row = page.locator('[data-block-key="source:footer"]');
   const actions = {
-    changes: row.getByRole('button', { name: 'View changes', exact: true }),
+    changes: row.getByRole('button', { name: CHANGES }),
     download: row.getByRole('button', { name: 'Download workspace', exact: true }),
     copy: row.getByRole('button', { name: 'Copy message', exact: true }),
     fork: row.getByRole('button', { name: 'Fork from here', exact: true }),
@@ -139,6 +142,7 @@ test.describe('on a phone', () => {
       if (index > 0) expect(left).toBeGreaterThanOrEqual(sides[index - 1][1] - 0.01);
     // The row is no taller for it.
     expect((await row.boundingBox())!.height).toBe(28);
+    // The ground of the first starts where the text does.
     expect(Math.abs(await indent(page))).toBeLessThan(1);
   });
 

@@ -128,6 +128,7 @@ export function AssistantMessage({
   return (
     <div
       data-block-key={blockKey}
+      data-answer={interim ? 'interim' : 'final'}
       className={`group relative text-foreground ${
         // Nearer to the steps it leads to than to those before it.
         interim ? 'mb-1.5 mt-4' : 'mt-4 pb-3'
