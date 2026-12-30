@@ -7,7 +7,6 @@ from typing import TYPE_CHECKING, Any
 
 from cloud_agent.domain.errors import Refused
 from cloud_agent.domain.execution import LeaseLost
-from cloud_agent.settings import integer_setting
 from cloud_agent_shared.git.source_archive import (
     DEFAULT_MAX_UPLOAD_ARCHIVE_BYTES,
     MAX_UPLOAD_NAME_BYTES,
@@ -48,31 +47,6 @@ class AttachmentError(Refused):
 
 class AttachmentLeaseLost(LeaseLost):
     """A worker no longer authorized to read its conversation's uploads."""
-
-
-def attachment_max_files() -> int:
-    """Read how many files one message can carry."""
-    return integer_setting("attachments.max_files")
-
-
-def attachment_max_file_bytes() -> int:
-    """Read the per-file upload limit."""
-    return integer_setting("attachments.max_file_bytes")
-
-
-def attachment_max_total_bytes() -> int:
-    """Read the bytes that the files of one message can total."""
-    return integer_setting("attachments.max_total_bytes")
-
-
-def attachment_staged_retention_hours() -> int:
-    """Read how long an upload that no message took is kept."""
-    return integer_setting("attachments.staged_retention_hours")
-
-
-def attachment_max_user_bytes() -> int:
-    """Read the ceiling on everything one owner's uploads keep stored."""
-    return integer_setting("attachments.max_user_bytes")
 
 
 def attachment_size_label(size: int) -> str:
