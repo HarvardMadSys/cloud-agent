@@ -77,6 +77,9 @@ _FENCE: frozenset[tuple[str, str]] = frozenset(
 )
 
 #: Managing servers, but not the settings they use, cloud accounts or SSH keys.
+#: Three of them save a value: a server's slots, the server that takes new sandboxes, and the policy
+#: of an allocation. No named token saves the configuration, so these routes stay for scripts even
+#: where the admin pages save the same value with it. They run the same code as the pages.
 _SERVERS: frozenset[tuple[str, str]] = _FENCE | frozenset(
     {
         ("POST", "/admin/agent/runner-hosts/enroll-token"),

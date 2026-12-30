@@ -22,6 +22,7 @@ export function quietOverview(over: Partial<AdminOverview> = {}): AdminOverview 
       most_on: null,
     },
     unfinished_deletions: { count: 0, oldest: [] },
+    sensitive_events: [],
     ...over,
   };
 }
