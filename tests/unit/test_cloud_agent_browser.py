@@ -943,23 +943,47 @@ def test_one_start_waits_for_chromium_once_sandbox_fallback_included(
     fake_paths, monkeypatch, tmp_path, aborts
 ):
     """A sandboxed start that failed fell back with a wait of its own: two waits in one."""
-    # Either way a second wait would end past LATE_S.
-    ready_s = 2.5 if aborts else 1.5
+    # Passes by the loop's clock once a fake has started, so a busy machine has
+    # half of it to start each.
+    ready_s = 20
     monkeypatch.setattr(browser, "READY_TIMEOUT_S", ready_s)
     launches = tmp_path / "launches"
+    launches.touch()
     monkeypatch.setenv("FAKE_LAUNCHES", str(launches))
     monkeypatch.setenv("FAKE_SILENT", "1")
     if aborts:
-        # Aborts sandboxed 1.2 s in, then never answers without its sandbox.
-        # With a wait of its own, the fallback would end 1.2 s late, past LATE_S.
+        # Aborts sandboxed, then never answers without its sandbox.
         monkeypatch.setenv("FAKE_NEEDS_NO_SANDBOX", "1")
-        monkeypatch.setenv("FAKE_START_S", "1.2")
+    launch = browser.Daemon._launch
+    start_chromium = browser.Daemon._start_chromium
+    deadlines = []
+
+    async def with_deadline(self, deadline):
+        deadlines.append(deadline)
+        await launch(self, deadline)
+
+    async def takes_its_time(self, loop):
+        reader = await start_chromium(self, loop)
+        while launches.read_text().count("\n") < len(deadlines):
+            await asyncio.sleep(0.02)
+        if aborts and len(deadlines) == 1:
+            _spend(ready_s / 2)
+        else:
+            _spend(max(0.0, deadlines[-1] - loop.time()))
+        return reader
+
+    monkeypatch.setattr(browser.Daemon, "_launch", with_deadline)
+    monkeypatch.setattr(browser.Daemon, "_start_chromium", takes_its_time)
 
     async def scenario():
         async with _running(fake_paths, sandboxed=True) as (daemon, url):
-            waited, reason = await _refused(url)
+            loop = asyncio.get_running_loop()
+            began = loop.time()
+            _waited, reason = await _refused(url)
+            waited = loop.time() - began
             assert f"Chromium did not answer within {ready_s} s" in reason
-            assert waited < browser.READY_TIMEOUT_S + LATE_S
+            # A second wait would end at least half a wait late.
+            assert waited < 1.25 * ready_s
             unsandboxed = ["--no-sandbox" in line for line in launches.read_text().splitlines()]
             assert unsandboxed == ([False, True] if aborts else [False])
             # Only an exit says the sandbox is unusable. A slow start would be
