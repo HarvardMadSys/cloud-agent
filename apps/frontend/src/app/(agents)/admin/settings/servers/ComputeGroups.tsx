@@ -1,8 +1,13 @@
 import type { ComponentProps } from 'react';
 
+import { ChoiceList } from '@/components/features/admin/values/SettingControl';
+import { ChoiceListField } from '@/components/ui/ChoiceListField';
+
 import type { ServerChoices } from '../choices';
 import { SubjectGroups } from '../SubjectGroups';
 import { autoScalingParts, serversParts, type ComputeParts } from './parts';
+
+ChoiceList.provide(ChoiceListField);
 
 export interface ComputeGroupsProps extends Omit<ComponentProps<typeof SubjectGroups>, 'parts'> {
   servers: ServerChoices;

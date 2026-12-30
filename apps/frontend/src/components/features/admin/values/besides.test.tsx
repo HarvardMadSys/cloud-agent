@@ -532,7 +532,7 @@ describe('A list whose entries are chosen', () => {
   it('is named by their labels in the review', async () => {
     const server = saver();
     render(<Editor fields={[setups]} initial={{ setups: ['a', 'b'] }} server={server} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Remove Setup for larch' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove Setup for larch' }));
     const dialog = await review();
     expect(dialog.getByRole('listitem')).toHaveTextContent('Setup for cedar, Setup for larch');
     fireEvent.click(dialog.getByRole('button', { name: 'Save' }));

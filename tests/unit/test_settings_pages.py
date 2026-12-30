@@ -485,6 +485,9 @@ def test_the_settings_that_cost_money_are_marked() -> None:
         "min_hosts",
         "max_hosts",
         "scale_down_enabled",
+        "scale_up_sustain_seconds",
+        "scale_down_idle_seconds",
+        "cooldown_seconds",
         "renewal_policy.enabled",
         "renewal_policy.extend_to_horizon_seconds",
     }
