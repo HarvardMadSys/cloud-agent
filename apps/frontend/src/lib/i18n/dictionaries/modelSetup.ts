@@ -2,7 +2,7 @@ import { english } from '../english';
 
 export const modelSetupEn = english({
   'modelSetup.running': 'Setting up your models',
-  'modelSetup.usable': 'You can start now',
+  'modelSetup.usable': 'Your first model is ready',
   'modelSetup.done': 'Your models are ready',
   'modelSetup.account': 'Creating your account',
   'modelSetup.key': 'Getting your key',

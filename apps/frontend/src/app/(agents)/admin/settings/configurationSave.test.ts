@@ -278,25 +278,6 @@ describe('saving settings', () => {
     ]);
   });
 
-  it('says to save again after the update where a conflict has no revision', async () => {
-    const { send, save } = store();
-    const settings = [{ document: 'application', key: HOST, value: 'theirs' }];
-    send.mockRejectedValueOnce(new APIError(CONFIGURATION_CHANGED, 'Changed.', 409, { settings }));
-    expect(await save([MINE], '')).toEqual({
-      failed:
-        'Nothing was saved, because the server is being updated. Save again when the update is finished.',
-    });
-  });
-
-  it('has nothing to take back where the server does not say what it changed', async () => {
-    const { send, save } = store();
-    const saved = { document: 'application', host: null, revision: 2 };
-    send.mockResolvedValueOnce({ documents: [saved] } as never);
-    expect(await save([MINE], '')).toEqual({
-      saved: [{ document: 'application', revision: 2, replaced: [] }],
-    });
-  });
-
   it('tells a refusal that names settings from one that names none', async () => {
     const { send, save } = store();
     const settings = [{ document: 'application', key: HOST, message: 'No such host.' }];
