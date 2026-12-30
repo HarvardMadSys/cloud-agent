@@ -14,7 +14,7 @@ from tests.support.refusals import raises_http
 from tests.support.session_requests import fork_receipt
 
 from cloud_agent.api import worker
-from cloud_agent.application import session_fork
+from cloud_agent.application.turns import session_fork
 from cloud_agent.schemas.workers import WorkerSandboxResidencyRequest
 from cloud_agent.tokens import ENV_SIGNING_SECRET
 from cloud_agent_shared.contract.manager_sessions import FORK_SESSION

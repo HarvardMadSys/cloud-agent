@@ -137,6 +137,7 @@ class InitialArchiveCapture:
             ],
             dict[str, Any],
         ],
+        unneeded: Callable[[], dict[str, Any] | None] | None = None,
     ) -> dict[str, Any]:
         """Capture the pre-prompt workspace owned by one fresh activation.
 
@@ -144,7 +145,8 @@ class InitialArchiveCapture:
         has not created a resident CLI process or admitted its prompt. Every other
         writer is excluded, and setup descendants are frozen while Docker copies.
         ``capture``'s last argument is the initial archive's marker as this container held it before
-        the capture, or ``None``.
+        the capture, or ``None``. ``unneeded`` is asked first: what it answers, unless ``None``, is
+        the result, with no writer stopped and no marker read.
         """
         with self._state.lock:
             group, member = self._state.leased_member(thread_id, token)
@@ -213,20 +215,22 @@ class InitialArchiveCapture:
         capture_error: BaseException | None = None
         result: dict[str, Any] | None = None
         try:
-            manifest, marker = self._freeze_and_read_marker(
-                group,
-                authoritative_spec,
-                slots=slots,
-                expected_container_id=expected_container_id,
-            )
-            if isinstance(marker, BaseException):
-                raise marker
-            result = capture(
-                RetainedChatBackend(self._manager, group.spec),
-                authoritative_spec,
-                authoritative_members,
-                marker,
-            )
+            result = None if unneeded is None else unneeded()
+            if result is None:
+                manifest, marker = self._freeze_and_read_marker(
+                    group,
+                    authoritative_spec,
+                    slots=slots,
+                    expected_container_id=expected_container_id,
+                )
+                if isinstance(marker, BaseException):
+                    raise marker
+                result = capture(
+                    RetainedChatBackend(self._manager, group.spec),
+                    authoritative_spec,
+                    authoritative_members,
+                    marker,
+                )
         except BaseException as exc:
             capture_error = exc
         preserve_frozen_writers = False

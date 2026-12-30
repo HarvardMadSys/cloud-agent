@@ -79,7 +79,7 @@ KEPT: dict[str, dict[str, set[str]]] = {
         "cloud_agent_shared/protocol_compat/gate.py": {CODEX},
     },
     "names a file or a format that people keep for the CLI, for any agent": {
-        "cloud_agent/application/prompt_injections.py": {CLAUDE},
+        "cloud_agent/application/turns/prompt_injections.py": {CLAUDE},
         "cloud_agent/mcp/config_import.py": {CLAUDE, CODEX},
     },
     "an example in a text": {
@@ -108,7 +108,7 @@ KEPT: dict[str, dict[str, set[str]]] = {
 #: Facts and steps of one CLI that have still to move, by where they belong.
 TO_MOVE: dict[str, dict[str, set[str]]] = {
     "the catalog entry": {
-        "cloud_agent/application/session_fork.py": {CLAUDE},
+        "cloud_agent/application/turns/session_fork.py": {CLAUDE},
         "cloud_agent/domain/subscriptions.py": {ANTIGRAVITY, CLAUDE, CODEX, GROK, MUSE},
         "cloud_agent_shared/subscriptions.py": {ANTIGRAVITY, CLAUDE, CODEX, GROK, MUSE},
     },
@@ -287,7 +287,7 @@ cli = "made-up"
 #: Asks each owner of a fact in the control plane and the shared package.
 _FACTS = """
 from datetime import UTC, datetime
-from cloud_agent.application.session_fork import _numbers_to_count
+from cloud_agent.application.turns.session_fork import _numbers_to_count
 from cloud_agent.context.context_events import event_capabilities
 from cloud_agent.context.context_request import SNAPSHOT_RUNTIMES
 from cloud_agent.domain.execution_profiles import SHARED_SANDBOX_RUNTIME_PINS

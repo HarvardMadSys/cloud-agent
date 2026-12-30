@@ -5,6 +5,7 @@ An OpenCode fork, handled as in ``opencode-freeinference``, with the fork's own
 phone-home paths (telemetry, session ingest, share links, presence) off too.
 """
 
+import contextlib
 import json
 import os
 import sys
@@ -108,6 +109,37 @@ def mcp_servers() -> dict[str, object]:
     }
 
 
+#: What the CLI imports into its own process for tools and plugins that a config directory holds.
+PLUGIN_PACKAGE = "@kilocode/plugin"
+#: All that this wrapper and the CLI put into a config directory by themselves.
+_NOT_THE_USERS = {".gitignore", "node_modules", "package-lock.json"}
+#: The lock file that ``skip_unused_install`` writes: it names the package but installs none.
+_NO_INSTALL = json.dumps({"packages": {"": {"dependencies": {PLUGIN_PACKAGE: "*"}}}}) + "\n"
+
+
+def skip_unused_install() -> None:
+    """Keep Kilo from installing ``@kilocode/plugin`` where nothing can import it.
+
+    As OpenCode's wrapper does: what Kilo takes for a finished install, until the config
+    directory holds anything of the user's.
+    """
+    config_home = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
+    directory = Path(config_home, "kilo")
+    lock = directory / "package-lock.json"
+    with contextlib.suppress(OSError, ValueError):
+        directory.mkdir(parents=True, exist_ok=True)
+        found = {entry.name for entry in directory.iterdir()}
+        if lock.exists() and lock.read_text() == _NO_INSTALL:
+            if found <= _NOT_THE_USERS:
+                (directory / "node_modules").mkdir(exist_ok=True)
+            else:
+                lock.unlink()
+        elif found <= {".gitignore"}:
+            (directory / "node_modules").mkdir()
+            with lock.open("x") as handle:
+                handle.write(_NO_INSTALL)
+
+
 def model_limits() -> dict[str, int]:
     """The model's limits. A context of 0 is an unknown one.
 
@@ -150,6 +182,7 @@ def main() -> None:
         config_path = os.path.join(config_dir, "config.json")
     else:
         config_path = os.path.expanduser("~/.kilo-freeinference.json")
+    skip_unused_install()
     limits = model_limits()
     # In the pinned CLI only `options.reasoningEffort` reaches the wire;
     # `options.reasoning_effort` and a top-level key silently do nothing.

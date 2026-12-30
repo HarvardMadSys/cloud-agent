@@ -22,7 +22,7 @@ from tests.support.agent_jobs import expire_attempt
 from tests.support.follow_ups import append_follow_up
 from tests.support.session_forks import fork_of, materialized
 
-from cloud_agent.application.session_fork import _numbers_to_count
+from cloud_agent.application.turns.session_fork import _numbers_to_count
 from cloud_agent.domain.session_fork import ForkRefused
 from cloud_agent_shared.interrupted_runs import (
     MAX_INTERRUPTED_IN_A_ROW,

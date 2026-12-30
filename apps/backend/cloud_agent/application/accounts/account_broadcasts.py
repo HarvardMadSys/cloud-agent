@@ -18,7 +18,7 @@ if TYPE_CHECKING:
     from cloud_agent.accounts.mail import AccountMailer
     from cloud_agent.storage.assembly import Storage
 
-logger = get_logger(__name__)
+logger = get_logger("cloud_agent.application.account_broadcasts")
 
 BROADCAST_INTERVAL_S = 30.0
 #: Recipients read per batch, and the pause between batches.
