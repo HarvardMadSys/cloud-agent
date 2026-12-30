@@ -144,8 +144,9 @@ def test_the_providers_words_are_found() -> None:
     assert [(error, BRIDGE["_provider_words"](error)) for error, _ in cases] == cases
 
 
-@pytest.mark.parametrize("block", range(10))
+@pytest.mark.parametrize("block", range(4))
 def test_a_chat_goes_on_after_any_turns(block: int) -> None:
+    """The first of the blocks that ``test_http_bridge_window`` runs with a named refusal."""
     window.test_a_chat_goes_on_after_any_turns(block)
 
 

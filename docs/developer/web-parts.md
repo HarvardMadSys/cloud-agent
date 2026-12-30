@@ -81,7 +81,7 @@ drawing one by hand:
 | More of a list or a text | [`ShowMore`](../../apps/frontend/src/components/ui/ShowMore.tsx) | Once nothing more is left and the button goes, the focus moves to the first new row |
 | A filter of a list | [`FilterChip`, `AppliedFilter`](../../apps/frontend/src/components/ui/FilterChip.tsx) | The first is pressed while it applies; the second names what the list is held to, with a button that removes it |
 | A state, a tag, a row of figures | [`StatusText`](../../apps/frontend/src/components/ui/StatusText.tsx), [`Badge`](../../apps/frontend/src/components/ui/Badge.tsx), [`StatStrip`](../../apps/frontend/src/components/ui/StatStrip.tsx) | A dot carries the colour; the words say the same |
-| A data table | [`TableScroll`](../../apps/frontend/src/components/ui/TableScroll.tsx), [`dataTable`](../../apps/frontend/src/components/ui/dataTable.ts), [`SortMark`](../../apps/frontend/src/components/ui/SortMark.tsx) | The box scrolls sideways and keeps the first column in view |
+| A data table | [`TableScroll`](../../apps/frontend/src/components/ui/TableScroll.tsx), [`dataTable`](../../apps/frontend/src/components/ui/dataTable.ts), [`SortMark`](../../apps/frontend/src/components/ui/SortMark.tsx) | The box scrolls sideways, and a button beside the headings goes on to the columns out of view |
 | The menu of a section, such as Settings and Admin | [`SectionSidebar`](../../apps/frontend/src/components/features/agents/sidebar/SectionSidebar.tsx) | The bar beside the current row slides to the next one |
 | A button that is only an icon | [`IconButton`](../../apps/frontend/src/components/ui/IconButton.tsx), [`RefreshButton`](../../apps/frontend/src/components/ui/RefreshButton.tsx), [`RowMenu`](../../apps/frontend/src/components/ui/RowMenu.tsx) | 32px, or 44px under a finger. `RowMenu` holds a row's less frequent actions |
 | A button with words that opens a menu | [`MenuButton`](../../apps/frontend/src/components/ui/MenuButton.tsx) | For the ways to do one thing, such as Export. `note` is a line that holds for all of them |
@@ -97,8 +97,9 @@ something gets a new property; it is not copied.
 
 An admin page is an [`AdminPage`](../../apps/frontend/src/app/(agents)/admin/AdminPage.tsx). A read of it that failed is
 a `ReadNotice`, which says so when the page still shows the answer from before.
-A list read page by page ends in a `LoadMore`, or has an `OffsetPager` where the
-page is an offset into it. Its filters are kept in the address by `useQueryFilters`.
+A list read page by page is read by `useCursorPages` and ends with `LoadMore`,
+or has an `OffsetPager` where the page is an offset into it. Its filters are
+kept in the address by `useQueryFilters`.
 Where a row opens in a drawer, its third argument names the open row, and Back
 then closes the drawer.
 

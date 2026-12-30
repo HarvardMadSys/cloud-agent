@@ -9,9 +9,9 @@ from unittest.mock import AsyncMock
 import pytest
 from tests.unit.test_compute_reconcile import NOW, REF, harness, observed
 
-from cloud_agent.application import compute_extension, compute_steps
-from cloud_agent.application.compute_clock import moment
-from cloud_agent.application.compute_renewal import (
+from cloud_agent.application.compute import compute_extension, compute_steps
+from cloud_agent.application.compute.compute_clock import moment
+from cloud_agent.application.compute.compute_renewal import (
     next_request,
     not_needed,
     retry_before_end,
@@ -142,7 +142,7 @@ def scheduled(monkeypatch):
         assert event == "compute_operation_failing"
         sent.append(details["reason"])
 
-    monkeypatch.setattr("cloud_agent.application.compute_steps.deliver_event", deliver)
+    monkeypatch.setattr("cloud_agent.application.compute.compute_steps.deliver_event", deliver)
     h = harness(monkeypatch, identified=True)
     h.allocation.update(revision=3, expires_at=END, policy=POLICY.model_dump())
 

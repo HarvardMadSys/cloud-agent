@@ -18,7 +18,7 @@ from unittest.mock import AsyncMock
 import pytest
 from tests.unit.test_compute_host_rotation_scripts import IDENTITY, INTENT, PROFILE, SOURCE
 
-from cloud_agent.application.release_inventory import require_empty
+from cloud_agent.application.compute.release_inventory import require_empty
 from cloud_agent.ports.external.compute_provider import ProviderError
 from cloud_agent.providers.compute.host_bootstrap import _STOP, _WIPE, SshHostBootstrap
 from cloud_agent.providers.compute.keep_scripts import KEPT

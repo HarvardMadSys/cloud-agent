@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 from tests.support.storage import partial_storage
 
-from cloud_agent.application.compute_autoscale import CloudLabAutoscaler
+from cloud_agent.application.compute.compute_autoscale import CloudLabAutoscaler
 from cloud_agent.domain.compute import fingerprint
 from cloud_agent.domain.slot_limit import desired_slots_v1
 from cloud_agent.ports.errors import ConflictCode, StorageConflict

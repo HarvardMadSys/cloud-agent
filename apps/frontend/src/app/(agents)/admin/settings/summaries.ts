@@ -1,16 +1,14 @@
 // The one line that All settings says of each subject.
 import type { SettingField, SettingValue } from '@/components/features/admin/values/types';
 import { countOf, valueInWords } from '@/components/features/admin/values/words';
-import type { CloudLabAutoscalingSnapshot } from '@/lib/api/compute';
 
-import { listed, type Catalogue } from './catalogue';
+import { fieldsOf, listed, type Catalogue } from './catalogue';
 import type { SetupLeft } from './setupLeft';
 import type { ConfigurationState } from './useConfiguration';
 
 /** What of the summaries is not a published setting. Null until it is read. */
 export interface Beside {
   servers: number | null;
-  autoScaling: CloudLabAutoscalingSnapshot['policy'] | null;
   left: SetupLeft | null;
 }
 
@@ -42,8 +40,6 @@ function searchWith({ of, choice }: Values) {
     ) ?? [];
   return found && choice('web_search_provider', found);
 }
-
-const PROVIDERS = { cloudlab: 'CloudLab', chameleon: 'Chameleon' };
 
 const SUMMARIES: Record<string, (values: Values) => string> = {
   general: ({ of, words }) => {
@@ -81,11 +77,10 @@ const SUMMARIES: Record<string, (values: Values) => string> = {
     return `${size}, ${machines ? 'virtual machines' : 'containers'}`;
   },
   servers: ({ beside: { servers } }) => (servers === null ? '' : countOf(servers, 'server')),
-  'auto-scaling': ({ beside: { autoScaling } }) => {
-    if (!autoScaling) return '';
-    const { enabled, min_hosts: least, max_hosts: most, provider_id: provider } = autoScaling;
-    return enabled ? `${least} to ${most} servers on ${PROVIDERS[provider] ?? provider}` : 'Off';
-  },
+  'auto-scaling': ({ of, words }) =>
+    of('enabled')
+      ? `${of('min_hosts')} to ${of('max_hosts')} servers on ${words('provider_id')}`
+      : 'Off',
   security: ({ of, fields }) => {
     const keys = fields.filter(({ path, kind }) => path[1] === 'Keys' && kind === 'secret');
     const unset = keys.filter(({ key }) => !of(key));
@@ -103,6 +98,7 @@ const NEEDS: Record<string, string[]> = {
   models: ['subscription.codex.enabled'],
   integrations: ['web_search_provider'],
   sandboxes: ['sandbox_cpu_millicores', 'sandbox_memory_mib', 'default_execution_profile'],
+  'auto-scaling': ['enabled', 'provider_id'],
   security: ['control_signing_secret'],
   alerts: ['alert_webhook_url'],
 };
@@ -110,11 +106,13 @@ const NEEDS: Record<string, string[]> = {
 /** What is saved in the subject `key`, in a line. Empty where that is not known. */
 export function summaryOf(
   key: string,
-  { fields }: Catalogue,
+  { subjects, fields }: Catalogue,
   savedOf: ConfigurationState['savedOf'],
   beside: Beside,
 ): string {
-  const fieldOf = (name: string) => fields.find((field) => field.key === name);
+  // Another subject may have the same key.
+  const own = subjects.filter((subject) => subject.key === key).flatMap(fieldsOf);
+  const fieldOf = (name: string) => [...own, ...fields].find((field) => field.key === name);
   const of = (name: string) => {
     const field = fieldOf(name);
     return field && savedOf(field).value;

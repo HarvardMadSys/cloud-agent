@@ -18,8 +18,8 @@ from tests.support.sandbox_restores import (
     state,
 )
 
-from cloud_agent.application.compute_autoscale import CloudLabAutoscaler
-from cloud_agent.application.host_pool_view import pool_snapshot
+from cloud_agent.application.compute.compute_autoscale import CloudLabAutoscaler
+from cloud_agent.application.compute.host_pool_view import pool_snapshot
 
 if TYPE_CHECKING:
     from typing import Any

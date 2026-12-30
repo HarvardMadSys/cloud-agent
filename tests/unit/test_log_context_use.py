@@ -118,6 +118,8 @@ def test_every_bind_is_entered_and_none_surrounds_a_yield() -> None:
     problems = []
     for path in sorted(BACKEND.rglob("*.py")):
         source = path.read_text()
+        if "log_context" not in source:
+            continue  # Any import of it names it, and parsing every module takes seconds.
         used += len(_mentions(ast.parse(source), "bind"))
         problems += [f"{path.relative_to(BACKEND)}:{each}" for each in _misuses(source)]
     assert problems == []

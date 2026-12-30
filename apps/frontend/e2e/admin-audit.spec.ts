@@ -148,7 +148,7 @@ test.describe('at the width an administrator reads it', () => {
 
     // A press anywhere on a row opens it.
     const change = row(page, 'Changed Longest turn');
-    await expect(change).toContainText('1 h → 2 h');
+    await expect(change).toContainText('1 hour → 2 hours');
     await change.getByRole('cell').last().click();
     const drawer = page.getByRole('dialog', { name: 'Changed Longest turn' });
     await expect(drawer).toBeVisible();
@@ -709,7 +709,7 @@ test.describe('on a phone', () => {
 
     await row(page, 'Changed Longest turn').tap();
     const drawer = page.getByRole('dialog', { name: 'Changed Longest turn' });
-    await expect(drawer.getByText('2 h', { exact: true })).toBeVisible();
+    await expect(drawer.getByText('2 hours', { exact: true })).toBeVisible();
     await expect.poll(async () => (await drawer.boundingBox())!.x).toBe(0);
     expect((await drawer.boundingBox())!.width).toBe(404);
     expect(await drawer.evaluate((panel) => panel.scrollWidth - panel.clientWidth)).toBe(0);

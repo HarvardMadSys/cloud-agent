@@ -6,7 +6,7 @@ import type {
   ValueRef,
 } from '@/components/features/admin/values/types';
 import { idOf as valueId } from '@/components/features/admin/values/words';
-import { configurationOf, SERVER_SETTINGS, SETTING_IDS } from '@/test/settings';
+import { configurationOf, SERVER_SETTINGS } from '@/test/settings';
 
 import {
   appliesIn,
@@ -83,7 +83,7 @@ describe('the settings that apply', () => {
     });
     const replacing = lease('elm', 'rotation_enabled');
     const catalogue = {
-      published: [replacing, lease('oak', 'rotation_enabled')],
+      fields: [replacing, lease('oak', 'rotation_enabled')],
       when: new Map(
         ['elm', 'oak'].map((name) => [
           valueId(lease(name, 'max_node_age_seconds')),
@@ -123,32 +123,6 @@ describe('a saved secret and where it is sent', () => {
   });
 });
 
-describe('the settings that still have forms of their own', () => {
-  const FORMS = /^(compute|autoscaling)\//;
-  const named = (fields: SettingField[]) => fields.map(({ document, key }) => `${document}/${key}`);
-
-  it('have no rows, and every other setting has one', () => {
-    const { subjects, fields, published } = catalogueOf(configurationOf(), SERVERS);
-    expect(SETTING_IDS.some((id) => FORMS.test(id))).toBe(true);
-    expect(named(fields)).toEqual(SETTING_IDS.filter((id) => !FORMS.test(id)));
-    expect(named(published)).toEqual(SETTING_IDS);
-    const groups = subjects.flatMap((one) => [...one.groups, ...one.advanced]);
-    expect(groups.filter((group) => !group.fields.length)).toEqual([]);
-  });
-
-  it.each(['compute', 'autoscaling'])('are those of %s', (document) => {
-    const configuration = configurationOf();
-    const [page] = configuration.pages;
-    const [group] = page.groups;
-    const settings = group.settings.map((one) => ({ ...one, document })) as typeof group.settings;
-    const pages = [{ ...page, groups: [{ ...group, settings }] }];
-    const { subjects, fields, published } = catalogueOf({ ...configuration, pages }, SERVERS);
-    expect(fields).toEqual([]);
-    expect(subjects).toMatchObject([{ key: page.key, groups: [], advanced: [] }]);
-    expect(published).toHaveLength(settings.length);
-  });
-});
-
 it('reads a value with the revision of its document and the servers it has reached', () => {
   const configuration = configurationOf(
     { 'servers/agent_timeout_s': { servers: { online: 2, using: 1, not_yet: ['runner-a'] } } },
@@ -171,11 +145,11 @@ it('lists the servers for new sandboxes by name, the saved one in its place in a
     ]),
     available: ['runner-a', 'runner-b'],
   };
-  const { published } = catalogueOf(
+  const { fields } = catalogueOf(
     configurationOf({ 'servers/active_host': { value: 'runner-c' } }),
     servers,
   );
-  const location = published.find(({ key }) => key === 'active_host')!;
+  const location = fields.find(({ key }) => key === 'active_host')!;
   expect(location.choices).toEqual([
     { value: '', label: 'Any server' },
     { value: 'runner-b', label: 'cedar' },

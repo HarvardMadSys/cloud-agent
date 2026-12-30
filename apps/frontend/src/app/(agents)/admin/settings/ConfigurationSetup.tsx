@@ -9,12 +9,10 @@ import { RetryNotice } from '@/components/ui/RetryNotice';
 import { SectionList } from '@/components/ui/SectionList';
 
 import type { ServerChoices } from './catalogue';
-import { IssuerConsequence } from './IssuerChangeImpact';
+import { COUNTS } from './counts';
 import { missingIn, SetupRequired, SetupUnread } from './SetupRequired';
 import { SubjectGroups } from './SubjectGroups';
 import { useConfiguration } from './useConfiguration';
-
-const COUNTS = { provider_links: IssuerConsequence };
 
 /** Setup reads no servers: a new deployment has none. */
 const NO_SERVERS: ServerChoices = { names: new Map(), available: null };

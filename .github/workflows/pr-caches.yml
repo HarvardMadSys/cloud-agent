@@ -13,7 +13,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  PYTHON_VERSION: "3.12"
+  UV_PYTHON: "3.12"
   UV_VERSION: "0.9.7"
   NODE_VERSION: "22"
 
@@ -48,7 +48,7 @@ jobs:
 
       - name: Fill the uv cache
         run: |
-          uv python install ${{ env.PYTHON_VERSION }}
+          uv python install ${{ env.UV_PYTHON }}
           uv sync --locked
 
       - name: Set up Node

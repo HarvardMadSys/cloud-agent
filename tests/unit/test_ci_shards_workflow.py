@@ -15,6 +15,7 @@ from __future__ import annotations
 import os
 import re
 import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -456,11 +457,35 @@ def test_one_shard_skips_duplicate_collection_but_split_runs_keep_it(
     if job == "test":
         # The whole tier records what each test file reads for the check after it.
         assert commands[-1].startswith("run pytest -p tests.support.repository_reads ")
+    folder = "tests/integration" if job == "test-db" else "tests"
     if shard == "1/1":
-        assert commands[-1].endswith(" tests")
+        assert commands[-1].endswith(f" {folder}")
     else:
         assert f"ci_shard.py --shard {shard}" in commands[0]
+        if job == "test-db":
+            assert commands[0].endswith(f" -m dbtest {folder}")
         assert commands[-1].endswith(" tests/integration/example.py tests/unit/example.py")
+
+
+@pytest.mark.parametrize("tier", ["dbtest", "not external and not dbtest"])
+def test_a_database_test_outside_the_folder_of_its_tier_is_refused(
+    tmp_path: Path, tier: str
+) -> None:
+    """The database tier collects tests/integration alone, and would leave it out silently."""
+    stray = tmp_path / "test_stray.py"
+    stray.write_text("import pytest\n\n@pytest.mark.dbtest\ndef test_a(): ...\n")
+    completed = subprocess.run(
+        [
+            *(sys.executable, "-m", "pytest", "--collect-only", "-q", "-m", tier, str(stray)),
+            *("-p", "tests.conftest", "-c", os.devnull, "--rootdir", str(tmp_path)),
+        ],
+        cwd=WORKFLOW.parents[2],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert completed.returncode == pytest.ExitCode.INTERRUPTED, completed.stdout
+    assert "test_stray.py: a dbtest belongs in tests/integration" in completed.stdout
 
 
 def test_the_readers_alone_run_in_one_shard_without_recording(tmp_path: Path) -> None:

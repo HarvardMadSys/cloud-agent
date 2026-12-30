@@ -2,9 +2,22 @@
 // An answer still being written is drawn up to a place inside what has arrived
 // (`markdownReveal.ts`): always the start of what its whole text renders.
 import { cleanup, render } from '@testing-library/react';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 
 import { Markdown } from './Markdown';
+
+/** Called for each block that is drawn. */
+const draw = vi.hoisted(() => vi.fn());
+vi.mock('./BoundedMarkdown', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./BoundedMarkdown')>();
+  return {
+    ...actual,
+    BoundedMarkdown: (props: Parameters<typeof actual.BoundedMarkdown>[0]) => {
+      draw();
+      return <actual.BoundedMarkdown {...props} />;
+    },
+  };
+});
 
 afterEach(cleanup);
 
@@ -96,6 +109,53 @@ it('draws code by the line and a table by the row', () => {
   }
   expect([...code]).toEqual(['', 'npm ci', 'npm ci\nnpm test']);
   expect([...rows]).toEqual(['', 'ab', 'ab|onetwo']);
+});
+
+it.each([
+  ['a line of code', '```ts\nconst first = call(one, two);\nlet second;\n```', 2],
+  ['a row', '| a | b |\n| - | - |\n| some words | more words |\n| x | y |', 3],
+])('draws %s once while its characters are passed', (_, block, parts) => {
+  const lead = 'Run:\n\n';
+  const text = lead + block;
+  const { container, rerender } = render(<Markdown text={lead} />);
+  rerender(<Markdown text={text} shown={lead.length} />);
+  draw.mockClear();
+  const seen = new Set<string>();
+  for (let shown = lead.length + 1; shown < text.length; shown += 1) {
+    rerender(<Markdown text={text} shown={shown} />);
+    seen.add(container.innerHTML);
+  }
+  expect(seen.size).toBe(parts);
+  expect(draw).toHaveBeenCalledTimes(parts);
+});
+
+it('draws a row again when more of it arrives', () => {
+  const lead = 'Read:\n\n';
+  const first = `${lead}| a | b |\n| - | - |\n| one | tw`;
+  const { container, rerender } = render(<Markdown text={lead} />);
+  const row = () => container.querySelector('tbody')?.textContent;
+  rerender(<Markdown text={first} shown={first.length - 3} />);
+  expect(row()).toBe('onetw');
+  rerender(<Markdown text={`${first}o three`} shown={first.length - 2} />);
+  expect(row()).toBe('onetwo three');
+});
+
+it('draws a table again when the next piece changes only how its columns stand', () => {
+  const lead = 'Read:\n\n';
+  const first = `${lead}| a | b |\n| - | -`;
+  const { container, rerender } = render(<Markdown text={lead} />);
+  const heads = () =>
+    [...container.querySelectorAll('th')].map((head) => [head.textContent, head.style.textAlign]);
+  rerender(<Markdown text={first} shown={first.length - 1} />);
+  expect(heads()).toEqual([
+    ['a', ''],
+    ['b', ''],
+  ]);
+  rerender(<Markdown text={`${first}: |\n| one | two |`} shown={first.length} />);
+  expect(heads()).toEqual([
+    ['a', ''],
+    ['b', 'right'],
+  ]);
 });
 
 it('goes on from the same place in a block that the last piece settled', () => {

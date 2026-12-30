@@ -20,8 +20,12 @@ from cloud_agent.api.deps import (
     verify_admin_access,
 )
 from cloud_agent.api.errors import typed_error
-from cloud_agent.application.host_commands import HostCommandError, HostCommands, SandboxPlacement
-from cloud_agent.application.host_pool_view import pool_snapshot
+from cloud_agent.application.compute.host_commands import (
+    HostCommandError,
+    HostCommands,
+    SandboxPlacement,
+)
+from cloud_agent.application.compute.host_pool_view import pool_snapshot
 from cloud_agent.domain.host_pool import (
     ENROLL_TOKEN_TTL_S,
     HOST_DRAINING,

@@ -116,10 +116,13 @@ function SettingFacts({ field, saved, lastChange }: SettingInfoProps) {
   const words = useValueWords();
   const { settings } = words;
   const allowed = allowedInWords(field, words);
+  const usual = valueInWords(field, field.default, words);
   return (
     <Facts look="small">
       {field.kind === 'secret' || field.ownOnly ? null : (
-        <Fact label={settings.default}>{valueInWords(field, field.default, words)}</Fact>
+        <Fact label={settings.default}>
+          {field.defaultOf ? settings.defaultOf(usual, field.defaultOf) : usual}
+        </Fact>
       )}
       <OnServers field={field} saved={saved} />
       {allowed ? <Fact label={words.allowed}>{allowed}</Fact> : null}

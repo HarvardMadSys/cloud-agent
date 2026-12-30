@@ -191,10 +191,10 @@ msgstr "计算资源生命周期"
 
 #: ../developer/development.md
 msgid ""
-"`cloud_agent/application/compute_resources.py`, `compute_reconcile.py`, "
+"`cloud_agent/application/compute/compute_resources.py`, `compute_reconcile.py`, "
 "`workers/compute_resources.py`, and `providers/compute/`."
 msgstr ""
-"`cloud_agent/application/compute_resources.py`、`compute_reconcile.py`、`workers/compute_resources.py`"
+"`cloud_agent/application/compute/compute_resources.py`、`compute_reconcile.py`、`workers/compute_resources.py`"
 " 和 `providers/compute/`。"
 
 #: ../developer/development.md

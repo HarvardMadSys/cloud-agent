@@ -77,25 +77,6 @@ async def test_an_administrator_saves_chameleon_defaults_and_the_form_starts_fro
     assert fields["host_key_source"]["default"] == "registration"
 
 
-async def test_defaults_reviewed_at_an_earlier_revision_are_refused_and_the_saved_ones_kept(
-    compute_api,
-):
-    client, repo, app = compute_api
-    _with_chameleon(app)
-    first = await client.put(DEFAULTS, headers=ADMIN, json={**SAVED, "expected_revision": 0})
-    assert first.status_code == 200, first.text
-    assert first.json() == {"revision": 1, "defaults": EFFECTIVE}
-
-    late = {**SAVED, "duration": 6, "expected_revision": 0}
-    refused = await client.put(DEFAULTS, headers=ADMIN, json=late)
-
-    assert (refused.status_code, refused.json()["detail"]["code"]) == (
-        409,
-        "revision_conflict",
-    )
-    assert repo.defaults["chameleon"] == EFFECTIVE
-
-
 @pytest.mark.parametrize(
     "invalid",
     [

@@ -132,7 +132,7 @@ describe('a change as the page shows it', () => {
   });
 
   it('shows each kind of value in words', () => {
-    expect(changeValue(7200, 'agent_timeout_s', [TIMEOUT])).toBe('2 h');
+    expect(changeValue(7200, 'agent_timeout_s', [TIMEOUT])).toBe('2 hours');
     expect(changeValue(7200, 'other', [TIMEOUT])).toBe('7200');
     const days = { key: 'days', label: 'Sign in again after', unit: 'days' };
     expect(changeValue(30, 'days', [days])).toBe('30 days');

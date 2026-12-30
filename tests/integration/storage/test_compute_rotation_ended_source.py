@@ -25,7 +25,7 @@ from tests.support.compute_rotation import (
     successor_of,
 )
 
-from cloud_agent.application import compute_rotation, compute_steps
+from cloud_agent.application.compute import compute_rotation, compute_steps
 from cloud_agent.domain.compute import public_operation
 from cloud_agent.domain.host_pool import hash_secret
 from cloud_agent.ports.errors import ConflictCode, StorageConflict

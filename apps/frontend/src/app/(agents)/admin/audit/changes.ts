@@ -2,9 +2,9 @@
 // `to`; and `old_<name>` beside `new_<name>`, each a single value or a whole snapshot. Earlier rows
 // stay in the log, with `changes` beside `old_values` and a secret as `[redacted]`.
 
+import { amountInWords } from '@/lib/amounts';
 import { isRecord } from '@/lib/record';
 
-import { formatSettingValue } from '../hosts/settings';
 import { holdsConnection, textValue, type RecordNames } from './recordNames';
 
 type Details = Record<string, unknown>;
@@ -147,9 +147,7 @@ export function changeField(field: string, definitions: NamedSetting[]): string 
 /** What a value of a setting is called on its page, where that is not the value itself. */
 function settingValue(value: unknown, setting: NamedSetting): string | undefined {
   if (value === 0 && setting.zero) return setting.zero;
-  if (typeof value === 'number') {
-    return formatSettingValue({ unit: setting.unit ?? undefined }, value);
-  }
+  if (typeof value === 'number') return amountInWords(value, setting.unit ?? undefined);
   if (value === '' && setting.refers_to === 'server') return 'Any server';
   return setting.choices?.find((choice) => choice.value === String(value))?.label;
 }

@@ -19,7 +19,7 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec, ed25519, rsa
 from tests.support.storage import partial_storage
 
-from cloud_agent.application.compute_resources import ComputeCommands
+from cloud_agent.application.compute.compute_resources import ComputeCommands
 from cloud_agent.domain.compute import ComputeRefusal, normalize_host_keys
 from cloud_agent.domain.host_pool import hash_secret
 from cloud_agent.providers.compute.compute_config import registration_url

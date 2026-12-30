@@ -430,7 +430,10 @@ def test_only_a_host_script_calls_the_backends_part_of_the_check() -> None:
     }
     # The control plane's check of a server before it is set up, another method of this name.
     assert uses == {
-        ("apps/backend/cloud_agent/application/compute_resources.py", "self.bootstrap.preflight"),
+        (
+            "apps/backend/cloud_agent/application/compute/compute_resources.py",
+            "self.bootstrap.preflight",
+        ),
         ("apps/backend/cloud_agent/providers/compute/host_bootstrap.py", "self.preflight"),
     }
     programs = [

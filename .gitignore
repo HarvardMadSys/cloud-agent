@@ -42,6 +42,8 @@ next-env.d.ts
 
 # Local agent workspaces
 /workspaces/
+# Other agents' checkouts of this repository
+/.claude/worktrees/
 
 # Written by deploy.sh on the deployment host: which commit is actually running.
 .deployed-sha

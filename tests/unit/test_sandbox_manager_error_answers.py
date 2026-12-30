@@ -69,6 +69,8 @@ from cloud_agent_shared.subscriptions import subscription_vendor
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
+    from fastapi import FastAPI
+
 _LONG = "x" * 400
 
 
@@ -414,29 +416,56 @@ def _route_id(route: Route) -> str:
     return f"{route.method} {route.path} {route.fails}"
 
 
-async def _answer(monkeypatch: pytest.MonkeyPatch, route: Route, error: Exception) -> Any:
-    def fail(*_args: object, **_kwargs: object) -> None:
-        raise error
-
+def _new_app() -> FastAPI:
     archive = ArchiveController([])
     supervisor = SharedSupervisor(archive_policy=ControllerArchivePolicy(archive))  # type: ignore[arg-type]
-    app = create_app(
+    return create_app(
         backend=ProcessBackend(acknowledged_unsafe=True),
         token="secret",
         shared_session_supervisor=supervisor,  # type: ignore[arg-type]
         sandbox_archive_controller=archive,  # type: ignore[arg-type]
     )
-    failing = app.state.context.deletion_backup if route.deletion_service else supervisor
+
+
+@pytest.fixture(scope="module")
+def app() -> FastAPI:
+    """One app for every failure, because building its routes takes far longer than an answer.
+
+    A call that fails leaves nothing in it: ``_ask`` undoes its patch, and the stand-in only
+    records the calls.
+    """
+    return _new_app()
+
+
+@pytest.fixture(scope="module")
+def unconfirmed_app() -> FastAPI:
+    """An app that is never sent its archive policy."""
+    return _new_app()
+
+
+async def _ask(app: FastAPI, route: Route, call: Any, *, confirmed: bool = True) -> Any:
+    """The answer of ``route`` while ``call`` stands in for the call that ``route.fails`` names."""
+    context = app.state.context
+    failing = context.deletion_backup if route.deletion_service else context.supervisor
     path = route.path.format(thread_id="athr_source", workspace_id="athr_source")
     async with AsyncClient(
         transport=ASGITransport(app=app, raise_app_exceptions=False),
         base_url="http://sandbox_manager",
     ) as client:
-        await deliver_archive_policy(client, "secret")
-        monkeypatch.setattr(failing, route.fails, fail, raising=False)
-        return await client.request(
-            route.method, path, headers={"X-Agent-Workspace-Token": "secret"}, json=route.body
-        )
+        if confirmed:
+            await deliver_archive_policy(client, "secret")
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(failing, route.fails, call, raising=False)
+            return await client.request(
+                route.method, path, headers={"X-Agent-Workspace-Token": "secret"}, json=route.body
+            )
+
+
+async def _answer(app: FastAPI, route: Route, error: Exception) -> Any:
+    def fail(*_args: object, **_kwargs: object) -> None:
+        raise error
+
+    return await _ask(app, route, fail)
 
 
 def _assert_unexpected(response: Any, route: Route, error: str) -> None:
@@ -488,9 +517,9 @@ def _assert_translated(response: Any, route: Route, failure: Failure) -> None:
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("route", ROUTES, ids=_route_id)
-async def test_every_route_answers_a_sandbox_failure_with_its_own_status(monkeypatch, route):
+async def test_every_route_answers_a_sandbox_failure_with_its_own_status(app, route):
     for failure in SANDBOX_FAILURES.values():
-        _assert_translated(await _answer(monkeypatch, route, failure.error()), route, failure)
+        _assert_translated(await _answer(app, route, failure.error()), route, failure)
 
 
 @pytest.mark.asyncio
@@ -501,10 +530,10 @@ async def test_every_route_answers_a_sandbox_failure_with_its_own_status(monkeyp
     ids=[_VALUE, _DRIVER],
 )
 async def test_only_the_routes_that_say_so_translate_a_refused_value_or_a_driver_failure(
-    monkeypatch, route, kind, failure
+    app, route, kind, failure
 ):
     error = failure.error()
-    response = await _answer(monkeypatch, route, error)
+    response = await _answer(app, route, error)
     if kind in route.translates:
         _assert_translated(response, route, failure)
     else:
@@ -513,10 +542,8 @@ async def test_only_the_routes_that_say_so_translate_a_refused_value_or_a_driver
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("route", _ROUTES_OF_EACH_KIND, ids=_route_id)
-async def test_a_workspace_refusal_keeps_its_status_only_where_the_route_says_so(
-    monkeypatch, route
-):
-    response = await _answer(monkeypatch, route, RetainedWorkspaceError(TOO_LARGE, "too large"))
+async def test_a_workspace_refusal_keeps_its_status_only_where_the_route_says_so(app, route):
+    response = await _answer(app, route, RetainedWorkspaceError(TOO_LARGE, "too large"))
 
     assert response.status_code == (413 if route.keeps_workspace_status else 503)
     assert response.json() == {"detail": "too large"}
@@ -524,21 +551,19 @@ async def test_a_workspace_refusal_keeps_its_status_only_where_the_route_says_so
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("route", _ROUTES_OF_EACH_KIND, ids=_route_id)
-async def test_no_route_translates_an_answer_a_runtime_refusal_or_an_unknown_failure(
-    monkeypatch, route
-):
+async def test_no_route_translates_an_answer_a_runtime_refusal_or_an_unknown_failure(app, route):
     answered = await _answer(
-        monkeypatch, route, HTTPException(status_code=418, detail="answered", headers={"X-A": "1"})
+        app, route, HTTPException(status_code=418, detail="answered", headers={"X-A": "1"})
     )
     assert (answered.status_code, answered.json()) == (418, {"detail": "answered"})
     assert answered.headers["X-A"] == "1"
 
-    refused = await _answer(monkeypatch, route, RuntimeEffortUnsupportedError("no such effort"))
+    refused = await _answer(app, route, RuntimeEffortUnsupportedError("no such effort"))
     assert (refused.status_code, refused.json()) == (422, {"detail": "no such effort"})
     assert refused.headers[OWNER_READABLE_HEADER] == "1"
 
     for error in (RuntimeError("private"), OSError("private")):
-        _assert_unexpected(await _answer(monkeypatch, route, error), route, type(error).__name__)
+        _assert_unexpected(await _answer(app, route, error), route, type(error).__name__)
 
 
 _FORK_ROUTE = Route(
@@ -547,12 +572,12 @@ _FORK_ROUTE = Route(
 
 
 @pytest.mark.asyncio
-async def test_a_fork_still_tells_the_owner_to_sign_in(monkeypatch, caplog):
+async def test_a_fork_still_tells_the_owner_to_sign_in(app, caplog):
     vendor = subscription_vendor("claude-code")
     assert vendor is not None
     error = SubscriptionSignInRequired(vendor)
 
-    response = await _answer(monkeypatch, _FORK_ROUTE, error)
+    response = await _answer(app, _FORK_ROUTE, error)
 
     assert (response.status_code, response.json()) == (503, {"detail": str(error)[:300]})
     assert not [r for r in caplog.records if getattr(r, "event", None) == "fork_request_failed"]
@@ -598,16 +623,16 @@ def test_a_session_its_agent_no_longer_has_is_answered_as_a_lost_chat():
         (lambda: FilesNotCopied("The disk is too full."), "The disk is too full."),
     ],
 )
-async def test_a_fork_tells_the_owner_why_its_message_is_not_found(monkeypatch, failure, said):
-    response = await _answer(monkeypatch, _FORK_ROUTE, failure())
+async def test_a_fork_tells_the_owner_why_its_message_is_not_found(app, failure, said):
+    response = await _answer(app, _FORK_ROUTE, failure())
 
     assert response.status_code == 503
     assert response.json()["detail"].startswith(said)
 
 
 @pytest.mark.asyncio
-async def test_a_fork_still_hides_what_an_agent_said_of_the_owners_choice(monkeypatch):
-    response = await _answer(monkeypatch, _FORK_ROUTE, AgentChoiceRefused("refused the model: x"))
+async def test_a_fork_still_hides_what_an_agent_said_of_the_owners_choice(app):
+    response = await _answer(app, _FORK_ROUTE, AgentChoiceRefused("refused the model: x"))
 
     assert response.json() == {"detail": FORK_FAILED}
     assert OWNER_READABLE_HEADER not in response.headers
@@ -630,7 +655,7 @@ def test_a_launchs_secrets_include_its_local_token_and_each_token_of_a_kept_logi
 
 
 @pytest.mark.asyncio
-async def test_a_forks_hidden_cause_is_logged_without_the_launchs_secrets(monkeypatch, caplog):
+async def test_a_forks_hidden_cause_is_logged_without_the_launchs_secrets(app, caplog):
     launch = {
         **_launch(),
         "github_credential": "github-token-1",
@@ -651,7 +676,7 @@ async def test_a_forks_hidden_cause_is_logged_without_the_launchs_secrets(monkey
     route = _FORK_ROUTE._replace(body={**_FORK, "target_launch": launch})
     said = "provider-key github-token-1 mcp-token-22 saved-value-3 server-value-4"
 
-    response = await _answer(monkeypatch, route, DriverError(f"stderr: {said}"))
+    response = await _answer(app, route, DriverError(f"stderr: {said}"))
 
     assert (response.status_code, response.json()) == (503, {"detail": FORK_FAILED})
     (record,) = [r for r in caplog.records if getattr(r, "event", None) == "fork_request_failed"]
@@ -663,28 +688,15 @@ async def test_a_forks_hidden_cause_is_logged_without_the_launchs_secrets(monkey
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("route", ROUTES, ids=_route_id)
-async def test_every_route_refuses_before_the_archive_policy_arrives(monkeypatch, route):
+async def test_every_route_refuses_before_the_archive_policy_arrives(unconfirmed_app, route):
     called: list[str] = []
-    archive = ArchiveController([])
-    supervisor = SharedSupervisor(archive_policy=ControllerArchivePolicy(archive))  # type: ignore[arg-type]
-    app = create_app(
-        backend=ProcessBackend(acknowledged_unsafe=True),
-        token="secret",
-        shared_session_supervisor=supervisor,  # type: ignore[arg-type]
-        sandbox_archive_controller=archive,  # type: ignore[arg-type]
+
+    response = await _ask(
+        unconfirmed_app,
+        route,
+        lambda *_args, **_kwargs: called.append(route.fails),
+        confirmed=False,
     )
-    failing = app.state.context.deletion_backup if route.deletion_service else supervisor
-    monkeypatch.setattr(
-        failing, route.fails, lambda *_args, **_kwargs: called.append(route.fails), raising=False
-    )
-    path = route.path.format(thread_id="athr_source", workspace_id="athr_source")
-    async with AsyncClient(
-        transport=ASGITransport(app=app, raise_app_exceptions=False),
-        base_url="http://sandbox_manager",
-    ) as client:
-        response = await client.request(
-            route.method, path, headers={"X-Agent-Workspace-Token": "secret"}, json=route.body
-        )
 
     assert response.status_code == 503
     assert response.json() == {"detail": "sandbox archive policy has not been confirmed"}
