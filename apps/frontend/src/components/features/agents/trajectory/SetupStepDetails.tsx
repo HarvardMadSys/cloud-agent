@@ -54,7 +54,7 @@ const STATE_LABEL: Partial<Record<SetupState, TranslationKey>> = {
 };
 
 const FAILED = 'text-status-error';
-const FIGURE = 'py-1 pl-3 text-right align-top tabular-nums text-gray-700 dark:text-gray-300';
+const FIGURE = 'py-1 pl-3 text-right align-top tabular-nums text-secondary';
 
 /** The setup row's duration in the step list, as Chat's setup row counts it. */
 export function SetupDuration({
@@ -171,8 +171,8 @@ function SetupStages({
           const { offsetMs, tookMs } = times[index];
           return (
             <Fragment key={stage.key}>
-              <tr className="border-t border-gray-100 dark:border-white/5">
-                <td className="py-1 align-top text-gray-800 dark:text-gray-200">
+              <tr className="border-t border-border/60">
+                <td className="py-1 align-top text-foreground">
                   {t(stage.label)}
                   {stage.ran === false ? (
                     <span className="ml-1.5 text-secondary">{t('stepDetails.setup.notRun')}</span>
@@ -190,7 +190,7 @@ function SetupStages({
           );
         })}
         {ended ? (
-          <tr className="border-t border-gray-100 dark:border-white/5">
+          <tr className="border-t border-border/60">
             <td
               colSpan={3}
               className={`py-1 ${setup.state === 'failed' ? FAILED : 'text-secondary'}`}

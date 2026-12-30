@@ -66,7 +66,7 @@ function Messages({
   return (
     <>
       {notice ? (
-        <p role="status" className="mt-3 break-words text-[13px] leading-5 text-foreground/80">
+        <p role="status" className="mt-3 break-words text-[13px] leading-5 text-secondary">
           {say(t, notice)}
         </p>
       ) : null}

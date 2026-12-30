@@ -30,13 +30,13 @@ function GoalNote({
   const t = useT();
   return (
     <div data-block-key={blockKey} className={className}>
-      <details className="group rounded-lg border border-dashed border-gray-300 px-3 py-2 dark:border-white/15">
+      <details className="group rounded-lg border border-dashed border-border-control px-3 py-2">
         <summary className={`${DISCLOSURE_SUMMARY} flex-wrap text-xs text-secondary`}>
           <DisclosureChevron />
           <GoalIcon className="h-3.5 w-3.5 shrink-0" />
           <span className="mr-auto shrink-0">{label}</span>
           {badge ? (
-            <span className="shrink-0 rounded bg-gray-100 px-1.5 py-0.5 text-[12px] dark:bg-white/10">
+            <span className="shrink-0 rounded bg-surface-hover px-1.5 py-0.5 text-[12px]">
               {t(badge)}
             </span>
           ) : null}

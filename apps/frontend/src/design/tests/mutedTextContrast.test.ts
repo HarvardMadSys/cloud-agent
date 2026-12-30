@@ -28,9 +28,9 @@ import {
  * `@apply` at a time. Exempt is a list that paints its own fill against its theme (a code well,
  * the inverted button).
  *
- * `text-muted` has little to spare on the light hover ground (4.6:1), so it takes no opacity. Text
- * is no smaller than 12px, but for the glyphs `SMALL` names and the home page's scaled pictures of
- * the product.
+ * `text-muted` is 7:1 or more on every ground, so that small words do not look washed out, and it
+ * takes no opacity, which would make them pale again. Text is no smaller than 12px, but for the
+ * glyphs `SMALL` names and the home page's scaled pictures of the product.
  */
 
 const SURFACE: Record<Theme, Rgb> = {
@@ -358,15 +358,16 @@ describe('muted text contrast', () => {
     expect(Math.abs(step('dark') - step('light'))).toBeLessThan(0.01);
   });
 
-  it('sets the muted ink at full strength, since any opacity takes it under AA', () => {
+  it('sets the muted ink at full strength, at 7:1 or more on every ground', () => {
     expect(offenders(fadesMuted)).toEqual([]);
-    // The sidebar's timestamps.
-    const light = themeColor('light', 'muted');
-    const sidebar = themeColor('light', 'surface-muted');
-    expect(contrast(over(light, 0.8, sidebar), sidebar)).toBeLessThan(AA);
-    // The least fade, on the light hover ground.
-    const hover = themeColor('light', 'surface-hover');
-    expect(contrast(over(light, 0.95, hover), hover)).toBeLessThan(AA);
+    for (const theme of THEMES) {
+      for (const [name, ground] of Object.entries(surfaces(theme))) {
+        expect(
+          contrast(themeColor(theme, 'muted'), ground),
+          `${theme} ${name}`,
+        ).toBeGreaterThanOrEqual(7);
+      }
+    }
   });
 
   it('finds the muted ink faded however the class spells it', () => {

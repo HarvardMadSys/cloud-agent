@@ -83,7 +83,7 @@ export function SideChatComposer({
     <form
       onSubmit={(event) => void send(event)}
       {...drop.handlers}
-      className={`rounded-xl border border-gray-200 bg-surface focus-within:border-focus focus-within:ring-1 focus-within:ring-focus dark:border-white/10 ${drop.className}`}
+      className={`rounded-xl border border-border bg-surface focus-within:border-focus focus-within:ring-1 focus-within:ring-focus ${drop.className}`}
     >
       <AttachmentStrip
         entries={attachments.entries}
@@ -100,7 +100,7 @@ export function SideChatComposer({
         onPaste={(event) => {
           if (takesFiles) attachments.onPaste(event);
         }}
-        className="w-full resize-none rounded-t-xl border-0 bg-transparent px-4 pt-3 text-sm leading-relaxed text-gray-900 placeholder:text-muted focus:outline-none focus:ring-0 dark:text-gray-50"
+        className="w-full resize-none rounded-t-xl border-0 bg-transparent px-4 pt-3 text-sm leading-relaxed text-foreground placeholder:text-muted focus:outline-none focus:ring-0"
       />
       <div className="flex flex-wrap items-center gap-0.5 px-2.5 pb-1.5">
         {picker ? (

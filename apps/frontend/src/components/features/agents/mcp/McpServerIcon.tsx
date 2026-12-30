@@ -43,7 +43,7 @@ export function McpServerIcon({
   return (
     <span
       aria-hidden="true"
-      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-gray-100 bg-white text-sm font-semibold text-gray-700 dark:border-gray-200 dark:bg-gray-100 dark:text-gray-700"
+      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-border bg-tile text-sm font-semibold text-tile-ink"
     >
       {src ? (
         // Registry assets are untrusted images, never inline SVG or HTML.
