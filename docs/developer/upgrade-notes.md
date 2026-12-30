@@ -1326,6 +1326,21 @@ Some figures of earlier turns change:
 `agent_attempt_context_profiles` is no longer read or written, and a later revision
 drops it.
 
+### The control plane takes logs that hosts write
+
+A host can upload the records of its turn's log to `POST
+/v1/agent/worker/jobs/<job>/records`. The hosts of this release do not do so yet: they
+upload events and resource reports as before, and the control plane makes the records
+of them. The hosts of a later release write their logs themselves, so update the
+control plane to this release before you update a host past it.
+
+`0210_host_records` adds `agent_attempts.uploads`, and `source_attempt_id` and
+`source_span` with an index to `agent_thread_messages`. It rewrites no row and
+waits at most five seconds for the lock of each table. The index is built
+`CONCURRENTLY`, so that messages can be added meanwhile. If the build is
+interrupted, run the migration again. The control plane being replaced serves on
+it. The downgrade drops the columns.
+
 ### Hosts write the logs of their turns
 
 A host now writes the records of its turns' logs itself and uploads them to `POST
@@ -1333,18 +1348,10 @@ A host now writes the records of its turns' logs itself and uploads them to `POS
 reports, and the control plane made the records of them. It still does for a host of
 the release before.
 
-**Update the control plane before the hosts.** A control plane of the release before
-answers the claim of an updated host with 422, so that host runs no turn until the
-control plane is updated. If you take the control plane back, take the hosts back
-first.
-
-`0210_host_records` adds `agent_attempts.uploads`, and `source_attempt_id` and
-`source_span` with an index to `agent_thread_messages`. It rewrites no row and
-waits at most five seconds for the lock of each table. The index is built
-`CONCURRENTLY`, so that messages can be added meanwhile. If the build is
-interrupted, run the migration again. The control plane being replaced serves on
-it. The downgrade drops the columns: a turn whose host writes records then ends
-with its lease, and the logs of turns that are over stay.
+**Update the control plane first** to a release that [takes these
+logs](#the-control-plane-takes-logs-that-hosts-write). An older one answers the claim
+of an updated host with 422, so that host runs no turn until the control plane is
+updated. Before you take the control plane back past that release, take the hosts back.
 
 `agent_job_events`, `agent_attempt_resources`, `agent_tool_call_resources` and
 `agent_process_observations` get no rows for a turn whose host writes its log. A

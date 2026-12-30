@@ -2482,6 +2482,18 @@ msgid "`agent_attempt_context_profiles` is no longer read or written, and a late
 msgstr "`agent_attempt_context_profiles` 不再读写，以后的修订会删除它。"
 
 #: ../developer/upgrade-notes.md
+msgid "The control plane takes logs that hosts write"
+msgstr "控制平面接收主机写的日志"
+
+#: ../developer/upgrade-notes.md
+msgid "A host can upload the records of its turn's log to `POST /v1/agent/worker/jobs/<job>/records`. The hosts of this release do not do so yet: they upload events and resource reports as before, and the control plane makes the records of them. The hosts of a later release write their logs themselves, so update the control plane to this release before you update a host past it."
+msgstr "主机可以把所运行轮次的日志记录上传到 `POST /v1/agent/worker/jobs/<job>/records`。本版本的主机还不这样做：它们照旧上传事件和资源报告，由控制平面据此生成记录。以后版本的主机会自己写日志，所以请先把控制平面更新到本版本，再把主机更新到更新的版本。"
+
+#: ../developer/upgrade-notes.md
+msgid "`0210_host_records` adds `agent_attempts.uploads`, and `source_attempt_id` and `source_span` with an index to `agent_thread_messages`. It rewrites no row and waits at most five seconds for the lock of each table. The index is built `CONCURRENTLY`, so that messages can be added meanwhile. If the build is interrupted, run the migration again. The control plane being replaced serves on it. The downgrade drops the columns."
+msgstr "`0210_host_records` 加入 `agent_attempts.uploads` 列，并为 `agent_thread_messages` 加入 `source_attempt_id` 和 `source_span` 列及一个索引。它不改写任何行，等待每张表的锁最多五秒。索引用 `CONCURRENTLY` 建立，期间仍可添加消息。如果建立中断，请重新运行迁移。被替换的控制平面可以在它之上继续服务。降级会删除这些列。"
+
+#: ../developer/upgrade-notes.md
 msgid "Hosts write the logs of their turns"
 msgstr "主机自己写轮次的日志"
 
@@ -2490,12 +2502,8 @@ msgid "A host now writes the records of its turns' logs itself and uploads them 
 msgstr "主机现在自己写它所运行轮次的日志记录，并上传到 `POST /v1/agent/worker/jobs/<job>/records`。以前它上传事件和资源报告，由控制平面据此生成记录。对上一版本的主机，控制平面仍然这样做。"
 
 #: ../developer/upgrade-notes.md
-msgid "**Update the control plane before the hosts.** A control plane of the release before answers the claim of an updated host with 422, so that host runs no turn until the control plane is updated. If you take the control plane back, take the hosts back first."
-msgstr "**先更新控制平面，再更新主机。** 上一版本的控制平面用 422 答复已更新主机的认领，所以在控制平面更新之前，这台主机不运行任何轮次。要把控制平面退回上一版本时，请先退回主机。"
-
-#: ../developer/upgrade-notes.md
-msgid "`0210_host_records` adds `agent_attempts.uploads`, and `source_attempt_id` and `source_span` with an index to `agent_thread_messages`. It rewrites no row and waits at most five seconds for the lock of each table. The index is built `CONCURRENTLY`, so that messages can be added meanwhile. If the build is interrupted, run the migration again. The control plane being replaced serves on it. The downgrade drops the columns: a turn whose host writes records then ends with its lease, and the logs of turns that are over stay."
-msgstr "`0210_host_records` 加入 `agent_attempts.uploads` 列，并为 `agent_thread_messages` 加入 `source_attempt_id` 和 `source_span` 列及一个索引。它不改写任何行，等待每张表的锁最多五秒。索引用 `CONCURRENTLY` 建立，期间仍可添加消息。如果建立中断，请重新运行迁移。被替换的控制平面可以在它之上继续服务。降级会删除这些列：主机自己写记录的轮次会随租约到期而结束，已经结束的轮次的日志会保留。"
+msgid "**Update the control plane first** to a release that [takes these logs](#the-control-plane-takes-logs-that-hosts-write). An older one answers the claim of an updated host with 422, so that host runs no turn until the control plane is updated. Before you take the control plane back past that release, take the hosts back."
+msgstr "**先把控制平面更新**到[能接收这些日志](#the-control-plane-takes-logs-that-hosts-write)的版本。更旧的控制平面用 422 答复已更新主机的认领，所以在控制平面更新之前，这台主机不运行任何轮次。要把控制平面退回那个版本之前，请先退回主机。"
 
 #: ../developer/upgrade-notes.md
 msgid "`agent_job_events`, `agent_attempt_resources`, `agent_tool_call_resources` and `agent_process_observations` get no rows for a turn whose host writes its log. A query of your own on them reads `agent_records` and `agent_spans` instead ([what attempts record](database-schema.md#what-attempts-record))."
