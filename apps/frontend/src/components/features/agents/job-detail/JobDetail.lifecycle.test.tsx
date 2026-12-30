@@ -3,7 +3,7 @@ import { stopAnswer } from '@/test/stopAnswer';
 import { navigation } from '@/test/jobDetailPage';
 import { stepToggle } from '@/test/chatSteps';
 
-import { offering } from '@/test/connectionConfig';
+import { agentConfig, offering } from '@/test/connectionConfig';
 import '@/test/panelsLoaded';
 import '@testing-library/jest-dom/vitest';
 
@@ -692,6 +692,31 @@ describe('JobDetail lifecycle and actions', () => {
     const watch = screen.getByRole('button', { name: 'Watch PR and merge' });
     expect(watch.parentElement).toContainElement(screen.getByRole('link', { name: 'Open PR' }));
     expect(screen.getByText(/keeps going if you close this page/)).toBeInTheDocument();
+  });
+
+  it('says where the files of a first task in Scratch are, and offers GitHub for the owner’s code', async () => {
+    vi.mocked(listAgentConversations).mockResolvedValue({
+      conversations: [ownedConversation('ajob_1')],
+      next_cursor: null,
+    });
+    vi.mocked(getAgentConfig).mockResolvedValue(
+      agentConfig({ runtimes: ['claude-code'], github_install_url: '/settings/integrations' }),
+    );
+
+    inApp(makeJob({ state: 'done', repo: TEMPORARY_WORKSPACE, prUrl: undefined }));
+
+    expect(await screen.findByText('Your first task is done')).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'See the files with View changes, or download them. Reply below to ask for more.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'View changes' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Download workspace' })).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole('button', { name: 'Connect GitHub to use your code' }));
+    expect(screen.getByRole('button', { name: 'Continue to GitHub' })).toHaveAccessibleDescription(
+      /^Authorize Cloud Agent on GitHub/,
+    );
   });
 
   it('keeps the plain actions for an owner with more than this conversation', async () => {

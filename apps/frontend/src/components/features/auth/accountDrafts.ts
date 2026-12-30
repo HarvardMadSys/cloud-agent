@@ -4,11 +4,20 @@ import { clearSideChatDrafts } from '@/components/features/agents/conversation/s
 import { clearAnnouncementDraft } from '@/lib/announcementDraft';
 import { serverDrafts } from '@/lib/serverDrafts';
 
-/** Forget what an account typed and never sent, once it has left this browser. */
-export function clearAccountDrafts(userId?: string): void {
+/**
+ * The part of `clearAccountDrafts` that each tab holds for itself, for the tabs that hear of a
+ * sign-out. The rest is the browser's: a tab that hears late would delete what the account has
+ * typed since it signed in again.
+ */
+export function clearTabDrafts(userId?: string): void {
   clearAnnouncementDraft(userId);
   clearSideChatDrafts(userId);
-  clearComposerDrafts(userId);
   clearReturnDraft(userId);
   serverDrafts.delete(userId);
+}
+
+/** Forget what an account typed and never sent, once it has left this browser. */
+export function clearAccountDrafts(userId?: string): void {
+  clearTabDrafts(userId);
+  clearComposerDrafts(userId);
 }

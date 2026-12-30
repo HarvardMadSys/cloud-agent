@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING, Any, override
+from typing import TYPE_CHECKING, Any
 
 import asyncpg
 
@@ -12,7 +12,6 @@ from cloud_agent.domain.reservation_refusals import HostNotOnline, ReservationFo
 from cloud_agent.domain.sandbox_group import DELETED_GROUP_STATES
 from cloud_agent.domain.turn_endings import CHECKPOINT_LOST
 from cloud_agent.ports.change_wakes import OwnerChange
-from cloud_agent.ports.sandbox import SandboxRepository
 from cloud_agent.storage._sql.compute_admission import lock_compute_entry
 from cloud_agent.storage._sql.fences import (
     LockMode,
@@ -226,10 +225,9 @@ async def _interrupt_turn(
     return None if row is None else sandbox_row_to_dict(row)
 
 
-class MemberLifecycleMixin(SandboxRepositoryBase, SandboxRepository):
+class MemberLifecycleMixin(SandboxRepositoryBase):
     """Reserve, start, admit, settle and abandon one member of a group."""
 
-    @override
     async def reserve_thread_sandbox(
         self,
         *,
@@ -250,6 +248,21 @@ class MemberLifecycleMixin(SandboxRepositoryBase, SandboxRepository):
         stop_timeout_seconds: int = DEFAULT_SANDBOX_STOP_TIMEOUT_S,
         fork_helper_version: str | None = None,
     ) -> ThreadSandboxRow | None:
+        """Reserve/start one thread's durable sandbox under its attempt fence.
+
+        Unlike HOT residency this mapping is never taken over by another host:
+        before persistent storage, the retained container's writable layer is
+        the only copy. A different host must leave the turn queued rather than
+        create an empty replacement and call it continuity.
+
+        ``fork_helper_version`` is the image's ``claude-session-fork`` version;
+        it is recorded with a new group and ignored for one that already exists.
+
+        Returns ``None`` when the attempt lost its lease, or its chat's sandbox can take no
+        turn. Raises :class:`~cloud_agent.domain.reservation_refusals.ReservationDeferred`
+        for a refusal that will pass, after which the caller hands the turn back to the
+        queue, and ``ValueError`` for one that will not.
+        """
         async with self._pool.acquire() as conn, conn.transaction():
             await lock_compute_entry(conn)
             # The attempt, then the conversation, then the turn: a first reservation's foreign
@@ -306,7 +319,6 @@ class MemberLifecycleMixin(SandboxRepositoryBase, SandboxRepository):
             )
         return reserved
 
-    @override
     async def mark_thread_sandbox_running(
         self,
         *,
@@ -318,6 +330,12 @@ class MemberLifecycleMixin(SandboxRepositoryBase, SandboxRepository):
         container_id: str,
         context_status: str,
     ) -> ThreadSandboxRow | None:
+        """Confirm Docker start under both attempt and sandbox generations.
+
+        The answer's ``residency_generation`` is 0 once the chat's residency was released or
+        has expired. The runner uses it to take on the chat's live process, and a turn on a
+        process whose residency has ended is refused.
+        """
         async with self._pool.acquire() as conn, conn.transaction():
             if not await lock_running_attempt(conn, attempt_id, lease_generation, LockMode.SHARE):
                 return None
@@ -380,7 +398,6 @@ class MemberLifecycleMixin(SandboxRepositoryBase, SandboxRepository):
             sandbox["residency_generation"] = 0
         return sandbox
 
-    @override
     async def record_thread_sandbox_process(
         self,
         *,
@@ -392,6 +409,14 @@ class MemberLifecycleMixin(SandboxRepositoryBase, SandboxRepository):
         residency_generation: int,
         process_generation: int,
     ) -> bool:
+        """Record a nondecreasing supervisor CLI process generation.
+
+        Equal reports are idempotent while the process is starting or live,
+        but cannot undo a later STOPPED/LOST observation. A delayed report
+        older than the durable generation is rejected so it cannot authorize
+        a stale stopped-process observation to release the newer process's
+        residency.
+        """
         async with self._pool.acquire() as conn, conn.transaction():
             if not await lock_running_attempt(conn, attempt_id, lease_generation, LockMode.SHARE):
                 return False
@@ -424,7 +449,6 @@ class MemberLifecycleMixin(SandboxRepositoryBase, SandboxRepository):
             )
             return shared is not None
 
-    @override
     async def record_shared_thread_residency(
         self,
         *,
@@ -434,6 +458,7 @@ class MemberLifecycleMixin(SandboxRepositoryBase, SandboxRepository):
         sandbox_id: str,
         residency_generation: int,
     ) -> bool:
+        """Bind a residency and its immutable attribution before CLI startup."""
         async with self._pool.acquire() as conn, conn.transaction():
             # The attempt before the membership, as terminal transitions and the reaper.
             if not await lock_running_attempt(conn, attempt_id, lease_generation, LockMode.SHARE):
@@ -465,7 +490,6 @@ class MemberLifecycleMixin(SandboxRepositoryBase, SandboxRepository):
             )
             return shared is not None
 
-    @override
     async def admit_thread_sandbox_turn(
         self,
         *,
@@ -479,6 +503,17 @@ class MemberLifecycleMixin(SandboxRepositoryBase, SandboxRepository):
         files_point: str | None = None,
         files_point_reason: str | None = None,
     ) -> bool:
+        """Reserve one prompt delivery durably before Agent CLI stdin.
+
+        ``files_point`` is the restore point of the files before the turn, and
+        ``files_point_reason`` why it has none. The first admission's stays: a
+        later attempt's point already holds what the first one changed.
+
+        The update is idempotent for the same job/attempt, but a different job
+        cannot replace an unresolved admission.  A control-plane reservation
+        followed by a runner crash is intentionally conservative: the reaper
+        records LOST instead of sending the same user message a second time.
+        """
         records_point = files_point is not None or files_point_reason is not None
         async with self._pool.acquire() as conn, conn.transaction():
             if not await lock_running_attempt(conn, attempt_id, lease_generation, LockMode.SHARE):
@@ -539,7 +574,6 @@ class MemberLifecycleMixin(SandboxRepositoryBase, SandboxRepository):
                 )
             return True
 
-    @override
     async def settle_thread_sandbox(
         self,
         *,
@@ -557,6 +591,12 @@ class MemberLifecycleMixin(SandboxRepositoryBase, SandboxRepository):
         prompt_lost: bool = False,
         outcome: SettledOutcome | None = None,
     ) -> ThreadSandboxRow | None:
+        """Close one turn boundary and arm deactivation without deleting state.
+
+        A turn whose prompt the CLI did not keep gets no native number: a Fork counts the
+        turns in the CLI's own history by them. ``outcome`` is how the turn ends if its lease
+        expires before its finish. One that cannot be stored is left out.
+        """
         native_session_id = (native_session_id or "").strip() or None
         async with self._pool.acquire() as conn, conn.transaction():
             # Attempt, thread, job, membership: the order terminal transitions and the reaper
@@ -705,7 +745,6 @@ class MemberLifecycleMixin(SandboxRepositoryBase, SandboxRepository):
             )
         return None if row is None else sandbox_row_to_dict(row)
 
-    @override
     async def abandon_thread_sandbox(
         self,
         *,
@@ -722,6 +761,26 @@ class MemberLifecycleMixin(SandboxRepositoryBase, SandboxRepository):
         interrupted: bool = False,
         native_session_id: str | None = None,
     ) -> ThreadSandboxRow | None:
+        """Release a failed shared-member activation without replaying it.
+
+        ``interrupted``, with ``lost``, is the host's word that the agent can go on from its saved
+        session. The chat then keeps its context if the attempt still holds its lease and that
+        session is known: an earlier turn settled in this container, or ``native_session_id``
+        names the one a first turn saved its prompt in. The turn counts as settled, so nothing
+        ever sends its prompt again. Otherwise the chat is lost.
+
+        ``interrupted`` without ``lost`` is for a runner that sent no prompt, because it never heard
+        whether the turn was admitted. An admitted turn ends as above, and the chat of any other is
+        released as it was.
+
+        ``checkpoint_valid`` is what a failed restore found out about the stored checkpoint:
+        whether it is what its record says, or ``None`` when it did not get that far.
+
+        ``unused_start_seq`` is the reservation's ``start_seq`` when its host's sandbox manager
+        was never asked to start anything under it. The count is taken back, unless another request
+        counted a start since: otherwise no checkpoint would ever name it, and the chat could not
+        leave its host.
+        """
         async with self._pool.acquire() as conn, conn.transaction():
             if interrupted:
                 kept = await _interrupt_turn(
@@ -800,7 +859,6 @@ class MemberLifecycleMixin(SandboxRepositoryBase, SandboxRepository):
             )
         return None if current is None else sandbox_row_to_dict(current)
 
-    @override
     async def forget_unused_sandbox(
         self,
         *,
@@ -811,6 +869,12 @@ class MemberLifecycleMixin(SandboxRepositoryBase, SandboxRepository):
         sandbox_generation: int,
         activation_generation: int,
     ) -> bool | None:
+        """Remove the group of a chat that never got its sandbox, so any host may take the chat.
+
+        The running attempt has released its activation, and its host says that it has no container
+        of the sandbox and makes none. ``True`` once the chat has no group, so asking again is safe. ``False`` leaves
+        a group that has anything on record as it is. ``None``: the attempt's lease is over.
+        """
         async with self._pool.acquire() as conn, conn.transaction():
             # The attempt keeps every other turn of the chat from starting meanwhile.
             if not await lock_running_attempt(conn, attempt_id, lease_generation, LockMode.SHARE):
@@ -831,8 +895,8 @@ class MemberLifecycleMixin(SandboxRepositoryBase, SandboxRepository):
                 conn, thread_id, sandbox_id, sandbox_generation, activation_generation
             )
 
-    @override
     async def thread_sandbox(self, *, thread_id: str) -> ThreadSandboxRow | None:
+        """Return the durable local sandbox mapping, including STOPPED/LOST."""
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(
                 f"SELECT s.* FROM {THREAD_SANDBOX_SOURCE} WHERE s.thread_id = $1",

@@ -19,12 +19,15 @@ import './tricks';
  */
 export default function NimboMind({
   quiet,
+  hushed = false,
   played,
   onLook,
   ...room
 }: NimboRoom & {
   /** Its weather bubble is open, so it says nothing else. */
   quiet: boolean;
+  /** It says only what informs, as with "Nimbo talks" off. */
+  hushed?: boolean;
   /** Counts the reader's pokes and pick-ups, each of which sends a line away. */
   played: number;
   onLook: (look: NimboLook) => void;
@@ -33,7 +36,7 @@ export default function NimboMind({
   const { feels, since, wears, wakeful, shows, line, dismiss, hold } = useNimboReactions(
     useNimboSources(room),
     {
-      talks,
+      talks: talks && !hushed,
       quiet,
     },
   );

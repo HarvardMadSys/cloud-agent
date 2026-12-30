@@ -11,9 +11,8 @@ from unittest.mock import AsyncMock, patch
 import httpx
 import pytest
 
-from cloud_agent.domain.sandbox_deletion import DELETION_RETRY_MAX_ATTEMPTS
+from cloud_agent.domain.sandbox_deletion import DELETION_RETRY_MAX_ATTEMPTS, DeletionFailureDecision
 from cloud_agent.logging_utils import JsonLogFormatter
-from cloud_agent.ports.sandbox import DeletionFailureDecision
 from cloud_agent.sandbox_archive.sandbox_archive import (
     ArchiveParts,
     ArchiveReceipt,

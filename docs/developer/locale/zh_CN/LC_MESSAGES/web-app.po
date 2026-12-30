@@ -476,82 +476,36 @@ msgid "Getting started"
 msgstr "新手引导"
 
 #: ../developer/web-app.md:238
-msgid ""
-"An account with no conversations, archived ones included, is shown four "
-"steps: **Connect a model**, **Connect GitHub**, **Grant a repository** "
-"and **Run your first task**. On the new-task page they are a checklist "
-"under the composer, each step ticked once it is done. On other pages the "
-"sidebar shows a row with the next step; the row is hidden while the "
-"checklist is in view, and shows in a phone's task list opened over the "
-"new-task page. The ticks come from `/config`, which is read again on each"
-" page change and when a model connection is saved, in this tab or "
-"another. The composer's own reads of `/config`, after **Create "
-"repository**, the **Project** picker's **Refresh** or a return to the "
-"tab, update the ticks too."
-msgstr ""
-"没有任何对话（包括已归档的）的账号会看到四个步骤：**Connect a model**、**Connect GitHub**、**Grant a"
-" repository** 和 **Run your first "
-"task**。在新建任务页面上，它们是输入框下方的一份清单，每完成一步就打上勾。在其他页面上，侧边栏用一行显示下一步；清单可见时这一行隐藏，而在手机上从新建任务页面打开的任务列表里，这一行会显示。勾选状态来自"
-" `/config`，每次切换页面、以及在当前或其他标签页保存模型连接时都会重新读取。输入框自己对 `/config` 的读取（在 "
-"**Create repository**、**Project** 选择器的 **Refresh** 之后，或者回到该标签页时）也会更新勾选状态。"
+msgid "An account's first steps are **Connect a model**, **Run your first task**, **Connect GitHub** and **Choose repositories**, in that order: a first task needs no repository, because it can run in Scratch. They are shown until the account has two conversations, archived ones included, or nothing is left to do. Only the next step is asked for, and in one place at a time:"
+msgstr "账号最初的步骤依次是 **Connect a model**、**Run your first task**、**Connect GitHub** 和 **Choose repositories**：第一个任务可以在 Scratch 中运行，不需要仓库。账号有两个对话（包括已归档的）之后，或者没有可做的步骤时，就不再显示。页面只请用户做下一步，并且同一时间只在一处提出："
 
-#: ../developer/web-app.md:249
-msgid ""
-"The model step appears while `model_connections_enabled` is true. It is "
-"done once `model_connection_required` is false, or once the owner's "
-"newest task ran on their own subscription (`default_model_connection_id` "
-"starts with `sub_`). Until then, while a disabled connection of the "
-"owner's could run (`disabled_model_connections` is above zero), it reads "
-"**Enable your model connection** instead. The GitHub steps are left out "
-"while the deployment has no usable GitHub App, and the checklist and the "
-"row are hidden when nothing is left to offer."
-msgstr ""
-"`model_connections_enabled` 为 true 时显示模型这一步。`model_connection_required` "
-"变为 false，或者所有者最新的任务是在自己的订阅上运行的（`default_model_connection_id` 以 `sub_` "
-"开头），这一步就算完成。在此之前，如果所有者有一个已停用、但启用后可以运行的连接（`disabled_model_connections` "
-"大于零），这一步改为显示 **Enable your model connection**。部署没有可用的 GitHub App 时省略 "
-"GitHub 相关步骤；没有可做的步骤时，清单和侧边栏那一行都隐藏。"
+#: ../developer/web-app.md:244
+msgid "On the new-task page of an account with no conversation, three example tasks stand under the box, with **Connect GitHub to use your code** below them ([New task](#new-task)). While no model can run, the model set-up notice stands over the box in their place."
+msgstr "账号还没有对话时，新建任务页面的文本框下方有三个示例任务，示例下面是 **Connect GitHub to use your code**（见[新建任务](#new-task)）。还没有模型可以运行时，示例不显示，文本框上方是模型设置提示。"
 
-#: ../developer/web-app.md:258
-msgid ""
-"**Connect GitHub** and **Grant a repository** do not leave for GitHub "
-"when pressed, in the checklist, the row or the settings page. The step "
-"opens under itself with one sentence on what GitHub will be asked, and "
-"its **Continue to GitHub** button makes the trip. Connecting authorizes "
-"the deployment's GitHub App, with which agents push branches and open "
-"pull requests as the owner, only in the repository each task works on "
-"(the GitHub relay's policy); granting chooses on GitHub which "
-"repositories the App may use. The sentences name the deployment by its "
-"configured name (`AGENT_WEB_APP_NAME`). One step is open at a time. "
-"**Connect a model** and **Run your first task** stay links to the Models "
-"settings and the new-task box."
-msgstr ""
-"无论在清单、侧边栏那一行还是设置页面上，点 **Connect GitHub** 或 **Grant a repository** 都不会直接去 "
-"GitHub。这一步先在下方展开，用一句话说明 GitHub 会请求什么，再由其中的 **Continue to GitHub** "
-"按钮跳过去。连接是授权部署的 GitHub App：agent 借助它以所有者的身份推送分支、开 PR，且只限每个任务所在的仓库（这是 "
-"GitHub 中继的策略）；授权仓库则是在 GitHub 上选择 App "
-"可以使用哪些仓库。说明里用部署配置的名称（`AGENT_WEB_APP_NAME`）称呼部署。同一时间只展开一步。**Connect a "
-"model** 和 **Run your first task** 仍然是链接，分别通向 Models 设置和新建任务输入框。"
+#: ../developer/web-app.md:248
+msgid "When the first task has ended, a card under its reply says what can be done with the result, and offers GitHub if it is not connected."
+msgstr "第一个任务结束后，回复下方的卡片说明可以怎样处理结果；如果还没有连接 GitHub，也在这里提供连接。"
 
-#: ../developer/web-app.md:269
-msgid ""
-"**Settings → Getting started**, at the top of the settings navigation, "
-"lists the same steps with the same ticks for every account, newcomer or "
-"not, and links to Environments for an optional repository environment. "
-"There the first task is done once the account has a conversation. The "
-"sidebar, the new-task page, the settings page and the conversation "
-"explanations share one first-run check, `GET "
-"/v1/agent/conversations?include_archived=true&limit=2`, and the row, the "
-"checklist and the settings page share one copy of `/config`. **Skip**, on"
-" the checklist or the row, hides both for that account in that browser; "
-"the settings page brings them back."
-msgstr ""
-"**Settings → Getting started** "
-"位于设置导航的最上方。它为每个账号（无论是不是新用户）列出同样的步骤和同样的勾选状态，并链接到 "
-"Environments，用于可选的仓库环境配置。在这里，账号有了任何对话，第一个任务就算完成。侧边栏、新建任务页面、设置页面和对话说明共用一个首次使用检查"
-" `GET "
-"/v1/agent/conversations?include_archived=true&limit=2`；侧边栏那一行、清单和设置页面共用同一份"
-" `/config`。在清单或侧边栏那一行上点 **Skip**，会在该浏览器中为该账号把两者都隐藏；设置页面可以把它们找回来。"
+#: ../developer/web-app.md:250
+msgid "On every other page the sidebar shows a row with the next step. It is hidden while the page itself shows one, and shows in a phone's task list opened over that page."
+msgstr "在其他页面上，侧边栏用一行显示下一步。页面自己已经显示某一步时，这一行隐藏；在手机上从该页面打开任务列表时，这一行会显示。"
+
+#: ../developer/web-app.md:254
+msgid "The model step is left out for an account that only uses a model the deployment provides. Otherwise it is done once `model_connection_required` is false, or once the owner's newest task ran on their own subscription (`default_model_connection_id` starts with `sub_`). Until then, while a disabled connection of the owner's could run (`disabled_model_connections` is above zero), it reads **Enable your model connection** instead. The GitHub steps are left out while the deployment has no usable GitHub App. While GitHub is unavailable no task can start, and no step is offered."
+msgstr "只使用部署所提供模型的账号没有模型这一步。其他账号在 `model_connection_required` 变为 false，或者所有者最新的任务是在自己的订阅上运行的（`default_model_connection_id` 以 `sub_` 开头）之后，这一步就算完成。在此之前，如果所有者有一个已停用、但启用后可以运行的连接（`disabled_model_connections` 大于零），这一步改为显示 **Enable your model connection**。部署没有可用的 GitHub App 时省略 GitHub 相关步骤。GitHub 不可用时无法开始任务，因此不提供任何步骤。"
+
+#: ../developer/web-app.md:263
+msgid "The steps come from `/config`, which is read again on each page change and when a model connection is saved, in this tab or another. The composer's own reads of `/config`, after **Create repository**, the **Project** picker's **Refresh** or a return to the tab, update them too."
+msgstr "这些步骤来自 `/config`，每次切换页面、以及在当前或其他标签页保存模型连接时都会重新读取。输入框自己对 `/config` 的读取（在 **Create repository**、**Project** 选择器的 **Refresh** 之后，或者回到该标签页时）也会更新它们。"
+
+#: ../developer/web-app.md:268
+msgid "**Connect GitHub** and **Choose repositories** do not leave for GitHub when pressed. The step opens under itself with one sentence on what GitHub will be asked, and its **Continue to GitHub** button makes the trip. Connecting authorizes the deployment's GitHub App, with which agents push branches and open pull requests as the owner, only in the repository each task works on (the GitHub relay's policy); choosing repositories selects on GitHub which ones the App may use. The sentences name the deployment by its configured name (`AGENT_WEB_APP_NAME`). **Connect a model** and **Run your first task** are links to the Models settings and the new-task box."
+msgstr "点 **Connect GitHub** 或 **Choose repositories** 不会直接去 GitHub。这一步先在下方展开，用一句话说明 GitHub 会请求什么，再由其中的 **Continue to GitHub** 按钮跳过去。连接是授权部署的 GitHub App：agent 借助它以所有者的身份推送分支、开 PR，且只限每个任务所在的仓库（这是 GitHub 中继的策略）；选择仓库则是在 GitHub 上选择 App 可以使用哪些仓库。说明里用部署配置的名称（`AGENT_WEB_APP_NAME`）称呼部署。**Connect a model** 和 **Run your first task** 是链接，分别通向 Models 设置和新建任务输入框。"
+
+#: ../developer/web-app.md:278
+msgid "**Settings → Getting started**, at the top of the settings navigation, lists the same steps for every account, new or not, each ticked once it is done, and links to Environments for an optional repository environment. Repositories can be chosen there once GitHub is connected. All of these share one first-run check, `GET /v1/agent/conversations?include_archived=true&limit=2`, and one copy of `/config`. **Skip**, beside the examples or on the row, hides both for that account in that browser; **Undo** and the settings page bring them back."
+msgstr "**Settings → Getting started** 位于设置导航的最上方。它为每个账号（无论是不是新用户）列出同样的步骤，完成的打上勾，并链接到 Environments，用于可选的仓库环境配置。连接 GitHub 之后，可以在这里选择仓库。这些地方共用一个首次使用检查 `GET /v1/agent/conversations?include_archived=true&limit=2` 和同一份 `/config`。在示例旁边或侧边栏那一行上点 **Skip**，会在该浏览器中为该账号把两者都隐藏；**Undo** 和设置页面可以把它们找回来。"
 
 #: ../developer/web-app.md:279
 msgid "Conversations API"
@@ -766,20 +720,13 @@ msgstr "`GET /v1/agent/jobs/{job_id}/attempts/{attempt_id}/records` 按存储的
 msgid "New task"
 msgstr "新建任务"
 
-#: ../developer/web-app.md:366
-msgid ""
-"The new-task page (`/`) is for its task box. In a 1084 x 685 window the "
-"box starts in the top third, with its controls and **Run** above the "
-"fold, and a 414px phone shows the whole box on its first screen. Above "
-"the box are only the heading, with the avatar beside it, and what must be"
-" dealt with before a task can run: the model set-up notice and GitHub's "
-"unavailable or no-repository steps. The Getting started checklist and the"
-" suggestions are below it."
-msgstr ""
-"新建任务页面（`/`）的主角是任务文本框。在 1084 x 685 的窗口里，文本框从屏幕上方三分之一以内开始，它的控件和 **Run** "
-"都在首屏之内；在 414px "
-"宽的手机上，首屏能看到完整的文本框。文本框上方只有标题（头像在标题旁边），以及运行任务之前必须处理的事项：模型设置提示，以及 GitHub "
-"不可用或还没有仓库时的步骤。新手引导清单和建议都在文本框下方。"
+#: ../developer/web-app.md:377
+msgid "The new-task page (`/`) is for its task box. In a 1084 x 685 window the box starts in the top third, with its controls and **Run** above the fold, and a 414px phone shows the whole box on its first screen. Above the box are only the heading, with the avatar beside it, and what must be dealt with before a task can run: the model set-up notice and GitHub's unavailable or no-repository steps. The suggestions are below it."
+msgstr "新建任务页面（`/`）的主角是任务文本框。在 1084 x 685 的窗口里，文本框从屏幕上方三分之一以内开始，它的控件和 **Run** 都在首屏之内；在 414px 宽的手机上，首屏能看到完整的文本框。文本框上方只有标题（头像在标题旁边），以及运行任务之前必须处理的事项：模型设置提示，以及 GitHub 不可用或还没有仓库时的步骤。建议在文本框下方。"
+
+#: ../developer/web-app.md:384
+msgid "On a first visit three example tasks take the place of the suggestions ([`StarterTasks.tsx`](../../apps/frontend/src/components/features/agents/composer/StarterTasks.tsx)). Those for Scratch need only what the sandbox image has, and leave a file to look at; those for a repository change nothing, or add one test. Pressing one writes the whole task in the box, where it can be read and changed before **Run**, and takes the place of another example but never of the reader's own words. With one repository the examples name it and pressing one selects it; with several, pressing one opens the **Project** picker. A task the reader types still has no project until they choose one. A line under the heading says what an agent does."
+msgstr "第一次访问时，建议的位置上是三个示例任务（[`StarterTasks.tsx`](../../apps/frontend/src/components/features/agents/composer/StarterTasks.tsx)）。Scratch 的示例只需要沙箱镜像里已有的东西，并会留下一个可以查看的文件；仓库的示例不做改动，或只添加一个测试。点一个示例会把整个任务写进文本框，在 **Run** 之前可以阅读和修改；它会替换另一个示例，但不会替换用户自己写的文字。只有一个仓库时，示例会写出它的名称，点示例就选中它；有多个仓库时，点示例会打开 **Project** 选择器。用户自己输入的任务在选择项目之前仍然没有项目。标题下方有一行文字说明 agent 做什么。"
 
 #: ../developer/web-app.md:374
 msgid ""
@@ -880,28 +827,9 @@ msgstr ""
 " *Expected "
 "behavior:*，光标停在它后面，较长的草稿会滚动到末尾。草稿末尾已经是这几个字时保持不变（[`UserHomeInsights.tsx`](../../apps/frontend/src/components/features/agents/composer/UserHomeInsights.tsx)、[`suggestionStarter.ts`](../../apps/frontend/src/components/features/agents/composer/suggestionStarter.ts)）。"
 
-#: ../developer/web-app.md:426
-msgid ""
-"The box carries its own `aria-label`, in the heading's words, and a "
-"placeholder with an example task. Where the main pointer is fine "
-"(`(pointer: fine)`), the caret starts in the box, after any restored "
-"draft, unless focus has moved since the page opened, such as to the "
-"repository menu a returning draft opens. On a touch screen it does not, "
-"so no on-screen keyboard covers the page on arrival. In Chromium the "
-"sidebar link that opened the page still has focus, and the caret moves "
-"from it all the same. When GitHub is unavailable as the page loads, the "
-"box is locked and gives up the caret, and does not take it back when "
-"GitHub comes back. Before GitHub is connected, **Connect GitHub to use a "
-"repository** is offered in the repository menu and nowhere else on the "
-"page; for a newcomer, the **Getting started** checklist under the box is "
-"the other way in."
-msgstr ""
-"文本框自带 `aria-label`，内容与标题相同，占位文字给出一个任务示例。主指针是精确指针（`(pointer: "
-"fine)`）时，光标会直接落在文本框里，位于恢复的草稿之后；但如果页面打开后焦点已经移到别处，例如带着草稿回来时自动打开的仓库菜单，就不会被抢走。触屏上不会自动聚焦，打开页面时屏幕键盘就不会盖住页面。在"
-" Chromium 中，打开本页的侧边栏链接此时仍持有焦点，光标照样会从它移到文本框。页面加载时如果 GitHub "
-"不可用，文本框会锁定并失去光标，GitHub 恢复后也不会重新获得光标。连接 GitHub 之前，**Connect GitHub to use "
-"a repository** 只出现在仓库菜单里，页面上别处不再提供；对新用户来说，另一个入口是文本框下方的 **Getting "
-"started** 清单。"
+#: ../developer/web-app.md:446
+msgid "The box carries its own `aria-label`, in the heading's words, and a placeholder with an example task. Where the main pointer is fine (`(pointer: fine)`), the caret starts in the box, after any restored draft, unless focus has moved since the page opened, such as to the repository menu a returning draft opens. On a touch screen it does not, so no on-screen keyboard covers the page on arrival. In Chromium the sidebar link that opened the page still has focus, and the caret moves from it all the same. When GitHub is unavailable as the page loads, the box is locked and gives up the caret, and does not take it back when GitHub comes back. Before GitHub is connected, **Connect GitHub to use a repository** is offered in the repository menu and nowhere else on the page; on a first visit, **Connect GitHub to use your code** under the examples is the other way in."
+msgstr "文本框自带 `aria-label`，内容与标题相同，占位文字给出一个任务示例。主指针是精确指针（`(pointer: fine)`）时，光标会直接落在文本框里，位于恢复的草稿之后；但如果页面打开后焦点已经移到别处，例如带着草稿回来时自动打开的仓库菜单，就不会被抢走。触屏上不会自动聚焦，打开页面时屏幕键盘就不会盖住页面。在 Chromium 中，打开本页的侧边栏链接此时仍持有焦点，光标照样会从它移到文本框。页面加载时如果 GitHub 不可用，文本框会锁定并失去光标，GitHub 恢复后也不会重新获得光标。连接 GitHub 之前，**Connect GitHub to use a repository** 只出现在仓库菜单里，页面上别处不再提供；第一次访问时，另一个入口是示例下方的 **Connect GitHub to use your code**。"
 
 #: ../developer/web-app.md:439
 msgid ""

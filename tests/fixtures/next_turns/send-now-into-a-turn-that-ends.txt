@@ -1,0 +1,19 @@
+The host refuses a message because the turn has ended, before anything looks at the chat.
+
+starts nothing
+
+locks, in order
+  - agent_threads chat-1: no key update
+  - agent_pending_messages #1: update
+  - agent_jobs turn-1: key share
+
+rows
+agent_jobs turn-1: updated
+  state: "running" -> "succeeded"
+  renewed updated_at, revision
+agent_pending_messages #1: updated
+  state: "queued" -> "sending"
+  send_now_job_id: null -> "turn-1"
+  send_now_requested_at: null -> now
+  renewed revision, updated_at
+agent_threads chat-1: renewed last_activity_at

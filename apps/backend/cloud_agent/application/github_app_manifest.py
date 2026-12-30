@@ -15,7 +15,7 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any
 from urllib.parse import quote, urlencode
 
 import httpx
@@ -34,7 +34,7 @@ from cloud_agent.source_control.source_control import (
 )
 
 if TYPE_CHECKING:
-    from cloud_agent.ports import SettingsRepository, SourceControlRepository
+    from cloud_agent.storage.assembly import Storage
 
 logger = get_logger(__name__)
 
@@ -78,13 +78,6 @@ _CLIENT_ID = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
 _SECRET = re.compile(r"^[A-Za-z0-9._-]{1,256}$")
 # What a co-author's display name may hold without breaking ``Name <email>``.
 _COAUTHOR_NAME = re.compile(r"[^A-Za-z0-9 ._-]+")
-
-
-class ManifestStorage(Protocol):
-    """What the flow reads and writes: its single-use state, and the settings it saves."""
-
-    source_control: SourceControlRepository
-    settings: SettingsRepository
 
 
 class ManifestLimitReached(Exception):
@@ -188,7 +181,7 @@ def _checked_owner(organization: str | None) -> str | None:
 
 
 async def start_manifest(
-    store: ManifestStorage,
+    store: Storage,
     *,
     admin_id: str,
     name: str,
@@ -376,7 +369,7 @@ def _save_failed(created: _Conversion) -> Unavailable:
 
 
 async def finish_manifest(
-    store: ManifestStorage,
+    store: Storage,
     *,
     admin_id: str,
     admin_ip: str,

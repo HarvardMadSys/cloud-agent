@@ -49,7 +49,7 @@ from cloud_agent.api import worker, workspace as agent_workspace
 from cloud_agent.api._owner_auth import authenticate_agent_owner
 from cloud_agent.application.residency import residency_ttl_s
 from cloud_agent.attachments.models import AttachmentError
-from cloud_agent.ports.session_fork import ForkRefused
+from cloud_agent.domain.session_fork import ForkRefused
 from cloud_agent.sandbox_manager import sandbox_manager_routing
 from cloud_agent.tokens import (
     mint_residency_mcp_token,

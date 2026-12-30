@@ -48,6 +48,10 @@ _STRENGTHS = ("key share", "share", "no key update", "update")
 #: on how many statements write the row, so the record says only that it moved.
 _COUNTERS = frozenset({"revision", "change_xid"})
 
+#: The column of a table that puts its rows in order. It counts on from one test to the next, so the
+#: record says the row's place instead.
+_ORDERED_BY = {"agent_pending_messages": "position"}
+
 #: Tables whose rows are named by what they say, in this column. A step before the call may add such
 #: a row at any time, and that must not give the others another number.
 _TOLD_BY = {"agent_admin_audit_log": "action"}
@@ -360,7 +364,7 @@ class _Names:
         delays_s: Collection[int],
         keys: dict[str, list[str]],
     ) -> None:
-        self._before, self._keys = before, keys
+        self._before, self._after, self._keys = before, after, keys
         self._started, self._ended, self._delays_s = started, ended, delays_s
         #: What an id is called wherever a text holds it.
         self._texts: dict[str, str] = {}
@@ -441,6 +445,10 @@ class _Names:
         """A row's value as JSON, with stable names in it; ``new`` if the call wrote it."""
         if column.endswith("attempt_id") and value in self._attempts:
             return self._attempts[value]
+        if _ORDERED_BY.get(row[0]) == column:
+            rows = self._after if new else self._before
+            order = sorted(held[column] for (table, _), held in rows.items() if table == row[0])
+            return f"{order.index(value) + 1} of {len(order)}"
         if isinstance(value, str) and _TIME.fullmatch(value):
             source = self._source(row, value) if new else ""
             return self._time(datetime.fromisoformat(value), new=new, source=source)

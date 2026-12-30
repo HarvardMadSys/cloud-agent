@@ -21,7 +21,7 @@ if TYPE_CHECKING:
     from fastapi import Response
 
     from cloud_agent.measurement.operation_measurement import Selection
-    from cloud_agent.ports.operation_measurements import OperationMeasurements
+    from cloud_agent.storage.assembly import Storage
 
 logger = get_logger(__name__)
 
@@ -45,7 +45,7 @@ def _owner(job: Mapping[str, Any]) -> Owner:
 
 def offer_measurement(
     *,
-    capability: OperationMeasurements,
+    store: Storage,
     job: Mapping[str, Any],
     measure: Selection | None,
 ) -> None:
@@ -70,7 +70,7 @@ def offer_measurement(
         # Lazy: a process with profiling disabled owns no writer tasks.
         writer.start()
         writer.offer(
-            persist=lambda: store_prepared(capability, prepared),
+            persist=lambda: store_prepared(store.operation_measurements, prepared),
             payload=prepared.payload,
         )
     except Exception:
@@ -84,7 +84,7 @@ def offer_measurement(
 
 def record_measurement(
     *,
-    store: Any,
+    store: Storage,
     job: Mapping[str, Any],
     measure: Selection | None,
     failure: str | None = None,
@@ -98,7 +98,7 @@ def record_measurement(
             measure.failure_stage = (
                 measure.measurement.marks[-1][0] if measure.measurement.marks else "route"
             )
-    offer_measurement(capability=store.operation_measurements, job=job, measure=measure)
+    offer_measurement(store=store, job=job, measure=measure)
 
 
 def render_fragment(measure: Selection | None) -> dict[str, Any] | None:

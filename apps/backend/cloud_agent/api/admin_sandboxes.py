@@ -50,7 +50,7 @@ from cloud_agent.schemas.admin_sandboxes import (
 )
 
 if TYPE_CHECKING:
-    from cloud_agent.ports.sandbox import LostRestorePoint
+    from cloud_agent.domain.sandbox_group import LostRestorePoint
     from cloud_agent.storage.assembly import Storage
 
 

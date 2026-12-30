@@ -291,8 +291,8 @@ from cloud_agent.context.context_events import event_capabilities
 from cloud_agent.context.context_request import SNAPSHOT_RUNTIMES
 from cloud_agent.domain.execution_profiles import SHARED_SANDBOX_RUNTIME_PINS
 from cloud_agent.domain.execution import ReportedEvent
+from cloud_agent.domain.goals import GOAL_REPORT_RUNTIMES
 from cloud_agent.domain.trajectory_events import EventReader
-from cloud_agent.goals.models import GOAL_REPORT_RUNTIMES
 from cloud_agent.domain.tool_calls import COMMAND_TOOLS
 from cloud_agent_shared.environment import INFERENCE_NAMES, RESERVED_PREFIXES
 from cloud_agent_shared.trajectory.records import End

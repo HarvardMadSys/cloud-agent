@@ -21,11 +21,11 @@
 [control_plane]
 title = "Control plane"
 package = "cloud_agent"
-max_exceptions = 31
+max_exceptions = 27
 layers = [
     { name = "programs", holds = "The listeners, and what starts and stops with a process", modules = ["__init__", "app", "bootstrap"] },
     { name = "routes", holds = "HTTP routes, background loops and the metrics listener", modules = ["api", "metrics", "relays", "workers"] },
-    { name = "application", holds = "Flows: use cases that need several of the layers below", modules = ["application", "deployment", "goals"] },
+    { name = "application", holds = "Flows: use cases that need several of the layers below", modules = ["application", "deployment"] },
     { name = "adapters", holds = "Access to PostgreSQL, to hosts and to outside providers", modules = ["providers", "sandbox_manager", "storage"] },
     { name = "capabilities", holds = "The rules and services of one feature each", modules = [
         "accounts", "attachments", "context", "environments", "file_activity", "insights", "mcp", "measurement",
@@ -39,16 +39,10 @@ layers = [
 
 [control_plane.exceptions]
 application = [
-    # Step 4, packages in `application/`, of which `goals` and `deployment` become two.
+    # Step 4, packages in `application/`, of which `deployment` becomes one.
     "application.compute_autoscale -> deployment.operational_health",
     "application.compute_steps -> deployment.operational_health",
-    "application.job_admission -> goals.models",
     "application.owner_termination -> deployment.operational_health",
-    "application.prompt_injections -> goals.prompts",
-]
-adapters = [
-    # The goal vocabulary moves to `domain`.
-    "storage.repositories.goals -> goals.models",
 ]
 capabilities = [
     # The two account commands move to `deployment`.
@@ -67,13 +61,10 @@ schemas = [
     "schemas.admin_observability -> usage.turn_report",
     "schemas.admin_overview -> usage.admin_usage",
     "schemas.config -> attachments.models",
-    "schemas.config -> goals.models",
     "schemas.config -> skills.models",
     "schemas.config -> source_control.source_control_runtime",
-    "schemas.goals -> goals.models",
     "schemas.integrations -> source_control.source_control_runtime",
     "schemas.jobs -> attachments.models",
-    "schemas.jobs -> goals.models",
     "schemas.jobs -> skills.models",
     "schemas.session -> accounts.agent_access",
     "schemas.workers -> attachments.models",

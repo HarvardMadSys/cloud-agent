@@ -588,7 +588,7 @@
       },
       "AccountRunningTurnsRequest": {
         "additionalProperties": false,
-        "description": "The account's cap on running turns: the deployment's, none, or a number of its own.",
+        "description": "A new cap on running turns, at the version the administrator read.",
         "properties": {
           "expected_version": {
             "maximum": 4.611686018427388e+18,
@@ -653,6 +653,71 @@
           "role"
         ],
         "title": "AccountTeam",
+        "type": "object"
+      },
+      "AccountValuesRequest": {
+        "additionalProperties": false,
+        "description": "An account's limit and notes, saved together or not at all.\n\nOne left out stays. ``null`` clears it, which for the limit is the deployment's.",
+        "properties": {
+          "admin_note": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Admin Note"
+          },
+          "expected_version": {
+            "maximum": 4.611686018427388e+18,
+            "minimum": 1.0,
+            "title": "Expected Version",
+            "type": "integer"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "pattern": "^[^\\x00]*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why, for the audit record",
+            "title": "Note"
+          },
+          "running_turns": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunningTurnsCap"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "suspension_message": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Suspension Message"
+          }
+        },
+        "required": [
+          "expected_version"
+        ],
+        "title": "AccountValuesRequest",
         "type": "object"
       },
       "AcquireHostDrainFenceRequest": {
@@ -30288,6 +30353,39 @@
         "title": "RunResourceSummary",
         "type": "object"
       },
+      "RunningTurnsCap": {
+        "additionalProperties": false,
+        "description": "An account's cap on running turns: the deployment's, none, or a number of its own.",
+        "properties": {
+          "limit": {
+            "anyOf": [
+              {
+                "maximum": 10000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Limit"
+          },
+          "mode": {
+            "enum": [
+              "default",
+              "unlimited",
+              "limited"
+            ],
+            "title": "Mode",
+            "type": "string"
+          }
+        },
+        "required": [
+          "mode"
+        ],
+        "title": "RunningTurnsCap",
+        "type": "object"
+      },
       "RuntimeRefreshInput": {
         "additionalProperties": false,
         "description": "Compare-and-swap the current runtime selection.",
@@ -50344,6 +50442,75 @@
           }
         },
         "summary": "Transfer Team",
+        "tags": [
+          "admin-accounts"
+        ]
+      }
+    },
+    "/v1/admin/accounts/{account_id}/values": {
+      "patch": {
+        "description": "Set the limit on running turns, the administrator note and the suspension message.\n\nAll of them or none, at the version the administrator read. A lower limit stops no\nrunning turn.",
+        "operationId": "change_account_values_v1_admin_accounts__account_id__values_patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "title": "Account Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AccountValuesRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountEntry"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Change Account Values",
         "tags": [
           "admin-accounts"
         ]

@@ -89,20 +89,13 @@ if TYPE_CHECKING:
     from cloud_agent.ports import (
         AttemptCommands,
         ComputeResourceRepository,
-        ConversationCommands,
         ConversationQueries,
         ExecutionQueries,
-        FileRestoreRepository,
         GoalWakeupRepository,
         HostPoolRepository,
         LocalAccountRepository,
-        ModelConnectionRepository,
-        OperationMeasurements,
         PendingMessageRepository,
-        SandboxRepository,
-        SessionForkRepository,
         SettingsRepository,
-        SourceControlRepository,
         SubscriptionLoginRepository,
     )
     from cloud_agent.ports.admin_queries import (
@@ -110,8 +103,6 @@ if TYPE_CHECKING:
         AdminUsageQueries,
     )
     from cloud_agent.ports.change_wakes import ChangeWakes
-    from cloud_agent.ports.environment_snapshots import EnvironmentSnapshotRepository
-    from cloud_agent.ports.environments import EnvironmentRepository
     from cloud_agent.ports.metrics import MetricsQueries
 
 
@@ -127,10 +118,8 @@ class Storage:
         """
         wakes = wakes if wakes is not None else PostgresChangeWakes(pool)
         self._admin_read_models(pool)
-        self.environments: EnvironmentRepository = PostgresEnvironmentRepository(pool, wakes)
-        self.environment_snapshots: EnvironmentSnapshotRepository = (
-            PostgresEnvironmentSnapshotRepository(pool, wakes)
-        )
+        self.environments = PostgresEnvironmentRepository(pool, wakes)
+        self.environment_snapshots = PostgresEnvironmentSnapshotRepository(pool, wakes)
         self.attempt_commands: AttemptCommands = PostgresAttemptCommands(pool, wakes)
         self._trajectories(pool)
         self._admin_access(pool)
@@ -138,16 +127,14 @@ class Storage:
         self._conversations(pool)
         self.credential_queries = PostgresCredentialQueries(pool)
         self.execution_queries: ExecutionQueries = PostgresExecutionQueries(pool)
-        self.file_restores: FileRestoreRepository = PostgresFileRestoreRepository(pool)
+        self.file_restores = PostgresFileRestoreRepository(pool)
         self.github_relay = PostgresGitHubRelayRepository(pool)
         self.goals = PostgresGoalRepository(pool)
         self.goal_wakeups: GoalWakeupRepository = PostgresGoalWakeupRepository(pool)
         self.host_capacity = PostgresHostCapacityRepository(pool)
         self.host_pool: HostPoolRepository = PostgresHostPoolRepository(pool)
         self.mcp = PostgresMcpConnectionRepository(pool)
-        self.operation_measurements: OperationMeasurements = PostgresOperationMeasurementRepository(
-            pool
-        )
+        self.operation_measurements = PostgresOperationMeasurementRepository(pool)
         self.mcp_catalog = PostgresMcpCatalogRepository(pool)
         self.model_preferences = PostgresModelPreferenceRepository(pool)
         self.notification_maintenance = PostgresNotificationMaintenanceRepository(pool)
@@ -156,15 +143,15 @@ class Storage:
         self.context_insights = PostgresContextInsights(pool)
         self.profiling_control = PostgresProfilingControlRepository(pool)
         self.residency = PostgresResidencyRepository(pool)
-        self.sandbox: SandboxRepository = PostgresSandboxRepository(pool, wakes)
+        self.sandbox = PostgresSandboxRepository(pool, wakes)
         self.sandbox_incidents = PostgresSandboxIncidentRepository(pool, wakes)
-        self.session_fork: SessionForkRepository = PostgresSessionForkRepository(pool)
+        self.session_fork = PostgresSessionForkRepository(pool)
         self._configuration(pool)
         self.skills = PostgresSkillRepository(pool)
         self.attachments = PostgresAttachmentRepository(pool)
-        self.source_control: SourceControlRepository = PostgresSourceControlRepository(pool)
+        self.source_control = PostgresSourceControlRepository(pool)
         self.ssh_servers = PostgresSshServerRepository(pool)
-        self.model_connections: ModelConnectionRepository = PostgresModelConnectionRepository(pool)
+        self.model_connections = PostgresModelConnectionRepository(pool)
         self._subscriptions(pool)
         self.operator_models = PostgresOperatorModelRepository(pool)
         self.work_insights = PostgresWorkInsightsRepository(pool)
@@ -184,7 +171,7 @@ class Storage:
 
     def _conversations(self, pool: asyncpg.Pool) -> None:
         """Conversations, their waiting messages, and the named projects that group them."""
-        self.conversation_commands: ConversationCommands = PostgresConversationCommands(pool)
+        self.conversation_commands = PostgresConversationCommands(pool)
         self.conversation_queries: ConversationQueries = PostgresConversationQueries(pool)
         self.pending_messages: PendingMessageRepository = PostgresPendingMessageRepository(pool)
         self.projects = PostgresProjectRepository(pool)

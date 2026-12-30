@@ -40,6 +40,8 @@ from cloud_agent.api.hosts import authenticate_host
 from cloud_agent.api.workspace_errors import _sandbox_manager_http_error
 from cloud_agent.application.chat_workspace import WorkspaceNotReady, chat_workspace_id
 from cloud_agent.application.file_restores import record_ended_restore
+from cloud_agent.application.goals.controller import continue_after_finish
+from cloud_agent.application.goals.report import parse_goal_report, unavailable
 from cloud_agent.application.model_connections import residency_credential
 from cloud_agent.application.pending_messages import settle_queue_when_possible
 from cloud_agent.application.residency import close_due_residencies, residency_ttl_s
@@ -56,8 +58,6 @@ from cloud_agent.domain.turn_endings import (
     how_far,
     left_to_its_lease,
 )
-from cloud_agent.goals.controller import continue_after_finish
-from cloud_agent.goals.report import parse_goal_report, unavailable
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.measurement.measurement_ingest import Owner
 from cloud_agent.measurement.measurement_persistence import persist_measurement
@@ -905,7 +905,7 @@ async def worker_admit_thread_sandbox_turn(
         raise _lease_lost()
     for restore in body.files_restores:
         await record_ended_restore(
-            job_store.file_restores,
+            job_store,
             restore.id,
             restore.model_dump(exclude={"id"}, exclude_none=True),
             thread_id=thread_id,

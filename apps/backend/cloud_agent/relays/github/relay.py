@@ -90,7 +90,6 @@ from cloud_agent_shared.shared_protocol import is_residency_github_credential
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Awaitable, Callable, Hashable
 
-    from cloud_agent.ports import SourceControlRepository
     from cloud_agent.relays.limits import RelaySlot
     from cloud_agent.relays.placeholder import Residency
     from cloud_agent.source_control.github_user_token import LiveUserToken
@@ -475,7 +474,7 @@ async def _owner_token(
         return refusal(host, 503, "GitHub is not configured on this deployment.")
     try:
         token = await _token_or_the_stored_one(
-            str(caller["user_id"]), store=store.source_control, app_credentials=app_credentials
+            str(caller["user_id"]), store=store, app_credentials=app_credentials
         )
     except (UserTokenUnavailable, *_RENEWAL_FAILURES):
         return try_again(host, "The owner's GitHub token is being renewed. Try again.")
@@ -508,7 +507,7 @@ async def _owner_token(
 
 
 async def _token_or_the_stored_one(
-    user_id: str, *, store: SourceControlRepository, app_credentials: Any
+    user_id: str, *, store: Storage, app_credentials: Any
 ) -> LiveUserToken | None:
     """The owner's token: renewed when due, or the stored one while it works if that fails.
 
@@ -517,14 +516,18 @@ async def _token_or_the_stored_one(
     token until it lapses, as for every other caller.
     """
     try:
-        return await user_access_token(user_id, store=store, app_credentials=app_credentials)
+        return await user_access_token(
+            user_id, store=store.source_control, app_credentials=app_credentials
+        )
     except _RENEWAL_FAILURES:
         logger.warning(
             "agent_github_relay_token_renewal_failed",
             extra={"event": "agent_github_relay_token_renewal_failed"},
             exc_info=True,
         )
-    return await user_access_token(user_id, store=store, app_credentials=app_credentials)
+    return await user_access_token(
+        user_id, store=store.source_control, app_credentials=app_credentials
+    )
 
 
 def _log_refusal(caller: dict[str, Any], method: str, host: str) -> None:

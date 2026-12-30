@@ -21,6 +21,7 @@ from tests.support.owners import (
     account_record,
     use_session_secret,
 )
+from tests.support.storage import partial_storage
 
 from cloud_agent.accounts import config
 from cloud_agent.accounts.agent_access import AgentAccess
@@ -107,7 +108,8 @@ async def test_a_job_on_the_owners_connection_is_admitted(monkeypatch):
         model=CONNECTION_MODEL,
         model_connection_id=CONNECTION_ID,
     )
-    assert await _admit_effort(body, _OWNER, connections=FakeConnections()) is None
+    store = partial_storage(model_connections=FakeConnections())
+    assert await _admit_effort(body, _OWNER, store=store) is None
 
 
 async def test_an_account_that_cannot_sign_in_holds_nothing():
