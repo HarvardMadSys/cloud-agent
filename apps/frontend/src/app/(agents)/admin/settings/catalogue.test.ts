@@ -154,3 +154,25 @@ describe('a setting of one server', () => {
     expect(choices?.map(({ consequence }) => Boolean(consequence))).toEqual([true, true]);
   });
 });
+
+it('lists the servers for new sandboxes by name, the saved one in its place in any state', () => {
+  const servers: ServerChoices = {
+    names: new Map([
+      ['runner-a', 'oak-10'],
+      ['runner-b', 'cedar'],
+      ['runner-c', 'oak-9'],
+    ]),
+    available: ['runner-a', 'runner-b'],
+  };
+  const { fields } = catalogueOf(
+    configurationOf({ 'servers/active_host': { value: 'runner-c' } }),
+    servers,
+  );
+  const location = fields.find(({ key }) => key === 'active_host')!;
+  expect(location.choices).toEqual([
+    { value: '', label: 'Any server' },
+    { value: 'runner-b', label: 'cedar' },
+    { value: 'runner-c', label: 'oak-9' },
+    { value: 'runner-a', label: 'oak-10' },
+  ]);
+});
