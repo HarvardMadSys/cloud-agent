@@ -55,6 +55,34 @@ function Lock() {
   );
 }
 
+/** A line under a name that ends in the word that does something about it. */
+function LineWithLink({
+  children,
+  does,
+  label,
+  onPress,
+  className,
+  tone = '',
+}: {
+  children: ReactNode;
+  does: string;
+  /** The word's name, where the word alone does not say what it is for. */
+  label?: string;
+  onPress: () => void;
+  className: string;
+  tone?: string;
+}) {
+  return (
+    <>
+      <span className={`min-w-0 truncate ${tone}`}>{children}</span>
+      <span aria-hidden="true">·</span>
+      <button type="button" aria-label={label} onClick={onPress} className={className}>
+        {does}
+      </button>
+    </>
+  );
+}
+
 interface LineProps {
   words: ValueWords;
   field: SettingField;
@@ -65,6 +93,8 @@ interface LineProps {
   over: boolean;
   onReset: () => void;
   onUndo: () => void;
+  /** Where the value for all can be made this one's own. */
+  onKeep?: () => void;
 }
 
 /** The one thing there is to say under a name, if any. It never explains the setting. */
@@ -77,27 +107,23 @@ function lineUnder({
   over,
   onReset,
   onUndo,
+  onKeep,
 }: LineProps): ReactNode {
   const { shared } = words;
   const link = over ? LINK_BESIDE : LINK_UNDER;
   if (unsaved) {
     return (
-      <>
-        <span className="min-w-0 truncate font-medium text-status-info">
-          {words.was(valueInLine(field, saved.value, words))}
-          {followsAll(saved) ? shared.after : null}
-        </span>
-        <span aria-hidden="true">·</span>
-        <button
-          key="undo"
-          type="button"
-          aria-label={words.undoOf(field.label)}
-          onClick={onUndo}
-          className={link}
-        >
-          {words.undo}
-        </button>
-      </>
+      <LineWithLink
+        key="undo"
+        does={words.undo}
+        label={words.undoOf(field.label)}
+        onPress={onUndo}
+        className={link}
+        tone="font-medium text-status-info"
+      >
+        {words.was(valueInLine(field, saved.value, words))}
+        {followsAll(saved) ? shared.after : null}
+      </LineWithLink>
     );
   }
   if (field.readOnly !== undefined) {
@@ -112,20 +138,25 @@ function lineUnder({
   // Without an amount the field has a 0, which reads as none at all.
   const zero = saved.value === 0 ? field.zero : undefined;
   if (followsAll(saved)) {
-    return zero && shared.followed ? `${zero}${shared.after}` : shared.followed;
+    if (!zero || !shared.followed) return shared.followed;
+    const said = `${zero}${shared.after}`;
+    // No number can be typed that says it: a 0 over this one is the same again.
+    return onKeep ? (
+      <LineWithLink key="keep" does={shared.keep} onPress={onKeep} className={link}>
+        {said}
+      </LineWithLink>
+    ) : (
+      said
+    );
   }
   if (saved.everyServer !== undefined) {
     return (
       // On a phone the link goes under the value beside a control with a unit, not over its end.
       <span className="flex min-w-0 items-baseline gap-x-1 max-[899px]:flex-wrap">
-        <span className="min-w-0 truncate">
+        <LineWithLink key="reset" does={shared.useHereToo} onPress={onReset} className={link}>
           {zero ? `${zero} · ` : null}
           {shared.is(valueInLine(field, saved.everyServer, words))}
-        </span>
-        <span aria-hidden="true">·</span>
-        <button key="reset" type="button" onClick={onReset} className={link}>
-          {shared.useHereToo}
-        </button>
+        </LineWithLink>
       </span>
     );
   }
@@ -178,7 +209,7 @@ export interface SettingRowProps {
 
 function useRow(row: SettingRowProps) {
   const { field, value, everyServer, own, inUse, problem, ownOn, rollout } = row;
-  const { draft, onChange, onUndo } = row;
+  const { draft, onChange, onUndo, onKeep } = row;
   const saved: Saved = { value, everyServer, own, inUse, problem, ownOn, rollout };
   const unsaved = draft !== undefined && isChange(field, saved, draft);
   const shown = draft === undefined ? value : (draft ?? valueWithout(field, saved));
@@ -188,6 +219,10 @@ function useRow(row: SettingRowProps) {
     shown,
     change: (next: SettingValue | null) => onChange(field, next),
     undo: () => onUndo(field),
+    keep:
+      onKeep && followsAll(saved) && draft === undefined && field.readOnly === undefined
+        ? () => onKeep(field)
+        : undefined,
     /** Escape takes back what is entered, unless something open in the row wanted it. */
     escape: (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented || draft === undefined) return;
@@ -270,6 +305,7 @@ function RowName({
   id,
   line,
   onReset,
+  onKeep,
   row,
   saved,
   over,
@@ -277,13 +313,13 @@ function RowName({
   id: string;
   line: ReactNode;
   onReset: () => void;
+  onKeep?: () => void;
   row: SettingRowProps;
   saved: Saved;
   /** On a phone the name stands over the field, and the line beside it: it adds no height. */
   over: boolean;
 }) {
-  const { field, link, refusal, draft, onKeep, onHistory, lastChange } = row;
-  const keeps = onKeep && followsAll(saved) && draft === undefined && field.readOnly === undefined;
+  const { field, link, refusal, onHistory, lastChange } = row;
   let place = '';
   if (field.kind === 'longText') place = 'self-start pt-1.5';
   // Where it stood before the refusal, however long that is.
@@ -306,7 +342,7 @@ function RowName({
           saved={saved}
           link={link}
           onReset={onReset}
-          onKeep={keeps ? () => onKeep(field) : undefined}
+          onKeep={onKeep}
           onHistory={onHistory && (() => onHistory(field))}
           lastChange={lastChange?.(field)}
           className="-ml-6 !align-top [@media(pointer:coarse)]:-ml-11"
@@ -355,7 +391,7 @@ function SecretAgain({ id, secret, onShow }: Pick<SettingRowProps, 'id' | 'secre
 function Row(props: SettingRowProps) {
   const { field, refusal, missing = false, id, draft, secret, onShow } = props;
   const words = useValueWords();
-  const { saved, unsaved, shown, change, undo, escape } = useRow(props);
+  const { saved, unsaved, shown, change, undo, keep, escape } = useRow(props);
   const reset = () => change(null);
   /** The link that was pressed goes with what it did. */
   const then = (action: () => void) => () => {
@@ -374,6 +410,7 @@ function Row(props: SettingRowProps) {
     over,
     onReset: then(reset),
     onUndo: then(undo),
+    onKeep: keep && then(keep),
   });
   const parts = { place: props.href, line, warning, error: refusal, secret };
   const said =
@@ -385,7 +422,15 @@ function Row(props: SettingRowProps) {
       data-setting={idOf(field)}
       className={`relative text-sm ${SETTING_ROW_BOX} ${layout.row} ${unsaved ? UNSAVED : ''}`}
     >
-      <RowName id={id} line={line} onReset={reset} row={props} saved={saved} over={over} />
+      <RowName
+        id={id}
+        line={line}
+        onReset={reset}
+        onKeep={keep}
+        row={props}
+        saved={saved}
+        over={over}
+      />
       <div
         className={`flex min-w-0 flex-col ${refusal ? '-mt-1 max-[899px]:mt-0' : ''} ${layout.control}`}
       >
