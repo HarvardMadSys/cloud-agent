@@ -18,9 +18,6 @@ vi.mock('next/navigation', async () =>
 vi.mock('@/components/providers', () => ({
   useAuth: () => ({ state: { user: { id: 'u-me' } } }),
 }));
-vi.mock('@/lib/api/adminSettings', () => ({
-  getAgentAdminSettings: async () => ({ revision: 1, definitions: [], settings: {} }),
-}));
 vi.mock('@/lib/api/admin', () => ({ listAdminAuditLog: vi.fn() }));
 vi.mock('@/lib/api/compute', () => ({
   getComputeServers: async () => ({
