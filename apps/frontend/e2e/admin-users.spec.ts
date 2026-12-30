@@ -1094,3 +1094,35 @@ for (const width of [1100, 390])
       expected_version: 5,
     });
   });
+
+for (const width of [1440, 390])
+  test(`what is read after the account moves no field at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await asAdministrator(page, []);
+    let answer = () => {};
+    const late = new Promise<void>((resolve) => (answer = resolve));
+    await page.route('**/api/v1/admin/accounts/01LEAD', (route) =>
+      route.fulfill({ json: { ...lead, status: 'deleted' } }),
+    );
+    await page.route('**/api/v1/admin/accounts/01LEAD/teams', async (route) => {
+      await late;
+      const team = { id: 'lab', name: 'Lab', members: [], ineligible_members: 0, revision: 1 };
+      await route.fulfill({ json: { teams: [team] } });
+    });
+    for (const path of ['v1/admin/accounts/01LEAD/credentials', 'admin/agent/usage?*'])
+      await page.route(`**/api/${path}`, async (route) => {
+        await late;
+        await route.fallback();
+      });
+    await page.goto('/admin/users/01LEAD');
+    const fields = page.getByRole('textbox', { name: /^(Running|Note|Suspension)/ });
+    await expect(fields).toHaveCount(3);
+    const places = () =>
+      fields.evaluateAll((all) => all.map((field) => field.getBoundingClientRect().top));
+    const before = await places();
+    answer();
+    await expect(page.getByRole('region', { name: 'Teams it owns' })).toBeVisible();
+    await expect(page.getByText('Model API keys')).toBeVisible();
+    await expect(fact(page, 'Usage, last 7 days', 'Turns')).toHaveText('214');
+    expect(await places()).toEqual(before);
+  });

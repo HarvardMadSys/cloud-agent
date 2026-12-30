@@ -11,6 +11,7 @@ import { loadDictionary } from '@/lib/i18n/translate';
 import { APIError } from '@/lib/utils/errors';
 import { LanguageMenu } from '@/test/locale';
 import * as usage from '@/lib/api/adminUsage';
+import { openReview } from '@/components/features/admin/values/editingTestHelpers';
 import { deferred } from '@/test/deferred';
 import { openAbout } from '../../aboutTestFixtures';
 import { ask, offered } from '../accessTestFixtures';
@@ -200,6 +201,31 @@ describe('the page of one user', () => {
       'href',
       '/admin/activity?user_id=01WITHDRAWN',
     );
+  });
+
+  it('saves its limit and notes with a note for the Audit log', async () => {
+    open();
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Running turns' }), {
+      target: { value: '5' },
+    });
+    const review = await openReview();
+    expect(within(review).getByRole('textbox', { name: 'Note (optional)' })).toBeVisible();
+  });
+
+  it('has nothing that is read later over a field', async () => {
+    vi.mocked(admin.getAccount).mockResolvedValue({ ...withdrawn, status: 'deleted' });
+    vi.mocked(admin.listOwnedTeams).mockResolvedValue({
+      teams: [{ id: 'lab', name: 'Lab', members: [], ineligible_members: 0, revision: 1 }],
+    });
+    open();
+    const teams = await screen.findByRole('region', { name: /^Teams/ });
+    const last = screen.getByRole('textbox', { name: 'Suspension message' });
+    for (const late of [
+      teams,
+      screen.getByRole('region', { name: 'Usage, last 7 days' }),
+      screen.getByRole('region', { name: 'Connected credentials' }),
+    ])
+      expect(last.compareDocumentPosition(late)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   });
 
   it('says that usage could not be read, and has the rest of the page', async () => {

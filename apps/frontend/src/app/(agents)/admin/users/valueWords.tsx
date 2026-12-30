@@ -2,39 +2,10 @@
 import { useMemo, type ReactNode } from 'react';
 
 import { useLocale } from '@/components/providers/LocaleProvider';
-import {
-  ENGLISH_VALUE_WORDS,
-  ValueWordsProvider,
-  type ValueWords,
-} from '@/components/features/admin/values/valueWords';
+import { ValueWordsProvider, type ValueWords } from '@/components/features/admin/values/valueWords';
 import type { ReviewWords } from '@/components/features/admin/values/reviewWords';
 import { cachedListFormat } from '@/lib/intlCache';
 import { LOCALE_HTML_LANG } from '@/lib/i18n/locales';
-
-// What only settings can say: an account has no secret, no value that has no highest one, and no
-// value that another one rules out or that would be lost.
-const {
-  atLeast,
-  bytes,
-  cannotGoBack,
-  defaultIs,
-  discardOf,
-  isNow,
-  noLongerApplies,
-  notSaved,
-  undoLeavesOut,
-} = ENGLISH_VALUE_WORDS;
-const OF_SETTINGS = {
-  atLeast,
-  bytes,
-  cannotGoBack,
-  defaultIs,
-  discardOf,
-  isNow,
-  noLongerApplies,
-  notSaved,
-  undoLeavesOut,
-};
 
 /** Around the page of one user: what the parts for changing values say on it. */
 export function UserValueWords({ children }: { children: ReactNode }) {
@@ -43,9 +14,9 @@ export function UserValueWords({ children }: { children: ReactNode }) {
     const list = cachedListFormat(LOCALE_HTML_LANG[locale], 'and', { type: 'conjunction' });
     const cancel = t('adminAccounts.many.cancel');
     return {
-      ...OF_SETTINGS,
       list: (names) => list.format(names),
       notSet: t('adminAccounts.values.notSet'),
+      defaultIs: (value) => t('adminAccounts.values.defaultIs', { value }),
       was: (value) => t('adminAccounts.values.was', { value }),
       cancel,
       undo: t('adminAccounts.values.undo'),
@@ -57,12 +28,15 @@ export function UserValueWords({ children }: { children: ReactNode }) {
         is: (value) => t('adminAccounts.values.everyUserIs', { value }),
         useHereToo: t('adminAccounts.values.useHereToo'),
         use: t('adminAccounts.values.useForAll'),
+        keep: t('adminAccounts.values.keep'),
         keepHere: t('adminAccounts.values.keepHere'),
       },
       allowed: t('adminAccounts.values.allowed'),
       appliesTo: t('adminAccounts.values.appliesTo'),
       range: (lowest, highest) => t('adminAccounts.values.range', { lowest, highest }),
+      atLeast: (lowest) => t('adminAccounts.values.atLeast', { lowest }),
       atMost: (highest) => t('adminAccounts.values.atMost', { highest }),
+      bytes: (count) => t('adminAccounts.values.bytes', { count }),
       characters: (count) => t('adminAccounts.values.characters', { count }),
       between: (lowest, highest) => t('adminAccounts.values.between', { lowest, highest }),
       sentence: (text) => t('adminAccounts.values.sentence', { text }),
@@ -74,7 +48,9 @@ export function UserValueWords({ children }: { children: ReactNode }) {
           ? t('adminAccounts.values.unsavedOne')
           : t('adminAccounts.values.unsaved', { count }),
       noneUnsaved: t('adminAccounts.values.noneUnsaved'),
+      notSaved: (names, why) => t('adminAccounts.values.notSaved', { names, why }),
       discard: t('adminAccounts.values.discard'),
+      discardOf: (names) => t('adminAccounts.values.discardOf', { names }),
       discarded: (count) =>
         count === 1
           ? t('adminAccounts.values.discardedOne')
@@ -86,10 +62,14 @@ export function UserValueWords({ children }: { children: ReactNode }) {
       leaveText: (_, parts) => t('adminAccounts.leave.unsaved', { parts }),
       leave: t('adminAccounts.leave.leave'),
       stay: t('adminAccounts.leave.stay'),
+      isNow: (label, value) => t('adminAccounts.values.isNow', { label, value }),
+      noLongerApplies: t('adminAccounts.values.noLongerApplies'),
       saved: (count) =>
         count === 1
           ? t('adminAccounts.values.savedOne')
           : t('adminAccounts.values.saved', { count }),
+      cannotGoBack: (saved, names) => t('adminAccounts.values.cannotGoBack', { saved, names }),
+      undoLeavesOut: (saved, names) => t('adminAccounts.values.undoLeavesOut', { saved, names }),
       changedBack: t('adminAccounts.values.changedBack'),
       notChangedBack: (why) => t('adminAccounts.values.notChangedBack', { why }),
       changedAgain: (names) => t('adminAccounts.values.changedAgain', { names }),

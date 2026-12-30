@@ -8186,9 +8186,14 @@ msgid ""
 "setting is `0`. **Use here too** goes back to the setting."
 msgstr "账号自己的上限是 1 到 10,000 之间的一个数。即使全局设置为 `0`，它也有效。**Use here too** 恢复为跟随全局设置。"
 
-#: ../developer/operations.md:3681
-msgid "An own `0` lifts the setting's limit."
-msgstr "账号自己的上限为 `0` 时，不受全局设置的限制。"
+#: ../developer/operations.md:3678
+msgid ""
+"An own `0` lifts the setting's limit. Where the setting is no limit "
+"already, **Keep for this user** makes that the account's own, whatever "
+"the setting becomes."
+msgstr ""
+"账号自己的上限为 `0` 时，不受全局设置的限制。如果全局设置本来就没有上限，**Keep for this user** "
+"会把“没有上限”设为该账号自己的值，以后全局设置怎样改变都不受影响。"
 
 #: ../developer/operations.md:3338
 msgid ""

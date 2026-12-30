@@ -9,10 +9,12 @@ import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { ToastProvider } from '@/components/providers/ToastProvider';
 import { openReview, saveBar, saveIn } from '@/components/features/admin/values/editingTestHelpers';
 import { ValueEditing } from '@/components/features/admin/values/ValueEditing';
+import { useGivenReviewWords, useValueWords } from '@/components/features/admin/values/valueWords';
 import * as admin from '@/lib/api/accountAdmin';
 import type { AccountEntry, RunningTurns } from '@/lib/api/accounts';
 import { loadDictionary } from '@/lib/i18n/translate';
 import { APIError } from '@/lib/utils/errors';
+import { deferred } from '@/test/deferred';
 import { LanguageMenu } from '@/test/locale';
 
 import { AccountValues, useAccountValues } from './AccountValues';
@@ -171,7 +173,7 @@ describe('what is set for one account', () => {
     cleanup();
     show(at(7, { running_turns: { ...byDefault, default_limit: null } }));
     expect(box(CAP)).toHaveValue('0');
-    expect(box(CAP)).toHaveAccessibleDescription('No limit, as every user');
+    expect(box(CAP)).toHaveAccessibleDescription(/^No limit, as every user/);
     cleanup();
     vi.mocked(admin.saveAccountValues).mockResolvedValue(at(8));
     show(at(7, { running_turns: { ...byDefault, mode: 'unlimited' } }));
@@ -195,6 +197,30 @@ describe('what is set for one account', () => {
     await waitFor(() => expect(box(CAP)).toHaveAccessibleDescription(/^Every user: 3/));
   });
 
+  it('can have no limit whatever the number for everybody becomes, which no typing says', async () => {
+    const none = { ...byDefault, default_limit: null };
+    const unlimited = { ...none, mode: 'unlimited' as const };
+    vi.mocked(admin.saveAccountValues).mockResolvedValue(at(8, { running_turns: unlimited }));
+    show(at(7, { running_turns: none }));
+    type(CAP, '5');
+    type(CAP, '0');
+    expect(box(CAP)).toHaveAccessibleDescription(/^No limit, as every user/);
+    const keep = screen.getByRole('button', { name: 'Keep for this user' });
+    keep.focus();
+    fireEvent.click(keep);
+    expect(box(CAP)).toHaveFocus();
+    expect(box(CAP)).toHaveAccessibleDescription(/^Was no limit, as every user/);
+    const dialog = await openReview();
+    expect(dialog).toHaveTextContent('FromNo limit, as every usertoNo limit');
+    saveIn(dialog);
+    await waitFor(() =>
+      expect(sent()).toEqual([{ running_turns: { mode: 'unlimited' }, expected_version: 7 }]),
+    );
+    await waitFor(() =>
+      expect(box(CAP)).toHaveAccessibleDescription(/^No limit · Every user: no limit/),
+    );
+  });
+
   it('is nothing for an erased account, and has no limit where the service has none', () => {
     show(at(7, { erased_at: '2026-12-01T00:00:00Z' }));
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
@@ -213,6 +239,97 @@ describe('what is set for one account', () => {
     expect(dialog.textContent?.replace('Ctrl Enter', '')).not.toMatch(/[A-Za-z]/);
     fireEvent.click(within(dialog).getByRole('button', { name: '保存' }));
     expect(await screen.findByText('已保存 1 项更改')).toBeVisible();
+  });
+
+  it('has a sentence in that language for everything the shared parts can say', () => {
+    let said: object[] = [];
+    function Words() {
+      said = [useValueWords(), useGivenReviewWords()!];
+      return null;
+    }
+    render(
+      <LocaleProvider>
+        <LanguageMenu />
+        <UserValueWords>
+          <Words />
+        </UserValueWords>
+      </LocaleProvider>,
+    );
+    press('简体中文');
+    const english = (words: object): string[] =>
+      Object.entries(words).flatMap(([name, word]: [string, unknown]) => {
+        // An account has no switch, no list, no secret and no key.
+        if (name === 'settings') return [];
+        if (typeof word === 'object' && word) return english(word);
+        if (name === 'list' || name === 'lang') return [];
+        const text = typeof word === 'function' ? word(2, 3) : word;
+        return /^[^A-Za-z]*$/.test(text) && /[^ -~]/.test(text) ? [] : [name];
+      });
+    expect(said.flatMap(english)).toEqual([]);
+  });
+
+  it('names in that language what Undo cannot put back, since it was there already', async () => {
+    const theirs = { admin_note: '助教', suspension_message: '请联系实验室' };
+    vi.mocked(admin.saveAccountValues)
+      .mockRejectedValueOnce(changedElsewhere)
+      .mockResolvedValueOnce(at(9, { ...theirs, running_turns: own(5) }));
+    vi.mocked(admin.getAccount).mockResolvedValue(at(8, theirs));
+    show(at(7));
+    press('简体中文');
+    type('同时运行的轮次', '5');
+    type('管理员备注', '助教');
+    type('账号停用提示', '请联系实验室');
+    press('查看更改');
+    const dialog = await screen.findByRole('dialog', { name: '查看 3 项更改' });
+    fireEvent.click(within(dialog).getByRole('button', { name: '保存' }));
+    expect(
+      await screen.findByText('已保存 3 项更改。撤销时不会改回管理员备注和账号停用提示。'),
+    ).toBeVisible();
+    expect(sent()[1]).toEqual({
+      running_turns: { mode: 'limited', limit: 5 },
+      expected_version: 8,
+    });
+  });
+});
+
+describe('with the page of another account open meanwhile', () => {
+  const ben = at(3, { id: '01BEN', running_turns: own(9), admin_note: 'Ben' });
+  const bensPage = () => {
+    expect(box(CAP)).toHaveValue('9');
+    expect(box(NOTE)).toHaveValue('Ben');
+  };
+
+  it('an answer does not put the one that was saved on it', async () => {
+    const answer = deferred<AccountEntry>();
+    vi.mocked(admin.saveAccountValues).mockReturnValue(answer.promise);
+    show(at(7));
+    type(NOTE, 'Ada');
+    await review();
+    await waitFor(() => expect(admin.saveAccountValues).toHaveBeenCalled());
+    readAgain(ben);
+    await act(async () => answer.resolve(at(8, { admin_note: 'Ada' })));
+    expect(await screen.findByText('1 change saved')).toBeVisible();
+    bensPage();
+  });
+
+  it('Undo puts back the one that was saved, and not the one that is open', async () => {
+    const saved = at(8, { running_turns: own(5) });
+    vi.mocked(admin.saveAccountValues).mockResolvedValueOnce(saved).mockResolvedValueOnce(at(9));
+    vi.mocked(admin.getAccount).mockResolvedValue(saved);
+    show(at(7));
+    type(CAP, '5');
+    await review();
+    await screen.findByText('1 change saved');
+    readAgain(ben);
+    press('Undo');
+    expect(await screen.findByText('Changed back')).toBeVisible();
+    expect(vi.mocked(admin.getAccount).mock.calls.map(([id]) => id)).toEqual(['01ADA']);
+    expect(vi.mocked(admin.saveAccountValues).mock.calls.map(([id]) => id)).toEqual([
+      '01ADA',
+      '01ADA',
+    ]);
+    expect(sent()[1]).toEqual({ running_turns: null, expected_version: 8 });
+    bensPage();
   });
 });
 

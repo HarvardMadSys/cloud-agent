@@ -3675,7 +3675,9 @@ whether it is higher or lower:
   number typed over it is the account's own.
 - An own limit is a number from 1 to 10,000. It holds even while the setting is
   `0`. **Use here too** goes back to the setting.
-- An own `0` lifts the setting's limit.
+- An own `0` lifts the setting's limit. Where the setting is no limit already,
+  **Keep for this user** makes that the account's own, whatever the setting
+  becomes.
 
 The change is in the audit log and applies to the next claim, as a change of the
 setting does. A deleted account keeps its limit in case it is resumed; erasing

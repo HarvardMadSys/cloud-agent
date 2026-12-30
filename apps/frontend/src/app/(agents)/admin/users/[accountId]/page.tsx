@@ -55,6 +55,8 @@ function Sections({
   return (
     <div className={DETAIL_COLUMN}>
       <Application account={account} onDenied={onDenied} />
+      {/* Over all that is read later than the account, which would move a field under the hand. */}
+      <AccountValues account={account} editor={editor} />
       {mayErase(account) && <OwnedTeams accountId={account.id} reload={reload} />}
       <div className="grid gap-x-12 gap-y-9 lg:grid-cols-2">
         <AccountFacts account={account} />
@@ -63,7 +65,6 @@ function Sections({
           <ConnectedCredentials accountId={account.id} onDenied={onDenied} />
         </div>
       </div>
-      <AccountValues account={account} editor={editor} />
       <AccountHistory account={account} />
     </div>
   );
