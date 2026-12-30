@@ -9,7 +9,8 @@ import { useAdminView } from '../../adminKept';
 import { serverSetup } from '../../reads/connections';
 import { useAdminRead } from '../../useAdminRead';
 import type { ServerChoices } from '../choices';
-import { SubjectGroups, SubjectRead } from '../SubjectGroups';
+import { SubjectGroups } from '../SubjectGroups';
+import { SubjectRead } from '../SubjectRead';
 import { autoScalingParts, serversParts, type ComputeParts } from './parts';
 
 ChoiceList.provide(ChoiceListField);

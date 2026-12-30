@@ -16,7 +16,8 @@ import type { Only } from './ListChips';
 import { findSettings, type Found, type Place } from './searchSettings';
 import type { SetupLeft } from './setupLeft';
 import { SetupUnread } from './SetupRequired';
-import { AT_RULE, GROUP, Rows, SubjectRead } from './SubjectGroups';
+import { AT_RULE, GROUP, Rows } from './SubjectGroups';
+import { SubjectRead } from './SubjectRead';
 import type { ConfigurationState } from './useConfiguration';
 
 const PAGE = 40;

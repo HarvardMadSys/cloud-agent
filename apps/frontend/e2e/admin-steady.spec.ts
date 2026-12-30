@@ -45,13 +45,17 @@ async function withoutLongTimers(page: Page) {
   });
 }
 
-/** Opens the page with every read held, then answers them one at a time in the order given. */
+/**
+ * Opens the page with every read held, then answers them one at a time in the order given. `last`
+ * lets come what the page waits for besides these.
+ */
 async function openInTurn(
   page: Page,
   address: string,
   order: Read[],
   size: Size,
   replies: Partial<Record<Read, unknown>> = {},
+  last = async () => {},
 ) {
   const reads = await heldAdministrator(page, size, replies);
   await withoutLongTimers(page);
@@ -64,6 +68,7 @@ async function openInTurn(
     await step(page, read);
     await reads.answer(read);
   }
+  await last();
   await expect(page.locator('[data-outline]')).toHaveCount(0);
   await step(page, 'end');
   return reads;
@@ -133,10 +138,11 @@ for (const [name, viewport] of [
       }) => {
         const parts = await holdParts(page, ['ComputeGroups']);
         const address = `/admin/settings/${subject}` as const;
-        await openInTurn(page, address, readsOf(address), 'few');
         const group = page.getByRole('heading', { name: shown, exact: true });
-        await expect(group).toHaveCount(0);
-        parts.release();
+        await openInTurn(page, address, readsOf(address), 'few', {}, async () => {
+          await expect(group).toHaveCount(0);
+          parts.release();
+        });
         await expect(group).toBeVisible();
         await expectSteady(page);
       });
