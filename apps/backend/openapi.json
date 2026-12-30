@@ -21805,7 +21805,7 @@
         "type": "object"
       },
       "GitHubTokensResponse": {
-        "description": "The users whose saved GitHub token goes to the GitHub API address of the settings.",
+        "description": "The users with a saved GitHub token, who connect again after a new GitHub API address.",
         "properties": {
           "users": {
             "title": "Users",
@@ -33152,7 +33152,7 @@
                 "type": "null"
               }
             ],
-            "description": "What the page counts to say how much a change affects: the accounts it unlinks, the CloudLab accounts that need their token again unless it was entered for the new address, or the saved credentials that go to the new address.",
+            "description": "What the page counts to say how much a change affects: the accounts it unlinks, or the CloudLab accounts that need their token again and the users who connect GitHub again, unless they did so for the new address before.",
             "title": "Count"
           },
           "text": {
@@ -34815,6 +34815,18 @@
             ],
             "title": "Provider",
             "type": "string"
+          },
+          "reconnect_reason": {
+            "anyOf": [
+              {
+                "const": "address_changed",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reconnect Reason"
           },
           "repositories": {
             "items": {
@@ -50394,7 +50406,7 @@
     },
     "/v1/admin/accounts/github-tokens": {
       "get": {
-        "description": "How many users have a GitHub token saved, which follows a new API address. Read-only.",
+        "description": "How many users have a GitHub token saved, and connect again after a new API address.",
         "operationId": "github_tokens_v1_admin_accounts_github_tokens_get",
         "parameters": [
           {
