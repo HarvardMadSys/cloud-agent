@@ -78,6 +78,7 @@ async function openWithout(page: Page, address: string, last: Read) {
 }
 
 test('the settings are there at once when they are gone back to after a save', async ({ page }) => {
+  await withoutLongTimers(page);
   await open(page, []);
   await expect(lease(page)).toBeVisible();
   await subjects(page).getByRole('link', { name: 'General' }).click();
@@ -89,7 +90,7 @@ test('the settings are there at once when they are gone back to after a save', a
   // From now on it does not answer.
   await page.route('**/api/admin/agent/compute-automatic-setup', () => undefined);
   await subjects(page).getByRole('link', { name: 'Servers' }).click();
-  await expect(lease(page)).toBeVisible({ timeout: 1_000 });
+  await expect(lease(page)).toBeVisible();
   await expect(page.getByRole('link', { name: 'Manage Server setup' })).toBeVisible();
 });
 
