@@ -126,6 +126,36 @@ function clickOn(id: string | undefined, keys: MouseEventInit) {
 const ROW =
   'flex min-h-9 scroll-my-8 items-center gap-4 rounded-lg px-2.5 py-1.5 text-sm leading-5 [@media(pointer:coarse)]:min-h-11';
 
+/** Whether a row ends with the way to a setting, as `Sandboxes settings › Limits`. */
+const isTrail = ({ kind }: PaletteItem) => Boolean(kind?.includes(' › '));
+/** On a phone that stands under the name. */
+const TRAIL_ROW =
+  'max-[899px]:flex-col max-[899px]:items-stretch max-[899px]:justify-center max-[899px]:gap-0 max-[899px]:[&>:first-child]:flex-none';
+
+/** At the end of a row: what the item is or where it stands, and its state. */
+function Standing({ item }: { item: PaletteItem }) {
+  const { kind, state } = item;
+  if (!kind && !state) return null;
+  const isWhole = isTrail(item);
+  return (
+    <span
+      className={`flex shrink-0 whitespace-pre text-xs text-muted ${
+        kind ? 'max-w-[55%] flex-wrap justify-end' : ''
+      } ${isWhole ? 'max-[899px]:max-w-none max-[899px]:justify-start max-[899px]:whitespace-normal' : ''}`}
+    >
+      {/* The state goes under it where that leaves less than a few letters. */}
+      {kind ? (
+        <span
+          className={`max-w-max grow basis-[9em] truncate ${isWhole ? 'max-[899px]:overflow-visible max-[899px]:whitespace-normal' : ''}`}
+        >
+          {kind}
+        </span>
+      ) : null}
+      {state ? <span className="shrink-0">{kind ? ` · ${state}` : state}</span> : null}
+    </span>
+  );
+}
+
 function Option({
   id,
   item,
@@ -141,8 +171,7 @@ function Option({
   onMark: () => void;
   onClick: (event: MouseEvent) => void;
 }) {
-  const { href, label, kind, state, former, page } = item;
-  const isTrail = kind?.includes(' › ');
+  const { href, label, former, page } = item;
   const link = {
     id,
     href,
@@ -153,34 +182,16 @@ function Option({
     // A pointer that rests where rows appear marks none of them.
     onPointerMove: marked && chosen ? undefined : onMark,
     onClick,
-    className: `${ROW} ${isTrail ? 'max-[899px]:flex-col max-[899px]:items-stretch max-[899px]:justify-center max-[899px]:gap-0' : ''} ${marked ? 'bg-surface-hover' : ''}`,
+    className: `${ROW} ${isTrail(item) ? TRAIL_ROW : ''} ${marked ? 'bg-surface-hover' : ''}`,
     children: (
       <>
-        <span
-          className={`min-w-0 flex-auto [overflow-wrap:anywhere] ${isTrail ? 'max-[899px]:flex-none' : ''}`}
-        >
+        <span className="min-w-0 flex-auto [overflow-wrap:anywhere]">
           {label}
           {former ? (
             <span className="block text-xs leading-4 text-muted"> was {former}</span>
           ) : null}
         </span>
-        {kind || state ? (
-          <span
-            className={`flex shrink-0 whitespace-pre text-xs text-muted ${
-              kind ? 'max-w-[55%] flex-wrap justify-end' : ''
-            } ${isTrail ? 'max-[899px]:max-w-none max-[899px]:justify-start max-[899px]:whitespace-normal' : ''}`}
-          >
-            {/* The state goes under it where that leaves less than a few letters. */}
-            {kind ? (
-              <span
-                className={`max-w-max grow basis-[9em] truncate ${isTrail ? 'max-[899px]:overflow-visible max-[899px]:whitespace-normal' : ''}`}
-              >
-                {kind}
-              </span>
-            ) : null}
-            {state ? <span className="shrink-0">{kind ? ` · ${state}` : state}</span> : null}
-          </span>
-        ) : null}
+        <Standing item={item} />
       </>
     ),
   };

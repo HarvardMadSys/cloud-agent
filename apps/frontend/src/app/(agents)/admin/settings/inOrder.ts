@@ -1,5 +1,5 @@
-// The settings of which one has to have more than another. What does not fit is said at the one that
-// was changed, with the value of the other. The control plane checks the same as it saves.
+// The settings of which one has to have more than another. What does not fit is said at the one
+// that was changed, with the value of the other. The control plane checks the same as it saves.
 import type {
   Change,
   SettingField,
