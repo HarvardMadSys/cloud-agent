@@ -137,6 +137,9 @@ function persistCache(userId: string | undefined, incoming: ReadCache): ReadCach
   }
   return merged;
 }
+/** Results that a press on their row marked read, by conversation, until their page is there. */
+const pressedUnread = new Map<string, string>();
+
 function recordCompletion(
   row: SidebarConversation,
   userId: string | undefined,
@@ -160,12 +163,34 @@ export function markConversationRead(row: SidebarConversation, userId?: string):
   if (completionReceipt(row)) recordCompletion(row, userId, {});
 }
 
+/**
+ * Whether a page that opens now shows this completion to its reader for the first time. Unknown
+ * where the browser keeps nothing, so there it is not.
+ */
+export function isFirstLook(row: SidebarConversation, userId?: string): boolean {
+  const completion = completionReceipt(row);
+  if (!completion || !userId) return false;
+  if (pressedUnread.get(row.key) === completion.jobId) return true;
+  try {
+    localStorage.getItem(conversationReadStorageKey(userId));
+  } catch {
+    return false;
+  }
+  return !covers(storedCache(userId).receipts[row.key], completion);
+}
+
+/** The conversation's page is there, so the next opening is not the first look. */
+export function endFirstLook(key: string): void {
+  pressedUnread.delete(key);
+}
+
 /** Remember only completions the user opened; listing history does not mark it read. */
 export function useConversationReadState(userId?: string): {
   ready: boolean;
   isReady: (row: SidebarConversation) => boolean;
   isUnread: (row: SidebarConversation) => boolean;
-  markRead: (row: SidebarConversation) => void;
+  /** `pressed`: the reader opens the row now, and does not have it open already. */
+  markRead: (row: SidebarConversation, pressed?: boolean) => void;
 } {
   const [state, setState] = useState<ReadState>({ userId, receipts: {} });
   const [readyOwner, setReadyOwner] = useState<string>();
@@ -351,12 +376,13 @@ export function useConversationReadState(userId?: string): {
   );
 
   const markRead = useCallback(
-    (row: SidebarConversation): void => {
+    (row: SidebarConversation, pressed = false): void => {
       if (owner.current !== userId) return;
       const completion = completionReceipt(row);
       if (!completion) return;
       const local = current.current.userId === userId ? current.current.receipts : {};
       if (covers(local[row.key], completion)) return;
+      if (pressed && isFirstLook(row, userId)) pressedUnread.set(row.key, completion.jobId);
       const receipts = recordCompletion(row, userId, local);
       current.current = { userId, receipts };
       setState(current.current);

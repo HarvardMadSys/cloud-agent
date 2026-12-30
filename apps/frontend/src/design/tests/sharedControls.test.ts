@@ -60,11 +60,13 @@ const RULES: { name: string; use: string; pattern: RegExp; allowed: Record<strin
     },
   },
   {
-    // One that writes out a look, or greys itself while it waits. What has none of these classes is
-    // not seen, such as a tab, a disclosure or a row of a menu (`menuStyles.ts`).
+    // One that has the base or a look written out, or the class of one that waits. What has none of
+    // these is not seen, such as a tab, a row of a menu (`menuStyles.ts`) or a button that dims
+    // itself with `disabled:opacity-50`.
     name: 'a button of words',
     use: 'components/ui/Button, or its buttonClass',
-    pattern: /\bui-button-(?:primary|secondary|ghost|danger|quiet|compact|held)(?![\w-])/,
+    pattern:
+      /\bui-button(?:(?![\w*-])|-(?:\$|(?:primary|secondary|ghost|danger|quiet|compact|held)(?![\w-])))/,
     allowed: {
       // Not converted yet.
       'app/(agents)/admin/': 'its pages',
@@ -74,8 +76,12 @@ const RULES: { name: string; use: string; pattern: RegExp; allowed: Record<strin
       // The shared parts themselves.
       'components/ui/Button.tsx': 'the button',
       'components/ui/IconButton.tsx': 'an icon alone',
+      'components/ui/menuStyles.ts': 'the rows of a menu',
       'components/ui/RetryNotice.tsx': 'its button, or a word in the ink of the message',
+      'components/ui/SegmentedControl.tsx': 'the choices while one is saved',
+      'components/ui/SheetList.tsx': 'the rows of a sheet',
       'components/ui/ShowMore.tsx': 'its four looks',
+      'components/ui/Switch.tsx': 'the switch',
       // A look that `Button` does not have.
       'components/features/agents/composer/ContextBar.tsx': 'takes away a chip, inside it',
       'components/features/agents/composer/ConversationComposer.tsx':
@@ -100,11 +106,27 @@ const RULES: { name: string; use: string; pattern: RegExp; allowed: Record<strin
     },
   },
   {
+    // `:enabled` is also true of a held control, which is `aria-disabled` to keep the focus.
+    name: 'the look of a control that can be used',
+    use: 'the `ready:` variant (design/tokens/ready.ts)',
+    pattern: /[\s"'`:]enabled:(?!not\()[a-z[!]/,
+    allowed: {
+      'components/features/agents/context/commands/CommandExecutionsRail.tsx': 'not converted yet',
+    },
+  },
+  {
+    name: 'the hover of a button that can be held',
+    use: 'the `ready:` variant (design/tokens/ready.ts)',
+    pattern:
+      /["'`](?=[^"'`]*\bui-button-held\b)(?:[^"'`]*\s)?(?!\S*\b(?:ready|disabled):)(?:[^\s"'`]+:)?(?:hover|active):/,
+    allowed: {},
+  },
+  {
     name: 'an icon button',
     use: 'components/ui/IconButton',
     pattern: /\bui-icon-button\b/,
     allowed: {
-      'app/(agents)/admin/runs/TurnSteps.tsx': 'links to the turns beside one',
+      'app/(agents)/admin/StepLink.tsx': 'a link to the one before or after',
       'components/ui/IconButton.tsx': 'the button',
       'components/ui/PageHeader.tsx': 'finds one among a page’s actions',
       'components/features/agents/composer/ConversationComposer.tsx': 'Send, filled',
@@ -244,8 +266,8 @@ const code = (file: string) =>
   );
 
 /**
- * The code with its class lists written out: the constants of the same file, and `ui-button` where
- * `Button` or `buttonClass` adds it.
+ * The code with its class lists written out: the constants of the same file, and `ui-button*` where
+ * `Button` or `buttonClass` adds `ui-button`.
  */
 function inFull(text: string) {
   let full = text;
@@ -257,8 +279,8 @@ function inFull(text: string) {
       .replaceAll(`\${${name}}`, list);
   }
   return full
-    .replace(/\$\{buttonClass\([^)]*\)\}/g, 'ui-button')
-    .replace(/<Button\b(?:(?!<\/?[A-Za-z])[\s\S])*?className=\{?["'`]/g, '$&ui-button ');
+    .replace(/\$\{buttonClass\([^)]*\)\}/g, 'ui-button*')
+    .replace(/<Button\b(?:(?!<\/?[A-Za-z])[\s\S])*?className=\{?["'`]/g, '$&ui-button* ');
 }
 
 const files = sources();

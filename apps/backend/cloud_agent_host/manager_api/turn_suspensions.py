@@ -6,8 +6,9 @@ turn's suspension ends only when the turn itself says that it is done with the w
 - it resumes the terminals, once the workspace is prepared,
 - or it settles or abandons its lease. That counts too if the supervisor has ended the lease before
   and refuses the request,
-- and in both cases no step that the sandbox manager runs for it is at work any more. If one still
-  is as the turn gives its lease back, the suspension ends with that step.
+- and in both cases no step that the sandbox manager runs for it is at work any more, and nothing
+  else holds the workspace. If it is held as the turn gives its lease back, the suspension ends
+  when it is released.
 
 It also ends when a later turn of the same chat has prepared the workspace. Nothing else ends it if
 the shells could not be resumed: after a hand-back the control plane has no mark for its replay.
@@ -35,6 +36,8 @@ from typing import TYPE_CHECKING
 from cloud_agent_host.session_lifecycle import SessionBusy
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from cloud_agent_host.manager_api.terminal_manager import _TerminalManager
     from cloud_agent_host.supervisor.turn_leases import TurnLeases
 
@@ -101,16 +104,22 @@ class TurnSuspensions:
         for ended in {turn, *older}:
             self._end(ended)
 
-    def resume_left(self, turn: TurnSuspension, leases: TurnLeases) -> None:
+    def resume_left(
+        self, turn: TurnSuspension, leases: TurnLeases, retry: Callable[[], None]
+    ) -> None:
         """End the suspension of a turn that is done, unless its chat is at work now.
+
+        If something holds the workspace, ``retry`` is called when it is released. Somebody who
+        takes it meanwhile waits for one shell at most; the others are resumed by the retry.
 
         A newer turn may count on the same job's suspension. It ends this one with its own.
         """
-        if leases.is_over(turn.thread_id, turn.token):
-            self._end(turn)
+        with leases.ended(turn.thread_id, turn.token, retry) as go_on:
+            if go_on is not None:
+                self._end(turn, go_on)
 
-    def _end(self, turn: TurnSuspension) -> None:
-        """Resume for the turn, which keeps its suspension if that cannot be confirmed."""
-        self._terminals.resume(turn.origin, job_id=turn.job_id)
-        with self._lock:
-            self._held.pop(turn, None)
+    def _end(self, turn: TurnSuspension, go_on: Callable[[], bool] | None = None) -> None:
+        """Resume for the turn, which keeps its suspension if that is not done or not confirmed."""
+        if self._terminals.resume(turn.origin, job_id=turn.job_id, go_on=go_on)["ok"]:
+            with self._lock:
+                self._held.pop(turn, None)

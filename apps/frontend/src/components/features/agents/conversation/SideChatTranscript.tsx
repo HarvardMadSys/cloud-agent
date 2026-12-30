@@ -25,7 +25,7 @@ export function SideChatTranscript({
   presentation?: TranscriptPresentation;
 }) {
   return (
-    <div className="flex-1 px-5 pt-3">
+    <div className="flex-1 px-5 pt-3 phone:px-4">
       <ThreadHistoryButton history={history} />
       {active &&
         turns.map((turn) => (

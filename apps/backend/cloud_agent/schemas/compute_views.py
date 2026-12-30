@@ -17,13 +17,13 @@ from cloud_agent.domain.compute import (
     LastCopyReason,  # noqa: TC001 — Pydantic resolves annotations at runtime.
     ReleaseBlock,  # noqa: TC001 — Pydantic resolves annotations at runtime.
 )
-from cloud_agent.schemas.audit import (
-    AuditActorType,  # noqa: TC001 — Pydantic resolves annotations at runtime.
-)
-from cloud_agent.schemas.compute import (
+from cloud_agent.domain.compute_values import (
     ChameleonDefaults,  # noqa: TC001 — Pydantic resolves annotations at runtime.
     CloudLabDefaults,  # noqa: TC001 — Pydantic resolves annotations at runtime.
     RenewalPolicy,  # noqa: TC001 — Pydantic resolves annotations at runtime.
+)
+from cloud_agent.schemas.audit import (
+    AuditActorType,  # noqa: TC001 — Pydantic resolves annotations at runtime.
 )
 
 AcquisitionMode = Literal["attach", "provision"]
@@ -185,8 +185,8 @@ class ComputeAutomaticSetupMachineDefaults(BaseModel):
 class ComputeAutomaticSetupStatus(BaseModel):
     """Whether automatic server setup can run, and the inputs of one already asked for.
 
-    ``machine_defaults`` is sent before any setup was asked for; ``defaults`` and
-    ``pending_request_id`` after.
+    ``machine_defaults`` is sent before any setup was asked for; ``defaults``,
+    ``pending_request_id`` and ``finished_request_ids`` after.
     """
 
     revision: ComputeDefaultsRevision
@@ -196,6 +196,8 @@ class ComputeAutomaticSetupStatus(BaseModel):
     machine_defaults: ComputeAutomaticSetupMachineDefaults | Omitted = None
     defaults: dict[str, Any] | Omitted = None
     pending_request_id: str | None = None
+    #: The runs known to have finished: the last one, and every one that still has a setup.
+    finished_request_ids: list[str] | Omitted = None
 
 
 class ComputeAutomaticSetupResponse(BaseModel):
@@ -289,7 +291,11 @@ class ComputeRotation(BaseModel):
 
 
 class ComputeAllocation(BaseModel):
-    """A server: its provider resource, lifecycle policy and what an administrator may do."""
+    """A server: its provider resource, lifecycle policy and what an administrator may do.
+
+    ``extendable_from`` is sent where the provider extends a lease only near its end. An extension
+    asked for earlier waits until then.
+    """
 
     id: str
     name: str
@@ -302,6 +308,7 @@ class ComputeAllocation(BaseModel):
     external_id: str | None
     expires_at: datetime | None
     expiration_known: bool
+    extendable_from: datetime | Omitted = None
     observed_at: datetime | None
     check_interval_seconds: int | None
     policy: RenewalPolicy
@@ -351,8 +358,26 @@ class ComputeServerSnapshot(BaseModel):
     observed_at: datetime
 
 
+class ComputeOperationActor(BaseModel):
+    """The administrator who asked for an operation."""
+
+    actor_id: str
+    actor_type: AuditActorType
+    actor_account_id: str | None
+
+
+class ComputeExtension(BaseModel):
+    """The lease end that an extension asks for; ``asked_by`` is null for an automatic renewal."""
+
+    target_expires_at: datetime
+    asked_by: ComputeOperationActor | None
+
+
 class ComputeOperation(BaseModel):
-    """The progress of one resource operation, without its private inputs."""
+    """The progress of one resource operation, without its private inputs.
+
+    Only an extension of a lease sends ``extension``.
+    """
 
     id: str
     request_id: str
@@ -369,6 +394,7 @@ class ComputeOperation(BaseModel):
     blocked_reasons: list[ComputeBlockedReason]
     allowed_actions: list[Literal["retry", "cancel", "resolve", "confirm_absent"]]
     cancel_acknowledgement: LastCopyReason | None
+    extension: ComputeExtension | Omitted = None
 
 
 class ComputeOperationResponse(BaseModel):

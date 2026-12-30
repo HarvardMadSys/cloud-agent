@@ -100,6 +100,7 @@ export default function ComputeResources({
   );
   const removed = removedServers(inventory.allocations, hosts, catalog);
 
+  const { visibleOperations } = inventory;
   // The list is drawn once, when its rows, their figures and the controls over it are all known.
   const drawn = useDrawn(
     !hostsPending &&
@@ -118,7 +119,7 @@ export default function ComputeResources({
     <section className={PAGE_STACK} aria-label="Servers">
       <ServersHead
         header={header}
-        active={inventory.visibleOperations.filter(isActive).length}
+        active={visibleOperations.filter((item) => isActive(item, visibleOperations)).length}
         operationsButton={operationsButton}
         onActivity={() => setOpen('operations')}
       />

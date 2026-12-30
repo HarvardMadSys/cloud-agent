@@ -24,16 +24,16 @@ from cloud_agent.application.cloudlab_inventory import CloudLabInventoryUnavaila
 from cloud_agent.application.compute_resources import ComputeCommands
 from cloud_agent.domain.cloudlab import DEFAULT_CLOUDLAB_NODE_TYPES
 from cloud_agent.domain.compute import ComputeRefusal
-from cloud_agent.ports.errors import ConflictCode, StorageConflict
-from cloud_agent.ports.external.compute_provider import ProviderCapabilities
-from cloud_agent.providers.compute import compute_registry
-from cloud_agent.providers.compute.compute_secrets import ComputeSecretStore
-from cloud_agent.schemas.compute import (
+from cloud_agent.domain.compute_values import (
     AutomaticDeploymentSetup,
     ChameleonDefaults,
     CloudLabDefaults,
     RenewalPolicy,
 )
+from cloud_agent.ports.errors import ConflictCode, StorageConflict
+from cloud_agent.ports.external.compute_provider import ProviderCapabilities
+from cloud_agent.providers.compute import compute_registry
+from cloud_agent.providers.compute.compute_secrets import ComputeSecretStore
 
 ADMIN = {"Authorization": "Bearer test-compute-admin"}
 
@@ -768,6 +768,7 @@ async def test_automatic_setup_readiness_is_awaited_and_not_audited(compute_api)
             mode="json", exclude={"request_id"}
         ),
         "pending_request_id": "automatic-setup-once",
+        "finished_request_ids": ["an-earlier-setup"],
     }
     service = SimpleNamespace(read_status=AsyncMock(return_value=status), create=AsyncMock())
     app.state.services.compute_commands.automatic_setup = service

@@ -76,7 +76,7 @@ export function ChangedList({
           aria-current={selected === row.path ? 'true' : undefined}
           data-workspace-file={row.path}
           title={row.path}
-          className={`ui-focus-ring flex min-h-10 w-full items-center gap-2 rounded-md py-2 pl-2 pr-2 text-left text-[13px] ${
+          className={`ui-focus-ring flex min-h-10 w-full items-center gap-2 rounded-md py-2 pl-2 pr-2 text-left text-[13px] phone:gap-2.5 phone:text-[16px] phone:leading-5 [@media(pointer:coarse)]:min-h-11 ${
             selected === row.path
               ? 'bg-border/80 text-foreground'
               : 'text-foreground hover:bg-surface-hover'

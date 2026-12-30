@@ -419,6 +419,130 @@ describe('Server setup', () => {
     expect(await screen.findByRole('button', { name: 'Prepare' })).toBeVisible();
   });
 
+  describe('once the settings changed since the run a browser lost', () => {
+    const edited = { ...parameters, dns_server: '9.9.9.9' };
+
+    async function lose() {
+      answer({ status: { ...available, defaults: parameters } });
+      vi.mocked(api.createAutomaticComputeSetup).mockRejectedValueOnce(new Error('Timed out.'));
+      await open();
+      type('DNS server', '1.1.1.1');
+      send();
+      await screen.findByRole('alert');
+      cleanup();
+    }
+
+    it('starts from what is saved, and says so', async () => {
+      await lose();
+      answer({ status: { ...available, defaults: edited } });
+      const dialog = await open();
+      expect(screen.getByText('Not finished')).toBeInTheDocument();
+      expect(screen.getByLabelText('DNS server')).toHaveValue('9.9.9.9');
+      expect(dialog).toHaveTextContent('The settings changed since the last run');
+      send();
+      await waitFor(() => expect(sent()).toHaveLength(2));
+      expect(sent()[1]).toMatchObject({ dns_server: '9.9.9.9' });
+      expect(sent()[1].request_id).not.toBe(sent()[0].request_id);
+    });
+
+    it('takes the values of the run where they are asked for, and goes on with it', async () => {
+      await lose();
+      answer({ status: { ...available, defaults: edited } });
+      const dialog = await open();
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Use that run’s values' }));
+      expect(screen.getByLabelText('DNS server')).toHaveValue('1.1.1.1');
+      expect(dialog).not.toHaveTextContent('The settings changed');
+      send('Try again');
+      await waitFor(() => expect(sent()).toHaveLength(2));
+      expect(sent()[1]).toEqual(sent()[0]);
+    });
+
+    it('can go on with the run also where new servers have no key', async () => {
+      await lose();
+      answer({ status: { ...available, defaults: edited }, key: null });
+      const dialog = await open();
+      expect(dialog).toHaveTextContent('New servers have no SSH key to accept yet.');
+      const prepare = within(dialog).getByRole('button', { name: 'Prepare' });
+      expect(prepare).toHaveAttribute('aria-disabled', 'true');
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Use that run’s values' }));
+      expect(dialog).not.toHaveTextContent('New servers have no SSH key');
+      send('Try again');
+      await waitFor(() => expect(sent()).toHaveLength(2));
+      expect(sent()[1]).toEqual(sent()[0]);
+    });
+
+    it('knows the run again after another one was tried', async () => {
+      await lose();
+      answer({ status: { ...available, defaults: edited } });
+      await open();
+      vi.mocked(api.createAutomaticComputeSetup).mockRejectedValueOnce(new Error('Timed out.'));
+      send();
+      await screen.findByRole('alert');
+      type('DNS server', '1.1.1.1');
+      send('Try again');
+      await waitFor(() => expect(sent()).toHaveLength(3));
+      expect(sent()[1].request_id).not.toBe(sent()[0].request_id);
+      expect(sent()[2]).toEqual(sent()[0]);
+    });
+
+    it('keeps the values of the run until another one is sent', async () => {
+      await lose();
+      answer({ status: { ...available, defaults: edited } });
+      const dialog = await open();
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+      cleanup();
+      expect(await open()).toHaveTextContent('The settings changed since the last run');
+    });
+
+    it('sends its values as the same run where they are typed again', async () => {
+      await lose();
+      answer({ status: { ...available, defaults: edited } });
+      await open();
+      type('DNS server', '1.1.1.1');
+      send();
+      await waitFor(() => expect(sent()).toHaveLength(2));
+      expect(sent()[1]).toEqual(sent()[0]);
+    });
+
+    it('forgets it once the control plane says that it finished', async () => {
+      await lose();
+      // The control plane sorts what was typed, so its values say nothing of the run.
+      const finished = { ...available, defaults: edited, pending_request_id: null };
+      answer({ status: { ...finished, finished_request_ids: ['other', sent()[0].request_id] } });
+      const dialog = await open();
+      expect(screen.queryByText('Not finished')).not.toBeInTheDocument();
+      expect(dialog).not.toHaveTextContent('The settings changed');
+      cleanup();
+      // Its setups can be removed later, and then nothing says it any more.
+      answer({ status: { ...finished, finished_request_ids: ['other'] } });
+      expect(await open()).not.toHaveTextContent('The settings changed');
+    });
+
+    it('calls no run unfinished that lost only its answer', async () => {
+      await lose();
+      answer({
+        status: {
+          ...available,
+          defaults: { ...parameters, dns_server: '1.1.1.1' },
+          finished_request_ids: [sent()[0].request_id],
+        },
+      });
+      expect(await open()).not.toHaveTextContent('did not finish');
+      expect(screen.queryByText('Not finished')).not.toBeInTheDocument();
+    });
+
+    it('goes on with it where they are the saved ones again, or its own', async () => {
+      await lose();
+      for (const defaults of [parameters, { ...parameters, dns_server: '1.1.1.1' }]) {
+        answer({ status: { ...available, defaults } });
+        const dialog = await open('Try again');
+        expect(dialog).toHaveTextContent('The last run did not finish.');
+        expect(screen.getByLabelText('DNS server')).toHaveValue('1.1.1.1');
+        cleanup();
+      }
+    });
+  });
+
   it('shows nobody else what an administrator typed for a run that was lost', async () => {
     vi.mocked(api.createAutomaticComputeSetup).mockRejectedValueOnce(new Error('Timed out.'));
     await open();

@@ -7,13 +7,20 @@ from typing import TYPE_CHECKING, Any, Literal
 from cloud_agent import settings
 from cloud_agent.application.audit_view import audit_actor
 from cloud_agent.application.configuration import PLACED, is_setting
-from cloud_agent.domain.audited_changes import RecordedChange, is_cut, recorded_value
+from cloud_agent.domain.audited_changes import (
+    RecordedChange,
+    recorded_value,
+    start_and_length,
+)
 from cloud_agent.schemas.audit import AdminAuditActor
 from cloud_agent.schemas.configuration import (
+    CutText,
     DocumentState,
+    RecordedSetting,
     ServersUsing,
     SettingChange,
     SettingState,
+    SetupState,
 )
 from cloud_agent.setting_definition import Setting
 from cloud_agent_shared.host_settings import HostSetting
@@ -37,6 +44,13 @@ def document_states(
     A stored value that cannot be used says so at its setting, and the others are answered.
     """
     return {one.document: _state(one, servers) for one in documents}
+
+
+def setup_state(documents: Sequence[CurrentDocument]) -> SetupState:
+    """What is not set up. A secret that cannot be decrypted is missing, although it is stored."""
+    stored = next((one.values for one in documents if one.document == "application"), {})
+    values, _ = settings.saved_values(stored)
+    return SetupState.model_validate(settings.setup_status(values))
 
 
 def _state(current: CurrentDocument, servers: Sequence[ServerReport]) -> DocumentState:
@@ -71,7 +85,7 @@ def _state(current: CurrentDocument, servers: Sequence[ServerReport]) -> Documen
 
 
 def _using(key: str, value: Any, servers: Sequence[ServerReport]) -> ServersUsing:
-    own = [one.host for one in servers if key in one.own]
+    own = {one.host: one.own[key] for one in servers if key in one.own}
     others = [one for one in servers if key not in one.own]
     behind = [one.host for one in others if (one.applied or {}).get(key) != value]
     return ServersUsing(
@@ -95,6 +109,13 @@ def value_now(current: CurrentDocument, key: str) -> Any:
 def recorded_changes(saves: Sequence[RecordedSave]) -> list[SettingChange]:
     """Every change of every save, as its record tells it."""
     return [_change(save, change) for save in saves for change in save.changes]
+
+
+def recorded_settings(
+    document: DocumentName, changes: Sequence[RecordedChange]
+) -> list[RecordedSetting]:
+    """What a save made of each setting it changed, with what of it cannot be undone."""
+    return [RecordedSetting(**_told(document, one)) for one in changes]
 
 
 def setting_history(
@@ -157,27 +178,35 @@ def _change(save: RecordedSave, change: RecordedChange) -> SettingChange:
 
 def _told(document: DocumentName, change: RecordedChange) -> dict[str, Any]:
     """The fields of a recorded setting, and why neither value can be saved again."""
-    final = _final(document, change, change.previous)
+    previous_cut, value_cut = _cut(change.previous), _cut(change.value)
+    final = _final(document, change, previous_cut)
     if final is None and not change.has_previous:
         final = "The value before was not recorded."
     return {
         "key": change.key,
         "secret": change.secret,
         "previous": _plain(change.previous),
+        "previous_cut": previous_cut,
         "value": _plain(change.value),
         "final": final,
-        "value_final": _final(document, change, change.value),
+        "value_final": _final(document, change, value_cut),
+        "value_cut": value_cut,
     }
+
+
+def _cut(recorded: Any) -> CutText | None:
+    found = start_and_length(recorded)
+    return found and CutText(start=found[0], length=found[1])
 
 
 def _plain(value: Any) -> Any:
     return value if value is None or isinstance(value, (str, int, float)) else str(value)
 
 
-def _final(document: DocumentName, change: RecordedChange, value: Any) -> str | None:
+def _final(document: DocumentName, change: RecordedChange, cut: CutText | None) -> str | None:
     """Why a recorded value cannot be saved again."""
     if change.secret:
         return "A secret is not recorded. Enter it again."
     if not is_setting(document, change.key):
         return "This release has no such setting."
-    return "Only the start of this text was recorded." if is_cut(value) else None
+    return "Only the start of this text was recorded." if cut else None

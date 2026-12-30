@@ -11,6 +11,8 @@ import {
 } from '@/lib/api/agents/readReceipts';
 import {
   conversationReadStorageKey,
+  endFirstLook,
+  isFirstLook,
   markConversationRead,
   useConversationReadState,
 } from './useConversationReadState';
@@ -582,5 +584,42 @@ describe('conversation completion read receipts', () => {
     expect(list).toHaveBeenCalledTimes(2);
     await back();
     expect(list).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe('isFirstLook', () => {
+  it('is the opening that marks a result read, until its page is there', () => {
+    const { result } = renderHook(() => useConversationReadState('alice'));
+    const done = row({ id: 'job-look' }, 'thread-look');
+    expect(isFirstLook(done, 'alice')).toBe(true);
+    act(() => result.current.markRead(done, true));
+    // The page asks after the list has marked it, however long the task takes to be read.
+    expect(isFirstLook(done, 'alice')).toBe(true);
+    endFirstLook('thread-look');
+    expect(isFirstLook(done, 'alice')).toBe(false);
+    act(() => result.current.markRead(done, true));
+    expect(isFirstLook(done, 'alice')).toBe(false);
+  });
+
+  it('is over for a run that ended on its page, and comes again with the next result', () => {
+    const { result } = renderHook(() => useConversationReadState('alice'));
+    const open = row({ id: 'job-open' }, 'thread-open');
+    // The list marks the open task's row by itself.
+    act(() => result.current.markRead(open));
+    expect(isFirstLook(open, 'alice')).toBe(false);
+
+    markConversationRead(row({ id: 'job-a' }, 'thread-next'), 'alice');
+    expect(isFirstLook(row({ id: 'job-a' }, 'thread-next'), 'alice')).toBe(false);
+    expect(isFirstLook(row({ id: 'job-b', turnNo: 2 }, 'thread-next'), 'alice')).toBe(true);
+    const running = row({ id: 'job-c', turnNo: 3, state: 'running' }, 'thread-next');
+    expect(isFirstLook(running, 'alice')).toBe(false);
+  });
+
+  it('is unknown, and so not the first, where the browser keeps nothing', () => {
+    const blocked = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+      throw new Error('blocked');
+    });
+    expect(isFirstLook(row({ id: 'job-d' }, 'thread-blocked'), 'alice')).toBe(false);
+    blocked.mockRestore();
   });
 });

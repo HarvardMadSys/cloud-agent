@@ -23,12 +23,11 @@ import { providedConnection } from './models/modelsTestFixtures';
 import SandboxArchiveSettingsCard from './settings/SandboxArchiveSettings';
 import { sandboxArchiveSettings } from './settings/settingsTestFixtures';
 import { ago, dateTime, Time, timeTitle, TimeWithUtc } from './shared';
-import { AccountFacts, AccountSummary } from './users/AccountFacts';
+import { AccountFacts } from './users/AccountFacts';
+import { AccountHistory } from './users/AccountHistory';
 import { defaultRunningTurns } from '@/test/accounts';
 
 const NOON = '2026-12-10T12:00:00Z';
-const ENGLISH_DAY = '12/10/2026';
-const CHINESE_DAY = '2026/12/10';
 // The same instant in New York, then in UTC.
 const ENGLISH_LOCAL = /^Dec 10, 2026, 7:00:00\sAM EST$/;
 const ENGLISH_HOVER = /^Dec 10, 2026, 7:00:00\sAM EST\nDec 10, 2026, 12:00:00\sPM UTC$/;
@@ -168,24 +167,25 @@ describe("a page in the administrator's language", () => {
     last_login_at: NOON,
   };
 
-  it("says People's days in English, then in Chinese once it is chosen, the time on hover", () => {
+  it("says a user's days in English, then in Chinese once it is chosen, the time on hover", () => {
     render(
       <LocaleProvider>
         <LanguageMenu />
-        <AccountSummary account={account} />
         <AccountFacts account={account} />
+        <AccountHistory account={account} />
       </LocaleProvider>,
     );
-    const days = screen.getAllByText(ENGLISH_DAY);
-    expect(days).toHaveLength(3);
+    // Joined, applied and decided; the last sign-in has its hour as well.
+    const days = screen.getAllByText(/^10 Dec( 2026)?(, 07:00)?$/);
+    expect(days).toHaveLength(4);
     for (const day of days) {
       expect(day).toHaveAttribute('title', expect.stringMatching(ENGLISH_HOVER));
     }
-    expect(screen.getByText('admin@example.test')).toBeInTheDocument();
+    expect(screen.getByText(/admin@example\.test$/)).toBeInTheDocument();
 
     chooseChinese();
-    const chineseDays = screen.getAllByText(CHINESE_DAY);
-    expect(chineseDays).toHaveLength(3);
+    const chineseDays = screen.getAllByText(/^(2026年)?12月10日( 07:00)?$/);
+    expect(chineseDays).toHaveLength(4);
     for (const day of chineseDays) {
       expect(day).toHaveAttribute('title', expect.stringMatching(CHINESE_HOVER));
     }

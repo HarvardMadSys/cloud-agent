@@ -31,6 +31,7 @@ from cloud_agent_shared.contract.manager_members import (
     RESUME_UNDER_LEASE,
     SETTLE,
     SUSPEND_UNDER_LEASE,
+    SettledSession,
 )
 
 
@@ -98,10 +99,10 @@ class _Host:
         del token
         self.owner.abandon("athr_source", self.lease.token, lost=lost)
 
-    def send_step(self, call: Any, _thread_id: str, request: Any) -> Any:
+    def send_step(self, call: Any, _thread_id: str, request: Any, **options: Any) -> Any:
         if call in {SUSPEND_UNDER_LEASE, RESUME_UNDER_LEASE}:
             return {"ok": True}
-        assert call is SETTLE
+        assert (call, options) == (SETTLE, {"reading": SettledSession})
         settled = self.owner.settle(
             "athr_source",
             self.lease.token,

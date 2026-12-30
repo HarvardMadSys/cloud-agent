@@ -12,10 +12,10 @@ import { useAction } from '@/lib/useAction';
 
 import { Notice } from '../console';
 import { ago, Time } from '../shared';
-import { elapsedSince, inputClass, isInProgress, Reasons } from './compute-ui';
+import { elapsedSince, inputClass, Reasons } from './compute-ui';
 import ConfirmNothingCreated from './ConfirmNothingCreated';
 import OperationActions from './OperationActions';
-import { operationState, words } from './operationWords';
+import { isInProgress, operationState, words } from './operationWords';
 
 /** When it began, or what came of it and when. */
 export function OperationTime({ operation }: { operation: ComputeOperation }) {

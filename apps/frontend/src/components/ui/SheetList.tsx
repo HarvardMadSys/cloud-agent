@@ -39,7 +39,7 @@ export function SheetRow({
     <button
       ref={rowRef}
       type="button"
-      className={`group/row flex w-full items-stretch gap-3 pl-3.5 text-left text-base leading-6 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus disabled:opacity-50 aria-disabled:opacity-50 ${danger ? 'text-status-error' : 'text-foreground'}`}
+      className={`group/row flex w-full items-stretch gap-3 pl-3.5 text-left text-base leading-6 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus disabled:opacity-50 ui-button-held ${danger ? 'text-status-error' : 'text-foreground'}`}
       {...button}
     >
       {icon ? (

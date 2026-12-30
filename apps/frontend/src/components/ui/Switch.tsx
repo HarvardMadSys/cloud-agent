@@ -31,7 +31,7 @@ export function Switch({
       onClick={() => {
         if (!busy) onChange(!checked);
       }}
-      className="ui-focus-ring group/switch relative inline-flex h-8 w-9 shrink-0 items-center rounded-full disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11 [@media(pointer:coarse)]:justify-center"
+      className="ui-focus-ring group/switch relative inline-flex h-8 w-9 shrink-0 items-center rounded-full disabled:cursor-not-allowed disabled:opacity-50 ui-button-held [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11 [@media(pointer:coarse)]:justify-center"
     >
       <span
         aria-hidden="true"

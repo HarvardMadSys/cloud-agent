@@ -40,6 +40,8 @@ describe('useJobConversation', () => {
       attemptNo: 1,
       liveAttempt: 1,
       setAttemptNo: () => {},
+      events: [],
+      eventsLoading: false,
     });
     const { result, rerender } = renderHook(useJobConversation, { initialProps: page([said(1)]) });
     expect(result.current.navigationEntries).toHaveLength(31);

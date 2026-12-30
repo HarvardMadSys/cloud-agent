@@ -22,6 +22,7 @@ from cloud_agent.application import compute_setup
 from cloud_agent.application.compute_resources import ComputeCommands
 from cloud_agent.application.compute_setup import AutomaticComputeSetup, validate_host_bundle
 from cloud_agent.domain.compute import ComputeRefusal
+from cloud_agent.domain.compute_values import AutomaticDeploymentSetup
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
 from cloud_agent.ports.external.compute_provider import ProviderError, SshConnection
 from cloud_agent.providers.compute.compute_registry import ComputeProviderRegistry
@@ -32,7 +33,6 @@ from cloud_agent.providers.compute.setup_tunnels import (
     generate_tunnel_key,
     tunnel_username,
 )
-from cloud_agent.schemas.compute import AutomaticDeploymentSetup
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -308,7 +308,7 @@ async def test_initial_machine_defaults_use_the_service_node_without_provisionin
         "control": {"address": "service-node.example.org"},
     }
     assert "defaults" not in status
-    assert "pending_request_id" not in status
+    assert not {"pending_request_id", "finished_request_ids"} & set(status)
     assert harness.tunnels.calls == []
     assert harness.repository.profiles == {}
     assert harness.repository.defaults == {}
@@ -345,6 +345,7 @@ async def test_failed_provisioning_stays_unavailable_and_restart_reuses_persiste
     assert (await harness.commands().catalog())["deployment_profiles"] == []
     interrupted_status = await harness.commands().automatic_setup_status()
     assert interrupted_status["pending_request_id"] == "prepare-one"
+    assert interrupted_status["finished_request_ids"] == []
     # The saved request names the one key the machine signed in with.
     expected = request().model_dump(mode="json", exclude={"request_id"})
     expected["control"]["connection_id"] = "control-key"
@@ -361,7 +362,9 @@ async def test_failed_provisioning_stays_unavailable_and_restart_reuses_persiste
     calls = list(harness.tunnels.calls)
     assert await harness.restart().create(request(), **BY_ADMIN) == result
     assert harness.tunnels.calls == calls
-    assert (await harness.commands().automatic_setup_status())["pending_request_id"] is None
+    finished_status = await harness.commands().automatic_setup_status()
+    assert finished_status["pending_request_id"] is None
+    assert finished_status["finished_request_ids"] == ["prepare-one"]
 
 
 @pytest.mark.asyncio

@@ -56,6 +56,13 @@ export function duration(us: number | null | undefined): FormattedDuration {
   return { display: `${us < 0 ? '-' : ''}${minutes} min ${seconds} s`, exact };
 }
 
+/** Of a length that is recorded in whole milliseconds: one that took less is 0 ms. */
+export function milliseconds(ms: number | null | undefined): FormattedDuration {
+  if (typeof ms !== 'number' || !Number.isFinite(ms)) return { display: '—', exact: null };
+  const exact = `${number(ms)} ms`;
+  return { display: ms < 1 ? exact : duration(ms * 1_000).display, exact };
+}
+
 /** Null when the whole is zero or unreported: a share of nothing is neither 0% nor 100%. */
 export function shareOf(
   part: number | null | undefined,
@@ -84,7 +91,7 @@ const REQUEST_KIND_NAMES: Record<string, string> = {
 };
 
 /** Never folded together: a new sandbox and a reused live one are different operations. */
-const STARTUP_PATH_NAMES: Record<string, string> = {
+export const STARTUP_PATH_NAMES: Record<string, string> = {
   new_group: 'new sandbox',
   resume_stopped: 'stopped sandbox restarted',
   resume_running: 'running sandbox, agent restarted',
@@ -309,8 +316,12 @@ export interface TimelineRow {
   source: string | null;
   /** An outcome worth showing: anything but success. */
   problem: string | null;
+  /** How it stands, where that is neither success nor a problem. */
+  standing?: string;
   /** A floor rather than a duration. */
   truncated: boolean;
+  /** The operation itself, which holds all the others. */
+  whole?: boolean;
 }
 
 function problemOutcome(outcome: string | null | undefined): string | null {
@@ -469,15 +480,18 @@ export function measuredBetween(
   return null;
 }
 
-export interface TimingRow {
+type SampleGroup = Pick<MeasurementSelection, 'operation' | 'request_kind' | 'coverage_scope'>;
+
+export interface TimingRow<Narrows = SampleGroup> {
   key: string;
   label: string;
   detail: string | null;
   title: string;
-  /** Holds the samples to the operation and the request that the row is of, if it names one. */
-  narrows: Pick<MeasurementSelection, 'operation' | 'request_kind' | 'coverage_scope'> | null;
+  /** Holds the list below to what the row is of, if it names that. */
+  narrows: Narrows | null;
   samples: number;
-  excluded: { label: string; title: string } | null;
+  /** Those that the times leave out. `failed` when that is why, for all of them. */
+  excluded: { label: string; title: string; failed: boolean } | null;
   min: FormattedDuration;
   p50: FormattedDuration;
   p95: FormattedDuration;
@@ -574,12 +588,12 @@ export function timingRows(response: MeasurementSummaryResponse): TimingRow[] {
       `${reasons.join(', ')}. The timings use the ${number(group.eligible_count)} that ` +
       `completed with collection closed${overlap}.`;
     // Say the one reason when there is one: "1 not counted" sends the reader to the tooltip.
-    const excludedLabel =
-      group.failed_count === excludedCount && !group.incomplete_count
-        ? `${number(excludedCount)} failed`
-        : group.incomplete_count === excludedCount && !group.failed_count
-          ? `${number(excludedCount)} incomplete`
-          : `${number(excludedCount)} not counted`;
+    const failed = group.failed_count === excludedCount && !group.incomplete_count;
+    const excludedLabel = failed
+      ? `${number(excludedCount)} failed`
+      : group.incomplete_count === excludedCount && !group.failed_count
+        ? `${number(excludedCount)} incomplete`
+        : `${number(excludedCount)} not counted`;
     return {
       key: `${index}:${Object.entries(dims)
         .map(([name, value]) => `${name}=${value}`)
@@ -596,7 +610,7 @@ export function timingRows(response: MeasurementSummaryResponse): TimingRow[] {
         .join('\n'),
       narrows: operation ? narrowsTo(operation, dims) : null,
       samples: group.sample_count,
-      excluded: excludedCount > 0 ? { label: excludedLabel, title: excludedTitle } : null,
+      excluded: excludedCount > 0 ? { label: excludedLabel, title: excludedTitle, failed } : null,
       min: duration(group.min_us),
       p50: duration(group.p50_us),
       p95: duration(group.p95_us),

@@ -20,6 +20,14 @@ export const RESOURCE_LINE = {
   },
 } as const;
 
+/** Where the time of an operation went: the whole, a stage, and one that ran inside a stage. */
+export const STAGE_FILL = {
+  whole: 'bg-border-strong',
+  stage: 'bg-status-info-mark',
+  inside: 'bg-ramp-3',
+  failed: 'bg-status-error-mark',
+} as const;
+
 /** A share close to its limit, whatever it is a share of. */
 export const HIGH_FILL = 'bg-status-warning-mark';
 

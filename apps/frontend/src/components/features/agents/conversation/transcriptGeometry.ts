@@ -137,3 +137,12 @@ export function composerOcclusion(container: Element, composer: Element | null):
     Math.min(bounds.bottom, composerBounds.bottom) - Math.max(bounds.top, composerBounds.top),
   );
 }
+
+/** Where the newest turn's answer starts, in content coordinates, or null where it has none. */
+export function lastAnswerTop(container: HTMLElement): number | null {
+  const turn = [...container.querySelectorAll('[data-turn-key]')].at(-1);
+  const answer = turn && [...turn.querySelectorAll('[data-answer="final"]')].at(-1);
+  if (!answer) return null;
+  const { top } = answer.getBoundingClientRect();
+  return top - container.getBoundingClientRect().top + container.scrollTop;
+}

@@ -14,7 +14,8 @@ from tests.support.db import db_config
 from tests.support.migrations import apply_migrations, downgrade_to
 
 from cloud_agent.domain.compute import public_operation
-from cloud_agent.schemas.compute import RenewalPolicy, UpdateComputePolicy
+from cloud_agent.domain.compute_values import RenewalPolicy
+from cloud_agent.schemas.compute import UpdateComputePolicy
 
 if TYPE_CHECKING:
     from cloud_agent.storage.assembly import Storage

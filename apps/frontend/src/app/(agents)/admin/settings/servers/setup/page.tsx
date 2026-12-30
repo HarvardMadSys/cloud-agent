@@ -199,6 +199,16 @@ function KnownFacts({ setup }: { setup: ServerSetup }) {
   );
 }
 
+/** What the next run goes on with, and whether there is what it needs. */
+function nextRun(setup: ServerSetup | null, account: string | undefined) {
+  if (!setup) return { left: null, keyless: false, ready: false };
+  const left = unfinishedRun(setup, account);
+  // A run goes on with the key it began with.
+  const keyless = !signInKey(setup) && left !== 'resumed';
+  const ready = setup.status.blocked_reasons.length === 0 && (!keyless || left === 'aside');
+  return { left, keyless, ready };
+}
+
 function UsedBy({ setup }: { setup: ComputeSetup }) {
   if (setup.servers.length > 0)
     return (
@@ -239,9 +249,7 @@ export default function ServerSetupPage() {
   const read = useAdminRead(useAdminView(serverSetup), 0, onDenied);
   const { data, error, loading, retry } = read;
   const account = useSignedInAccount();
-  const unfinished = data !== null && unfinishedRun(data, account);
-  const keyless = data !== null && !signInKey(data) && !unfinished;
-  const canPrepare = data?.status.blocked_reasons.length === 0 && !keyless;
+  const { left, keyless, ready: canPrepare } = nextRun(data, account);
   const [open, setOpen] = useState<'prepare' | ComputeSetup | null>(null);
   const close = () => setOpen(null);
   const title = useRef<HTMLHeadingElement>(null);
@@ -293,10 +301,10 @@ export default function ServerSetupPage() {
       about={ABOUT}
       denied={denied}
       read={read}
-      state={<SetupState setup={data} unfinished={unfinished} />}
+      state={<SetupState setup={data} unfinished={left !== null} />}
       actions={
         <Button disabled={!canPrepare} onClick={() => setOpen('prepare')}>
-          {unfinished ? 'Try again' : again ? 'Prepare again' : 'Prepare'}
+          {left === 'resumed' ? 'Try again' : again ? 'Prepare again' : 'Prepare'}
         </Button>
       }
     >

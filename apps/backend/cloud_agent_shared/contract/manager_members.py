@@ -225,6 +225,12 @@ class NativeNotes(BaseModel):
     notes: list[NativeNote]
 
 
+class SettledSession(BaseModel):
+    """The part of :class:`MemberState` that the runner needs once a turn is settled."""
+
+    native_session_id: str | None
+
+
 SETTLE: Final = Call(
     "POST",
     "/shared-sandboxes/{thread_id}/settle",

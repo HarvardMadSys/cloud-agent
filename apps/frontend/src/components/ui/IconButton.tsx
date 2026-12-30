@@ -39,7 +39,7 @@ function IconButtonImpl(
       ref={ref}
       type="button"
       aria-label={label}
-      className={`ui-icon-button ui-button-ghost ui-button-held shrink-0 ${SIZES[size]} ${danger ? 'enabled:hover:!text-status-error' : ''} ${className}`}
+      className={`ui-icon-button ui-button-ghost ui-button-held shrink-0 ${SIZES[size]} ${danger ? 'ready:hover:!text-status-error' : ''} ${className}`}
       {...button}
     />
   );

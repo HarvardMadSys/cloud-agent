@@ -48,6 +48,7 @@
     },
     {
       "files": [
+        "src/app/(agents)/admin/hosts/ComputeResourcePanel.tsx",
         "src/app/(agents)/admin/sandboxes/\\[sandboxId\\]/page.tsx",
         "src/components/features/agents/AgentNotifications.tsx",
         "src/components/features/agents/sidebar/AccountMenu.tsx",
@@ -72,10 +73,7 @@
       "rules": { "complexity": ["error", 25] }
     },
     {
-      "files": [
-        "src/app/(agents)/admin/hosts/ComputeResourcePanel.tsx",
-        "src/components/features/agents/sidebar/ArchivedTasksView.tsx"
-      ],
+      "files": ["src/components/features/agents/sidebar/ArchivedTasksView.tsx"],
       "rules": { "complexity": ["error", 27] }
     },
     {
@@ -110,11 +108,11 @@
     },
     {
       "files": ["src/components/features/agents/workspace/WorkspaceFiles.tsx"],
-      "rules": { "complexity": ["error", 38] }
+      "rules": { "complexity": ["error", 34] }
     },
     {
       "files": ["src/components/features/agents/sidebar/AgentsSidebar.tsx"],
-      "rules": { "complexity": ["error", 41] }
+      "rules": { "complexity": ["error", 40] }
     }
   ]
 }

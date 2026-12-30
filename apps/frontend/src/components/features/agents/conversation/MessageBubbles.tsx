@@ -65,7 +65,7 @@ function MessageContent({ text }: { text: string }) {
         onClick={() => void press()}
         tip={t('transcript.copyMessage')}
         size="row"
-        className="enabled:hover:!bg-border md:opacity-0 group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:!opacity-100 [@media(pointer:coarse)]:!opacity-100"
+        className="ready:hover:!bg-border md:opacity-0 group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:!opacity-100 [@media(pointer:coarse)]:!opacity-100"
       >
         <CopyMark copied={copied} />
       </IconButton>
@@ -128,6 +128,7 @@ export function AssistantMessage({
   return (
     <div
       data-block-key={blockKey}
+      data-answer={interim ? 'interim' : 'final'}
       className={`group relative text-foreground ${
         // Nearer to the steps it leads to than to those before it.
         interim ? 'mb-1.5 mt-4' : 'mt-4 pb-3'

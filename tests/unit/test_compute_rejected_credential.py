@@ -14,13 +14,13 @@ from tests.unit.test_compute_reconcile import NOW, harness
 from cloud_agent.application.compute_diagnostic_values import provider_diagnostic_result
 from cloud_agent.application.server_queries import ServerQueries
 from cloud_agent.domain.compute import public_connection, rejected_recheck_seconds
+from cloud_agent.domain.compute_values import RenewalPolicy
 from cloud_agent.ports.external.compute_provider import (
     ProviderCapabilities,
     ProviderError,
     ResourceRef,
 )
 from cloud_agent.providers.compute.cloudlab import TOKEN_REJECTED, TOKEN_USER_GONE
-from cloud_agent.schemas.compute import RenewalPolicy
 
 
 async def _refusal(status: int, **body: object) -> ProviderError:
@@ -264,7 +264,7 @@ async def test_renewal_and_node_replacement_wait_for_a_working_credential(
     assert h.reconciler.rotation.start.await_count == expected
 
 
-def _view(**row: object) -> dict:
+def _view(extends_within_seconds: int | None = None, **row: object) -> dict:
     registry = SimpleNamespace(
         entries={
             "cloudlab": SimpleNamespace(
@@ -274,6 +274,7 @@ def _view(**row: object) -> dict:
                         acquisition_modes=("attach", "provision"),
                         can_extend=True,
                         can_release=True,
+                        extends_within_seconds=extends_within_seconds,
                     )
                 ),
             )
@@ -325,3 +326,12 @@ def test_a_released_server_does_not_report_its_account():
     released = _view(connection_status="rejected", observed_state="terminated")
 
     assert "credential_rejected" not in [reason["code"] for reason in released["blocked_reasons"]]
+
+
+def test_a_server_says_from_when_its_lease_can_be_extended_only_where_that_is_not_always():
+    end = NOW + timedelta(days=6)
+    shown = _view(extends_within_seconds=48 * 3600, expires_at=end)
+
+    assert shown["extendable_from"] == end - timedelta(hours=48)
+    assert "extendable_from" not in _view(expires_at=end)
+    assert "extendable_from" not in _view(extends_within_seconds=48 * 3600)

@@ -14282,6 +14282,51 @@
         "title": "ChangePasswordRequest",
         "type": "object"
       },
+      "ChangedDestination": {
+        "description": "A setting that says where a secret is sent, and that somebody else changed.",
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "by": {
+            "title": "By",
+            "type": "string"
+          },
+          "key": {
+            "description": "In the document of the secret.",
+            "title": "Key",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              }
+            ],
+            "description": "What it is now: of a secret whether it is set.",
+            "title": "Value"
+          }
+        },
+        "required": [
+          "key",
+          "value",
+          "by",
+          "at"
+        ],
+        "title": "ChangedDestination",
+        "type": "object"
+      },
       "ChangedFiles": {
         "description": "Some files, by path from ``/workspace``. The count covers those not listed too.",
         "properties": {
@@ -14304,7 +14349,7 @@
         "type": "object"
       },
       "ChangedSetting": {
-        "description": "A setting of the save that somebody else changed since the review.",
+        "description": "A setting of the save that somebody else changed since the review.\n\nA secret is one as well when somebody changed where it is sent.",
         "properties": {
           "at": {
             "anyOf": [
@@ -14327,8 +14372,23 @@
                 "type": "null"
               }
             ],
-            "description": "Who changed it. Absent when no record says so.",
+            "description": "Who changed it. Absent when no record says so, and for a secret that nobody changed itself.",
             "title": "By"
+          },
+          "destinations": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ChangedDestination"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Of a secret, the settings that say where it is sent and that were changed. Those that the save sets itself are not among them.",
+            "title": "Destinations"
           },
           "document": {
             "enum": [
@@ -14356,6 +14416,11 @@
             "title": "Key",
             "type": "string"
           },
+          "revision": {
+            "description": "The revision of the document that has this value: a save that keeps its own value names it for this setting under reviewed.",
+            "title": "Revision",
+            "type": "integer"
+          },
           "value": {
             "anyOf": [
               {
@@ -14381,7 +14446,8 @@
         "required": [
           "document",
           "key",
-          "value"
+          "value",
+          "revision"
         ],
         "title": "ChangedSetting",
         "type": "object"
@@ -15440,7 +15506,7 @@
         "type": "object"
       },
       "ComputeAllocation": {
-        "description": "A server: its provider resource, lifecycle policy and what an administrator may do.",
+        "description": "A server: its provider resource, lifecycle policy and what an administrator may do.\n\n``extendable_from`` is sent where the provider extends a lease only near its end. An extension\nasked for earlier waits until then.",
         "properties": {
           "allowed_actions": {
             "items": {
@@ -15520,6 +15586,11 @@
               }
             ],
             "title": "Expires At"
+          },
+          "extendable_from": {
+            "format": "date-time",
+            "title": "Extendable From",
+            "type": "string"
           },
           "external_id": {
             "anyOf": [
@@ -15706,7 +15777,7 @@
         "type": "object"
       },
       "ComputeAutomaticSetupStatus": {
-        "description": "Whether automatic server setup can run, and the inputs of one already asked for.\n\n``machine_defaults`` is sent before any setup was asked for; ``defaults`` and\n``pending_request_id`` after.",
+        "description": "Whether automatic server setup can run, and the inputs of one already asked for.\n\n``machine_defaults`` is sent before any setup was asked for; ``defaults``,\n``pending_request_id`` and ``finished_request_ids`` after.",
         "properties": {
           "available": {
             "title": "Available",
@@ -15734,6 +15805,13 @@
               }
             ],
             "title": "Deployment Sha"
+          },
+          "finished_request_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Finished Request Ids",
+            "type": "array"
           },
           "machine_defaults": {
             "$ref": "#/components/schemas/ComputeAutomaticSetupMachineDefaults",
@@ -16069,6 +16147,32 @@
         "title": "ComputeDeploymentProfileResponse",
         "type": "object"
       },
+      "ComputeExtension": {
+        "description": "The lease end that an extension asks for; ``asked_by`` is null for an automatic renewal.",
+        "properties": {
+          "asked_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ComputeOperationActor"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "target_expires_at": {
+            "format": "date-time",
+            "title": "Target Expires At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "target_expires_at",
+          "asked_by"
+        ],
+        "title": "ComputeExtension",
+        "type": "object"
+      },
       "ComputeField": {
         "description": "One input of a provider's server or account form; only the options it sets are sent.",
         "properties": {
@@ -16288,7 +16392,7 @@
         "type": "object"
       },
       "ComputeOperation": {
-        "description": "The progress of one resource operation, without its private inputs.",
+        "description": "The progress of one resource operation, without its private inputs.\n\nOnly an extension of a lease sends ``extension``.",
         "properties": {
           "allocation_id": {
             "anyOf": [
@@ -16340,6 +16444,10 @@
             "format": "date-time",
             "title": "Created At",
             "type": "string"
+          },
+          "extension": {
+            "$ref": "#/components/schemas/ComputeExtension",
+            "title": "Extension"
           },
           "id": {
             "title": "Id",
@@ -16409,6 +16517,46 @@
         "description": "An explicit action whose current state is checked under the operation lock.",
         "properties": {},
         "title": "ComputeOperationAction",
+        "type": "object"
+      },
+      "ComputeOperationActor": {
+        "description": "The administrator who asked for an operation.",
+        "properties": {
+          "actor_account_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actor Account Id"
+          },
+          "actor_id": {
+            "title": "Actor Id",
+            "type": "string"
+          },
+          "actor_type": {
+            "enum": [
+              "admin",
+              "named_token",
+              "break_glass",
+              "service",
+              "system",
+              "user",
+              "anonymous"
+            ],
+            "title": "Actor Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "actor_id",
+          "actor_type",
+          "actor_account_id"
+        ],
+        "title": "ComputeOperationActor",
         "type": "object"
       },
       "ComputeOperationList": {
@@ -17092,7 +17240,7 @@
         "type": "object"
       },
       "ConfigurationChangedError": {
-        "description": "Nothing was saved: what somebody else changed since the review.\n\nOf a secret it may be the setting that says where it is sent.",
+        "description": "Nothing was saved: what somebody else changed since the review.",
         "properties": {
           "message": {
             "title": "Message",
@@ -17173,11 +17321,15 @@
             },
             "title": "Pages",
             "type": "array"
+          },
+          "setup": {
+            "$ref": "#/components/schemas/SetupState"
           }
         },
         "required": [
           "pages",
-          "documents"
+          "documents",
+          "setup"
         ],
         "title": "ConfigurationResponse",
         "type": "object"
@@ -19132,6 +19284,26 @@
           "secret"
         ],
         "title": "CreatedAdminTokenResponse",
+        "type": "object"
+      },
+      "CutText": {
+        "description": "A text of which the record holds only the start.",
+        "properties": {
+          "length": {
+            "description": "Of the whole text, in characters.",
+            "title": "Length",
+            "type": "integer"
+          },
+          "start": {
+            "title": "Start",
+            "type": "string"
+          }
+        },
+        "required": [
+          "start",
+          "length"
+        ],
+        "title": "CutText",
         "type": "object"
       },
       "DatabaseBackupStatus": {
@@ -26181,6 +26353,25 @@
         "title": "MemoryVersion",
         "type": "object"
       },
+      "MissingSetting": {
+        "description": "The name of a setting that has no usable value.",
+        "properties": {
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "label"
+        ],
+        "title": "MissingSetting",
+        "type": "object"
+      },
       "ModelConnectionAccess": {
         "additionalProperties": false,
         "description": "One connection, as the claim of a turn running on it hands it to a host.\n\n``revision`` is part of the member process's fixed launch, so a turn after\nthe key, Base URL or protocols changed starts a new process.",
@@ -30173,6 +30364,92 @@
         "title": "RecordedComposition",
         "type": "object"
       },
+      "RecordedSetting": {
+        "description": "What one save made of one setting.",
+        "properties": {
+          "final": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why previous cannot be saved again. null when it can.",
+            "title": "Final"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "previous": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "null is the default, on one server the value for every server, or a value that was not recorded, as final says.",
+            "title": "Previous"
+          },
+          "previous_cut": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CutText"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where only the start of previous was recorded: by this, whoever still has the whole text can tell that it is that one."
+          },
+          "secret": {
+            "description": "Then the values say only whether it was set: false and true is set, true and true replaced, true and false removed.",
+            "title": "Secret",
+            "type": "boolean"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "key",
+          "secret",
+          "previous",
+          "value"
+        ],
+        "title": "RecordedSetting",
+        "type": "object"
+      },
       "RecordedShare": {
         "additionalProperties": false,
         "description": "One category's recorded content, estimated in tokens.",
@@ -32359,6 +32636,14 @@
       "SavedDocumentView": {
         "description": "A document after a save.",
         "properties": {
+          "changes": {
+            "description": "What the save changed. A setting that already was what the save makes it is not among them: there is nothing to take back.",
+            "items": {
+              "$ref": "#/components/schemas/RecordedSetting"
+            },
+            "title": "Changes",
+            "type": "array"
+          },
           "document": {
             "enum": [
               "application",
@@ -32388,7 +32673,8 @@
         },
         "required": [
           "document",
-          "revision"
+          "revision",
+          "changes"
         ],
         "title": "SavedDocumentView",
         "type": "object"
@@ -32616,12 +32902,12 @@
             "type": "integer"
           },
           "own": {
-            "description": "Those with a value of their own, which wins.",
-            "items": {
-              "type": "string"
+            "additionalProperties": {
+              "type": "integer"
             },
+            "description": "Those with a value of their own, which wins, each with that value.",
             "title": "Own",
-            "type": "array"
+            "type": "object"
           },
           "using": {
             "description": "Servers that say they use the value for every server.",
@@ -33108,7 +33394,7 @@
                 "type": "null"
               }
             ],
-            "description": "Why previous cannot be saved again. Absent when it can.",
+            "description": "Why previous cannot be saved again. null when it can.",
             "title": "Final"
           },
           "host": {
@@ -33194,6 +33480,17 @@
             "description": "null is the default, on one server the value for every server, or a value that was not recorded, as final says.",
             "title": "Previous"
           },
+          "previous_cut": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CutText"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where only the start of previous was recorded: by this, whoever still has the whole text can tell that it is that one."
+          },
           "revision": {
             "anyOf": [
               {
@@ -33230,6 +33527,17 @@
               }
             ],
             "title": "Value"
+          },
+          "value_cut": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CutText"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Of value, as previous_cut of previous."
           },
           "value_final": {
             "anyOf": [
@@ -33550,6 +33858,18 @@
             "description": "What a text names; empty is any of them.",
             "title": "Refers To"
           },
+          "search_words": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its environment variable and more words that a search finds it by.",
+            "title": "Search Words"
+          },
           "secret": {
             "default": false,
             "description": "Write-only: its value is never read back.",
@@ -33568,7 +33888,7 @@
                 "type": "null"
               }
             ],
-            "description": "For a secret, the settings that say where it is sent; changing one needs the secret entered again or cleared.",
+            "description": "For a secret, the settings that say where it is sent; changing one needs the secret entered again, or cleared where the deployment mounts none.",
             "title": "Sent To"
           },
           "unit": {
@@ -33923,6 +34243,51 @@
         "title": "SetupAdminRequest",
         "type": "object"
       },
+      "SetupGroup": {
+        "description": "The settings one feature needs.",
+        "properties": {
+          "configured": {
+            "title": "Configured",
+            "type": "boolean"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "missing": {
+            "description": "Of the document application.",
+            "items": {
+              "$ref": "#/components/schemas/MissingSetting"
+            },
+            "title": "Missing",
+            "type": "array"
+          },
+          "needs_setup": {
+            "description": "Incomplete, and either required or started by setting a part of it.",
+            "title": "Needs Setup",
+            "type": "boolean"
+          },
+          "required": {
+            "description": "Whether every deployment needs the feature.",
+            "title": "Required",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "required",
+          "configured",
+          "needs_setup",
+          "missing"
+        ],
+        "title": "SetupGroup",
+        "type": "object"
+      },
       "SetupMachine": {
         "additionalProperties": false,
         "description": "A stable infrastructure machine reached through an existing verified key.",
@@ -33967,6 +34332,38 @@
           "username"
         ],
         "title": "SetupMachine",
+        "type": "object"
+      },
+      "SetupState": {
+        "description": "What the deployment still needs before its features work. Names only, never a value.",
+        "properties": {
+          "bootstrap_missing": {
+            "description": "Environment variables of the control plane, which no page can set.",
+            "items": {
+              "$ref": "#/components/schemas/MissingSetting"
+            },
+            "title": "Bootstrap Missing",
+            "type": "array"
+          },
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/SetupGroup"
+            },
+            "title": "Groups",
+            "type": "array"
+          },
+          "required": {
+            "description": "Whether something needs to be set up.",
+            "title": "Required",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "required",
+          "groups",
+          "bootstrap_missing"
+        ],
+        "title": "SetupState",
         "type": "object"
       },
       "SignInKey": {

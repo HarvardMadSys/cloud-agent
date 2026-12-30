@@ -9,11 +9,17 @@ locks it takes and in the transaction it owns. The ``state`` and
 
 from __future__ import annotations
 
+from cloud_agent.domain.metrics import BackgroundQueue
+from cloud_agent.domain.sandbox_deletion import (
+    DELETION_RETRY_MAX_ATTEMPTS,
+    DELETION_RETRY_WINDOW_SECONDS,
+)
 from cloud_agent.domain.sandbox_group import DeletionState, GroupState, sql_list
 from cloud_agent.storage._sql.accounts import local_access_ended
 from cloud_agent.storage._sql.fences import LIVE_ATTEMPT, leased_attempt_sql
 from cloud_agent.storage._sql.hosts import UNDELETED_GROUP_SQL
 from cloud_agent.storage._sql.mcp_residency import mint_residency_sql
+from cloud_agent.storage._sql.queue_figures import queue_figures_sql
 from cloud_agent.storage._sql.sandbox import (
     FENCE_START_SQL,
     checkpoint_given_up,
@@ -138,21 +144,35 @@ EXHAUST_SPENT_DELETIONS_SQL = f"""
                 RETURNING g.*
                 """
 
+#: The deletion requests that are not over.
+_OPEN_DELETION_SQL = f"deletion_state IN {sql_list(DeletionState.PENDING, DeletionState.ARCHIVED)}"
+
+
+def _deletion_still_tried_sql(attempts: str, window: str) -> str:
+    """Of an open request: tries and time are left, and the sandbox is still the reviewed one."""
+    return f"""deletion_retry_exhausted_at IS NULL
+                      AND deletion_retry_count < {attempts}
+                      AND (deletion_retry_count = 0
+                           OR deletion_retry_started_at > clock_timestamp()
+                               - make_interval(secs => {window}))
+                      AND generation = deletion_generation
+                      AND container_id IS NOT DISTINCT FROM deletion_container_id
+                      AND last_activity_at = deletion_last_activity_at"""
+
+
+_DELETION_RETRY_DUE_SQL = "(deletion_retry_at IS NULL OR deletion_retry_at <= NOW())"
+_DELETION_UNCLAIMED_SQL = (
+    "(deletion_claim_expires_at IS NULL OR deletion_claim_expires_at <= clock_timestamp())"
+)
+
 #: The first claim opens the retry window: the request may have waited long behind others.
 CLAIM_DUE_DELETION_SQL = f"""
                 WITH due AS (
                     SELECT id FROM agent_sandboxes
-                    WHERE deletion_state IN {sql_list(DeletionState.PENDING, DeletionState.ARCHIVED)}
-                      AND deletion_retry_exhausted_at IS NULL
-                      AND deletion_retry_count < $3
-                      AND (deletion_retry_count = 0
-                           OR deletion_retry_started_at > clock_timestamp()
-                               - make_interval(secs => $4))
-                      AND generation = deletion_generation
-                      AND container_id IS NOT DISTINCT FROM deletion_container_id
-                      AND last_activity_at = deletion_last_activity_at
-                      AND (deletion_retry_at IS NULL OR deletion_retry_at <= NOW())
-                      AND (deletion_claim_expires_at IS NULL OR deletion_claim_expires_at <= clock_timestamp())
+                    WHERE {_OPEN_DELETION_SQL}
+                      AND {_deletion_still_tried_sql("$3", "$4")}
+                      AND {_DELETION_RETRY_DUE_SQL}
+                      AND {_DELETION_UNCLAIMED_SQL}
                       AND ($5::boolean IS NULL OR $5 = (
                           deletion_state = {DeletionState.PENDING.sql}
                           AND NOT deletion_discard AND NOT deletion_cleanup_required))
@@ -176,6 +196,27 @@ CLAIM_DUE_DELETION_SQL = f"""
                           g.deletion_size_bytes, g.deletion_retry_count,
                           g.deletion_retry_started_at
                 """
+
+_DELETION_STILL_TRIED_SQL = _deletion_still_tried_sql(
+    str(DELETION_RETRY_MAX_ATTEMPTS), str(DELETION_RETRY_WINDOW_SECONDS)
+)
+
+#: Given up are the failed requests, and the open ones that no claim takes any more. An
+#: administrator resumes them or asks again. The sweep of deleted chats does so for some.
+DELETION_FIGURES_SQL = queue_figures_sql(
+    BackgroundQueue.SANDBOX_DELETIONS,
+    f"""
+    SELECT CASE WHEN {_DELETION_RETRY_DUE_SQL}
+                THEN GREATEST(COALESCE(deletion_retry_at, deletion_requested_at),
+                              deletion_claim_expires_at)
+           END AS due_since,
+           ({_DELETION_STILL_TRIED_SQL}) IS NOT TRUE AS given_up
+    FROM agent_sandboxes
+    WHERE {_OPEN_DELETION_SQL} AND {_DELETION_UNCLAIMED_SQL}
+    UNION ALL
+    SELECT NULL, TRUE FROM agent_sandboxes WHERE deletion_state = {DeletionState.FAILED.sql}
+    """,
+)
 
 RECORD_ADMIN_SANDBOX_ARCHIVE_GROUP_SQL = f"""
                 UPDATE agent_sandboxes

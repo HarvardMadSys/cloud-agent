@@ -16,10 +16,13 @@ import { shortcutAriaLabel, shortcutKeys, type ShortcutBinding } from '@/lib/key
 
 /**
  * The app's frame: the whole window, or what a touch keyboard leaves of it. Its ground is drawn to
- * the top and left edges of the screen; the page and the task list reach the others themselves.
+ * the top and left edges of the screen; the page and the task list reach the others themselves, and
+ * on a phone, where one lies over the other, all of them.
  */
 export const SHELL_FRAME =
-  'fixed inset-x-0 bottom-view-b top-view-t z-50 flex flex-col bg-surface-muted pl-safe-l pt-safe-t compact:bg-surface';
+  'fixed inset-x-0 bottom-view-b top-view-t z-50 flex flex-col bg-surface-muted pl-safe-l pt-safe-t compact:bg-surface compact:pl-0 compact:pt-0';
+/** What a phone's page keeps clear in the frame's place. */
+export const PAGE_EDGES = 'compact:pl-safe-l compact:pt-safe-t';
 
 /** The bar over the page on a phone, and at every width for an account with no task list. */
 export function ShellHeader({
@@ -75,6 +78,26 @@ function toggleLabel(
   if (settings) return collapsed ? 'settings.expandNavigation' : 'settings.collapseNavigation';
   if (admin) return collapsed ? 'nav.expandAdminSections' : 'nav.collapseAdminSections';
   return collapsed ? 'nav.expandTaskList' : 'nav.collapseTaskList';
+}
+
+/** What is left of the page beside a phone's open list: a way back to it. */
+export function PageStrip({
+  settings,
+  admin,
+  onToggleSidebar,
+  className,
+}: ToggleProps & { className: string }) {
+  const t = useT();
+  return (
+    <button
+      type="button"
+      onClick={onToggleSidebar}
+      aria-label={t(toggleLabel({ settings, admin }, false))}
+      aria-expanded
+      aria-controls="agents-sidebar"
+      className={className}
+    />
+  );
 }
 
 /** The toggle's place, drawn but neither named nor reachable. */

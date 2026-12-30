@@ -7,7 +7,8 @@ The turn asks both the control plane and its host's sandbox manager to suspend a
   If a turn does not resume them, it marks the job as it ends and its replay resumes them later.
 - The sandbox manager notes the turn that asked. It resumes the terminals when the turn asks for it,
   or when it settles or abandons its lease, also if the supervisor had already ended that lease. If
-  a setup script of the turn is still at work then, it resumes them when the script has ended.
+  a setup script or another step still holds the workspace then, it resumes them when the workspace
+  is released.
 
 A turn whose process was killed asks for none of this. The control plane gives up a chat whose turn
 dies during the preparation, so mostly no later turn follows, and only the replay resumes the

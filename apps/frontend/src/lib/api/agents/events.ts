@@ -19,7 +19,8 @@ export type AgentJobEventApi = Sent<ApiSchemas['AgentJobEvent']>;
 
 export type AgentThreadEventApi = Sent<ApiSchemas['AgentThreadEvent']>;
 
-const PAGE = 1000;
+/** The most events in one page of a log. */
+export const EVENTS_PAGE = 1000;
 
 export type AgentThreadEventsPage = Sent<ApiSchemas['AgentThreadEventsResponse']>;
 
@@ -38,7 +39,7 @@ export async function listAgentThreadEvents(
   signal?: AbortSignal,
   whole = false,
 ): Promise<AgentThreadEventsPage> {
-  const path = `/v1/agent/jobs/${encodeURIComponent(jobId)}/thread/events?after=${after}&limit=${PAGE}${whole ? '' : '&replaced_pieces=false'}`;
+  const path = `/v1/agent/jobs/${encodeURIComponent(jobId)}/thread/events?after=${after}&limit=${EVENTS_PAGE}${whole ? '' : '&replaced_pieces=false'}`;
   return signal ? requestJson(path, { signal }) : requestJson(path);
 }
 

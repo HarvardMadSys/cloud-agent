@@ -75,7 +75,7 @@ describe('Markdown', () => {
       <Markdown text={'| File | Lines |\n|:--|--:|\n| `csv.ts` | 48 |\n| `csv.test.ts` | 120 |'} />,
     );
     const table = container.querySelector('table')!;
-    expect(table.className).not.toContain('w-full');
+    expect(table).not.toHaveClass('w-full');
     expect(screen.getByRole('columnheader', { name: 'Lines' })).toHaveStyle({
       textAlign: 'right',
     });

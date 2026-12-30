@@ -17,13 +17,13 @@ from tests.unit.test_compute_reconcile import NOW, REF, TARGET, harness, observe
 
 from cloud_agent.application import compute_extension
 from cloud_agent.domain.compute import public_operation
+from cloud_agent.domain.compute_values import RenewalPolicy
 from cloud_agent.ports.external.compute_provider import (
     ProviderError,
     ProviderReceipt,
 )
 from cloud_agent.ports.external.host_bootstrap import HostInventory
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
-from cloud_agent.schemas.compute import RenewalPolicy
 
 
 @pytest.mark.asyncio

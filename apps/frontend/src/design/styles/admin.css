@@ -1,3 +1,13 @@
 .admin-canvas {
   background-color: rgb(var(--ui-surface));
 }
+
+/*
+ * A note under one of four figures (`.ui-stat-figures` in stats.css), of up to 25 characters. Where
+ * the columns are too narrow for that, it keeps room for a second line, so an answer moves nothing.
+ */
+@container (width < 22rem) or (36rem <= width < 47rem) {
+  .ui-figure-note {
+    min-height: 2.5rem;
+  }
+}

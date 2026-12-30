@@ -144,7 +144,13 @@ const page = (job: AgentJob) => (
   </ThemeProvider>
 );
 
-const accountButton = () => screen.findByRole('button', { name: 'Account menu: Ada Lovelace' });
+/** The one in reach: on a phone the page beside the open list has another. */
+async function accountButton() {
+  const all = await screen.findAllByRole('button', { name: 'Account menu: Ada Lovelace' });
+  const [found, ...more] = all.filter((button) => !button.closest('[inert]'));
+  expect(more).toEqual([]);
+  return found!;
+}
 
 async function openAboutFromTaskList() {
   const trigger = await accountButton();
@@ -195,7 +201,7 @@ it("stays open when the window narrows to a phone's width, then hands focus to t
   expect(header).toHaveFocus();
 });
 
-it("on a phone, keeps the drawer and About open when a credit link in About is tapped, and hands focus back to the drawer's account row", async () => {
+it("on a phone, keeps the task list and About open when a credit link in About is tapped, and hands focus back to the list's account button", async () => {
   media.phone = true;
   // jsdom does not navigate; the link opens a new tab in a browser anyway.
   const stay = (event: Event) => event.preventDefault();

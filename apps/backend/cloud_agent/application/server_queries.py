@@ -15,7 +15,7 @@ from cloud_agent.domain.compute import (
     rotation_needs_source,
     rotation_stuck,
 )
-from cloud_agent.schemas.compute import RenewalPolicy
+from cloud_agent.domain.compute_values import RenewalPolicy
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -57,6 +57,14 @@ def _failed_read_reason(
             "Agent keeps retrying, and new sandboxes wait until a read succeeds."
         )
     return {"code": "observation_stale", "message": message}
+
+
+def _extendable_from(row: dict[str, Any], caps: ProviderCapabilities | None) -> dict[str, Any]:
+    """From when the provider extends the lease, where it does so only near the end."""
+    expires = row.get("expires_at")
+    if caps is None or caps.extends_within_seconds is None or not isinstance(expires, datetime):
+        return {}
+    return {"extendable_from": expires - timedelta(seconds=caps.extends_within_seconds)}
 
 
 class ServerQueries:
@@ -215,6 +223,7 @@ class ServerQueries:
             "external_id": row.get("external_id"),
             "expires_at": row.get("expires_at"),
             "expiration_known": row.get("expiration_known", False),
+            **_extendable_from(row, caps),
             "observed_at": row.get("observed_at"),
             "check_interval_seconds": (
                 (

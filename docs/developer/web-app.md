@@ -24,10 +24,11 @@ organisation shows that name on a second, muted line under the app's name,
 linking to the organisation's site in a new tab when it has an address
 (`SidebarBrand.tsx`); the About dialog names it too. A closed sidebar leaves a
 48 px rail beside the page with the toggle, **New task** and the account menu,
-so the page keeps the window's full height. On a phone the task list is a
-drawer under a 52 px header with the toggle, the name and, while the drawer is
-closed, the account menu. An account that has no task list gets that header
-at every width.
+so the page keeps the window's full height. A window with no room for the list
+beside the page (`COMPACT_QUERY` in `phoneQuery.ts`) has a 52 px bar with the
+toggle, the name and the account menu, and the list lies under the page
+([On a phone](#on-a-phone)). An account that has no task list gets that bar at
+every width.
 
 Search (Command+K on a Mac, Ctrl+K elsewhere) matches titles and full
 repository names across the whole history; a result opens the conversation's
@@ -80,9 +81,8 @@ or the fold, animates its width: opening takes 240 ms, the app's entrance
 duration, and closing 170 ms, its exit duration. The rail, which shows only
 while the sidebar is closed, takes or gives back its width at the same pace, so
 the page moves with the sidebar. A
-closing sidebar stays drawn, but inert, until it has shrunk away. With reduced motion,
-and on a phone, where the open list covers the page, the change is immediate
-(`sidebarMotion.ts`).
+closing sidebar stays drawn, but inert, until it has shrunk away. With reduced motion
+the change is immediate (`sidebarMotion.ts`).
 
 Moving to another section of the shell, or to another task, fades the new page
 in over 240 ms, from half opacity and 4px higher, so the workspace does not cut
@@ -169,7 +169,8 @@ reads are sent ahead too
 ([`adminPreload.ts`](../../apps/frontend/src/app/(agents)/admin/adminPreload.ts)),
 except those that add up many records or ask another service: the week's usage
 that the Overview shows, Usage, what a model connection cost in a week, the
-timings of a measurement run, pgAdmin's state and the agents' updates. A list
+figures of the startups on Measurements, pgAdmin's state and the agents'
+updates. The second view of Measurements is not read ahead either. A list
 keeps its rows while it is read again, and **Show more** waits for that read
 ([`admin-tabs.spec.ts`](../../apps/frontend/e2e/admin-tabs.spec.ts)).
 
@@ -1446,11 +1447,13 @@ the row. The card of a turn that stopped or failed has actions of its own,
 The answer and its files come first, so the row is quiet: muted 12px words and
 thin icons at one height, with no border and no fill until the pointer or the
 keyboard is on one (`ui-button-quiet`). Its first word or icon starts on the
-column's edge. On a phone the words lose their icons, which keeps a chat's row
-on one line, and each action is a 44px target of its own that reaches into the
-space above and below the row. While a download is prepared, a spinner takes
-its icon's room, or on a phone its word's, so nothing in the row moves; an
-error takes a line under the row.
+column's edge. In a narrow window the words lose their icons, which keeps a
+chat's row on one line, and under a finger each action is a 44px target of its
+own that reaches into the space above and below the row. On a phone **View
+changes** says how many files changed, on a grey ground, and **Download** is an
+icon. While a download is prepared, a spinner takes its icon's room, or in a
+narrow window its word's, so nothing in the row moves; an error takes a line
+under the row.
 
 The reply draws its own Copy and Fork from here, since it knows its text, and
 puts them in the row
@@ -2730,6 +2733,19 @@ A phone is a window up to 639px wide, or one as low as a phone held on its side
 as the `phone:` variant, a stylesheet as `@media theme('phone')`, and a component
 that draws something else there reads `usePhone()`.
 
+The task list lies under the page, which slides to the right with its bar and
+uncovers it
+([`pageAside.ts`](../../apps/frontend/src/app/(agents)/pageAside.ts)). A strip of
+56px of the page stays in view, and a tap on it, Escape or Back slides the page
+over the list again, turning it back from where it is when it is still moving.
+The page stays drawn beside the list with its draft and its place, and cannot be
+reached until it is back. The list has a head of its own there, with **Tasks**
+and the account menu (`PhoneListHead.tsx`).
+
+A task tapped in the list from another page is drawn as its outline before the
+page comes back, so the page left behind is not seen again (`useTaskAhead` in
+[`taskOpening.ts`](../../apps/frontend/src/components/features/agents/taskOpening.ts)).
+
 A phone's window has one bar, the shell's. Where the app's name stands on other
 pages, a task's page puts its title over one line: the state of the shown turn's
 run with its mark, the run's time, and as much of the project's name as fits.
@@ -2780,6 +2796,20 @@ half as high as the page, with its options scrolling and its two buttons in view
 It takes no focus, since that would open the keyboard, and its title folds it.
 One message that waits is one line that starts with **Next**; more fold into a
 line with their number.
+
+The conversation is set for reading there. An answer is 16px on lines of 26px,
+and a step 15px. An answer's code and tables, and the ground under a group of
+steps, reach both edges of the screen, so long lines keep more of their width
+(`reading.css`), and a table has lines only between its rows.
+
+A task whose last run was done and whose owner has not read the answer opens
+at the answer's first line, where the answer is longer than the screen. Opened
+again, or after a run that failed, it is at its end as in a wider window
+(`useFirstLook` in `useJobConversation.ts`, `startAtAnswer` in
+`useConversationScroll.ts`).
+
+In **Files** and **Changes** a row is 44px high under a finger. The strip with
+the open file's name shows once a file is open.
 
 A dialog with `sheet` rises from the foot of a window narrower than 900px and
 goes back there (`.ui-sheet-panel` in `motion.css`, `exitGhost.tsx`). Its lists

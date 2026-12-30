@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 
 from cloud_agent.application.detached_work import finishes_at_shutdown, under_way
 from cloud_agent.domain.execution import RUNNING, TERMINAL_STATES
+from cloud_agent.domain.pending_messages import HAND_OVER_LEASE_S
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
 from cloud_agent.sandbox_manager.sandbox_manager_routing import sandbox_manager_for_attempt
@@ -35,9 +36,6 @@ if TYPE_CHECKING:
 
 logger = get_logger(__name__)
 
-#: Longer than a sandbox manager request (30 s), so a second process never replays while
-#: the host can still accept the first.
-HAND_OVER_LEASE_S = 60.0
 #: How long a queued turn gets to acquire a host before the message returns to its queue.
 HAND_OVER_WAIT_S = 600.0
 #: How long a message stays with a queued turn that one host after another gives back.

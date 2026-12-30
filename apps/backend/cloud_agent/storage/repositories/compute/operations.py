@@ -23,12 +23,14 @@ from cloud_agent.domain.compute import (
     rotation_stuck,
     rotation_switching,
 )
+from cloud_agent.domain.metrics import BackgroundQueue
 from cloud_agent.ports.compute_resources import ComputeResourceRepository
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
 from cloud_agent.storage._sql.compute_admission import lock_compute_entry
 from cloud_agent.storage._sql.compute_inventory import load_taken_as_gone
 from cloud_agent.storage._sql.compute_observation import TERMINAL_STATES
 from cloud_agent.storage._sql.hosts import cancel_enroll_tokens
+from cloud_agent.storage._sql.queue_figures import queue_figures_sql
 from cloud_agent.storage._sql.rows import load_json
 from cloud_agent.storage.repositories.compute._common import (
     ComputeRepositoryBase,
@@ -40,6 +42,72 @@ from cloud_agent.storage.repositories.compute._common import (
 
 #: How long a worker's lease on an operation lasts, in seconds.
 _LEASE_SECONDS = 120.0
+
+#: Of an operation ``o``: its next look has come, or the worker that held it is gone.
+_LOOKED_AT_NOW_SQL = """((o.state IN ('pending','waiting') AND o.next_attempt_at<=clock_timestamp())
+                       OR (o.state='running' AND o.lease_expires_at<=clock_timestamp()))"""
+
+#: Of an operation ``o`` and its server ``a``: it is still wanted once the server's release is
+#: committed.
+_STILL_WANTED_SQL = """(a.release_committed_at IS NULL OR o.kind IN ('retire','inspect','discard')
+                       -- Its Host runs on the replacement: only the cleanup is left.
+                       OR (o.kind='rotate' AND o.result->>'verified'='true'))"""
+
+#: Of an operation ``o`` and any other, ``busy``: it waits for that one, which holds its server.
+_WAITS_FOR_SQL = """busy.allocation_id=o.allocation_id AND busy.id<>o.id
+                      AND (busy.state='running' OR busy.state='unknown' OR (busy.state='waiting' AND busy.result->>'external_pending'='true'))
+                      AND NOT (o.kind='rotate' AND busy.kind='extend'
+                               AND busy.state='waiting')
+                      -- It asks for another resource than the one that is waited for.
+                      AND NOT (o.parameters ? 'looks_for_gone' AND busy.state<>'running')
+                      AND NOT (busy.state='running' AND busy.lease_expires_at<=clock_timestamp()
+                               AND o.state='running' AND o.created_at<busy.created_at)"""
+
+_CLAIM_SQL = f"""SELECT o.* FROM agent_compute_operations o
+                LEFT JOIN agent_compute_allocations a ON a.id=o.allocation_id
+                WHERE {_LOOKED_AT_NOW_SQL}
+                  AND ($1::text[] IS NULL OR o.kind=ANY($1::text[]))
+                  AND {_STILL_WANTED_SQL}
+                  -- OFFSET 0 has each operation read the rows of its own server alone. Until a
+                  -- backlog is in the statistics, PostgreSQL would read all open ones each time.
+                  AND NOT EXISTS (SELECT 1 FROM (
+                      SELECT * FROM agent_compute_operations
+                      WHERE allocation_id=o.allocation_id OFFSET 0) busy
+                    WHERE {_WAITS_FOR_SQL})
+                ORDER BY (o.state='running') DESC,o.created_at LIMIT 1 FOR UPDATE OF o SKIP LOCKED"""
+
+#: Given up are the states :meth:`OperationsMixin.retry_operation` starts from, and what a
+#: committed release left open. Each open operation carries ``beside``, the ones of its server that
+#: can hold it, collected in one pass over the open ones. A subquery or a join over them would read
+#: them all once for each open operation: the planner expects few until a backlog is in the
+#: statistics.
+OPERATION_FIGURES_SQL = queue_figures_sql(
+    BackgroundQueue.COMPUTE_OPERATIONS,
+    f"""
+    WITH unfinished AS (
+        SELECT o FROM agent_compute_operations o WHERE state IN ('pending', 'running', 'waiting')
+        UNION ALL
+        SELECT o FROM agent_compute_operations o WHERE state = 'unknown'
+    ), by_server AS (
+        SELECT (o).*, array_agg(o)
+                   FILTER (WHERE (o).allocation_id IS NOT NULL AND (o).state <> 'pending')
+                   OVER (PARTITION BY (o).allocation_id) AS beside
+        FROM unfinished
+    )
+    SELECT CASE WHEN {_LOOKED_AT_NOW_SQL}
+                 AND NOT EXISTS (SELECT 1 FROM unnest(o.beside) busy WHERE {_WAITS_FOR_SQL})
+                THEN CASE o.state WHEN 'running' THEN o.lease_expires_at ELSE o.next_attempt_at END
+           END AS due_since,
+           {_STILL_WANTED_SQL} IS NOT TRUE AS given_up
+    FROM by_server o
+    LEFT JOIN agent_compute_allocations a ON a.id = o.allocation_id
+    WHERE o.state <> 'unknown'
+      AND NOT (o.state = 'running' AND o.lease_expires_at > clock_timestamp())
+    UNION ALL
+    SELECT NULL, TRUE FROM agent_compute_operations
+    WHERE state IN ('blocked', 'failed', 'unknown')
+    """,
+)
 
 #: What a cancelled move says when its old server is released and its replacement stays.
 _REPLACEMENT_KEPT = (
@@ -239,7 +307,18 @@ class OperationsMixin(ComputeRepositoryBase, ComputeResourceRepository):
                     WHERE o.kind <> 'inspect'
                       AND $2::text IS NULL AND ($1::text IS NULL OR o.allocation_id=$1)
                       AND a.observed_state NOT IN ('terminated','absent')
-                    ORDER BY o.allocation_id,o.kind,o.created_at DESC)
+                    ORDER BY o.allocation_id,o.kind,o.created_at DESC),
+                judged AS (
+                    -- What stopped is over once the server was updated or replaced after it.
+                    SELECT newest.id,newest.kind,
+                           newest.state IN ('failed','blocked') AS stopped,
+                           CASE WHEN newest.state IN ('failed','blocked') THEN (
+                               SELECT later.id FROM agent_compute_operations later
+                               WHERE later.allocation_id=newest.allocation_id
+                                 AND later.created_at>newest.created_at
+                                 AND later.kind IN ('rotate','upgrade') AND later.state='succeeded'
+                               ORDER BY later.created_at DESC LIMIT 1) END AS made_up_by
+                    FROM newest)
                 SELECT * FROM agent_compute_operations
                 WHERE ($1::text IS NULL OR allocation_id=$1) AND ($2::text IS NULL OR request_id=$2)
                   AND ($3::text[] IS NULL OR kind=ANY($3::text[]))
@@ -249,12 +328,10 @@ class OperationsMixin(ComputeRepositoryBase, ComputeResourceRepository):
                                SELECT id FROM agent_compute_allocations
                                WHERE observed_state NOT IN ('terminated','absent')))
                        OR id IN (
-                      SELECT id FROM newest stopped
-                      WHERE state IN ('failed','blocked') AND NOT EXISTS (
-                          SELECT 1 FROM agent_compute_operations later
-                          WHERE later.allocation_id=stopped.allocation_id
-                            AND later.created_at>stopped.created_at
-                            AND later.kind IN ('rotate','upgrade') AND later.state='succeeded'))
+                      SELECT id FROM judged
+                      WHERE kind='extend' OR (stopped AND made_up_by IS NULL))
+                       OR id IN (
+                      SELECT made_up_by FROM judged WHERE kind='extend')
                        OR id IN (
                       SELECT id FROM agent_compute_operations
                       WHERE ($1::text IS NULL OR allocation_id=$1)
@@ -274,31 +351,7 @@ class OperationsMixin(ComputeRepositoryBase, ComputeResourceRepository):
     ) -> dict[str, Any] | None:
         async with self._pool.acquire() as conn, conn.transaction():
             await _lock_dispatch(conn)
-            row = await conn.fetchrow(
-                """SELECT o.* FROM agent_compute_operations o
-                LEFT JOIN agent_compute_allocations a ON a.id=o.allocation_id
-                WHERE ((o.state IN ('pending','waiting') AND o.next_attempt_at<=clock_timestamp())
-                       OR (o.state='running' AND o.lease_expires_at<=clock_timestamp()))
-                  AND ($1::text[] IS NULL OR o.kind=ANY($1::text[]))
-                  AND (a.release_committed_at IS NULL OR o.kind IN ('retire','inspect','discard')
-                       -- Its Host runs on the replacement: only the cleanup is left.
-                       OR (o.kind='rotate' AND o.result->>'verified'='true'))
-                  -- OFFSET 0 has each operation read the rows of its own server alone. Until a
-                  -- backlog is in the statistics, PostgreSQL would read all open ones each time.
-                  AND NOT EXISTS (SELECT 1 FROM (
-                      SELECT * FROM agent_compute_operations
-                      WHERE allocation_id=o.allocation_id OFFSET 0) busy
-                    WHERE busy.id<>o.id
-                      AND (busy.state='running' OR busy.state='unknown' OR (busy.state='waiting' AND busy.result->>'external_pending'='true'))
-                      AND NOT (o.kind='rotate' AND busy.kind='extend'
-                               AND busy.state='waiting')
-                      -- It asks for another resource than the one that is waited for.
-                      AND NOT (o.parameters ? 'looks_for_gone' AND busy.state<>'running')
-                      AND NOT (busy.state='running' AND busy.lease_expires_at<=clock_timestamp()
-                               AND o.state='running' AND o.created_at<busy.created_at))
-                ORDER BY (o.state='running') DESC,o.created_at LIMIT 1 FOR UPDATE OF o SKIP LOCKED""",
-                kinds,
-            )
+            row = await conn.fetchrow(_CLAIM_SQL, kinds)
             if row is None:
                 return None
             return _row(

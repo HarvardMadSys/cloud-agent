@@ -15,6 +15,7 @@ import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -23,6 +24,7 @@ from tests.support.compat_cli import write_wrapper
 from cloud_agent_host import protocol_translator as compat_server
 from cloud_agent_host.loopback_service import LaunchError
 from cloud_agent_host.member_setup.compat_helper import helper_archive
+from cloud_agent_host.model_request_log import ModelRequest
 from cloud_agent_host.protocol_translator import Binding, _Server
 from cloud_agent_shared.model_request import read_model_request
 from cloud_agent_shared.protocol_compat import (
@@ -407,24 +409,36 @@ def test_a_cli_hears_of_everything_a_quiet_provider_sends(upstream, client):
         assert kinds[-1] == "message_stop"
 
 
+def _clock_of_lines(monkeypatch, seconds: float) -> SimpleNamespace:
+    """The service's clock: each line of a provider's answer takes ``seconds``, all else nothing."""
+    clock = SimpleNamespace(now=1000.0, time=time.time, sleep=time.sleep)
+    clock.monotonic = lambda: clock.now
+    received = ModelRequest.received
+
+    def later(request: ModelRequest, data: bytes) -> None:
+        clock.now += seconds * bool(data)
+        received(request, data)
+
+    monkeypatch.setattr(ModelRequest, "received", later)
+    monkeypatch.setattr(compat_server, "time", clock)
+    # The first comments are held back for this long, as they are at the real limits.
+    monkeypatch.setattr(compat_server, "OPENING_S", 3600.0)
+    return clock
+
+
 @pytest.mark.parametrize("quiet", [b": working\n\n", b"\n", b"event: ping\n\n"])
 @pytest.mark.parametrize("client", ["responses", "anthropic_messages"])
 def test_a_provider_that_sends_only_signs_of_life_is_given_up(upstream, monkeypatch, client, quiet):
-    monkeypatch.setattr(compat_server, "MAX_QUIET_TRY_S", 0.6)
+    clock = _clock_of_lines(monkeypatch, 150.0)
+    limit = compat_server.MAX_QUIET_TRY_S
     binding = _binding(client)
     server, port = _serve(binding)
-    comments = [quiet] * 4
+    comments = quiet * (8 // quiet.count(b"\n"))
 
     def slow(handler, _body):
         """Two pauses under the limit with a word between them."""
-        handler.send_response(200)
-        handler.end_headers()
-        for piece in (*comments, _sse(_chunk("hi"), done=False), *comments):
-            handler.wfile.write(piece)
-            handler.wfile.flush()
-            time.sleep(0.1)
-        handler.wfile.write(_sse(_chunk(None, "stop")))
-        handler.close_connection = True
+        word, end = _sse(_chunk("hi"), done=False), _sse(_chunk(None, "stop"))
+        upstream.stream(handler, comments + word + comments + end)
 
     def lost(handler, _body):
         handler.send_response(200)
@@ -432,18 +446,17 @@ def test_a_provider_that_sends_only_signs_of_life_is_given_up(upstream, monkeypa
         with contextlib.suppress(OSError):
             for _ in range(80):
                 handler.wfile.write(quiet)
-                handler.wfile.flush()
-                time.sleep(0.1)
         handler.close_connection = True
 
     try:
         upstream.respond = slow
         _status, text = _call(port, _path(binding), token=_TOKEN, body=_body(binding))
         assert "response.completed" in text or "message_stop" in text
+        assert clock.now - 1000.0 > limit, "both pauses together are over the limit"
         upstream.respond = lost
-        started = time.monotonic()
+        started = clock.now
         _status, text = _call(port, _path(binding), token=_TOKEN, body=_body(binding))
-        assert time.monotonic() - started < 4.0
+        assert limit < clock.now - started <= limit + 150.0
         assert "response.failed" in text or "event: error" in text
     finally:
         server.shutdown()
@@ -453,8 +466,9 @@ def test_a_provider_that_sends_only_signs_of_life_is_given_up(upstream, monkeypa
 @pytest.mark.parametrize("client", ["responses", "anthropic_messages"])
 def test_the_tries_of_one_request_share_one_limit(upstream, monkeypatch, client):
     """A CLI tries again after each wait, and a lost request would hold the turn for hours."""
+    _clock_of_lines(monkeypatch, 5.0)
     monkeypatch.setattr(compat_server, "MAX_QUIET_S", 60.0)
-    monkeypatch.setattr(compat_server, "MAX_QUIET_TRY_S", 0.4)
+    monkeypatch.setattr(compat_server, "MAX_QUIET_TRY_S", 40.0)
     binding = _binding(client)
     server, port = _serve(binding)
 
@@ -464,8 +478,6 @@ def test_the_tries_of_one_request_share_one_limit(upstream, monkeypatch, client)
         with contextlib.suppress(OSError):
             for _ in range(40):
                 handler.wfile.write(b": working\n\n")
-                handler.wfile.flush()
-                time.sleep(0.05)
         handler.close_connection = True
 
     def ask(**changes: Any) -> tuple[int, str]:
@@ -475,7 +487,7 @@ def test_the_tries_of_one_request_share_one_limit(upstream, monkeypatch, client)
         spent = server.patience._spent
         assert len(spent) == 1, "one request waits"
         ((key, (counted, ended)),) = spent.items()
-        assert 0.4 <= counted < 2.0, "the silence of the try is counted"
+        assert 40.0 < counted <= 45.0, "the silence of the try is counted"
         spent[key] = (seconds, ended)
 
     try:
@@ -502,6 +514,29 @@ def test_the_tries_of_one_request_share_one_limit(upstream, monkeypatch, client)
         status, text = ask()
         assert status == 200 and "hi" in text
         assert not server.patience._spent
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+@pytest.mark.parametrize("client", ["responses", "anthropic_messages"])
+def test_a_try_waits_no_longer_than_its_request_has_left(upstream, monkeypatch, client):
+    clock = _clock_of_lines(monkeypatch, 5.0)
+    monkeypatch.setattr(compat_server, "MAX_QUIET_S", 60.0)
+    monkeypatch.setattr(compat_server, "MAX_QUIET_TRY_S", 40.0)
+    binding = _binding(client)
+    server, port = _serve(binding)
+    upstream.respond = lambda handler, _body: upstream.stream(handler, b": working\n" * 12)
+
+    def waited() -> float:
+        started = clock.now
+        status, _text = _call(port, _path(binding), token=_TOKEN, body=_body(binding))
+        assert status == 200
+        return clock.now - started
+
+    try:
+        # The first is given up at the first line past 40 s, the second at one past the other 15.
+        assert [waited(), waited()] == [45.0, 20.0]
     finally:
         server.shutdown()
         server.server_close()
@@ -595,8 +630,9 @@ def _whole(handler: BaseHTTPRequestHandler, body: dict[str, Any]) -> None:
 
 @pytest.fixture
 def kept(monkeypatch):
-    """However slowly a test runs, no kept connection is too old to use."""
+    """However slowly a test runs, no kept connection is too old to use, and no drain too slow."""
     monkeypatch.setattr(compat_server, "MAX_IDLE_S", 3600.0)
+    monkeypatch.setattr(compat_server, "DRAIN_TIMEOUT_S", 60.0)
 
 
 def _kept(handler: BaseHTTPRequestHandler, body: dict[str, Any]) -> None:
@@ -729,10 +765,16 @@ def _trickle_after_done(handler, data: bytes, cut_off: list[float]) -> None:
     cut_off.append(time.monotonic())
 
 
-def test_a_stream_still_sending_after_done_is_cut_off_and_not_kept(service, upstream, kept):
+def test_a_stream_still_sending_after_done_is_cut_off_and_not_kept(
+    service, upstream, kept, monkeypatch
+):
     binding, port = service
     upstream.respond = _kept
-    _answered(port, binding)
+    with monkeypatch.context() as patched:
+        # The cut-off takes the drains in turn, and would wait for this one's 60 s first.
+        patched.setattr(compat_server._UpstreamPool, "bound_drain", lambda _pool, _cancel: None)
+        _answered(port, binding)
+    monkeypatch.setattr(compat_server, "DRAIN_TIMEOUT_S", 0.1)
     (first,) = upstream.connections
     cut_off: list[float] = []
     # ``[DONE]``, then a byte every 20 ms: every read finds one within the socket's timeout.
@@ -753,16 +795,21 @@ def test_a_stream_still_sending_after_done_is_cut_off_and_not_kept(service, upst
 
 
 def test_a_cut_off_falling_due_after_the_connection_was_kept_changes_nothing(
-    service, upstream, kept
+    service, upstream, kept, monkeypatch
 ):
     binding, port = service
+    cut_offs: list[Callable[[], None]] = []
+    monkeypatch.setattr(
+        compat_server._UpstreamPool, "bound_drain", lambda _pool, cancel: cut_offs.append(cancel)
+    )
     upstream.respond = _kept
     _answered(port, binding)
 
     def slow(handler, body):
         # The first drain's cut-off falls due while this request waits here.
         del body
-        time.sleep(compat_server.DRAIN_TIMEOUT_S * 3)
+        (cut_off,) = cut_offs
+        cut_off()
         _Upstream.keep(handler)
 
     upstream.respond = slow
