@@ -32,8 +32,8 @@ export const people = adminKept('people', async (signal, view: string, offset: n
 });
 export type PeoplePage = Awaited<ReturnType<typeof people.read>>;
 
-/** How many accounts the console's search offers. */
-export const ACCOUNTS_OFFERED = 6;
+/** One more than the console's search shows, which tells it that there are more. */
+export const ACCOUNTS_OFFERED = 7;
 export const accountsOffered = adminKept('accounts-offered', async (signal, q: string) => {
   const found = await findAccounts(q, ACCOUNTS_OFFERED, signal);
   rememberAccounts(found.accounts);
