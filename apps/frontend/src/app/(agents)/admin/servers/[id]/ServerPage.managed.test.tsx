@@ -73,14 +73,14 @@ describe('a managed server', () => {
     const { showTab } = openServer('resource-a');
     await serverShown(NAME);
     showTab('lease');
-    fireEvent.change(screen.getByLabelText('Renewal reason'), {
+    fireEvent.change(await screen.findByLabelText('Reason given'), {
       target: { value: 'Keep this draft' },
     });
     showTab('overview');
-    expect(screen.queryByRole('textbox', { name: 'Renewal reason' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: 'Reason given' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Pause' })).toBeVisible();
     showTab('lease');
-    expect(screen.getByRole('textbox', { name: 'Renewal reason' })).toHaveValue('Keep this draft');
+    expect(screen.getByRole('textbox', { name: 'Reason given' })).toHaveValue('Keep this draft');
 
     showTab('history');
     expect(screen.queryByText('Other server activity')).not.toBeInTheDocument();
@@ -364,7 +364,7 @@ describe('a server whose release is held by a blocked move', () => {
   it.each([
     ['its release has begun', { desired_state: 'absent' as const }],
     ['the server has ended', { state: 'terminated' }],
-    ['nothing moved', { rotation: undefined }],
+    ['nothing moved', { rotation: { ...rotation, last: null } }],
   ])('offers no release when %s', async (_when, change) => {
     answerPool(pool([host()]), [managed({ allowed_actions: ['remove'], rotation, ...change })]);
     openServer('resource-a');

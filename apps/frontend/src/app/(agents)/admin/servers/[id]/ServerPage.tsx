@@ -12,7 +12,7 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { TabStrip } from '@/components/ui/TabStrip';
 import type { HostSettingDefinition } from '@/lib/api/admin';
-import type { ComputeAllocation, ComputeOperation } from '@/lib/api/compute';
+import type { ComputeOperation } from '@/lib/api/compute';
 
 import { AdminPage } from '../../AdminPage';
 import { auditHref } from '../../audit/filters';
@@ -27,7 +27,7 @@ import { ReadNotice } from '../../ReadNotice';
 import { SERVER_TABS, SERVERS_HREF, serverHref, type ServerTab } from '../../serverName';
 import { AdminRequired } from '../../shared';
 import { HistoryTab } from './HistoryTab';
-import { LeaseTab } from './LeaseTab';
+import { hasLease, LeaseTab } from './LeaseTab';
 import { NodeBar } from './NodeBar';
 import { findServer, namesOf, serverNodes, withPool, type OneServer } from './oneServer';
 import { OverviewTab } from './OverviewTab';
@@ -35,13 +35,6 @@ import { ServerDialogs, type ServerDialog } from './ServerDialogs';
 import { ServerHead } from './ServerHead';
 import { ServerValues } from './ServerValues';
 import { SettingsTab } from './SettingsTab';
-
-/** Whether the server's lease can be changed, and so has a tab. */
-function hasLease(allocation: ComputeAllocation | null): boolean {
-  return Boolean(
-    allocation?.allowed_actions.some((action) => action === 'policy' || action === 'extend'),
-  );
-}
 
 /** The server that the address names, or that it named when the page last showed it. */
 function useServer(id: string, pool: RunnerPool, inventory: ServerInventory): OneServer | null {
@@ -298,7 +291,9 @@ function FoundServer({
       <TabPanel shown={tab === 'lease'}>
         {allocation && lease ? (
           <LeaseTab
+            shown={tab === 'lease'}
             allocation={allocation}
+            address={linkTo(address, 'lease')}
             inventory={inventory}
             onOperation={follow}
             onShowOperation={(operation) => setDialog({ operation })}

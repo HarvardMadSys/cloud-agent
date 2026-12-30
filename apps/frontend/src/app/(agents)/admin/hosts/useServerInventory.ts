@@ -238,18 +238,6 @@ export function useServerInventory({
     keepInventory: (next: ComputeServerSnapshot) => {
       if (mounted.current) change(() => showInventory(next));
     },
-    keepAllocation: (allocation: ComputeAllocation) =>
-      change(() =>
-        setInventory(
-          (current) =>
-            current && {
-              ...current,
-              allocations: current.allocations.map((item) =>
-                item.id === allocation.id ? allocation : item,
-              ),
-            },
-        ),
-      ),
   };
 }
 
