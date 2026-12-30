@@ -10,6 +10,7 @@ from cryptography.hazmat.primitives.asymmetric import ed25519
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from tests.support.services import use_services
+from tests.support.storage import partial_storage
 
 from cloud_agent.api import compute_registration
 from cloud_agent.application.compute_resources import ComputeCommands
@@ -41,7 +42,7 @@ def client_for(outcome: str) -> tuple[AsyncClient, Registrations]:
     registrations = Registrations(outcome)
     app = FastAPI()
     commands = ComputeCommands(
-        repository=registrations,  # type: ignore[arg-type]
+        store=partial_storage(compute_resources=registrations),  # type: ignore[arg-type]
         registry=SimpleNamespace(),  # type: ignore[arg-type]
         secrets=SimpleNamespace(),  # type: ignore[arg-type]
     )

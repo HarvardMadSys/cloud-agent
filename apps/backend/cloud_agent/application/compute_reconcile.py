@@ -243,7 +243,7 @@ class ComputeReconciler:
         self.repository = commands.repository
         self.store = store
         self.bootstrap = bootstrap
-        self.steps = OperationSteps(self.repository)
+        self.steps = OperationSteps(store)
         self.update_recovery = ComputeUpdateRecovery(self)
         self.rotation = ComputeRotation(self)
         self.release = ComputeRelease(self)
