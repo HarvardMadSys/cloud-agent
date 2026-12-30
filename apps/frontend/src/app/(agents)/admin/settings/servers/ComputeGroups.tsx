@@ -44,9 +44,13 @@ function NewServers({ compute, ...groups }: Omit<ComputeGroupsProps, 'servers'>)
   );
 }
 
-/** The settings of auto-scaling. Over them is said why it has stopped, once that is known. */
+/**
+ * The settings of auto-scaling. Over them stands why it has stopped, and at its switch what its
+ * account needs, so they are drawn once both are known.
+ */
 function AutoScaling({ servers, compute, ...groups }: ComputeGroupsProps) {
-  const drawn = useDrawn(compute.pool.answered);
+  const { pool, unread } = compute;
+  const drawn = useDrawn(pool.answered && Boolean(servers.connections ?? unread.what.account));
   return (
     <SubjectRead loading={!drawn}>
       <SubjectGroups {...groups} parts={autoScalingParts(groups.settings, servers, compute)} />

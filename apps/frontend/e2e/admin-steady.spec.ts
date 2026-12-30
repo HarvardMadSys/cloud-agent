@@ -167,13 +167,23 @@ for (const [name, viewport] of [
       await expectSteady(page);
     });
 
-    test('the auto-scaling settings stay where they are when it has stopped', async ({ page }) => {
-      const autoScaling = autoscalingPool({}, { blocker_code: 'autoscaling_acquire_blocked' });
-      const address = '/admin/settings/auto-scaling';
-      await openInTurn(page, address, readsOf(address), 'few', { autoScaling });
-      await expect(page.getByRole('status').filter({ hasText: 'Stopped' })).toBeVisible();
-      await expectSteady(page);
-    });
+    for (const last of ['autoScaling', 'connections'] as const)
+      test(`the auto-scaling settings stay where they are when it has stopped, ${last} last`, async ({
+        page,
+      }) => {
+        const account = { ...connectionFields, provider_id: 'cloudlab', configuration: {} };
+        const connections = [{ ...account, id: 'lab', name: 'Example', status: 'needs_token' }];
+        const address = '/admin/settings/auto-scaling';
+        const order = readsOf(address).filter((read) => read !== last);
+        await openInTurn(page, address, [...order, last], 'few', {
+          autoScaling: autoscalingPool({}, { blocker_code: 'autoscaling_acquire_blocked' }),
+          configuration: configurationOf({ 'autoscaling/connection_id': { value: 'lab' } }),
+          connections: { connections },
+        });
+        await expect(page.getByRole('status').filter({ hasText: 'Stopped' })).toBeVisible();
+        await expect(page.getByText('Enter the token of Example again.')).toBeVisible();
+        expect(await page.evaluate(() => window.layoutShifts)).toEqual([]);
+      });
 
     test('the listed sign-up domains arrive without moving what is around them', async ({
       page,
