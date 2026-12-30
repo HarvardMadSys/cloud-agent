@@ -14,7 +14,7 @@ import { TurnPrompt } from './TurnPrompt';
 import { ForkIcon } from '@/components/features/agents/messageIcons';
 import { ForkActionButton } from '../fork/ForkActionButton';
 import type { AgentThreadMessage, AttachedFile, GoalTurn } from '../types';
-import { SteerBadge } from '../trajectory/SteerBadge';
+import { SteerBadge } from '../SteerBadge';
 
 const NOT_PLACED = { duringStep: null };
 

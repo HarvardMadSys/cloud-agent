@@ -475,7 +475,6 @@ export function useJobDetailPanels({
     setTrajectoryQuery,
     stepFilter,
     setStepFilter,
-    getTrajectorySteps,
     trajectorySteps,
     /** Whether `trajectorySteps` holds the built steps. */
     trajectoryBuilt,
