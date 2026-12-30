@@ -137,6 +137,12 @@ for (const where of ['this tab', 'another tab'])
     await dialog.getByRole('button', { name: 'Close' }).click();
     await expect(page.getByText('Not finished', { exact: true })).toBeVisible();
 
+    // What the sign-in page reads has to be there before the page is left again.
+    const signedOut = Promise.all(
+      ['config', 'options', 'accounts'].map((read) =>
+        page.waitForResponse(`**/api/v1/auth/${read}`),
+      ),
+    );
     if (where === 'this tab') await signOut(page);
     else {
       const other = await context.newPage();
@@ -145,6 +151,7 @@ for (const where of ['this tab', 'another tab'])
       await signOut(other);
     }
     await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+    await signedOut;
     expect(await whereTyped(page)).toEqual([]);
 
     session.account = 'second';
