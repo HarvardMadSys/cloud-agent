@@ -403,7 +403,14 @@ describe('a draft held while its send is out', () => {
     act(() => result.current.hold(sent));
     const fail = () => act(() => result.current.restore(sent));
     if (left) unmount();
-    return { result, fail };
+    return { result, sent, fail };
+  }
+  /** Storage takes nothing until this is called. */
+  function storageFull() {
+    const write = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('Full', 'QuotaExceededError');
+    });
+    return () => write.mockRestore();
   }
   const openedNext = () => {
     cleanup();
@@ -422,14 +429,20 @@ describe('a draft held while its send is out', () => {
     },
   );
 
-  it('keeps what another tab wrote when the send fails, and puts the text back in its box', () => {
-    const { result, fail } = sending({ left: false });
-    const tab = renderHook(() => useDraft());
-    act(() => tab.result.current.setValue('Written in the other tab'));
-    fail();
-    expect(result.current.value).toBe('Send this once');
-    expect(openedNext()).toBe('Written in the other tab');
-  });
+  it.each([true, false])(
+    'keeps what another tab wrote when the send fails, and puts the text back in its box (saved: %s)',
+    (wasSaved) => {
+      const { result, fail } = sending({ left: false });
+      const works = wasSaved ? () => {} : storageFull();
+      act(() => result.current.setValue('And this'));
+      works();
+      const tab = renderHook(() => useDraft());
+      act(() => tab.result.current.setValue('Written in the other tab'));
+      fail();
+      expect(result.current.value).toBe('Send this once\n\nAnd this');
+      expect(openedNext()).toBe('Written in the other tab');
+    },
+  );
 
   it.each(['its box', 'its box, with more typed', 'its box, left since', 'the chat opened again'])(
     'takes a message out of the draft that failed and went when sent again from %s',
@@ -453,6 +466,53 @@ describe('a draft held while its send is out', () => {
       expect(openedNext()).toBe('');
     },
   );
+
+  it.each([
+    ['none of the text', '', 'Send this once', ''],
+    ['its beginning', 'Send this', 'Send this once', ''],
+    ['not what was typed since', 'Send this once', 'Send this once', 'And this'],
+  ])('saves a failed send when storage had %s', (_, saves, text, since) => {
+    const { result } = renderHook(() => useDraft());
+    act(() => result.current.setValue(saves));
+    let works = since ? () => {} : storageFull();
+    act(() => result.current.setValue(text));
+    const sent = result.current.capture();
+    act(() => result.current.hold(sent));
+    if (since) works = storageFull();
+    act(() => result.current.setValue(since));
+    works();
+    act(() => result.current.restore(sent));
+    const whole = since ? `${text}\n\n${since}` : text;
+    expect(result.current.value).toBe(whole);
+    expect(openedNext()).toBe(whole);
+  });
+
+  it.each(['acknowledge', 'restore'] as const)(
+    'saves nothing typed while storage was full if the account signed out in another tab (%s)',
+    (answer) => {
+      const { result, sent } = sending({ left: false });
+      const works = storageFull();
+      act(() => result.current.setValue('Typed while it was out'));
+      works();
+      localStorage.clear();
+      act(() => result.current[answer](sent));
+      expect(saved()).toBeUndefined();
+    },
+  );
+
+  it('does not bring back a text that went while storage was full from a box since left', () => {
+    const { result, sent } = sending({ left: true });
+    const { result: opened } = renderHook(() => useDraft());
+    const works = storageFull();
+    act(() => result.current.acknowledge(sent));
+    act(() => opened.current.setValue('Send this next'));
+    const next = opened.current.capture();
+    act(() => opened.current.hold(next));
+    works();
+    act(() => opened.current.acknowledge(next));
+    expect(opened.current.value).toBe('');
+    expect(openedNext()).toBe('');
+  });
 
   describe('a draft that another box left', () => {
     type Box = ReturnType<typeof renderHook<ReturnType<typeof useDraft>, unknown>>['result'];

@@ -411,6 +411,61 @@ it.each([
   expect(await screen.findByRole('textbox')).toHaveValue('');
 });
 
+/** Storage takes nothing until this is called. */
+function storageFull() {
+  const write = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+    throw new DOMException('Full', 'QuotaExceededError');
+  });
+  onTestFinished(() => write.mockRestore());
+  return () => write.mockRestore();
+}
+
+it.each(['none of it', 'its beginning', 'not the project picked since'])(
+  'saves a refused text when storage had %s',
+  async (had) => {
+    const refused = held<AgentJobApi>();
+    vi.mocked(createAgentJob).mockReturnValueOnce(refused.promise);
+    let works = had === 'none of it' ? storageFull() : () => {};
+    await open('Ship');
+    if (had === 'its beginning') works = storageFull();
+    write('Ship the release');
+    enter();
+    await waitFor(expectHeld);
+    if (had.startsWith('not')) works = storageFull();
+    await pickScratch();
+    works();
+    await refused.refuse(new Error('No room'));
+    expect(box()).toHaveValue('Ship the release');
+    await openAgain();
+    expect(box()).toHaveValue('Ship the release');
+  },
+);
+
+it.each(
+  ['went', 'was refused'].flatMap((answer) =>
+    ['works', 'was full'].flatMap((storage) =>
+      ['Ship the release', 'Typed while it was out'].map((last) => [answer, storage, last]),
+    ),
+  ),
+)(
+  'saves no text as its task %s after a sign-out in another tab (storage %s, box: “%s”)',
+  async (answer, storage, last) => {
+    const created = held<AgentJobApi>();
+    vi.mocked(createAgentJob).mockReturnValueOnce(created.promise);
+    await open('Ship the release');
+    enter();
+    await waitFor(expectHeld);
+    const works = storage === 'works' ? () => {} : storageFull();
+    await pickScratch();
+    write(last);
+    works();
+    localStorage.clear();
+    if (answer === 'went') await created.answer({ id: 'new-job' } as AgentJobApi);
+    else await created.refuse(new Error('No room'));
+    expect(JSON.stringify(localStorage)).not.toMatch(/Ship the release|Typed while/);
+  },
+);
+
 it.each(moments)('forgets a text deleted %s its task was refused', async (when) => {
   const refused = held<AgentJobApi>();
   vi.mocked(createAgentJob).mockReturnValueOnce(refused.promise);
