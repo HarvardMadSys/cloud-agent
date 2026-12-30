@@ -210,6 +210,14 @@ found by the name it had before. Results can be edited where they are listed; th
 line under a name leads to the setting on its page. A setting's declaration holds
 these words (`former_label`, `search_words`).
 
+**Search** in the sidebar of Admin finds pages, settings, servers and users from
+any page of the console. The keys that the account has set for Search open it as
+well: Ctrl+K, or Command+K on a Mac, unless they were changed under **My settings
+→ Keyboard shortcuts**. It finds a setting by the same words as **Find a setting**
+and opens its page at that setting. In place of a setting that does not apply with
+the saved values, it names the one to change first. Users are found by name,
+email, login name, phone or ID.
+
 A saved credential is sent only where it was entered for. The SMTP password
 goes with the SMTP host, port and security, the GitHub App's **Private key** and
 **OAuth client secret** with the **GitHub API address**, and the provider

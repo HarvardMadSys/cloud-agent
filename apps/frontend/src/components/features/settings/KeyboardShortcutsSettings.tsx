@@ -99,6 +99,7 @@ function ShortcutRow({
   return (
     <SettingsRow
       title={label}
+      about={action === 'search' ? t('settings.shortcuts.searchAbout') : undefined}
       description={
         recording && !error
           ? t('settings.shortcuts.invalid', { modifier: modifierName(apple) })
