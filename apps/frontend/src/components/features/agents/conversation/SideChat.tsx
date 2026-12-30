@@ -218,7 +218,8 @@ function SideChatContent({
   ]);
 
   const { stop, stopping } = useSideChatStop({ action, current, running, reload });
-  const { send, fixReview, sendWhenReady } = useSideChatSend({
+  const box = useRef<HTMLTextAreaElement | null>(null);
+  const { send, fixReview, sendWhenReady, waiting } = useSideChatSend({
     action,
     ready,
     status,
@@ -227,6 +228,7 @@ function SideChatContent({
     modelUnavailable,
     canFixReview,
     draft,
+    box,
     text,
     model,
     effort,
@@ -314,6 +316,8 @@ function SideChatContent({
             attachments={attachments}
             onError={fail}
             draft={draft}
+            box={box}
+            waiting={waiting !== null}
             text={text}
             userId={userId}
             ready={ready}
@@ -336,6 +340,7 @@ function SideChatContent({
           <SideChatNotices
             status={status}
             sendWhenReady={sendWhenReady}
+            waiting={waiting}
             unavailable={unavailable}
             current={current}
             draft={text}

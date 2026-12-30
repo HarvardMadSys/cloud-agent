@@ -329,6 +329,34 @@ describe('a draft held while its send is out', () => {
     expect(saved()).toBe('Send this once\n\nAnd this');
   });
 
+  it('stores a held message with what is typed after it, until it has gone', () => {
+    const { result } = renderHook(() => useDraft());
+    act(() => result.current.setValue('Send this once'));
+    const sent = result.current.capture();
+    act(() => result.current.hold(sent));
+    act(() => result.current.setValue('And this'));
+    expect(result.current.value).toBe('And this');
+    expect(saved()).toBe('Send this once\n\nAnd this');
+
+    act(() => result.current.acknowledge(sent));
+    expect(result.current.value).toBe('And this');
+    expect(saved()).toBe('And this');
+  });
+
+  it('takes a held message that has gone out of the box of a chat opened again', () => {
+    const left = renderHook(() => useDraft());
+    act(() => left.result.current.setValue('Send this once'));
+    const sent = left.result.current.capture();
+    act(() => left.result.current.hold(sent));
+    act(() => left.result.current.setValue('And this'));
+    left.unmount();
+    const { result } = renderHook(() => useDraft());
+    expect(result.current.value).toBe('Send this once\n\nAnd this');
+    act(() => left.result.current.acknowledge(sent));
+    expect(result.current.value).toBe('And this');
+    expect(saved()).toBe('And this');
+  });
+
   it('keeps what was typed while a held send was out once it lands', () => {
     const { result } = renderHook(() => useDraft());
     act(() => result.current.setValue('Send this once'));

@@ -210,6 +210,8 @@ test('on its side a phone lets the whole question scroll, down to its buttons', 
   await ask(page, 3);
   await page.goto('/source');
   const card = page.getByRole('region', { name: 'Which rounding should the invoice use?' });
+  // A question that is still coming in moves what is typed in it out of view.
+  await atRest(card);
   await card.getByText('Other', { exact: true }).tap();
   const answer = card.getByRole('textbox');
   await answer.tap();

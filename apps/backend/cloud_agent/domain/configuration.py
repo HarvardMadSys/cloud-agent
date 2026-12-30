@@ -15,6 +15,8 @@ if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
     from datetime import datetime
 
+    from cloud_agent.domain.audited_changes import RecordedChange
+
 DocumentName = Literal["application", "servers", "server", "sandbox-archive"]
 
 #: Why a value is refused, where a caller has to tell the reasons apart.
@@ -56,7 +58,7 @@ class SavedDocument:
 
 @dataclass(frozen=True)
 class CurrentDocument:
-    """A deployment-wide document as it is now."""
+    """A document as it is now."""
 
     document: DocumentName
     revision: int
@@ -80,19 +82,6 @@ class ServerReport:
 
 
 @dataclass(frozen=True)
-class RecordedChange:
-    """One setting in the record of a save."""
-
-    key: str
-    #: The record of an earlier release may hold no previous value.
-    has_previous: bool
-    #: Of a secret, whether one was set.
-    previous: Any
-    value: Any
-    secret: bool
-
-
-@dataclass(frozen=True)
 class RecordedSave:
     """The audit record of one save of one document."""
 
@@ -101,7 +90,8 @@ class RecordedSave:
     host: str | None
     #: ``None`` in the record of an earlier release.
     revision: int | None
-    by: str
+    #: The columns of the audit row that say who saved it.
+    actor: Mapping[str, Any]
     at: datetime
     note: str | None
     changes: Sequence[RecordedChange]

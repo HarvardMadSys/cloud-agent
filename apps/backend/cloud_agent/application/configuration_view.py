@@ -2,16 +2,17 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 from cloud_agent import settings
+from cloud_agent.application.audit_view import audit_actor
 from cloud_agent.application.configuration import PLACED, is_setting
-from cloud_agent.domain.audited_changes import is_cut
+from cloud_agent.domain.audited_changes import RecordedChange, is_cut, recorded_value
+from cloud_agent.schemas.audit import AdminAuditActor
 from cloud_agent.schemas.configuration import (
-    ConfigurationSave,
     DocumentState,
-    RecordedSetting,
     ServersUsing,
+    SettingChange,
     SettingState,
 )
 from cloud_agent.setting_definition import Setting
@@ -23,7 +24,6 @@ if TYPE_CHECKING:
     from cloud_agent.domain.configuration import (
         CurrentDocument,
         DocumentName,
-        RecordedChange,
         RecordedSave,
         ServerReport,
     )
@@ -84,39 +84,100 @@ def _confirmed(revision: int, servers: Sequence[ServerReport]) -> ServersUsing:
     return ServersUsing(using=len(servers) - len(behind), online=len(servers), not_yet=behind)
 
 
-def recorded_save(save: RecordedSave) -> ConfigurationSave:
-    """A save as its record tells it, with what of it cannot be undone."""
-    return ConfigurationSave(
+def value_now(current: CurrentDocument, key: str) -> Any:
+    """What a setting is now: of a secret whether it is set, on one server its own value if any."""
+    if current.document == "server":
+        return current.values.get(key)
+    state = _state(current, ()).settings[key]
+    return state.value if state.configured is None else state.configured
+
+
+def recorded_changes(saves: Sequence[RecordedSave]) -> list[SettingChange]:
+    """Every change of every save, as its record tells it."""
+    return [_change(save, change) for save in saves for change in save.changes]
+
+
+def setting_history(
+    place: tuple[DocumentName, str | None],
+    key: str,
+    now: Any,
+    saves: Sequence[RecordedSave],
+    *,
+    newest: bool,
+    oldest: bool,
+) -> list[SettingChange]:
+    """The values one setting has had, newest first, with the one in use marked.
+
+    ``saves`` is a page of its records. ``newest`` is the first, where the value in use is, and
+    ``oldest`` the last, which ends with the value that was there before.
+    """
+    setting = PLACED.get((place[0], key))
+    secret = isinstance(setting, Setting) and setting.secret
+    default = False if secret else setting and setting.default
+
+    def told(recorded: Any) -> Any:
+        return default if recorded is None else recorded
+
+    def without_record(value: Any, origin: Literal["earlier", "unrecorded"]) -> SettingChange:
+        change = RecordedChange(key, False, None, value, secret=secret)
+        return SettingChange(
+            document=place[0], host=place[1], origin=origin, in_use=False, **_told(place[0], change)
+        )
+
+    changes = recorded_changes(saves)
+    for change in changes:
+        change.in_use = False
+    if oldest and saves:
+        [first] = saves[-1].changes
+        if first.has_previous and told(first.previous) != default:
+            changes.append(without_record(first.previous, "earlier"))
+    if newest:
+        used = recorded_value(told(now))
+        if not changes and used != default:
+            changes = [without_record(used, "earlier")]
+        elif changes and recorded_value(told(saves[0].changes[0].value)) != used:
+            changes.insert(0, without_record(used, "unrecorded"))
+        if changes:
+            changes[0].in_use = True
+    return changes
+
+
+def _change(save: RecordedSave, change: RecordedChange) -> SettingChange:
+    return SettingChange(
         document=save.document,
         host=save.host,
         id=save.id,
         revision=save.revision,
-        by=save.by,
+        by=AdminAuditActor(**audit_actor(save.actor)),
         at=save.at,
         note=save.note,
-        changes=[
-            RecordedSetting(
-                key=one.key,
-                secret=one.secret,
-                previous=_plain(one.previous),
-                value=_plain(one.value),
-                final=_final(save.document, one),
-            )
-            for one in save.changes
-        ],
+        **_told(save.document, change),
     )
+
+
+def _told(document: DocumentName, change: RecordedChange) -> dict[str, Any]:
+    """The fields of a recorded setting, and why neither value can be saved again."""
+    final = _final(document, change, change.previous)
+    if final is None and not change.has_previous:
+        final = "The value before was not recorded."
+    return {
+        "key": change.key,
+        "secret": change.secret,
+        "previous": _plain(change.previous),
+        "value": _plain(change.value),
+        "final": final,
+        "value_final": _final(document, change, change.value),
+    }
 
 
 def _plain(value: Any) -> Any:
     return value if value is None or isinstance(value, (str, int, float)) else str(value)
 
 
-def _final(document: DocumentName, change: RecordedChange) -> str | None:
-    """Why the value before a change cannot be saved again."""
+def _final(document: DocumentName, change: RecordedChange, value: Any) -> str | None:
+    """Why a recorded value cannot be saved again."""
     if change.secret:
         return "A secret is not recorded. Enter it again."
     if not is_setting(document, change.key):
         return "This release has no such setting."
-    if not change.has_previous:
-        return "The value before was not recorded."
-    return "Only the start of this text was recorded." if is_cut(change.previous) else None
+    return "Only the start of this text was recorded." if is_cut(value) else None
