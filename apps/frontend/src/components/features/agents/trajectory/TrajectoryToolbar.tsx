@@ -79,7 +79,7 @@ export function TrajectoryToolbar({
           />
         ) : null}
         {inRange !== null ? (
-          <Button look="ghost" size="compact" onClick={onClearRange} className="shrink-0">
+          <Button look="ghost" size="sm" onClick={onClearRange} className="shrink-0">
             {t('trajectory.inRange', { count: inRange, total })}
           </Button>
         ) : matching !== total ? (
@@ -89,11 +89,11 @@ export function TrajectoryToolbar({
         ) : null}
         <Button
           look="ghost"
-          size="compact"
+          size="sm"
           busy={downloading || undefined}
           onClick={onDownload}
           title={t('trajectory.downloadLogTitle')}
-          className="shrink-0"
+          className="shrink-0 [@media(pointer:coarse)]:min-w-11"
         >
           <DownloadIcon size={14} />
           <span className="trajectory-toolbar-word">

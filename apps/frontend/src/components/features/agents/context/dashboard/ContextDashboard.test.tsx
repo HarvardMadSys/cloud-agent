@@ -917,9 +917,13 @@ describe('ContextDashboard', () => {
     const selected = card('Selected request');
     expect(notesOf(selected)).not.toHaveTextContent('Next request.');
     expect(within(selected).queryByText(NEAR_FULL)).not.toBeInTheDocument();
+    const title = within(selected).getByRole('heading');
+    const said = vi.fn(() => title.textContent);
+    title.addEventListener('focus', said);
     fireEvent.click(within(selected).getByRole('button', { name: 'Show the latest request' }));
-    // The button has gone, and the title says what is shown now.
-    expect(screen.getByRole('heading', { name: 'What the agent sees now' })).toHaveFocus();
+    // The button has gone. The title has the focus, and says what is shown now when it gets it.
+    expect(title).toHaveFocus();
+    expect(said).toHaveReturnedWith('What the agent sees now');
     expect(within(card('Context browser')).getByText('Request 4 · run 2')).toBeInTheDocument();
   });
 

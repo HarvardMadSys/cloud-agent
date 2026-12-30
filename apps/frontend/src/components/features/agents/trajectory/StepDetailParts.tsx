@@ -94,7 +94,7 @@ export function DetailSection({
             <Button
               look="text"
               onClick={(event) => openTab(event.currentTarget, onOpen)}
-              className="-my-[5px] shrink-0"
+              className="-my-[5px] shrink-0 [@media(pointer:coarse)]:-my-[13px]"
             >
               {t('stepDetails.openTab')}
             </Button>
@@ -126,7 +126,7 @@ export function NamedStep({
       <button
         type="button"
         onClick={onOpen}
-        className="ui-focus-ring flex w-full min-w-0 items-baseline gap-2 rounded border border-border px-2 py-1 text-left text-[12px] transition-colors hover:bg-surface-hover/60 [@media(pointer:coarse)]:min-h-11"
+        className="ui-focus-ring flex w-full min-w-0 items-baseline gap-2 rounded border border-border px-2 py-1 text-left text-[12px] transition-colors hover:bg-surface-hover/60 [@media(pointer:coarse)]:py-3"
       >
         <span className="shrink-0 font-medium text-foreground">{name}</span>
         <span className="min-w-0 flex-1 truncate text-secondary">{children}</span>

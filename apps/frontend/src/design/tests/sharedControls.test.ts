@@ -278,7 +278,7 @@ const code = (file: string) =>
 
 /**
  * The code with its class lists written out: the constants of the same file, and `ui-button*` where
- * `Button` or `buttonClass` adds `ui-button`, which words alone and a link in a text do not have.
+ * `Button` or `buttonClass` adds `ui-button`, which a link in a text does not have.
  */
 function inFull(text: string) {
   let full = text;
@@ -292,7 +292,7 @@ function inFull(text: string) {
   return full
     .replace(/\$\{buttonClass\([^)]*\)\}/g, 'ui-button*')
     .replace(
-      /<Button\b(?!(?:(?!<\/?[A-Za-z])[\s\S])*?look="(?:link|text)")(?:(?!<\/?[A-Za-z])[\s\S])*?className=\{?["'`]/g,
+      /<Button\b(?!(?:(?!<\/?[A-Za-z])[\s\S])*?look="link")(?:(?!<\/?[A-Za-z])[\s\S])*?className=\{?["'`]/g,
       '$&ui-button* ',
     );
 }

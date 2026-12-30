@@ -300,7 +300,7 @@ function OperationRow({
   const at = operation.at ? relativeTime(operation.at, nowMs, locale) : t('files.noTime');
   return (
     <li
-      className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 rounded px-1 py-0.5 text-[12px] hover:bg-surface-hover"
+      className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 rounded px-1 text-[12px] hover:bg-surface-hover"
       data-status={operation.status}
     >
       <span className="w-11 shrink-0 text-secondary" title={operation.action}>
@@ -336,7 +336,7 @@ function OperationRow({
           <span className={CHANGE_INK.deleted}>{churn.removed}</span>
         </span>
       ) : null}
-      <span className="-my-[5px] ml-auto flex shrink-0 gap-0.5 [@media(pointer:coarse)]:my-0">
+      <span className="ml-auto flex shrink-0 gap-0.5">
         <Button
           look="text"
           onClick={() =>

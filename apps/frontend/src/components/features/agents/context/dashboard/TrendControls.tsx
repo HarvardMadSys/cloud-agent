@@ -107,7 +107,7 @@ export function TrendControls({
         aria-controls={advancedId}
         onClick={() => onAdvanced(!advanced)}
         // As large as the chips beside it. Open is not a setting that is on, so it has no hairline.
-        className="ui-focus-ring ui-press-wide inline-flex min-h-7 items-center rounded-md px-2 text-xs font-medium text-secondary ready:hover:bg-surface-hover ready:hover:text-foreground aria-expanded:text-foreground [@media(pointer:coarse)]:min-h-11"
+        className="ui-focus-ring ui-press-wide inline-flex min-h-7 items-center rounded-md px-2 text-xs font-medium text-secondary ready:hover:text-foreground aria-expanded:text-foreground [@media(pointer:coarse)]:min-h-11"
       >
         {!advanced && inUse > 0
           ? t('dashboard.trend.advancedInUse', { count: inUse })

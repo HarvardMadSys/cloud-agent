@@ -126,7 +126,7 @@ export function TurnHeader({
     <div
       data-list-row=""
       data-turn-job={step.jobId}
-      className={`flex items-center gap-2 border-b border-border px-3 pb-1.5 pt-3 ${row.tone}`}
+      className={`flex items-center gap-2 border-b border-border px-3 pb-1.5 pt-3 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:py-0 ${row.tone}`}
     >
       <span className="text-[12px] font-medium text-muted">
         {t('turnNavigation.turn', { turn: step.turnNo })}
@@ -135,7 +135,8 @@ export function TurnHeader({
         <Button
           look="text"
           onClick={() => onOpenRun(step.jobId, step.turnNo)}
-          className="-my-[3px] ml-auto"
+          // Under a finger it is as high as the header, down to the edge of the first row.
+          className="-my-[3px] ml-auto [@media(pointer:coarse)]:-mb-px [@media(pointer:coarse)]:mt-0"
         >
           {t('trajectory.runDetails')}
         </Button>

@@ -143,7 +143,7 @@ export function RunOutcomeCard({
             <Button
               look="text"
               onClick={() => onSelectStep(message.step.key)}
-              className="-my-[3px] shrink-0"
+              className="-my-[3px] shrink-0 [@media(pointer:coarse)]:-my-[11px]"
             >
               {t('trajectory.outcomeCard.openStep')}
             </Button>
