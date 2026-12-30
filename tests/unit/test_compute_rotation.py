@@ -74,9 +74,9 @@ def rotation() -> ComputeRotation:
 
 
 def test_rotation_policy_requires_renewal_and_candidates():
-    with pytest.raises(ValueError, match="candidate node types"):
+    with pytest.raises(ValueError, match="one node type or more"):
         RenewalPolicy(enabled=True, reason="x", rotation_enabled=True)
-    with pytest.raises(ValueError, match="distinct"):
+    with pytest.raises(ValueError, match="each node type once"):
         RenewalPolicy(enabled=True, reason="x", node_types=["a", "a"])
     assert RenewalPolicy().max_node_age_seconds == 7 * 24 * 3600
 

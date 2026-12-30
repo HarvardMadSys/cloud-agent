@@ -13915,6 +13915,18 @@
       "ChangedSetting": {
         "description": "A setting of the save that somebody else changed since the review.\n\nA secret is one as well when somebody changed where it is sent. A save that leaves auto-scaling\non has one when somebody changed any other setting of auto-scaling.",
         "properties": {
+          "allocation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The allocation, for the document lease.",
+            "title": "Allocation Id"
+          },
           "also_changed": {
             "anyOf": [
               {
@@ -13988,7 +14000,8 @@
               "server",
               "sandbox-archive",
               "compute",
-              "autoscaling"
+              "autoscaling",
+              "lease"
             ],
             "title": "Document",
             "type": "string"
@@ -14002,7 +14015,7 @@
                 "type": "null"
               }
             ],
-            "description": "The server, for the document server.",
+            "description": "The server, for the document server. In a history also that of a lease, where the record names one.",
             "title": "Host"
           },
           "key": {
@@ -15258,6 +15271,11 @@
           "policy": {
             "$ref": "#/components/schemas/RenewalPolicy"
           },
+          "policy_revision": {
+            "description": "Of the document lease: it counts the changes of policy and mode alone.",
+            "title": "Policy Revision",
+            "type": "integer"
+          },
           "predecessor_id": {
             "anyOf": [
               {
@@ -15341,6 +15359,7 @@
           "predecessor_id",
           "rotation",
           "revision",
+          "policy_revision",
           "management_mode",
           "desired_state",
           "allowed_actions",
@@ -16957,7 +16976,7 @@
             "additionalProperties": {
               "$ref": "#/components/schemas/DocumentState"
             },
-            "description": "All but server: one server's values are in the answer of the pool.",
+            "description": "All but server and lease: one server's values are in the answer of its pool, and those of its lease in the answer of the compute servers.",
             "propertyNames": {
               "enum": [
                 "application",
@@ -16965,11 +16984,20 @@
                 "server",
                 "sandbox-archive",
                 "compute",
-                "autoscaling"
+                "autoscaling",
+                "lease"
               ]
             },
             "title": "Documents",
             "type": "object"
+          },
+          "lease": {
+            "description": "What the document lease has, for the page of its server.",
+            "items": {
+              "$ref": "#/components/schemas/SettingGroupView"
+            },
+            "title": "Lease",
+            "type": "array"
           },
           "pages": {
             "items": {
@@ -16978,12 +17006,22 @@
             "title": "Pages",
             "type": "array"
           },
+          "server": {
+            "description": "What the document server has besides a value of its own for each setting of every server, for the page of the server.",
+            "items": {
+              "$ref": "#/components/schemas/SettingGroupView"
+            },
+            "title": "Server",
+            "type": "array"
+          },
           "setup": {
             "$ref": "#/components/schemas/SetupState"
           }
         },
         "required": [
           "pages",
+          "server",
+          "lease",
           "documents",
           "setup"
         ],
@@ -19277,8 +19315,23 @@
         "additionalProperties": false,
         "description": "What a save changes in one document.",
         "properties": {
+          "allocation_id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "pattern": "^[^\\x00]*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The allocation, for the document lease and no other. It may have no server.",
+            "title": "Allocation Id"
+          },
           "changes": {
-            "description": "The new value of each changed setting. null returns one to its default, or on one server to the value for every server.",
+            "description": "The new value of each changed setting. null returns one to its default, or on one server to the value for every server, and its turns at once to what unset says.",
             "maxProperties": 1000,
             "minProperties": 1,
             "patternProperties": {
@@ -19330,7 +19383,8 @@
               "server",
               "sandbox-archive",
               "compute",
-              "autoscaling"
+              "autoscaling",
+              "lease"
             ],
             "title": "Document",
             "type": "string"
@@ -29787,7 +29841,7 @@
                 "type": "null"
               }
             ],
-            "description": "null is the default, on one server the value for every server, or a value that was not recorded, as final says.",
+            "description": "null is no value: the default, or on one server the value for every server and for its turns at once what unset of their definition says. It is also a value that was not recorded, as final says.",
             "title": "Previous"
           },
           "previous_cut": {
@@ -29917,6 +29971,18 @@
       "RefusedSetting": {
         "description": "A setting whose value cannot be saved, or the other half of a pair that does not fit.",
         "properties": {
+          "allocation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The allocation, for the document lease.",
+            "title": "Allocation Id"
+          },
           "document": {
             "enum": [
               "application",
@@ -29924,7 +29990,8 @@
               "server",
               "sandbox-archive",
               "compute",
-              "autoscaling"
+              "autoscaling",
+              "lease"
             ],
             "title": "Document",
             "type": "string"
@@ -29938,7 +30005,7 @@
                 "type": "null"
               }
             ],
-            "description": "The server, for the document server.",
+            "description": "The server, for the document server. In a history also that of a lease, where the record names one.",
             "title": "Host"
           },
           "key": {
@@ -29978,7 +30045,8 @@
               "server",
               "sandbox-archive",
               "compute",
-              "autoscaling"
+              "autoscaling",
+              "lease"
             ],
             "title": "Document",
             "type": "string"
@@ -32145,6 +32213,18 @@
       "SavedDocumentView": {
         "description": "A document after a save.",
         "properties": {
+          "allocation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The allocation, for the document lease.",
+            "title": "Allocation Id"
+          },
           "changes": {
             "description": "What the save changed. A setting that already was what the save makes it is not among them: there is nothing to take back.",
             "items": {
@@ -32160,7 +32240,8 @@
               "server",
               "sandbox-archive",
               "compute",
-              "autoscaling"
+              "autoscaling",
+              "lease"
             ],
             "title": "Document",
             "type": "string"
@@ -32174,7 +32255,7 @@
                 "type": "null"
               }
             ],
-            "description": "The server, for the document server.",
+            "description": "The server, for the document server. In a history also that of a lease, where the record names one.",
             "title": "Host"
           },
           "revision": {
@@ -32689,6 +32770,18 @@
       "SettingChange": {
         "description": "A value that one setting got, and who gave it, from the audit trail.",
         "properties": {
+          "allocation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The allocation, for the document lease.",
+            "title": "Allocation Id"
+          },
           "at": {
             "anyOf": [
               {
@@ -32718,7 +32811,8 @@
               "server",
               "sandbox-archive",
               "compute",
-              "autoscaling"
+              "autoscaling",
+              "lease"
             ],
             "title": "Document",
             "type": "string"
@@ -32744,7 +32838,7 @@
                 "type": "null"
               }
             ],
-            "description": "The server, for the document server.",
+            "description": "The server, for the document server. In a history also that of a lease, where the record names one.",
             "title": "Host"
           },
           "id": {
@@ -32815,7 +32909,7 @@
                 "type": "null"
               }
             ],
-            "description": "null is the default, on one server the value for every server, or a value that was not recorded, as final says.",
+            "description": "null is no value: the default, or on one server the value for every server and for its turns at once what unset of their definition says. It is also a value that was not recorded, as final says.",
             "title": "Previous"
           },
           "previous_cut": {
@@ -32903,6 +32997,18 @@
       "SettingChoice": {
         "description": "One text a setting takes, and its name on the admin pages.",
         "properties": {
+          "consequence": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What follows from choosing it, said before it is saved.",
+            "title": "Consequence"
+          },
           "label": {
             "title": "Label",
             "type": "string"
@@ -33062,9 +33168,12 @@
               },
               {
                 "type": "boolean"
+              },
+              {
+                "type": "null"
               }
             ],
-            "description": "What it is now, where default_from has a value.",
+            "description": "What it is now, where default_from has a value. Absent where unset says what no value means.",
             "title": "Default"
           },
           "default_from": {
@@ -33096,9 +33205,11 @@
             "enum": [
               "application",
               "servers",
+              "server",
               "sandbox-archive",
               "compute",
-              "autoscaling"
+              "autoscaling",
+              "lease"
             ],
             "title": "Document",
             "type": "string"
@@ -33286,6 +33397,18 @@
             "description": "The unit an amount is stored in; a plain count has none.",
             "title": "Unit"
           },
+          "unset": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What no value means where the service does not know the value, such as the number from the installation of a server.",
+            "title": "Unset"
+          },
           "zero": {
             "anyOf": [
               {
@@ -33303,8 +33426,7 @@
           "document",
           "key",
           "label",
-          "kind",
-          "default"
+          "kind"
         ],
         "title": "SettingDefinition",
         "type": "object"
@@ -41479,7 +41601,8 @@
                     "server",
                     "sandbox-archive",
                     "compute",
-                    "autoscaling"
+                    "autoscaling",
+                    "lease"
                   ],
                   "type": "string"
                 },
@@ -41530,6 +41653,27 @@
               ],
               "description": "The server whose own ``setting`` it is, with the document ``server``.",
               "title": "Host"
+            }
+          },
+          {
+            "description": "The allocation whose ``setting`` it is, with the document ``lease``.",
+            "in": "query",
+            "name": "allocation_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "pattern": "^[^\\x00]*$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The allocation whose ``setting`` it is, with the document ``lease``.",
+              "title": "Allocation Id"
             }
           },
           {
@@ -43614,7 +43758,7 @@
     },
     "/admin/agent/configuration": {
       "get": {
-        "description": "Return the Settings pages, with what each setting is now and which servers use it.\n\nA secret says only whether it is set. A stored value that cannot be used says why. The values of\none server are in the answer of its pool.",
+        "description": "Return the Settings pages, with what each setting is now and which servers use it.\n\nA secret says only whether it is set. A stored value that cannot be used says why. The values of\none server are in the answer of its pool, and those of its lease in that of the compute servers.",
         "operationId": "read_configuration_admin_agent_configuration_get",
         "parameters": [
           {
@@ -43746,7 +43890,8 @@
                     "server",
                     "sandbox-archive",
                     "compute",
-                    "autoscaling"
+                    "autoscaling",
+                    "lease"
                   ],
                   "type": "string"
                 },
@@ -43759,7 +43904,7 @@
             }
           },
           {
-            "description": "With the document server.",
+            "description": "The server, with the document server.",
             "in": "query",
             "name": "host",
             "required": false,
@@ -43774,8 +43919,29 @@
                   "type": "null"
                 }
               ],
-              "description": "With the document server.",
+              "description": "The server, with the document server.",
               "title": "Host"
+            }
+          },
+          {
+            "description": "The allocation, with the document lease. What was saved of its server on an earlier node is in its history too.",
+            "in": "query",
+            "name": "allocation_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "pattern": "^[^\\x00]*$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The allocation, with the document lease. What was saved of its server on an earlier node is in its history too.",
+              "title": "Allocation Id"
             }
           },
           {

@@ -11,11 +11,11 @@ from types import SimpleNamespace
 
 import pytest
 
-from cloud_agent_host import retained_workspace
 from cloud_agent_host.container.chat_sandbox import CHAT_WORKDIR
 from cloud_agent_host.container.chat_sandbox_models import SandboxNotRunning
 from cloud_agent_host.container.sandbox import SandboxError
-from cloud_agent_host.retained_workspace import (
+from cloud_agent_host.workspace import retained_workspace
+from cloud_agent_host.workspace.retained_workspace import (
     _WRITE_PROGRAM,
     RetainedWorkspaceError,
     write_retained_file,

@@ -33,18 +33,18 @@ from cloud_agent_host.container.chat_sandbox_models import MEMBER_UID_BASE
 from cloud_agent_host.container.sandbox import ContainerBackend, SandboxError, SandboxSpec
 from cloud_agent_host.container.sandbox_commands import EXEC_CAPTURE_LIMIT_BYTES
 from cloud_agent_host.drivers import DriverError
+from cloud_agent_host.environment.setup import run_setup
 from cloud_agent_host.observe.guest_observer import (
     GUEST_OBSERVER_EVENTS,
     MAX_OBSERVATION_BYTES,
     GuestObserverCursor,
 )
 from cloud_agent_host.observe.guest_observer_scripts import WINDOW_DELTA_SCRIPT
-from cloud_agent_host.resident_transport import (
+from cloud_agent_host.resident.resident_transport import (
     FORK_JOURNAL_MAX_BYTES,
     PLATFORM_STATE_DIR,
     ResidentTransportFactory,
 )
-from cloud_agent_host.setup import run_setup
 
 #: Larger than every bound involved, the retained stderr tail included.
 _FLOOD_CHARS = 16 * 1024 * 1024

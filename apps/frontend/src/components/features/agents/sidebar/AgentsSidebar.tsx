@@ -54,12 +54,11 @@ import { AddWorkspace } from './AddWorkspace';
 import { ActiveRowSlide, ROW_VIEW } from './ActiveRowBar';
 import { useRowGuard } from './useRowGuard';
 import { useRowPress } from './useRowPress';
-import { ARCHIVED_ROW, markedRow, useActiveRowKey, useOpenTask } from './useActiveRowKey';
+import { ARCHIVED_ROW, markedRow, useActiveRowKey } from './useActiveRowKey';
 import { useConversationReadState } from './useConversationReadState';
 import { useTasksAhead } from './useTasksAhead';
 import { useConversationList, type SidebarConversation } from './useConversationList';
 import { ProjectFolder, ListStatus, type RowActions } from './SidebarRows';
-import { ErrorText } from '@/components/ui/ErrorText';
 import { RetryNotice } from '@/components/ui/RetryNotice';
 import { SCROLL_AREA } from '@/components/ui/ScrollArea';
 
@@ -200,7 +199,6 @@ export function AgentsSidebar({
   const { knownRows, pinUpdates, hiddenThreads, remember } = known;
   const current = currentConversation({ ...known, pathname, userId, pinnedList, list });
   const activeKey = useActiveRowKey(current?.key ?? null, pathname, knownRows);
-  const openTask = useOpenTask(activeKey, route, active);
   const marked = markedRow(activeKey, sectionPath);
   const readTasksAhead = useTasksAhead(shown, knownRows, activeKey);
   const activeRepo = pathname === '/' ? params.get('repo') : (current?.job.repo ?? null);
@@ -255,16 +253,17 @@ export function AgentsSidebar({
     t,
   );
   const guard = useRowGuard(scrollRef);
-  const { busyRows, error, archive, setPinned, requestDelete, deletion } = useConversationActions({
+  const { busyRows, archive, setPinned, requestDelete, deletion } = useConversationActions({
     userId,
-    openTask,
+    route,
+    active,
+    activeKey,
     current,
     results: results.rows,
     known,
     reload,
     reloadProjects,
     holdRows: guard.hold,
-    listShown: shown,
   });
   const actions: RowActions = {
     phone,
@@ -385,12 +384,6 @@ export function AgentsSidebar({
                 />
               )}
             </>
-          )}
-          {error && (
-            <ErrorText role="alert" className="px-2 text-[12px]">
-              {say(t, error.message)}
-              <span className="block truncate text-secondary">{error.subject}</span>
-            </ErrorText>
           )}
           {projectsError && (
             <RetryNotice
