@@ -51,7 +51,7 @@ import { DeferredSourceControlNotice } from './DeferredSourceControlNotice';
 import { selectableRepos, sourceControlState } from './repositoryChoice';
 import { runReadiness } from './runReadiness';
 import { useRoomUnderBox } from './roomUnderBox';
-import { ComposerModeNotices, useModelNotice } from './SubscriptionMode';
+import { ComposerModeNotices, modelToChoose, useModelNotice } from './SubscriptionMode';
 import { DeferredPreTaskSignIn } from '../workspace/DeferredPreTaskSignIn';
 import type { PreTaskSignInTarget } from '../workspace/PreTaskSignInDialog';
 import { taskBoxClass, TaskControlsOutline } from './taskBox';
@@ -700,6 +700,8 @@ function TaskComposerContent({
       />
 
       <NewTaskStatus
+        modelToChoose={modelToChoose(config, modes, composerModel, provisional)}
+        onChooseModel={() => popup.open('settings')}
         pluginsBlocked={pluginsBlocked}
         pluginBlockedReason={pluginBlockedReason}
         onManagePlugins={() => popup.open('plugins')}

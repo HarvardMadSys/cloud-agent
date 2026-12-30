@@ -5,7 +5,6 @@ import type {
   AdminUsageAccount,
   AdminUsageAggregate,
   AdminUsageBreakdown,
-  AdminUsageDayCost,
   AdminUsageFilters,
   AdminUsageProvidedCost,
 } from '@/lib/api/adminUsage';
@@ -80,12 +79,6 @@ function statusText(account: AdminUsageAccount | undefined): string {
 function dollars(microusd: number): string {
   const whole = Math.trunc(microusd / 1_000_000);
   return `${whole}.${String(microusd - whole * 1_000_000).padStart(6, '0')}`;
-}
-
-/** Null from a server older than this page, which does not send them. */
-export function costsByDay(cost: AdminUsageProvidedCost): AdminUsageDayCost[] | null {
-  const days: AdminUsageDayCost[] | undefined = cost.by_day;
-  return days ?? null;
 }
 
 /** Each ranked key's cost, and the whole UTC days the relay recorded it over. */

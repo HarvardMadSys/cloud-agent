@@ -226,7 +226,7 @@ it('adds up the sandboxes of a server’s hosts, or says nothing where they are 
     stopped: 1,
   });
   expect(sandboxesOn([])).toEqual({ running: 0, stopped: 0 });
-  // As a control plane of an earlier version answers, while the two are updated.
-  const { running_sandboxes: _, ...earlier } = counted('old', 2, 1);
-  expect(sandboxesOn([counted('one', 2, 1), earlier])).toBeNull();
+  // As the pool lists one, before the inventory is read.
+  const { running_sandboxes: _, ...uncounted } = counted('new', 2, 1);
+  expect(sandboxesOn([counted('one', 2, 1), uncounted])).toBeNull();
 });

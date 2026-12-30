@@ -4848,6 +4848,8 @@ export interface ApiSchemas {
     waits_for_removed_server: boolean;
     /** Whether the turn named by `job_id` needs a new sandbox and waits because every server that could run it is short of storage or memory. Always false while `stalled` or `at_running_turn_cap` is set. */
     waits_for_sandbox_storage: boolean;
+    /** Whether the turn named by `job_id` waits for a free slot on the server of its chat's sandbox, the only one that can run it. Always false while `stalled`, `at_running_turn_cap` or `waits_for_server_update` is set. */
+    waits_for_server_slot: boolean;
     /** Whether the server of the chat of the turn named by `job_id` takes no turns until it is updated. May be true while `stalled` is set, and is then the reason to show. */
     waits_for_server_update: boolean;
   };
