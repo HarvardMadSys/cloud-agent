@@ -35,8 +35,8 @@ from tests.support.session_requests import REGISTERED
 from tests.unit.test_sandbox_restore import _RestoringManager
 
 from cloud_agent.api.errors import as_http_exception
-from cloud_agent.application.chat_workspace import ChatWorkspace, registered_host
-from cloud_agent.application.workspace_repositories import every_repository
+from cloud_agent.application.workspace.chat_workspace import ChatWorkspace, registered_host
+from cloud_agent.application.workspace.workspace_repositories import every_repository
 from cloud_agent.domain.errors import Refused, Unavailable
 from cloud_agent.domain.sandbox_group import (
     SandboxMemberRow,

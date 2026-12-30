@@ -18,7 +18,7 @@ from tests.support.refusals import raises_http
 
 from cloud_agent.api import prompt_rewrite as rewrite_api
 from cloud_agent.application import prompt_rewrite as rewrite_service
-from cloud_agent.application.model_connections import (
+from cloud_agent.application.models.model_connections import (
     model_connection_cipher,
     operator_connection_cipher,
 )
