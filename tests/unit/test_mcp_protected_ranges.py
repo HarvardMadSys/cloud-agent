@@ -13,8 +13,8 @@ from fastapi import FastAPI
 
 from cloud_agent.api import mcp_authorization
 from cloud_agent.api.ssh_servers import _address
+from cloud_agent.application.integrations.ssh_servers import CheckFailed, resolve_public_ipv4
 from cloud_agent.application.models.model_connection_check import CheckStop, guard_base_url
-from cloud_agent.application.ssh_servers import CheckFailed, resolve_public_ipv4
 from cloud_agent.bootstrap import lifespan as lifespan_module
 from cloud_agent.deployment import deploy_readiness
 from cloud_agent.domain.errors import Refused

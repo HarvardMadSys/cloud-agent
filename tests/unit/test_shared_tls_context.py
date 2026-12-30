@@ -28,8 +28,8 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import NameOID
 
 from cloud_agent.accounts import captcha
-from cloud_agent.application import github_app_manifest
 from cloud_agent.application.compute.runtime_upgrades import RegistryClient
+from cloud_agent.application.integrations import github_app_manifest
 from cloud_agent.application.models import model_connection_check, model_sign_in
 from cloud_agent.application.models.model_sign_in import NoAnswer
 from cloud_agent.domain.errors import Unavailable

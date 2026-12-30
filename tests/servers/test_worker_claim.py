@@ -620,7 +620,7 @@ async def test_an_ssh_claim_survives_a_group_that_kept_many_forks(monkeypatch):
 
     from tests.support.ssh_keys import host_key as fresh_host_key
 
-    from cloud_agent.application.ssh_servers import generate_key_pair, ssh_key_cipher
+    from cloud_agent.application.integrations.ssh_servers import generate_key_pair, ssh_key_cipher
 
     monkeypatch.setenv("AGENT_SOURCE_CONTROL_ENCRYPTION_KEY", "ssh-claim-encryption-key")
     _public, private = generate_key_pair("cloud-agent:gpu-3f9c2a1e")

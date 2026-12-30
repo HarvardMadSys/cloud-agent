@@ -589,6 +589,20 @@ msgid "What a model connection or a sign-in for models does changes"
 msgstr "模型连接或模型登录的行为发生变化"
 
 #: ../developer/code-structure.md
+msgid "`application/integrations/`"
+msgstr ""
+
+#: ../developer/code-structure.md
+msgid ""
+"Connecting MCP servers and SSH servers, and creating the deployment's "
+"GitHub App"
+msgstr "接入 MCP 服务器和 SSH 服务器，以及创建本部署的 GitHub App"
+
+#: ../developer/code-structure.md
+msgid "What may be connected, or how a connection is checked, changes"
+msgstr "允许接入的内容或检查连接的方式发生变化"
+
+#: ../developer/code-structure.md
 msgid "`providers/`"
 msgstr ""
 

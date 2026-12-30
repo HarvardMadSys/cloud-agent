@@ -9,7 +9,7 @@ import pytest
 from pydantic import ValidationError
 from tests.support.storage import partial_storage
 
-from cloud_agent.application.mcp_binding_selection import prepare_bindings
+from cloud_agent.application.integrations.mcp_binding_selection import prepare_bindings
 from cloud_agent.domain.errors import Refused
 from cloud_agent.mcp.registry import binding_from_row
 from cloud_agent.schemas.mcp import McpBindingInput
