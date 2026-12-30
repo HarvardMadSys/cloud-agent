@@ -208,7 +208,7 @@ _FILES_SQL: Final = f"""
                AND ending.value->>'output' LIKE '%{{"type": "image"%' AS image
     FROM {_calls_sql(f"{_SHORT_NAME} IN ({_texts(FILE_TOOLS)})", FILE_KINDS)} AS s
     {_GIVEN_SQL}
-    LEFT JOIN agent_records ending ON ending.attempt_id = s.attempt_id AND ending.seq = s.ended
+    {JOIN_LOG_SQL}
     ORDER BY s.attempt_id DESC, s.opened DESC
 """
 

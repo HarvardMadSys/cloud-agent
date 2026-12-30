@@ -46,11 +46,17 @@ SPAN_COLUMNS_SQL: Final = ", ".join(_SPAN_COLUMNS)
 #: The sizes of a span's texts (:mod:`cloud_agent.domain.span_sizes`), each told once.
 _SIZE_COLUMNS: Final = ("input_chars", "input_estimate", "output_chars", "output_estimate")
 
-#: The records that opened and ended the span ``s``, which hold its texts.
-JOIN_LOG_SQL: Final = """
-    LEFT JOIN agent_records opening ON opening.attempt_id = s.attempt_id AND opening.seq = s.opened
-    LEFT JOIN agent_records ending ON ending.attempt_id = s.attempt_id AND ending.seq = s.ended
-"""
+#: The records that opened and ended the span ``s``, which hold its texts. ``OFFSET 0`` has each
+#: looked up by its key. A plain join reads the whole log for every span while the table's statistics
+#: say that it is empty, as they do after it was counted while a transaction filled it.
+JOIN_LOG_SQL: Final = "".join(
+    f"""
+    LEFT JOIN LATERAL (
+        SELECT value FROM agent_records WHERE attempt_id = s.attempt_id AND seq = s.{place} OFFSET 0
+    ) AS {name} ON TRUE
+    """
+    for name, place in (("opening", "opened"), ("ending", "ended"))
+)
 #: What came out of ``s``: the output of its end, or else the text it has grown since the last reset.
 OUTPUT_SQL: Final = """COALESCE(ending.value->>'output', (
     SELECT STRING_AGG(piece.text, '' ORDER BY piece.seq) FILTER (WHERE piece.resets = 0)
