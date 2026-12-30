@@ -44727,7 +44727,7 @@
             }
           },
           {
-            "description": "One execution's startup samples; startup records carry one.",
+            "description": "One execution's startup samples, which only earlier releases recorded.",
             "in": "query",
             "name": "attempt_id",
             "required": false,
@@ -44742,7 +44742,7 @@
                   "type": "null"
                 }
               ],
-              "description": "One execution's startup samples; startup records carry one.",
+              "description": "One execution's startup samples, which only earlier releases recorded.",
               "title": "Attempt Id"
             }
           },
