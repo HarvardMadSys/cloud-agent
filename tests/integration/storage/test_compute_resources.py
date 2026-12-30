@@ -3389,7 +3389,8 @@ async def test_host_release_moves_shared_profiles_and_live_snapshots(host_pool_s
         state="blocked",
         step="restored",
         message="rolled back",
-        result={"release_attempts": 2, "restore_attempted": True, "kept": True},
+        result={"release_attempts": 2, "restore_attempted": True, "kept": True}
+        | {"host_looked_at": 1.0, "host_waited_seconds": 900},
     )
     checked = await operation(repo, file_backed, "inspect")
     assert checked["kind"] == "inspect"
@@ -3405,8 +3406,7 @@ async def test_host_release_moves_shared_profiles_and_live_snapshots(host_pool_s
     assert inspected["result"]["restore_attempted"] is True
 
     retried = await repo.retry_operation(upgrade["id"])
-    assert retried["state"] == "pending"
-    assert retried["result"] == {"kept": True}
+    assert (retried["state"], retried["result"]) == ("pending", {"kept": True})
 
 
 async def test_host_release_moves_reserved_routes_with_their_stored_profiles(

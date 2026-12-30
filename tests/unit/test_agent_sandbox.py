@@ -759,19 +759,22 @@ def test_a_beat_and_a_second_caller_make_no_inspect_of_their_own(tmp_path):
 
 
 class _Listing:
-    """A ``discover`` whose answer a test sets, and whose background read it can hold."""
+    """A ``discover_or_none`` whose answer a test sets, and whose background read it can hold."""
 
     def __init__(self, monkeypatch, versions):
-        self.versions = list(versions)
+        #: ``None`` while Docker cannot say.
+        self.versions = versions
         self.calls = 0
         self.gate = threading.Event()
         self.gate.set()
-        monkeypatch.setattr(runtime_images, "discover", self)
+        monkeypatch.setattr(runtime_images, "discover_or_none", self)
 
     def __call__(self, docker, namespace, **kwargs):
         self.calls += 1
-        answer = list(self.versions)
+        answer = self.versions
         assert self.gate.wait(60)
+        if answer is None:
+            return None
         return [
             runtime_images.RuntimeImage("claude-code", version, "0123456789ab", "ref")
             for version in answer
@@ -848,3 +851,32 @@ def test_a_fresh_menu_is_read_now(monkeypatch):
 
     assert downloaded.versions(fresh=True) == {"claude-code": ["2.1.300", "2.1.301"]}
     assert listing.calls == 2
+
+
+@pytest.mark.parametrize("age", [runtime_images._CACHE_S + 1, runtime_images._STALE_S + 1])
+def test_a_failed_listing_keeps_the_menu_held(monkeypatch, age):
+    listing = _Listing(monkeypatch, ["2.1.300"])
+    downloaded = runtime_images.DownloadedVersions("docker", "ns")
+    downloaded.versions()
+    _age(downloaded, age)
+    listing.versions = None
+
+    assert downloaded.versions() == {"claude-code": ["2.1.300"]}
+    if downloaded._refresher is not None:
+        downloaded._refresher.join(30)
+    assert listing.calls == 2
+    assert downloaded.versions() == {"claude-code": ["2.1.300"]}
+
+
+@pytest.mark.parametrize("invalidated", [False, True], ids=["first", "invalidated"])
+def test_a_menu_docker_could_not_give_is_asked_for_again_at_once(monkeypatch, invalidated):
+    listing = _Listing(monkeypatch, [])
+    downloaded = runtime_images.DownloadedVersions("docker", "ns")
+    if invalidated:
+        downloaded.versions()
+        downloaded.invalidate()
+    listing.versions = None
+    assert downloaded.versions() == {}
+    listing.versions = ["2.1.300"]
+
+    assert downloaded.versions() == {"claude-code": ["2.1.300"]}

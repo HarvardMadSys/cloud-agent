@@ -292,6 +292,12 @@ async def test_a_host_out_of_reach_leaves_it_waiting(api, monkeypatch):
     assert (message["state"], message["revision"]) == ("queued", waiting["revision"] + 3)
     assert "host was unreachable" in message["last_error"]
 
+    # Its owner takes it out of the line to edit: held, but not refused.
+    taken = await api.edit(thread_id, message, state="held")
+    assert taken.status_code == 200, taken.text
+    (message,) = (await api.queue(thread_id))["messages"]
+    assert (message["state"], message["last_error"]) == ("held", None)
+
 
 async def test_send_now_with_nothing_running_is_an_ordinary_send(api, monkeypatch):
     await _steerable(api)

@@ -1530,6 +1530,12 @@ async def test_a_message_the_checks_refuse_when_it_is_sent_is_held_with_the_reas
     assert queue["messages"][1]["id"] == behind["id"]
     assert [turn["task_prompt"] for turn in await api.turns(thread_id)] == ["fix it"]
 
+    # Opening it to edit leaves it refused.
+    edited = await api.edit(thread_id, queue["messages"][0], state="held")
+    assert edited.status_code == 200, edited.text
+    refused = (await api.queue(thread_id))["messages"][0]
+    assert "not listed on its connection" in refused["last_error"]
+
 
 async def test_the_owners_waiting_message_runs_before_the_goal_continues(api: Api):
     job = await api.create(prompt="ship the export", goal={"objective": "the export works"})

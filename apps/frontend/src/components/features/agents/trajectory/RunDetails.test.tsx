@@ -48,6 +48,9 @@ const HISTORY_JOB = jobRow({
   task_prompt: '  Add checkout to the catalog page  ',
   runtime: 'codex',
   model: 'gpt-observed',
+  model_connection_id: 'mc_1',
+  base_ref: 'release',
+  skills: [{ id: 7, name: 'review', description: '', revision: 2 }],
   reasoning_effort: 'high',
   base_sha: 'abcdef1',
   output_branch: 'agent/checkout',
@@ -263,8 +266,14 @@ describe('RunDetails', () => {
         {
           repo: 'acme/widgets',
           task_prompt: 'Add checkout to the catalog page',
+          // The server refuses a task without its connection, and runs one without its agent on
+          // Claude Code.
+          runtime: 'codex',
           model: 'gpt-observed',
+          model_connection_id: 'mc_1',
           reasoning_effort: 'high',
+          base_ref: 'release',
+          skill_ids: [7],
         },
         { account: undefined },
       ),

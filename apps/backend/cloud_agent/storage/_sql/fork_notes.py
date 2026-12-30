@@ -9,16 +9,15 @@ from cloud_agent_shared.sandbox_incidents import FILES_RESTORED_KIND
 def next_turn_sql(columns: str, *, thread: str, turn_no: str, before: str) -> str:
     """The turn after ``turn_no`` of a chat, among those there were at ``before``.
 
-    A turn that was over before it began changed no file. A copied turn has no attempt of its own,
-    and began in the chat it was copied from.
+    A turn whose prompt never reached the agent changed no file, though a host may have claimed it.
+    One whose prompt did has a number in the agent's history, or a point or the reason for none. A
+    copy of a turn has them too. A turn that has neither and was given up with its prompt sent lost
+    the chat, which cannot be forked.
     """
     return f"""
     SELECT {columns} FROM agent_jobs j
     WHERE j.thread_id = {thread} AND j.turn_no > {turn_no} AND j.created_at < {before}
-      AND (
-          j.fork_source_job_id IS NOT NULL
-          OR EXISTS (SELECT 1 FROM agent_attempts a WHERE a.job_id = j.id)
-      )
+      AND COALESCE(j.native_turn_no::text, j.files_point, j.files_point_reason) IS NOT NULL
     ORDER BY j.turn_no LIMIT 1
     """
 
@@ -30,7 +29,8 @@ def next_turn_sql(columns: str, *, thread: str, turn_no: str, before: str) -> st
 #: compares with what a prompt told. The files of a fork in the same sandbox have been through every
 #: restore; its cursor began at the newest row, and what came since is told without a copy. A copy
 #: of the files has been through those asked for before it was made, or, at a point, before the turn
-#: that the point belongs to began. That sandbox also gets the notes its conversation knows, with
+#: that the point belongs to began: a turn is claimed again only while its prompt was not admitted, so
+#: its last attempt took the point. That sandbox also gets the notes its conversation knows, with
 #: the scope ``heard``: a fork of an earlier turn may not.
 TELL_FORK_OF_RESTORES_SQL = f"""
 WITH RECURSIVE fork AS (
@@ -60,7 +60,7 @@ WITH RECURSIVE fork AS (
     FROM origin JOIN agent_jobs j ON j.id = origin.fork_source_job_id
 ), ran AS (
     SELECT max(k.through_id) FILTER (WHERE origin.which = 'last') AS heard,
-           min(a.started_at) FILTER (WHERE origin.which = 'next') AS next_began
+           max(a.started_at) FILTER (WHERE origin.which = 'next') AS next_began
     FROM origin
     JOIN agent_attempts a ON a.job_id = origin.id
     LEFT JOIN agent_attempt_incident_marks k ON k.attempt_id = a.id
