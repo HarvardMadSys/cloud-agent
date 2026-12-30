@@ -14,11 +14,15 @@ import { Time } from '../../shared';
 
 const RENEWAL: Record<LeaseOutlook, string> = {
   refused: 'Refused',
+  accountRefused: 'Paused, the provider refuses the account',
+  endUnknown: 'Paused, the provider has not confirmed the end',
   renews: 'Automatic',
   unclear: 'Unclear',
   ends: 'Not automatic',
   released: 'None, the server is being released',
 };
+
+const STOPPED = new Set<LeaseOutlook>(['refused', 'accountRefused', 'endUnknown']);
 
 const MOVES: Record<string, string> = {
   pending: 'Queued',
@@ -31,7 +35,7 @@ const MOVES: Record<string, string> = {
   cancelled: 'Cancelled',
 };
 
-const noEnd = ({ provider_id }: ComputeAllocation) =>
+export const noEnd = ({ provider_id }: ComputeAllocation) =>
   provider_id === 'existing_ssh' ? 'Not managed' : 'Not reported';
 
 function timeLeft(expiresAt: string): string {
@@ -64,7 +68,7 @@ export function LeaseFacts({
           <LiveText read={() => timeLeft(end)} />
         </Fact>
       )}
-      <Fact label="Renewal" tone={outlook === 'refused' ? 'warning' : 'default'}>
+      <Fact label="Renewal" tone={outlook && STOPPED.has(outlook) ? 'warning' : 'default'}>
         {outlook ? RENEWAL[outlook] : unread}
       </Fact>
       {(asked || read === null) && (

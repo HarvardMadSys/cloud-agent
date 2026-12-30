@@ -330,6 +330,16 @@ describe('leases that need attention', () => {
     expect(said({ servers: elm(), operations: [asked] })).toEqual(refused);
   });
 
+  it('says why a lease that is to renew itself does not', () => {
+    const reason = { code: 'credential_rejected', message: 'Save a working one.' };
+    expect(said({ servers: elm({ ...automatic, blocked_reasons: [reason] }) })).toEqual([
+      'warning: Lease of elm ends in 2 days | Not renewed while the provider refuses its account',
+    ]);
+    expect(said({ servers: elm({ ...automatic, expiration_known: false }) })).toEqual([
+      'warning: Lease of elm ends in 2 days | Not renewed until the provider confirms the end',
+    ]);
+  });
+
   it('says that a renewal may not have finished', () => {
     const asked = refusal(ends, { state: 'unknown', message: 'The provider did not answer.' });
     expect(said({ servers: elm(automatic), operations: [asked] })).toEqual([

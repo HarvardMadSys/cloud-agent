@@ -6,6 +6,7 @@ import type { ComputeAllocation, ComputeOperation } from '@/lib/api/compute';
 import ComputeResourcePanel from '../../hosts/ComputeResourcePanel';
 import type { ServerInventory } from '../../hosts/useServerInventory';
 import { ExtendLease } from './ExtendLease';
+import type { LostRequest } from './extension';
 import { LeaseFacts } from './LeaseFacts';
 
 export function LeaseTab({
@@ -20,6 +21,7 @@ export function LeaseTab({
   onShowOperation: (id: string) => void;
 }) {
   const [extending, setExtending] = useState(false);
+  const [lost, setLost] = useState<{ server: string; request: LostRequest | null }>();
   return (
     <>
       <LeaseFacts allocation={allocation} inventory={inventory} onShowOperation={onShowOperation} />
@@ -39,7 +41,9 @@ export function LeaseTab({
       {extending && (
         <ExtendLease
           allocation={allocation}
-          onAsked={inventory.keepOperation}
+          inventory={inventory}
+          lost={lost?.server === allocation.id ? lost.request : null}
+          onLost={(request) => setLost({ server: allocation.id, request })}
           onClose={() => setExtending(false)}
         />
       )}

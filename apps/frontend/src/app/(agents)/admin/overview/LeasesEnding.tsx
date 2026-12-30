@@ -23,6 +23,8 @@ const ROW = `${COLUMNS} min-h-[3.3125rem] items-center border-b border-border/60
 
 const OUTLOOK: Record<LeaseOutlook, string> = {
   refused: 'Renewal refused',
+  accountRefused: 'Account refused',
+  endUnknown: 'End not confirmed',
   renews: 'Renews itself',
   unclear: 'Renewal unclear',
   ends: 'Does not renew',

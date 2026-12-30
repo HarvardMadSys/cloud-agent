@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, type KeyboardEvent } from 'react';
+import { useState, type KeyboardEvent, type ReactNode } from 'react';
 
 import {
   amountIn,
@@ -21,6 +21,9 @@ interface Shown {
   text: string;
   size: AmountSize | undefined;
 }
+
+/** The menu's value for the choice that is no amount. */
+const OTHER = 'other';
 
 const written = (value: number | null, size: AmountSize | undefined) =>
   value === null || Number.isNaN(value) ? '' : String(amountIn(value, size));
@@ -47,6 +50,7 @@ export function AmountField({
   minimum = Number.NEGATIVE_INFINITY,
   maximum = Number.POSITIVE_INFINITY,
   label,
+  other,
   ...input
 }: {
   /** In the stored unit. Null for an empty field, NaN for a text that is no number. */
@@ -59,6 +63,8 @@ export function AmountField({
   maximum?: number;
   /** What the amount is, for the name of the menu of units. */
   label: string;
+  /** A last choice in the menu that is no amount, such as a date, with the field it is typed in. */
+  other?: { name: string; chosen: boolean; onChoose: (chosen: boolean) => void; field: ReactNode };
   id?: string;
   'aria-label'?: string;
   'aria-describedby'?: string;
@@ -92,34 +98,43 @@ export function AmountField({
   const digits = shown.text.length;
   return (
     <div className="flex min-w-0 max-w-full items-center justify-end gap-2">
-      <input
-        {...input}
-        type="text"
-        inputMode="decimal"
-        autoComplete="off"
-        spellCheck={false}
-        value={shown.text}
-        onChange={(event) => show(event.target.value, shown.size)}
-        onKeyDown={step}
-        onBlur={() => {
-          if (shown.value !== null && !Number.isNaN(shown.value))
-            setShown({ ...shown, text: written(shown.value, shown.size) });
-        }}
-        style={digits > USUAL_DIGITS ? { width: `calc(${digits}ch + 1.5rem)` } : undefined}
-        className={`ui-input min-w-0 text-right tabular-nums ${sizes.length ? 'w-[104px] max-[899px]:w-[76px]' : 'w-[104px]'}`}
-      />
+      {other?.chosen ? (
+        other.field
+      ) : (
+        <input
+          {...input}
+          type="text"
+          inputMode="decimal"
+          autoComplete="off"
+          spellCheck={false}
+          value={shown.text}
+          onChange={(event) => show(event.target.value, shown.size)}
+          onKeyDown={step}
+          onBlur={() => {
+            if (shown.value !== null && !Number.isNaN(shown.value))
+              setShown({ ...shown, text: written(shown.value, shown.size) });
+          }}
+          style={digits > USUAL_DIGITS ? { width: `calc(${digits}ch + 1.5rem)` } : undefined}
+          className={`ui-input min-w-0 text-right tabular-nums ${sizes.length ? 'w-[104px] max-[899px]:w-[76px]' : 'w-[104px]'}`}
+        />
+      )}
       {sizes.length > 1 ? (
         <div className="w-[108px] shrink-0 max-[899px]:w-[104px]">
           <Select
             aria-label={`Unit of ${label}`}
-            value={shown.size?.name ?? ''}
-            options={sizes.map(({ name }) => ({ value: name, label: name }))}
-            onValueChange={(name) =>
-              show(
-                shown.text,
-                sizes.find((size) => size.name === name),
-              )
-            }
+            value={other?.chosen ? OTHER : (shown.size?.name ?? '')}
+            options={[
+              ...sizes.map(({ name }) => ({ value: name, label: name })),
+              ...(other ? [{ value: OTHER, label: other.name }] : []),
+            ]}
+            onValueChange={(name) => {
+              if ((name === OTHER) !== Boolean(other?.chosen)) other?.onChoose(name === OTHER);
+              if (name !== OTHER)
+                show(
+                  shown.text,
+                  sizes.find((size) => size.name === name),
+                );
+            }}
             className="ui-input w-full"
           />
         </div>

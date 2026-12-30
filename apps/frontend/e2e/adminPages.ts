@@ -224,6 +224,7 @@ const servers = (size: Size) => ({
     state: 'ready',
     external_id: `exp-${index}`,
     expires_at: iso(-140 - index),
+    expiration_known: true,
     observed_at: iso(0),
     created_at: iso(48),
     revision: 1,

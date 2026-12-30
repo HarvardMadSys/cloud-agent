@@ -32,12 +32,31 @@ function lastRenewal(
   return Number(end) === Math.floor(Date.parse(allocation.expires_at ?? '') / 1000) ? extend : null;
 }
 
+/**
+ * Why nothing is asked for a lease that the control plane is to renew: the provider refuses the
+ * credential of the account, or its last answer named no end to renew before.
+ */
+function whyNotAsked({
+  blocked_reasons,
+  expiration_known,
+}: ComputeAllocation): 'accountRefused' | 'endUnknown' | null {
+  if (blocked_reasons.some(({ code }) => code === 'credential_rejected')) return 'accountRefused';
+  return expiration_known ? null : 'endUnknown';
+}
+
 /** Whether the control plane renews the lease, or replaces the server before it ends. */
 const renewsItself = ({ management_mode, policy, rotation }: ComputeAllocation) =>
   management_mode === 'manage' && (policy.enabled || rotation.enabled);
 
 /** What becomes of a server's lease when it ends. */
-export type LeaseOutlook = 'refused' | 'renews' | 'unclear' | 'ends' | 'released';
+export type LeaseOutlook =
+  | 'refused'
+  | 'accountRefused'
+  | 'endUnknown'
+  | 'renews'
+  | 'unclear'
+  | 'ends'
+  | 'released';
 
 /**
  * Null where it would renew itself and `operations` were not read: a renewal may have been refused,
@@ -52,6 +71,8 @@ export function leaseOutlook(
   const renewal = lastRenewal(allocation, operations ?? []);
   if (renewal && hasStopped(renewal)) return 'refused';
   if (!renewsItself(allocation)) return 'ends';
+  const unasked = whyNotAsked(allocation);
+  if (unasked) return unasked;
   const inDoubt = renewal && (renewal.state === 'unknown' || isStuck(renewal, now));
   // One that has ended was not renewed, as far as anyone has read.
   if (inDoubt || Date.parse(allocation.expires_at ?? '') <= now) return 'unclear';
@@ -60,5 +81,7 @@ export function leaseOutlook(
 
 /** Whether someone has to act on a lease that has `left` to run. */
 export function leaseNeedsAttention(outlook: LeaseOutlook | null, left: number): boolean {
-  return outlook === 'refused' || (outlook === 'ends' && left <= LEASE_SOON_MS);
+  if (outlook === 'refused') return true;
+  const unrenewed = outlook === 'ends' || outlook === 'accountRefused' || outlook === 'endUnknown';
+  return unrenewed && left <= LEASE_SOON_MS;
 }

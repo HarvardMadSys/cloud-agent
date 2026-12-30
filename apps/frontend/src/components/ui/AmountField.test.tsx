@@ -40,6 +40,38 @@ const unit = () => screen.getByRole('combobox', { name: 'Unit of Longest turn' }
 const type = (text: string) => fireEvent.change(number(), { target: { value: text } });
 
 describe('AmountField', () => {
+  it('offers a last choice that is no amount, with a field of its own', async () => {
+    function WithDate({ onChoose }: { onChoose: (chosen: boolean) => void }) {
+      const [chosen, setChosen] = useState(false);
+      const other = {
+        name: 'until a date',
+        chosen,
+        field: <input aria-label="Date" />,
+        onChoose: (next: boolean) => {
+          onChoose(next);
+          setChosen(next);
+        },
+      };
+      return <Harness other={other} />;
+    }
+    const onChoose = vi.fn();
+    render(<WithDate onChoose={onChoose} />);
+    const pick = async (name: string) => {
+      fireEvent.click(unit());
+      fireEvent.click(await screen.findByRole('option', { name }));
+    };
+    await pick('minutes');
+    expect(onChoose).not.toHaveBeenCalled();
+    await pick('until a date');
+    expect(screen.getByRole('textbox', { name: 'Date' })).toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: 'Longest turn' })).not.toBeInTheDocument();
+    expect(unit()).toHaveTextContent('until a date');
+    await pick('hours');
+    expect(number()).toHaveValue('4');
+    expect(unit()).toHaveTextContent('hours');
+    expect(onChoose.mock.calls).toEqual([[true], [false]]);
+  });
+
   it('opens in the largest unit that gives a whole number', () => {
     const { rerender } = render(<Harness key="a" />);
     expect(number()).toHaveValue('4');

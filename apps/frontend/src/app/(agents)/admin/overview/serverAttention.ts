@@ -4,7 +4,7 @@
 
 import type { ComputeOperation } from '@/lib/api/compute';
 
-import { leaseNeedsAttention, leaseOutlook } from '../hosts/lease';
+import { leaseNeedsAttention, leaseOutlook, type LeaseOutlook } from '../hosts/lease';
 import { hasStopped, isStuck } from '../hosts/operationWords';
 import { SERVERS_HREF, serverHref } from '../serverName';
 import { namesOf, oneOrAll, type AttentionItem } from './attentionItem';
@@ -112,6 +112,12 @@ function stateItems(servers: OverviewServer[], observedAt: number): AttentionIte
   ];
 }
 
+const NOT_RENEWED: Partial<Record<LeaseOutlook, string>> = {
+  refused: 'Renewal was refused',
+  accountRefused: 'Not renewed while the provider refuses its account',
+  endUnknown: 'Not renewed until the provider confirms the end',
+};
+
 function leaseItem(
   server: OverviewServer,
   operations: ComputeOperation[],
@@ -125,7 +131,7 @@ function leaseItem(
     key: `lease:${server.key}`,
     tone: left < DAY_MS ? 'error' : 'warning',
     text: `Lease of ${server.name} ${left > 0 ? `ends in ${spanOf(left)}` : 'has ended'}`,
-    detail: outlook === 'refused' ? 'Renewal was refused' : 'Not renewed automatically',
+    detail: (outlook && NOT_RENEWED[outlook]) ?? 'Not renewed automatically',
     action: 'Open',
     href: serverHref(server.key, 'lease'),
   };
