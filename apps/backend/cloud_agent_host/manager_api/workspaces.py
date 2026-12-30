@@ -21,9 +21,9 @@ from cloud_agent_host.manager_api.context import (
     supervisor_error,
     workspace_error_detail,
 )
+from cloud_agent_host.manager_api.operation_call import open_call
 from cloud_agent_host.manager_api.routing import serves, streams
 from cloud_agent_host.member_setup.history_program import history_answer
-from cloud_agent_host.operation_call import open_call
 from cloud_agent_host.refused_call import Refused
 from cloud_agent_host.ssh_access import apply_ssh_access
 from cloud_agent_host.workspace.retained_workspace import (
@@ -102,7 +102,7 @@ if TYPE_CHECKING:
 
     from cloud_agent_host.container.retained_backend import RetainedChatBackend
     from cloud_agent_host.manager_api.context import ManagerContext
-    from cloud_agent_host.operation_call import SandboxManagerCall
+    from cloud_agent_host.manager_api.operation_call import SandboxManagerCall
 
 
 def _relative_path(raw: str | None) -> str:

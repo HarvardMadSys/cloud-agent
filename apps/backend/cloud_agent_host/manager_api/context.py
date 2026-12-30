@@ -31,8 +31,8 @@ from cloud_agent_host.environment.environment_preparation import (
     EnvironmentScriptFailed,
 )
 from cloud_agent_host.logging_utils import get_logger
+from cloud_agent_host.manager_api.operation_call import SandboxManagerCall
 from cloud_agent_host.member_manifest import SharedMemberManifest
-from cloud_agent_host.operation_call import SandboxManagerCall
 from cloud_agent_host.refused_call import Refused
 from cloud_agent_host.session_lifecycle import (
     CONFLICT_HEADER,

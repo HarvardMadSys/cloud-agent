@@ -1224,8 +1224,11 @@ msgstr ""
 #: ../developer/code-structure.md
 msgid ""
 "Launch facets, the Agent CLI adapters, and the Sandbox Manager's HTTP "
-"layer"
-msgstr "启动 facet、Agent CLI 适配器，以及 Sandbox Manager 的 HTTP 层"
+"layer, with its copy of the profiling policy and what it measures of a "
+"call"
+msgstr ""
+"启动 facet、Agent CLI 适配器，以及 Sandbox Manager 的 HTTP "
+"层，包括它持有的性能剖析策略副本和它对一次调用的测量"
 
 #: ../developer/code-structure.md:329
 msgid ""
@@ -1289,19 +1292,14 @@ msgid "A turn's claim, its worker HTTP calls and its event uploads"
 msgstr "轮次的认领、它的 worker HTTP 调用和事件上传"
 
 #: ../developer/code-structure.md
-msgid ""
-"`sandbox_manager_client`, `refused_call`, "
-"`sandbox_manager_profiling_policy`, `operation_call`"
+msgid "`sandbox_manager_client`, `refused_call`"
 msgstr ""
 
 #: ../developer/code-structure.md
 msgid ""
-"The runner's client for the Sandbox Manager, the manager's answer when it"
-" declines a call, its copy of the profiling policy, and what it measures "
-"of a call"
-msgstr ""
-"runner 访问 Sandbox Manager 的客户端、Sandbox Manager "
-"拒绝调用时的应答、它持有的性能剖析策略副本，以及它对一次调用的测量"
+"The runner's client for the Sandbox Manager, and the manager's answer "
+"when it declines a call"
+msgstr "runner 访问 Sandbox Manager 的客户端，以及 Sandbox Manager 拒绝调用时的应答"
 
 #: ../developer/code-structure.md
 msgid "`request_meter`"
@@ -1360,7 +1358,7 @@ msgid ""
 msgstr "沙箱的浏览器和 MCP 服务器、CLI 自己保存的笔记，以及平台告诉 agent 的内容"
 
 #: ../developer/code-structure.md
-msgid "`sandbox_incidents`, `sandbox_incident_routes`, `storage_admission`"
+msgid "`sandbox_incidents`, `storage_admission`"
 msgstr ""
 
 #: ../developer/code-structure.md

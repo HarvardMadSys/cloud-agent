@@ -81,9 +81,9 @@ CONTROL PLANE  cloud_agent/
 HOST  cloud_agent_host/
   programs      archive_relay  candidate_check  claimed_job  cli_versions
                 control_plane_answers  control_plane_client  ephemeral_sign_in  event_sender
-                manager_api  question_change_signals  runner  sandbox_incident_routes
-                sandbox_manager  sandbox_manager_client  sandbox_manager_profiling_policy
-                service  source_prefetch  source_preparation  terminal_session  turn  turn_log
+                manager_api  question_change_signals  runner  sandbox_manager
+                sandbox_manager_client  service  source_prefetch  source_preparation
+                terminal_session  turn  turn_log
   supervisor    archive  member_manifest  supervisor
   sessions      cli_connection  drivers  environment  kept_logins  launch  launch_record
                 loopback  member_setup  native_memories  native_process_input
@@ -104,7 +104,7 @@ HOST  cloud_agent_host/
                 storage_attestation
   foundation    atomic_file  bounded_output  driver_errors  error_pages  github_relay_env
                 guest_json  harness_event  host_credential  line_guard  logging_utils  loops
-                normalized_event  operation_call  refused_call  reply_preview  request_meter
+                normalized_event  refused_call  reply_preview  request_meter
                 session_lifecycle  shared_client  shortened_record  stream_deltas
                 stream_redaction  unreadable_fields  upload_receipts
 ```
@@ -321,7 +321,7 @@ The host package groups its modules by concern. Paths below are relative to
 | `resident/` | Live CLI processes in retained containers, and how each is launched and reused |
 | `environment/` | Repository environments: preparation, the group of a test or prebuild, and the setup script |
 | `cli_versions/` | Agent CLI versions downloaded on demand and their checks |
-| `launch/`, `runtimes/`, `manager_api/` | Launch facets, the Agent CLI adapters, and the Sandbox Manager's HTTP layer |
+| `launch/`, `runtimes/`, `manager_api/` | Launch facets, the Agent CLI adapters, and the Sandbox Manager's HTTP layer, with its copy of the profiling policy and what it measures of a call |
 
 The top level keeps the process entry points (`runner.py`,
 `sandbox_manager.py`, `archive_relay.py`, `candidate_check.py`, and the
@@ -335,14 +335,14 @@ a runner) and the modules several packages share, such as `claimed_job.py`,
 | `launch_record`, `session_lifecycle` | What each launch of a CLI records, and the calls about a group that the runner and the Sandbox Manager share |
 | `member_manifest` | What the supervisor and the archives keep of one member |
 | `claimed_job`, `control_plane_client`, `event_sender`, `question_change_signals`, `turn_log` | A turn's claim, its worker HTTP calls and its event uploads |
-| `sandbox_manager_client`, `refused_call`, `sandbox_manager_profiling_policy`, `operation_call` | The runner's client for the Sandbox Manager, the manager's answer when it declines a call, its copy of the profiling policy, and what it measures of a call |
+| `sandbox_manager_client`, `refused_call` | The runner's client for the Sandbox Manager, and the manager's answer when it declines a call |
 | `request_meter` | A member's model requests, as its loopback service reports them |
 | `subscription_sign_in`, `kept_logins`, `github_relay_env`, `ssh_access` | A member's vendor sign-in, its way to the GitHub relay, and its SSH servers |
 | `source_preparation`, `source_prefetch` | The trusted Git work that prepares the source of a chat or of an environment's test |
 | `action_receipts` | What became of each manual command of an environment |
 | `upload_receipts`, `terminal_session` | Which attachments a container has, and terminals |
 | `sandbox_browser`, `sandbox_mcp`, `native_memories`, `platform_instructions` | The sandbox's browser and MCP servers, the notes a CLI keeps, and what the platform tells an agent |
-| `sandbox_incidents`, `sandbox_incident_routes`, `storage_admission` | Sandbox incidents, and refusing new sandboxes when storage is short |
+| `sandbox_incidents`, `storage_admission` | Sandbox incidents, and refusing new sandboxes when storage is short |
 | `host_credential`, `local_settings` | Where a host keeps the credential it enrolled with, and its own values for the settings |
 | `loops` | When each background loop of the Sandbox Manager last succeeded, and what is logged while one fails |
 | `stream_deltas`, `stream_redaction`, `bounded_output`, `shortened_record`, `error_pages`, `guest_json`, `atomic_file`, `logging_utils` | Merging and masking streamed text, bounded reads of what a sandbox writes, durable files and logging |
