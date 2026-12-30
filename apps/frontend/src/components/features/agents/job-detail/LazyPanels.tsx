@@ -1,7 +1,7 @@
 'use client';
 
 import { lazy } from 'react';
-import { lazyPanel } from './lazyPanel';
+import { lazyPanel } from '@/components/features/agents/lazyPanel';
 
 // Optional panels, so loading a conversation does not also load them.
 export const TerminalWorkspace = lazyPanel(

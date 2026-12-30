@@ -4,9 +4,11 @@
 import { createServer, request as httpRequest } from 'node:http';
 import { type AddressInfo } from 'node:net';
 import { type Page, type Request } from '@playwright/test';
+import { part } from './buildParts';
 import { box } from './fixture';
 import { expect, test } from './network-change';
 import { signedInState } from './session';
+import { routeSignedOut } from './signedOutFixtures';
 
 /** The account the API fixture answers the browser's own session read with. */
 const OWNER = 'browser-owner';
@@ -408,6 +410,41 @@ test.describe('a reader whose session has ended', () => {
     release();
     await page.waitForResponse('**/api/v1/session/me');
     await expect(heading(page)).toHaveText('Free coding agents, a click away.');
+  });
+
+  test.describe('in Chinese', () => {
+    test.use({ locale: 'zh-CN' });
+
+    test('gets the sign-in page with no English on the way', async ({ page }) => {
+      await routeSignedOut(page);
+      const strings = part('zh-CN-core');
+      let deliver = () => {};
+      const held = new Promise<void>((resolve) => (deliver = resolve));
+      let caught = 0;
+      await page.route('**/_next/static/chunks/**', async (route) => {
+        if (strings.some((file) => route.request().url().endsWith(file))) {
+          caught += 1;
+          await held;
+        }
+        await route.fallback();
+      });
+      await page.addInitScript(() => {
+        const store = Object.assign(window, { english: [] as string[] });
+        new MutationObserver(() => {
+          const said = document.querySelector('main')?.textContent ?? '';
+          if (/[a-z]{3}/i.test(said) && store.english.at(-1) !== said) store.english.push(said);
+        }).observe(document, { childList: true, subtree: true, characterData: true });
+      });
+      await page.goto('/login', { waitUntil: 'commit' });
+      // The app runs by now, and has asked what the deployment offers.
+      await expect(page.getByLabel('密码', { exact: true })).toBeVisible();
+      await expect(page.getByRole('button', { name: '登录', exact: true })).toBeVisible();
+      expect(caught).toBeGreaterThan(0);
+      expect(
+        await page.evaluate(() => (window as unknown as { english: string[] }).english),
+      ).toEqual([]);
+      deliver();
+    });
   });
 });
 

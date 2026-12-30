@@ -5,7 +5,7 @@ import { About } from '@/components/ui/About';
 import { Callout } from '@/components/ui/Callout';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import '@/lib/i18n/dictionaries/forkDialog';
-import { ForkIcon, RewindIcon } from '../conversation/messageIcons';
+import { ForkIcon, RewindIcon } from '@/components/features/agents/messageIcons';
 import { FORK_TITLES, type CopiedFiles, type ForkKind } from './forkKinds';
 
 const WORDS = {

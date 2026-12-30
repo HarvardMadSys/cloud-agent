@@ -12,7 +12,7 @@ import type { RunState } from '../runState';
 import type { AgentEvent, AgentJob, CallResult } from '../types';
 import { LiveAgentStatus, liveStatusOf, type LiveStatus } from './LiveAgentStatus';
 import { AssistantMessage, UserMessage } from './MessageBubbles';
-import { ForkIcon } from './messageIcons';
+import { ForkIcon } from '@/components/features/agents/messageIcons';
 import { ForkActionButton } from '../fork/ForkActionButton';
 import { GoalReportNote } from '../goal/GoalRoundNote';
 import type { TranscriptPresentation } from './transcriptPresentation';

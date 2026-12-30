@@ -5,7 +5,7 @@ import { leaveGhost } from '@/lib/exitGhost';
 
 /**
  * A dialog whose code is still downloading shows a loading dialog first
- * (`ComposerDialogLoading`), and React swaps the two in one update. The scrim
+ * (`DialogLoading`), and React swaps the two in one update. The scrim
  * is already up by then, so the dialog that takes over must not fade it in a
  * second time, and the loading dialog must not fade out over it.
  *
