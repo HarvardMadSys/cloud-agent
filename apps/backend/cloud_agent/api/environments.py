@@ -220,7 +220,7 @@ async def _all_entitled(
     access = await repository_access(
         repos,
         user_id,
-        source_control=store.source_control,
+        store=store,
         app_credentials=credentials,
         project=project,
     )

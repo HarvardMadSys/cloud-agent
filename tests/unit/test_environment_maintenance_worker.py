@@ -9,6 +9,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
+from tests.support.storage import partial_storage
 
 from cloud_agent.workers.environment_maintenance import run_environment_maintenance
 
@@ -54,8 +55,7 @@ async def test_a_stalled_pass_times_out_without_suppressing_the_other(
     with caplog.at_level(logging.WARNING, logger="cloud_agent.app"):
         task = asyncio.create_task(
             run_environment_maintenance(
-                environments,
-                snapshots,
+                partial_storage(environments=environments, environment_snapshots=snapshots),
                 interval_seconds=0.01,
                 deadline_seconds=0.01,
             )
@@ -94,7 +94,9 @@ async def test_a_failed_pass_does_not_suppress_the_other(failed_pass: str) -> No
     )
     task = asyncio.create_task(
         run_environment_maintenance(
-            environments, snapshots, interval_seconds=0.001, deadline_seconds=0.1
+            partial_storage(environments=environments, environment_snapshots=snapshots),
+            interval_seconds=0.001,
+            deadline_seconds=0.1,
         )
     )
     try:
@@ -124,7 +126,9 @@ async def test_cancellation_propagates_from_a_blocked_pass(blocked_pass: str) ->
     snapshots = SimpleNamespace(maintain=blocked if blocked_pass == "snapshot" else AsyncMock())
     task = asyncio.create_task(
         run_environment_maintenance(
-            environments, snapshots, interval_seconds=0.001, deadline_seconds=10
+            partial_storage(environments=environments, environment_snapshots=snapshots),
+            interval_seconds=0.001,
+            deadline_seconds=10,
         )
     )
     await asyncio.wait_for(entered.wait(), timeout=HANG_GUARD_S)

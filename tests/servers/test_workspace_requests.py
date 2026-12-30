@@ -60,7 +60,7 @@ if TYPE_CHECKING:
 
     from fastapi import FastAPI
 
-    from cloud_agent.ports.sandbox import TerminalControlRoute
+    from cloud_agent.domain.sandbox_group import TerminalControlRoute
 
 pytestmark = pytest.mark.asyncio
 
