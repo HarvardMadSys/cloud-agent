@@ -179,11 +179,13 @@ async def test_a_setting_is_named_with_its_document_and_its_server(audit_api) ->
 
     assert await status("document=application&setting=turns.max_running_per_user") == 200
     assert await status("document=server&host=cedar&setting=slots") == 200
+    assert await status("document=lease&allocation_id=a1&setting=reason") == 200
     # A setting that a later release no longer has still has its records.
     assert await status("document=servers&setting=gone") == 200
     assert [call["setting"] for call in trail.calls] == [
         ("application", None, "turns.max_running_per_user"),
         ("server", "cedar", "slots"),
+        ("lease", "a1", "reason"),
         ("servers", None, "gone"),
     ]
     for incomplete in (
@@ -192,11 +194,14 @@ async def test_a_setting_is_named_with_its_document_and_its_server(audit_api) ->
         "host=cedar",
         "document=server&setting=slots",
         "document=servers&host=cedar&setting=slots",
+        "document=lease&host=cedar&setting=reason",
+        "document=lease&setting=reason",
+        "allocation_id=a1",
         "document=other&setting=slots",
         "document=application&setting=",
     ):
         assert await status(incomplete) == 422, incomplete
-    assert len(trail.calls) == 3
+    assert len(trail.calls) == 4
 
 
 @pytest.mark.asyncio

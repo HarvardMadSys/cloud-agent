@@ -389,6 +389,22 @@ async def test_the_latest_changes_of_every_document_in_one_list(trail):
     ]
 
 
+async def test_the_records_of_one_save_share_who_and_when(trail):
+    """The web app joins them by these: each document has a record of its own."""
+    await trail.save("application", {_LIMIT: 9})
+    edits, refused = checked_edits(
+        [Edit("application", {_LIMIT: 7}), Edit("servers", {"agent_timeout_s": 1800})]
+    )
+    await trail.store.configuration.save(
+        edits, refused=refused, actor_id="admin:ada", admin_ip="192.0.2.1"
+    )
+    servers, application, before = (await trail.ask())["changes"]
+    assert (servers["document"], application["document"]) == ("servers", "application")
+    assert servers["id"] != application["id"]
+    assert (servers["at"], servers["by"]) == (application["at"], application["by"])
+    assert before["at"] != application["at"]
+
+
 async def test_what_the_control_plane_did_by_itself_is_among_the_latest_changes_when_asked(trail):
     await trail.save("server", {"slots": 8}, "cedar")
     await trail.db.execute("UPDATE agent_admin_audit_log SET actor_id = 'service:autoscaling'")

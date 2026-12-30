@@ -146,6 +146,24 @@ describe('a number that is not known here while there is none', () => {
   });
 });
 
+describe('a value that is no setting', () => {
+  it('has neither key nor default, and goes back only to the value for all', async () => {
+    const own = { ownOnly: true, maximumLength: 2000 };
+    row(field('note', 'longText', { label: 'Note', ...own }), { value: 'Asked twice.' });
+    const notes = await about('Note');
+    expect(within(notes).getByText('Allowed')).toBeVisible();
+    expect(within(notes).queryByText(/^(Default|Key)$/)).not.toBeInTheDocument();
+    expect(within(notes).queryByRole('button')).not.toBeInTheDocument();
+    cleanup();
+    const cap = field('cap', 'number', { label: 'Cap', ...own });
+    const said = row(cap, { value: 5, everyServer: 3, own: true });
+    fireEvent.click(
+      within(await about('Cap')).getByRole('button', { name: 'Use the value for every server' }),
+    );
+    expect(said.onChange).toHaveBeenCalledWith(cap, null);
+  });
+});
+
 describe('a secret', () => {
   const password = field('password', 'secret', { label: 'Mail password' });
 
@@ -203,6 +221,17 @@ describe('the line under a name', () => {
     expect(screen.getByText('Every server: 5')).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: 'Use here too' }));
     expect(said.onChange).toHaveBeenCalledWith(turns, null);
+  });
+
+  it('says what an own 0 means, which the control does not', () => {
+    const limit = { ...turns, zero: 'No limit' };
+    row(limit, { value: 0, everyServer: 5, own: true });
+    expect(screen.getByRole('textbox', { name: 'Running turns' })).toHaveAccessibleDescription(
+      /^No limit · Every server: 5/,
+    );
+    cleanup();
+    row(limit, { value: 6, everyServer: 0, own: true });
+    expect(screen.getByText('Every server: no limit')).toBeVisible();
   });
 
   it('says nothing where a server has what every server has, not even the default', () => {

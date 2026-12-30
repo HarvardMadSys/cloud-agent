@@ -36,7 +36,6 @@ from cloud_agent_host.manager_api.context import (
     WORKSPACE_UNAVAILABLE,
     supervisor_error,
 )
-from cloud_agent_host.retained_workspace import RetainedWorkspaceError
 from cloud_agent_host.runtimes import RuntimeEffortUnsupportedError
 from cloud_agent_host.sandbox_manager import create_app
 from cloud_agent_host.session_lifecycle import (
@@ -50,12 +49,14 @@ from cloud_agent_host.session_lifecycle import (
 from cloud_agent_host.subscription_sign_in import SubscriptionSignInRequired
 from cloud_agent_host.supervisor.group_archive_policy import ControllerArchivePolicy
 from cloud_agent_host.supervisor.workspace_copy import FilesNotCopied
+from cloud_agent_host.workspace.retained_workspace import RetainedWorkspaceError
 from cloud_agent_shared.contract import (
     manager_deletion,
     manager_environment,
     manager_files,
     manager_host,
     manager_members,
+    manager_sessions,
     manager_start,
     manager_terminals,
 )
@@ -398,6 +399,7 @@ _CALLS = {
         manager_files,
         manager_host,
         manager_members,
+        manager_sessions,
         manager_start,
         manager_terminals,
     )

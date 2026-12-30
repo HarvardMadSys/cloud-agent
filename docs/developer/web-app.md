@@ -889,16 +889,16 @@ took it, as the owner's bubble marked **Steer · Trajectory step N**, and the
 Trajectory lists it as a **User** step marked **Steer · during step N**. N is
 the number of the agent's last step in that turn before the message arrived, as
 the Trajectory numbers the turn's steps (`numberSteps`). Chat's mark names the
-Trajectory because Chat counts a turn's steps in its own way, by its calls. Chat
-takes the number from the step count behind the composer's status line
-([Conversation numbers](#conversation-numbers)). While the turn runs, that count
-can take up to 15 seconds to read a new message; until then the mark keeps its
-line over the bubble but is not shown, and it then appears once, with the
-number. A message shown from its stored copy, as while the conversation's
+Trajectory because Chat counts a turn's steps in its own way, by its calls. The
+number is there with the message, and the steps are not numbered again for what
+the turn does after it (`steerReader.ts`). It can still change while the answer
+that the message came into is being written, which counts only if it says
+something, and when an earlier attempt or the prompt of the turn is read after
+the message. A message shown from its stored copy, as while the conversation's
 history loads, reads **Steer** alone. On a screen narrower than 640 px, the mark
 takes at most two fifths of its Trajectory row and ends in an ellipsis, and its
 tooltip has the whole text
-([`SteerBadge.tsx`](../../apps/frontend/src/components/features/agents/trajectory/SteerBadge.tsx)).
+([`SteerBadge.tsx`](../../apps/frontend/src/components/features/agents/SteerBadge.tsx)).
 
 The new turn's workspace status cannot be read until a host takes the turn:
 the server answers `available: false`. Until the turn leaves the queue, or a
@@ -1624,7 +1624,7 @@ with its reason, and choosing it shows the reason under the box until the
 reason changes or the owner types.
 
 Sources: [`useJobRunActions.ts`](../../apps/frontend/src/components/features/agents/job-detail/useJobRunActions.ts),
-[`escapeStopsRun.ts`](../../apps/frontend/src/components/features/agents/job-detail/escapeStopsRun.ts),
+[`escapeStopsRun.ts`](../../apps/frontend/src/components/features/agents/composer/escapeStopsRun.ts),
 [`runRecovery.ts`](../../apps/frontend/src/components/features/agents/job-detail/runRecovery.ts),
 [`savedEdits.ts`](../../apps/frontend/src/components/features/agents/job-detail/savedEdits.ts)
 and [`useJobCommandActions.ts`](../../apps/frontend/src/components/features/agents/job-detail/useJobCommandActions.ts).
@@ -2774,7 +2774,8 @@ page says so with `useBackCloses(open, close)`
 dialog does already. Each open thing has an entry in the browser's history. One
 closed in another way leaves its entry behind, since taking it out would drop a
 page that is on its way. The next thing to open takes that entry over, and Back
-goes past it.
+goes past it. On a wider screen Back closes only what asks for it with
+`backCloses`, such as the drawer with a setting's history.
 
 A phone is a window up to 639px wide, or one as low as a phone held on its side
 ([`phoneQuery.ts`](../../apps/frontend/src/lib/phoneQuery.ts)). Styles take it

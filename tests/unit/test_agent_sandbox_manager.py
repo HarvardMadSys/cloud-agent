@@ -55,7 +55,7 @@ from cloud_agent_host.container.sandbox import (
     TerminalProcess,
 )
 from cloud_agent_host.drivers import TurnResult
-from cloud_agent_host.environment_run import environment_run_spec
+from cloud_agent_host.environment.environment_run import environment_run_spec
 from cloud_agent_host.harness_event import HarnessEvent
 from cloud_agent_host.launch.facets import ResidentLaunch
 from cloud_agent_host.manager_api import archives as archives_mod, workspaces as workspaces_mod
@@ -77,8 +77,8 @@ from cloud_agent_host.terminal_session import (
     _TerminalLimits,
     _TerminalSession,
 )
-from cloud_agent_host.workspace_commands import _run_sandbox
-from cloud_agent_host.workspace_git import run_git
+from cloud_agent_host.workspace.workspace_commands import _run_sandbox
+from cloud_agent_host.workspace.workspace_git import run_git
 from cloud_agent_shared.contract.manager_members import SharedIdleStopRequest
 from cloud_agent_shared.contract.manager_start import SharedTurnRequest
 from cloud_agent_shared.host_settings import SANDBOX_MANAGER_SETTING_KEYS, default_values

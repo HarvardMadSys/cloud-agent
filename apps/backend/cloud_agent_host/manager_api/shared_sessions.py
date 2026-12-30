@@ -24,17 +24,10 @@ from cloud_agent_host.manager_api.context import (
     with_stages,
     workspace_error_detail,
 )
-from cloud_agent_host.manager_api.models import (  # noqa: TC001 — FastAPI resolves the request models.
-    SharedForkEndRequest,
-    SharedForkRequest,
-    SharedInputRequest,
-    SharedQuestionAnswerRequest,
-    SharedStopTurnRequest,
-)
-from cloud_agent_host.manager_api.routing import route, serves
+from cloud_agent_host.manager_api.routing import serves
 from cloud_agent_host.manager_api.turn_suspensions import TurnSuspension
 from cloud_agent_host.refused_call import Refused
-from cloud_agent_host.resident_launch_config import resident_launch
+from cloud_agent_host.resident.resident_launch_config import resident_launch
 from cloud_agent_host.session_lifecycle import (
     CONFLICT_WAIT_S,
     SessionBusy,
@@ -85,6 +78,28 @@ from cloud_agent_shared.contract.manager_members import (
     SharedUnusedRequest,
     SignInWait,
 )
+from cloud_agent_shared.contract.manager_sessions import (
+    ANSWER_QUESTION,
+    END_FORK,
+    FORK_SESSION,
+    GIVE_INPUT,
+    READ_QUESTIONS,
+    REGISTER_GROUP,
+    STOP_TURN,
+    CopiedSandbox,
+    EndedFork,
+    ForkReceipt,
+    PendingQuestions,
+    RegisteredGroup,
+    SharedForkEndRequest,
+    SharedForkRequest,
+    SharedInputRequest,
+    SharedQuestionAnswerRequest,
+    SharedQuestionsRequest,
+    SharedStopTurnRequest,
+    StoppedTurn,
+    TurnTook,
+)
 from cloud_agent_shared.contract.manager_start import (
     ACQUIRE,
     OPEN_RESIDENT,
@@ -92,7 +107,6 @@ from cloud_agent_shared.contract.manager_start import (
     OpenResident,
     SharedResidentLaunchRequest,
     SharedSandboxAcquireRequest,
-    SharedSandboxIdentityRequest,
 )
 from cloud_agent_shared.contract.manager_terminals import (
     TAKE_NEW_SIGN_IN,
@@ -104,7 +118,7 @@ from cloud_agent_shared.host_loops import SANDBOX_MANAGER_LOOPS
 from cloud_agent_shared.interrupted_runs import NumberedTurns
 from cloud_agent_shared.kept_logins import encode_login
 from cloud_agent_shared.log_context import carry
-from cloud_agent_shared.sandbox_manager_wire import member_manifest
+from cloud_agent_shared.sandbox_manager_wire import SharedGroupIdentity, member_manifest
 from cloud_agent_shared.secret_redaction import merged_secrets
 from cloud_agent_shared.trajectory.stages import StageLog
 
@@ -195,10 +209,10 @@ class SharedSessionRoutes:
                 )
             raise supervisor_error(exc) from exc
 
-    @route("POST", "/shared-sandboxes/{thread_id}/register")
+    @serves(REGISTER_GROUP)
     async def register_shared_chat_sandbox(
-        self, thread_id: str, body: SharedSandboxIdentityRequest
-    ) -> dict[str, Any]:
+        self, thread_id: str, body: SharedGroupIdentity
+    ) -> RegisteredGroup:
         """Restore DB-owned member aliases without waking the container."""
         # Each of an owner's workspace requests sends one first, and it waits while the group
         # starts or stops. A further one waits for it, but no longer than it would alone.
@@ -216,11 +230,9 @@ class SharedSessionRoutes:
                 expected_container_id=body.expected_container_id,
                 wait_until=wait_until,
             )
-        return {
-            "ok": True,
-            "sandbox_id": body.sandbox_id,
-            "member_count": len(descriptors),
-        }
+        return RegisteredGroup.model_construct(
+            ok=True, sandbox_id=body.sandbox_id, member_count=len(descriptors)
+        )
 
     @serves(FORGET_INSTALLATION)
     async def forget_shared_installation(self, thread_id: str, body: SharedLeaseRequest) -> Done:
@@ -303,8 +315,8 @@ class SharedSessionRoutes:
         )
         return Done.model_construct(ok=True)
 
-    @route("POST", "/shared-sandboxes/{thread_id}/stop-turn")
-    async def stop_shared_turn(self, thread_id: str, body: SharedStopTurnRequest) -> dict[str, Any]:
+    @serves(STOP_TURN)
+    async def stop_shared_turn(self, thread_id: str, body: SharedStopTurnRequest) -> StoppedTurn:
         """Interrupt the turn of the attempt the owner's Stop names, at once.
 
         The runner hears of a Stop only with its next upload or heartbeat. ``interrupted`` is
@@ -315,7 +327,7 @@ class SharedSessionRoutes:
             DriverError,
             SandboxError,
         )
-        return {"interrupted": interrupted}
+        return StoppedTurn.model_construct(interrupted=interrupted)
 
     @serves(SIGN_IN_WAIT)
     async def shared_sign_in_wait(self, thread_id: str, body: SharedLeaseRequest) -> SignInWait:
@@ -325,8 +337,8 @@ class SharedSessionRoutes:
         )
         return SignInWait.model_construct(**said)
 
-    @route("POST", "/shared-sandboxes/{thread_id}/input")
-    async def inject_shared_input(self, thread_id: str, body: SharedInputRequest) -> dict[str, Any]:
+    @serves(GIVE_INPUT)
+    async def inject_shared_input(self, thread_id: str, body: SharedInputRequest) -> TurnTook:
         """Give the member's turn a message for the model's next step, or say why not.
 
         A refusal is an answer: the message stays waiting and goes when the turn ends.
@@ -337,26 +349,24 @@ class SharedSessionRoutes:
             ),
             SandboxError,
         )
-        return {"accepted": outcome.accepted, "reason": outcome.reason}
+        return TurnTook.model_construct(accepted=outcome.accepted, reason=outcome.reason)
 
-    @route("GET", "/shared-sandboxes/{thread_id}/questions")
+    @serves(READ_QUESTIONS)
     async def pending_shared_questions(
-        self,
-        thread_id: str,
-        owner: str = Query(..., min_length=1, max_length=128),
-    ) -> dict[str, Any]:
+        self, thread_id: str, query: Annotated[SharedQuestionsRequest, Query()]
+    ) -> PendingQuestions:
         """List native questions raised by the named running attempt."""
         questions = await self._context.supervisor_call(
-            lambda supervisor: supervisor.pending_questions(thread_id, owner=owner),
+            lambda supervisor: supervisor.pending_questions(thread_id, owner=query.owner),
             SandboxError,
             DriverError,
         )
-        return {"questions": questions}
+        return PendingQuestions.model_construct(questions=questions)
 
-    @route("POST", "/shared-sandboxes/{thread_id}/questions")
+    @serves(ANSWER_QUESTION)
     async def answer_shared_question(
         self, thread_id: str, body: SharedQuestionAnswerRequest
-    ) -> dict[str, Any]:
+    ) -> TurnTook:
         """Deliver a response only to the native request that raised it."""
         outcome = await self._context.supervisor_call(
             lambda supervisor: supervisor.answer_question(
@@ -369,7 +379,7 @@ class SharedSessionRoutes:
             SandboxError,
             DriverError,
         )
-        return {"accepted": outcome.accepted, "reason": outcome.reason}
+        return TurnTook.model_construct(accepted=outcome.accepted, reason=outcome.reason)
 
     @serves(RESIDENCY_LOST)
     async def shared_residency_lost(
@@ -563,10 +573,10 @@ class SharedSessionRoutes:
             raise Refused(SANDBOX_MADE, "the sandbox was made, or still may be")
         return Done.model_construct(ok=True)
 
-    @route("POST", "/shared-sandboxes/{thread_id}/fork")
+    @serves(FORK_SESSION)
     async def fork_shared_chat_session(
         self, thread_id: str, body: SharedForkRequest
-    ) -> dict[str, Any]:
+    ) -> ForkReceipt:
         """Fork one member's native session into a new chat, in this sandbox or one of its own."""
 
         def hidden_detail(exc: Exception) -> str | None:
@@ -612,12 +622,13 @@ class SharedSessionRoutes:
             safe_detail=hidden_detail,
             executor=self._context.preparation_pool,
         )
-        return asdict(result)
+        receipt = asdict(result)
+        if result.copy is not None:
+            receipt["copy"] = CopiedSandbox.model_construct(**receipt["copy"])
+        return ForkReceipt.model_construct(**receipt)
 
-    @route("POST", "/shared-sandboxes/{thread_id}/fork/end")
-    async def end_shared_chat_fork(
-        self, thread_id: str, body: SharedForkEndRequest
-    ) -> dict[str, Any]:
+    @serves(END_FORK)
+    async def end_shared_chat_fork(self, thread_id: str, body: SharedForkEndRequest) -> EndedFork:
         """End one failed Fork of this member, unless a request of it still runs."""
         ended = await self._context.supervisor_call(
             lambda owner: owner.end_fork(
@@ -628,7 +639,7 @@ class SharedSessionRoutes:
             SandboxError,
             executor=self._context.container_pool,
         )
-        return {"ended": ended}
+        return EndedFork.model_construct(ended=ended)
 
     @serves(READ_INVENTORY)
     async def list_chat_sandboxes(self, query: Annotated[InventoryRequest, Query()]) -> Inventory:

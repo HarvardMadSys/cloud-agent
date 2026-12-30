@@ -11,7 +11,7 @@ import time
 import pytest
 from tests.support.tls_wire import Wire, tls_contexts
 
-from cloud_agent_host.model_passthrough import PassthroughBinding, _PassthroughServer
+from cloud_agent_host.loopback.model_passthrough import PassthroughBinding, _PassthroughServer
 
 _ANSWER = b"HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\n{}"
 

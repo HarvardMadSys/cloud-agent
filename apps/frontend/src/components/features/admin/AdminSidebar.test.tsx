@@ -40,8 +40,14 @@ describe('AdminSidebar', () => {
         .map((link) => link.textContent);
     expect(names('Infrastructure')).toEqual(['Servers', 'Sandboxes', 'Agents', 'Models']);
     expect(names('Monitoring')).toEqual(['Activity', 'Usage', 'Measurements']);
-    expect(names('Administration')).toEqual(['Security', 'Audit log', 'Database', 'Settings']);
+    expect(names('Administration')).toEqual(['Security', 'Audit log', 'Database']);
     expect(within(nav).getAllByRole('group')).toHaveLength(3);
+    const links = within(nav).getAllByRole('link');
+    expect(links.slice(0, 3).map((link) => link.textContent)).toEqual([
+      'Overview',
+      'Users',
+      'Settings',
+    ]);
     const overview = within(nav).getByRole('link', { name: 'Overview' });
     expect(overview).toHaveAttribute('href', '/admin');
     expect(overview).toHaveAttribute('aria-current', 'page');

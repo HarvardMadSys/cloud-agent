@@ -195,6 +195,11 @@ def _shown(values: dict[str, Any]) -> dict[str, Any]:
     return shown
 
 
+def _saved_request(request: AutomaticDeploymentSetup, commit: str) -> dict[str, Any]:
+    """The run as it is saved: its inputs, and the commit that it installs."""
+    return {"request": request.model_dump(mode="json"), "source_commit": commit}
+
+
 class AutomaticComputeSetup:
     """Generate setup inputs without exposing them through the administrator API."""
 
@@ -289,9 +294,9 @@ class AutomaticComputeSetup:
         entered = given if values is None else _shown(values)
         changed = entered != given
         status["values_changed"] = changed
-        # Without the key of the last run, which the next one need not use. The form needs each
-        # value, so one that was cleared is shown as the run had it.
-        status["defaults"] = nested({**given, **entered}) if changed else defaults
+        # Without the key of the last run, which the next one need not use. An open page of the
+        # release before reads an address as a text.
+        status["defaults"] = nested({"control.address": "", **entered}) if changed else defaults
         # An interrupted run had other values, so it cannot be taken up again with these.
         status["pending_request_id"] = None if changed else pending
         return status
@@ -536,7 +541,8 @@ class AutomaticComputeSetup:
         """Save the request as the next run's defaults, while its SSH key still exists."""
         try:
             await self.repository.save_setup_request(
-                {"request": request.model_dump(mode="json"), "source_commit": commit},
+                _saved_request(request, commit),
+                reviewed_revision=request.reviewed_revision,
                 actor_id=actor_id,
                 admin_ip=admin_ip,
             )
@@ -596,6 +602,11 @@ class AutomaticComputeSetup:
                     for _, row in sorted(checkpoints.items())
                 ]
             }
+        if request.reviewed_revision is not None:
+            # Before anything is sent to a machine that somebody else may have changed.
+            await self.repository.compare_setup_request(
+                _saved_request(request, release.sha), reviewed_revision=request.reviewed_revision
+            )
         control = await self._connection(request.control)
         endpoint = await self.tunnels.discover_control_plane(control, release.sha)
         allowed = text_setting("sandbox_manager_url_allowed_hosts").strip()

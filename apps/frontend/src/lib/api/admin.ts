@@ -165,6 +165,14 @@ export type AdminAuditLogResponse = Omit<
   write_failures: Required<ApiSchemas['AuditWriteFailures']>;
 };
 
+/** One setting, and the server whose own value it is, if any. */
+export interface SettingPlace {
+  document: string;
+  key: string;
+  /** With the document `server`. */
+  host?: string;
+}
+
 export interface AdminAuditLogQuery {
   category?: AdminAuditCategory | null;
   /** `change` leaves out what was only looked at, and accounts changing themselves. */
@@ -172,6 +180,8 @@ export interface AdminAuditLogQuery {
   actors?: 'people' | 'all';
   user?: string | null;
   target?: { type: string; id: string } | null;
+  /** The rows that recorded a change of it. */
+  setting?: SettingPlace | null;
   action?: string | null;
   actor?: string | null;
   targetText?: string | null;
@@ -183,7 +193,7 @@ export interface AdminAuditLogQuery {
 }
 
 export async function listAdminAuditLog(
-  { target, targetText, ...filters }: AdminAuditLogQuery = {},
+  { target, targetText, setting, ...filters }: AdminAuditLogQuery = {},
   signal?: AbortSignal,
 ): Promise<AdminAuditLogResponse> {
   const path = withQuery('/admin/agent/audit-log', {
@@ -193,6 +203,9 @@ export async function listAdminAuditLog(
     user: filters.user,
     target_type: target?.type,
     target_id: target?.id,
+    document: setting?.document,
+    setting: setting?.key,
+    host: setting?.host,
     action: filters.action,
     actor: filters.actor,
     target: targetText,

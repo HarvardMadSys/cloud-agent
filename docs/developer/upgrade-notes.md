@@ -1167,6 +1167,15 @@ earlier name never repeats that server's revisions. It writes each row of
 The downgrade restores the default 0 and keeps the revisions, and a later upgrade
 starts above every number in the rows and the audit records.
 
+`0211_lease_revision` adds `policy_revision` to `agent_compute_allocations` and
+starts it in the same way. It writes each row of the table once and waits at most
+five seconds for its lock. On each database connection of the control plane being
+replaced, one read of the servers after the migration can fail with
+`InvalidCachedStatementError`. The worker and the Servers page read again. The
+downgrade drops the column. While the release before runs beside this one, or
+after a rollback, a lease saved there does not raise `policy_revision`, so a
+save reviewed before it can replace that change without a conflict.
+
 A setting returned to its default is no longer stored, so it follows the default
 of a later release, also when the stored value already was the default. After a
 rollback, an earlier release cannot refresh the MCP directory while the **MCP
@@ -1332,6 +1341,21 @@ Some figures of earlier turns change:
 
 `agent_attempt_context_profiles` is no longer read or written, and a later revision
 drops it.
+
+### The control plane takes logs that hosts write
+
+A host can upload the records of its turn's log to `POST
+/v1/agent/worker/jobs/<job>/records`. The hosts of this release do not do so yet: they
+upload events and resource reports as before, and the control plane makes the records
+of them. The hosts of a later release write their logs themselves, so update the
+control plane to this release before you update a host past it.
+
+`0210_host_records` adds `agent_attempts.uploads`, and `source_attempt_id` and
+`source_span` with an index to `agent_thread_messages`. It rewrites no row and
+waits at most five seconds for the lock of each table. The index is built
+`CONCURRENTLY`, so that messages can be added meanwhile. If the build is
+interrupted, run the migration again. The control plane being replaced serves on
+it. The downgrade drops the columns.
 
 ### The control plane decides whether a turn is tried again
 

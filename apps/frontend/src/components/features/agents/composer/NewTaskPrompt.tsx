@@ -5,7 +5,7 @@ import { useT } from '@/components/providers';
 import { AttachmentStrip } from '../attachments/AttachmentStrip';
 import type { useAttachments } from '../attachments/useAttachments';
 import { NEW_TASK_PROMPT_ID } from './firstRun';
-import type { GoalCommandControls } from '../goal/useGoalCommand';
+import type { GoalCommandControls } from './useGoalCommand';
 import { ComposerCommandMenu } from './ComposerCommandMenu';
 import { isComposerSubmit } from './composerKeys';
 import { TASK_PROMPT } from './taskBox';

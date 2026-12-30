@@ -742,9 +742,6 @@ async def test_missing_shared_workspace_is_a_conflict_not_a_missing_file(
         def with_start_fence(self, count_start: Any):
             return fenced(self, count_start)
 
-        async def register_shared_sandbox(self, _sandbox: dict[str, Any]):
-            return None
-
         @answers(OPEN_PATH)
         async def files(self, _asked: Asked):
             raise SandboxManagerError(404, "shared chat workspace is not materialized")
@@ -772,9 +769,6 @@ async def test_a_backslash_in_a_file_name_reaches_the_host_as_it_is(
     class SandboxManager(AnswersCalls):
         def with_start_fence(self, count_start: Any):
             return fenced(self, count_start)
-
-        async def register_shared_sandbox(self, _sandbox: dict[str, Any]):
-            return None
 
         @answers(OPEN_PATH)
         async def files(self, request: Asked):
@@ -806,9 +800,6 @@ async def test_a_save_that_the_host_did_not_answer_is_not_called_a_failure(
         def with_start_fence(self, count_start: Any):
             return fenced(self, count_start)
 
-        async def register_shared_sandbox(self, _sandbox: dict[str, Any]):
-            return None
-
         @answers(SAVE_FILE)
         async def write_file(self, _asked: Asked):
             raise SandboxManagerError(503, "unavailable", answered=False)
@@ -837,9 +828,6 @@ async def test_retained_mutations_honor_thread_fence_even_through_a_settled_turn
 
         def with_start_fence(self, count_start: Any):
             return fenced(self, count_start)
-
-        async def register_shared_sandbox(self, _sandbox: dict[str, Any]):
-            return None
 
         @answers(SAVE_FILE)
         async def write_file(self, asked: Asked):
@@ -1006,7 +994,7 @@ async def test_settled_terminal_access_replays_durable_resume_after_restart(
     assert store.jobs[job_id]["terminal_resume_pending"] is False
 
 
-async def test_worker_re_suspends_terminals_if_ready_event_loses_lease(
+async def test_worker_re_suspends_terminals_if_the_lease_is_lost_as_they_resume(
     store: FakeStorage,
     monkeypatch,
 ):
@@ -1028,9 +1016,9 @@ async def test_worker_re_suspends_terminals_if_ready_event_loses_lease(
 
         async def lose_lease_before_ready(**_kwargs):
             store.live_fence = None
-            return None
+            return False
 
-        monkeypatch.setattr(store, "append_event", lose_lease_before_ready)
+        monkeypatch.setattr(store, "set_workspace_ready", lose_lease_before_ready)
         response = await local_client.post(
             f"/v1/agent/worker/jobs/{job_id}/terminals/resume",
             headers=auth,
@@ -1264,10 +1252,10 @@ async def test_cancel_reports_its_commit_when_the_workspace_host_cannot_be_reach
 
     sandbox_manager = _TerminalSessionSandboxManager()
 
-    async def unreachable(_sandbox: dict[str, Any]) -> None:
+    async def unreachable(_asked: Asked) -> None:
         raise SandboxManagerError(503, "The shared chat supervisor is temporarily unavailable.")
 
-    monkeypatch.setattr(sandbox_manager, "register_shared_sandbox", unreachable)
+    monkeypatch.setattr(sandbox_manager, "register", unreachable)
     monkeypatch.setattr(sandbox_manager_routing, "_client_for", lambda _host: sandbox_manager)
     app = _build_app(store)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:

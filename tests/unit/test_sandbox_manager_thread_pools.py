@@ -22,10 +22,11 @@ from tests.support.sandbox_manager_stand_ins import (
     manager_app,
     session_descriptor,
 )
+from tests.support.session_requests import forked_child
 
 from cloud_agent_host import sandbox_manager, terminal_session
 from cloud_agent_host.container.sandbox import SandboxError
-from cloud_agent_host.environment_preparation import EnvironmentPreparation
+from cloud_agent_host.environment.environment_preparation import EnvironmentPreparation
 from cloud_agent_host.harness_event import HarnessEvent
 from cloud_agent_host.manager_api import context, workspaces
 from cloud_agent_host.manager_api.terminal_manager import _TerminalManager
@@ -421,7 +422,7 @@ class _SilentSandboxes:
         supervisor.new_sign_in = self.waits_for(None)  # type: ignore[attr-defined]
         supervisor.kept_login = self.waits_for(None)  # type: ignore[attr-defined]
         supervisor.native_memories = self.waits_for([])  # type: ignore[attr-defined]
-        supervisor.fork_native = self.waits_for(session_descriptor())  # type: ignore[attr-defined]
+        supervisor.fork_native = self.waits_for(forked_child())  # type: ignore[attr-defined]
         supervisor.register_manifest = self.waits_for([])  # type: ignore[method-assign]
         self.supervisor = supervisor
         self.app = manager_app(supervisor)

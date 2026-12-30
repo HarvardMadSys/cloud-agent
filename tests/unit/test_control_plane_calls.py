@@ -40,6 +40,7 @@ from cloud_agent_shared.contract.manager_environment import (
 )
 from cloud_agent_shared.contract.manager_files import OPEN_PATH, SAVE_FILE, WorkspacePathRequest
 from cloud_agent_shared.contract.manager_host import READ_INVENTORY
+from cloud_agent_shared.contract.manager_sessions import ANSWER_QUESTION
 from cloud_agent_shared.contract.manager_terminals import (
     CANCEL_SIGN_IN,
     CLOSE_TERMINAL,
@@ -81,6 +82,7 @@ NOT_REPEATABLE = {
     TYPE_INTO_SIGN_IN,
     CANCEL_SIGN_IN,
     TAKE_NEW_SIGN_IN,
+    ANSWER_QUESTION,
 }
 
 

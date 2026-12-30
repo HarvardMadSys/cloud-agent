@@ -31,7 +31,7 @@ from cloud_agent.api.deps import get_agent_app_credentials
 from cloud_agent.sandbox_manager import sandbox_manager_routing
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
 from cloud_agent.source_control import github_app
-from cloud_agent_host.workspace_git import GitMount
+from cloud_agent_host.workspace.workspace_git import GitMount
 from cloud_agent_shared.contract.manager_files import OPEN_PATH, READ_GIT, RESTORE_FILES, SAVE_FILE
 from cloud_agent_shared.shared_protocol import CLOSED_REPOSITORIES_CAPABILITY
 
@@ -51,9 +51,6 @@ class _Manager(AnswersCalls):
 
     def with_start_fence(self, count_start: Any) -> Any:
         return fenced(self, count_start)
-
-    async def register_shared_sandbox(self, _sandbox: Any) -> None:
-        return None
 
     @answers(OPEN_PATH)
     async def files(self, asked: Asked):
