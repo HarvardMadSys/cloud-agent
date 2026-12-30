@@ -12,8 +12,12 @@ from tests.support.host_calls import TERMINAL_LIMITS, AnswersCalls, Asked, answe
 from tests.support.local_accounts import LOCAL_SECRET, act, make_account
 
 from cloud_agent.accounts import config
-from cloud_agent.application import detached_work, owner_termination, residency
-from cloud_agent.application.owner_termination import enforce_ended_access, terminate_owner_access
+from cloud_agent.application import detached_work, residency
+from cloud_agent.application.accounts import owner_termination
+from cloud_agent.application.accounts.owner_termination import (
+    enforce_ended_access,
+    terminate_owner_access,
+)
 from cloud_agent_shared.contract.manager_members import RESIDENCY_LOST
 from cloud_agent_shared.contract.manager_terminals import (
     LIST_TERMINALS,
@@ -220,7 +224,7 @@ async def test_a_cleanup_that_stays_open_is_reported_until_that_is_delivered(
         if away:
             raise OSError("the webhook is away")
 
-    monkeypatch.setattr("cloud_agent.application.owner_termination.deliver_event", deliver)
+    monkeypatch.setattr("cloud_agent.application.accounts.owner_termination.deliver_event", deliver)
     account_id, _generation = await _revoked(storage, hosts, "hung", "hung-host")
 
     async def told_by_a_pass(opened: str) -> int:

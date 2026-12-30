@@ -13,7 +13,7 @@ from tests.support import db
 from tests.support.local_accounts import close_pool, open_pool
 from tests.support.migrations import downgrade_to, head_revisions
 
-from cloud_agent.application import send_now
+from cloud_agent.application.messages import send_now
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
