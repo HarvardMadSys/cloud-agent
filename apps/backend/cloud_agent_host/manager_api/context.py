@@ -459,6 +459,7 @@ class ManagerContext:
         workspace_id: str,
         operation: Callable[[RetainedChatBackend, SandboxManagerCall], dict[str, Any]],
         *,
+        call: SandboxManagerCall | None = None,
         start_seq: int | None = None,
         reads_only: bool = False,
     ) -> dict[str, Any]:
@@ -466,7 +467,7 @@ class ManagerContext:
 
         ``reads_only`` says that the operation leaves the workspace's files alone.
         """
-        active = SandboxManagerCall()
+        active = call or SandboxManagerCall()
         owner = self.retained_owner(workspace_id)
         token: str | None = None
         try:
