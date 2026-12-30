@@ -276,7 +276,8 @@ async def verify_admin_access(
     """Admit ``ADMIN_TOKEN``, a named admin token its scope allows, or an ``agent.admin`` session.
 
     ``ADMIN_TOKEN`` is the operator's recovery door, and every use of it is recorded, once
-    per request: ``AdmittedBodyRoute`` asks before the body and the route asks again.
+    per request: ``AdmittedBodyRoute`` asks before the body and the route asks again, which
+    checks anyone else anew (:func:`check_caller_anew`).
     """
     admitted: str | None = getattr(request.state, "admitted_admin", None)
     if admitted is None:
@@ -321,9 +322,24 @@ def pinned_local_account(request: Request) -> str | None:
     return value.strip() or None
 
 
+def check_caller_anew(request: Request) -> None:
+    """Forget who was admitted, so that the next check reads the session and account again.
+
+    For whoever admitted the caller and then waited, during which either may have ended. The
+    session must still be of the same account: another tab can switch the browser's. The use of
+    ``ADMIN_TOKEN`` is recorded and nothing withdraws it meanwhile, so it stays admitted.
+    """
+    kept = getattr(request.state, "local_session", None)
+    if kept is not None and kept[1] is not None:
+        request.state.confirmed_account = kept[1].account.id
+    request.state.local_session = None
+    if getattr(request.state, "admitted_admin", None) != SHARED_ADMIN_TOKEN_ACTOR:
+        request.state.admitted_admin = None
+
+
 def refuse_switched_account(request: Request, browser: BrowserState) -> None:
-    """409 when the request pins an account that is not the browser's active one."""
-    pinned = pinned_local_account(request)
+    """409 when the request pins, or was first admitted as, an account that is not active now."""
+    pinned = pinned_local_account(request) or getattr(request.state, "confirmed_account", None)
     if pinned is not None and pinned != browser.active_account_id:
         raise typed_error(
             409,
@@ -338,7 +354,7 @@ async def local_session_owner(
     """The live account session a request presents, by cookie or a bearer of its shape.
 
     One read per request, kept in ``request.state.local_session``. Whoever waits on the caller
-    or the clock clears it before asking again (``AdmittedBodyRoute``, ``owner_stream_guard``):
+    or the clock clears it before asking again (:func:`check_caller_anew`, ``owner_stream_guard``):
     ``require_agent_owner`` takes the account's permissions from it. 503 when the store cannot
     be read; 409 ``account_switched`` when the request pins an account that is not the browser's
     active one.

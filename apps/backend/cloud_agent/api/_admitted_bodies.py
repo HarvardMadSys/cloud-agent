@@ -20,6 +20,7 @@ from fastapi.routing import APIRoute
 
 from cloud_agent.api._body_limits import payload_too_large, read_bounded_body
 from cloud_agent.api._database_unavailable import RETRY_AFTER_SECONDS
+from cloud_agent.api.deps import check_caller_anew
 from cloud_agent.api.errors import error_response, typed_error
 from cloud_agent.api.services import ApiServices
 from cloud_agent.workers.process_services import services_of
@@ -114,7 +115,7 @@ class AdmittedBodyRoute(APIRoute):
 
     A subclass names its route's own check in ``admit``; the route declares it as well, for its
     value. The route's own check reads the session and the account anew, since either may have
-    ended while the body arrived. A large body holds one of its places until the route has
+    ended, or the browser switched accounts, while the body arrived. A large body holds one of its places until the route has
     answered.
     """
 
@@ -156,7 +157,7 @@ class AdmittedBodyRoute(APIRoute):
                 else nullcontext(None)
             ):
                 refusal = await self._read(request)
-                request.state.local_session = None
+                check_caller_anew(request)
                 return refusal or await handler(request)
 
         return admitted

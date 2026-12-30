@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import tracemalloc
+from dataclasses import replace
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
@@ -17,7 +18,14 @@ from tests.support.services import use_services
 
 from cloud_agent.accounts.config import LOCAL_SESSION_COOKIE
 from cloud_agent.accounts.directory import LocalOwnerDirectory
-from cloud_agent.api import _admitted_bodies, admin_compute, session, uploads, user_profile
+from cloud_agent.api import (
+    _admitted_bodies,
+    admin_compute,
+    admin_token_access,
+    session,
+    uploads,
+    user_profile,
+)
 from cloud_agent.api._admitted_bodies import (
     LARGE_BODIES_AT_A_TIME,
     MAX_STRUCTURE_BYTES,
@@ -147,19 +155,24 @@ class _ProbeRoute(AdmittedBodyRoute):
     places = "probes"
 
 
-@pytest.mark.parametrize(
-    ("change", "status"), [("none", 200), ("withdrawn", 403), ("signed-out", 401)]
-)
-async def test_what_ends_while_the_body_arrives_refuses_it(monkeypatch, change, status) -> None:
-    """The route's own check reads the session and the account after the body, not before it."""
-    use_session_secret(monkeypatch)
-    accounts = CountedAccounts()
+class _AdminProbeRoute(_ProbeRoute):
+    admit = staticmethod(verify_admin_access)
+
+
+async def _answer_of_a_probe(
+    route: type[AdmittedBodyRoute],
+    accounts: CountedAccounts,
+    meanwhile: Callable[[], object],
+    headers: dict[str, str] | None = None,
+) -> tuple[int, list[Any]]:
+    """The status of a request of ``user_1`` with ``meanwhile`` in its body, and who it ran as."""
+    admin = route is _AdminProbeRoute
     handled: list[Any] = []
-    router = APIRouter(route_class=_ProbeRoute)
+    router = APIRouter(route_class=route)
 
     @router.post("/probe")
-    async def probe(body: dict[str, Any], _user: Any = Depends(require_agent_owner)) -> None:
-        handled.append(body)
+    async def probe(_body: dict[str, Any], caller: Any = Depends(route.admit)) -> None:
+        handled.append(caller if isinstance(caller, str) else caller["user_id"])
 
     app = FastAPI()
     app.include_router(router)
@@ -167,24 +180,85 @@ async def test_what_ends_while_the_body_arrives_refuses_it(monkeypatch, change, 
     use_services(app, storage=storage, owners=LocalOwnerDirectory(accounts))
 
     async def body() -> AsyncIterator[bytes]:
-        # The caller was confirmed before any of this was asked for.
-        assert accounts.reads == ["browser_state"]
         yield b'{"a":'
+        meanwhile()
+        yield b"1}"
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="https://test") as client:
+        if headers is None:
+            client.cookies.set(LOCAL_SESSION_COOKIE, accounts.sign_in("user_1", admin=admin))
+        response = await client.post(
+            "/probe",
+            content=body(),
+            headers={"content-type": "application/json", **(headers or {})},
+        )
+    return response.status_code, handled
+
+
+@pytest.mark.parametrize(
+    ("change", "status"), [("none", 200), ("withdrawn", 403), ("signed-out", 401)]
+)
+@pytest.mark.parametrize("route", [_ProbeRoute, _AdminProbeRoute])
+async def test_what_ends_while_the_body_arrives_refuses_it(
+    monkeypatch, route, change, status
+) -> None:
+    """The route's own check reads the session and the account after the body, not before it."""
+    use_session_secret(monkeypatch)
+    accounts = CountedAccounts()
+    admin = route is _AdminProbeRoute
+    once = ["browser_state", "get_account"] if admin else ["browser_state"]
+
+    def meanwhile() -> None:
+        # The caller was confirmed before any of the body was asked for.
+        assert accounts.reads == once
         if change == "withdrawn":
             accounts.add("user_1", approved=False)
         elif change == "signed-out":
             accounts.revoke_all()
-        yield b"1}"
 
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="https://test") as client:
-        client.cookies.set(LOCAL_SESSION_COOKIE, accounts.sign_in("user_1"))
-        response = await client.post(
-            "/probe", content=body(), headers={"content-type": "application/json"}
-        )
+    answer, handled = await _answer_of_a_probe(route, accounts, meanwhile)
 
-    assert response.status_code == status
-    assert handled == ([{"a": 1}] if change == "none" else [])
-    assert accounts.reads == ["browser_state"] * 2
+    assert answer == status
+    assert handled == (["admin:user_1" if admin else "user_1"] if change == "none" else [])
+    if change != "signed-out":
+        assert accounts.reads == once * 2
+
+
+async def test_a_browser_that_switches_while_the_body_arrives_is_refused(monkeypatch) -> None:
+    """Else what one account sent would be kept as another's."""
+    use_session_secret(monkeypatch)
+    accounts = CountedAccounts()
+    read = accounts.browser_state
+    switched = False
+
+    async def browser_state(browser_hash: bytes) -> Any:
+        browser = await read(browser_hash)
+        if browser is None or not switched:
+            return browser
+        [member] = browser.accounts
+        other = replace(member, account=replace(member.account, id="user_2"))
+        return replace(browser, accounts=[member, other], active_account_id="user_2")
+
+    monkeypatch.setattr(accounts, "browser_state", browser_state)
+
+    def meanwhile() -> None:
+        nonlocal switched
+        switched = True
+
+    assert await _answer_of_a_probe(_ProbeRoute, accounts, meanwhile) == (409, [])
+
+
+async def test_the_shared_admin_token_is_noted_once_around_a_body(monkeypatch) -> None:
+    monkeypatch.setenv("ADMIN_TOKEN", "operator-token")
+    noted: list[Any] = []
+
+    async def note(request: Any, _storage: Any) -> None:
+        noted.append(request.url.path)
+
+    monkeypatch.setattr(admin_token_access, "note_shared_token_use", note)
+    headers = {"authorization": "Bearer operator-token"}
+    answer = await _answer_of_a_probe(_AdminProbeRoute, CountedAccounts(), lambda: None, headers)
+    assert (answer[0], len(answer[1]), noted) == (200, 1, ["/probe"])
 
 
 async def _peak(app: FastAPI, method: str, path: str, body: bytes) -> tuple[int, int]:
