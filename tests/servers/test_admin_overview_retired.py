@@ -45,6 +45,7 @@ def _row(row_id: int, action: str, **over: Any) -> dict[str, Any]:
         "target_id": "acct-7",
         "target_label": None,
         "details": None,
+        "changes": [],
         "success": True,
         "outcome": "applied",
         "reason": "probe campaign",

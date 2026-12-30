@@ -63,6 +63,42 @@ async def _actions(log: PostgresAuditLogRepository, **query) -> list[str]:
     return [row["action"] for row in rows]
 
 
+async def test_a_row_says_what_changed_whichever_release_recorded_it(
+    store: PostgresAuditRepository, log: PostgresAuditLogRepository
+) -> None:
+    """By the present names of the settings, and with a secret that was replaced."""
+    archive = {"s3_uri": "s3://first-archives/cloud-agent/sandbox", "region": "us-east-1"}
+    moved = {**archive, "s3_uri": "s3://second-archives/cloud-agent/sandbox"}
+    revisions = {"old_revision": 2, "new_revision": 3}
+    set_settings, set_archive = (
+        "agent.runner_host.set_settings",
+        "agent.sandbox_archive_settings.set",
+    )
+    for action, details in (
+        (set_settings, {"changes": {"slots": {"previous": None, "value": 8}}}),
+        (set_settings, {"changes": {"slots": 8}, "old_values": {"slots": 4}}),
+        (set_archive, {**revisions, "old_settings": archive, "new_settings": moved}),
+        (set_archive, {**revisions, "old_settings": moved, "new_settings": moved}),
+        ("agent.runner_host.drain", {"host": "runner-a"}),
+        ("agent.runner_host.drain", None),
+    ):
+        await _record(store, action=action, details=details)
+
+    rows = await log.list_admin_actions(limit=10)
+
+    assert [
+        [(one.key, one.previous, one.value, one.secret) for one in row["changes"]]
+        for row in reversed(rows)
+    ] == [
+        [("slots", None, 8, False)],
+        [("slots", 4, 8, False)],
+        [("bucket", "first-archives", "second-archives", False)],
+        [("aws_secret_access_key", True, True, True)],
+        [],
+        [],
+    ]
+
+
 async def test_the_trail_reads_back_newest_first_with_decoded_details(
     store: PostgresAuditRepository, log: PostgresAuditLogRepository
 ) -> None:

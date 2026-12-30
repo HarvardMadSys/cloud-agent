@@ -13,6 +13,7 @@ from tests.support.services import use_services
 
 from cloud_agent.api import admin_audit
 from cloud_agent.domain.audit import ACTIONS, PEOPLE, actions_in
+from cloud_agent.domain.audited_changes import RecordedChange
 
 ADMIN = {"Authorization": "Bearer test-audit-admin"}
 
@@ -35,6 +36,7 @@ def _row(row_id: int, action: str = "agent.runner_host.drain", **over: Any) -> d
         "target_id": "rtx6000b",
         "target_label": None,
         "details": {"host": "rtx6000b"},
+        "changes": [],
         "success": True,
         "outcome": "applied",
         "reason": None,
@@ -168,6 +170,36 @@ async def test_a_user_or_a_target_narrows_the_read(audit_api) -> None:
 
 
 @pytest.mark.asyncio
+async def test_a_setting_is_named_with_its_document_and_its_server(audit_api) -> None:
+    client, trail, _ = audit_api
+
+    async def status(query: str) -> int:
+        response = await client.get(f"/admin/agent/audit-log?{query}", headers=ADMIN)
+        return response.status_code
+
+    assert await status("document=application&setting=turns.max_running_per_user") == 200
+    assert await status("document=server&host=cedar&setting=slots") == 200
+    # A setting that a later release no longer has still has its records.
+    assert await status("document=servers&setting=gone") == 200
+    assert [call["setting"] for call in trail.calls] == [
+        ("application", None, "turns.max_running_per_user"),
+        ("server", "cedar", "slots"),
+        ("servers", None, "gone"),
+    ]
+    for incomplete in (
+        "setting=slots",
+        "document=application",
+        "host=cedar",
+        "document=server&setting=slots",
+        "document=servers&host=cedar&setting=slots",
+        "document=other&setting=slots",
+        "document=application&setting=",
+    ):
+        assert await status(incomplete) == 422, incomplete
+    assert len(trail.calls) == 3
+
+
+@pytest.mark.asyncio
 async def test_an_entry_names_who_acted_on_whom(audit_api) -> None:
     """The question the page exists for: which administrator did what to which user."""
     client, trail, _ = audit_api
@@ -253,6 +285,17 @@ async def test_an_entry_says_whether_an_account_was_since_closed_or_erased(audit
 
     assert (entry["actor_deleted"], entry["actor_erased"]) == (True, True)
     assert (entry["subject_deleted"], entry["subject_erased"]) == (True, True)
+
+
+@pytest.mark.asyncio
+async def test_an_entry_says_what_changed(audit_api) -> None:
+    client, trail, _ = audit_api
+    trail.rows = [_row(2, changes=[RecordedChange("slots", True, 4, 8, secret=False)]), _row(1)]
+
+    entries = (await client.get("/admin/agent/audit-log", headers=ADMIN)).json()["entries"]
+
+    slots = {"key": "slots", "has_previous": True, "previous": 4, "value": 8, "secret": False}
+    assert [entry["changes"] for entry in entries] == [[slots], []]
 
 
 @pytest.mark.asyncio
