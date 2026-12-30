@@ -136,7 +136,7 @@ function gates(paths: string[]) {
 }
 
 test('the companion’s row has its height before its name is there', async ({ page }) => {
-  for (const companion of ['eevee', 'charmander']) {
+  for (const companion of ['eevee', 'jigglypuff', 'charmander']) {
     const profile = gates(['/agent/profile']);
     await page.unrouteAll();
     await routeSettings(page, profile.ready);

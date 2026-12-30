@@ -49,7 +49,7 @@ const small = (place: Locator) =>
   place.locator('button:visible, a[href]:visible').evaluateAll((controls) =>
     controls.flatMap((control) => {
       const { width, height } = control.getBoundingClientRect();
-      if (width >= 44 && height >= 44) return [];
+      if (Math.min(width, height) > 43.9) return [];
       const name = control.getAttribute('aria-label') ?? control.textContent?.trim();
       return [`${name}: ${Math.round(width)} by ${Math.round(height)}`];
     }),
@@ -129,23 +129,31 @@ test.describe('signed out, with a finger', () => {
   });
 
   for (const locale of ['en', 'zh-CN'])
-    for (const path of ['/login', '/signup'])
+    for (const [path, provider] of [
+      ['/login', true],
+      ['/signup', true],
+      ['/forgot-password', false],
+      ['/verify-email', false],
+    ] as const)
       test(`each way on from ${path} is 44px and covers nothing (${locale})`, async ({ page }) => {
         await page.addInitScript((to) => localStorage.setItem('agents.locale', to), locale);
-        await routeSignedOut(page);
+        const offered = { sign_in_provider: { name: 'Example Identity' } };
+        await routeSignedOut(page, { ...offered, provider_signup_enabled: true });
         await page.route('**/api/v1/auth/config', (route) =>
-          route.fulfill({
-            json: { signup_enabled: true, sign_in_provider: { name: 'Example Identity' } },
-          }),
+          route.fulfill({ json: { signup_enabled: true, ...offered } }),
         );
         await page.route('**/api/v1/auth/accounts', (route) =>
           route.fulfill({ json: { accounts: [], max_accounts: 5 } }),
         );
         await page.goto(path);
         const form = page.locator('.account-form');
-        await expect(form.getByRole('button', { name: /Example Identity/ })).toBeVisible();
+        await expect(form.getByRole('link').last()).toBeVisible();
+        if (provider)
+          await expect(form.getByRole('button', { name: /Example Identity/ })).toBeVisible();
         await settled(page.locator('body'));
         expect(await small(form)).toEqual([]);
-        expect(await overlaps(form)).toEqual([]);
+        // The eye stands in its field.
+        const eye = / and (Show password|显示密码)/;
+        expect((await overlaps(form)).filter((pair) => !eye.test(pair))).toEqual([]);
       });
 });

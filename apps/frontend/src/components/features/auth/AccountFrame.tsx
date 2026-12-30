@@ -73,14 +73,18 @@ export function AccountNotice({ error, children }: { error?: boolean; children: 
   );
 }
 
-/** A link among an account page's words. A finger gets 44px of it, over the lines beside it. */
+/** A link among an account page's words. A finger gets 44px of it, over the words around it. */
 export const ACCOUNT_LINK =
-  'ui-focus-ring rounded-sm font-medium ui-link [@media(pointer:coarse)]:py-3.5';
+  'ui-focus-ring rounded-sm font-medium ui-link [@media(pointer:coarse)]:-mx-2 [@media(pointer:coarse)]:px-2 [@media(pointer:coarse)]:py-[15px]';
+
+/** A link on a line of its own. Under a finger the line is 44px, straight under what is over it. */
+export const ACCOUNT_LINK_LINE =
+  'ui-focus-ring text-sm ui-link [@media(pointer:coarse)]:!mt-0 [@media(pointer:coarse)]:flex [@media(pointer:coarse)]:w-fit [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:items-center';
 
 export function BackToLogin() {
   const t = useT();
   return (
-    <Link className="ui-focus-ring text-sm ui-link [@media(pointer:coarse)]:py-3.5" href="/login">
+    <Link className={ACCOUNT_LINK_LINE} href="/login">
       {t('account.backLogin')}
     </Link>
   );
@@ -91,7 +95,7 @@ export function ForgotPassword() {
   const t = useT();
   return (
     <Link
-      className={`${ACCOUNT_LINK} text-[13px] [@media(pointer:coarse)]:-mb-1.5 [@media(pointer:coarse)]:-mt-3.5`}
+      className={`${ACCOUNT_LINK} text-[13px] [@media(pointer:coarse)]:-mb-1.5 [@media(pointer:coarse)]:-mt-[15px]`}
       href="/forgot-password"
     >
       {t('account.forgot')}

@@ -87,7 +87,7 @@ function ProviderChoice({
         {t(busy ? 'providerSignIn.leaving' : 'providerSignIn.continue', { name })}
       </Button>
       {/* Under a finger the link in it reaches up to the button, and not over it. */}
-      <p className="text-center text-xs leading-5 text-secondary [@media(pointer:coarse)]:pt-2">
+      <p className="text-center text-xs leading-5 text-secondary [@media(pointer:coarse)]:pt-2.5">
         {t('providerSignIn.termsBefore', { name })}{' '}
         <Link className={ACCOUNT_LINK} href="/terms">
           {t('providerSignIn.termsLink')}

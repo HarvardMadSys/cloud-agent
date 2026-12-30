@@ -114,8 +114,15 @@ for (const [hand, use] of Object.entries({
         await expect(number).toHaveText(/^\d+$/);
         await settled(page.locator('body'));
         const badge = await box(number);
-        const lines = await box(listButton(page).locator('path'));
-        expect(badge.x).toBeGreaterThanOrEqual(lines.x + lines.width);
+        const lines = await listButton(page)
+          .locator('path')
+          .evaluate((path: SVGPathElement) => {
+            const drawn = path.getBBox();
+            const pen = parseFloat(getComputedStyle(path).strokeWidth) / 2;
+            const { a, e } = path.getScreenCTM()!;
+            return (drawn.x + drawn.width + pen) * a + e;
+          });
+        expect(badge.x).toBeGreaterThanOrEqual(lines);
         const title = await box(page.locator('header.app-bar h1'));
         expect(badge.x + badge.width).toBeLessThanOrEqual(title.x);
       });

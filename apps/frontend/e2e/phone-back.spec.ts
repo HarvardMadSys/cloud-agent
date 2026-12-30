@@ -84,31 +84,32 @@ async function openNewTask(page: Page) {
   await openList(page);
   await list(page).getByRole('link', { name: 'New task', exact: true }).tap();
   await expect(page.locator('#new-task-prompt')).toBeVisible();
-  await expect(button(page, 'Project: fixture/repository')).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Project:/ })).toBeVisible();
   expect(path(page)).toBe('/');
 }
 
-for (const [name, opened] of [
-  ['Add to message', 'menu'],
-  ['Agent, model and reasoning', 'dialog'],
-  ['Project: fixture/repository', 'dialog'],
+for (const [what, name, opened] of [
+  ['Add to message', /^Add to message$/, 'menu'],
+  ['Agent, model and reasoning', /^Agent, model/, 'dialog'],
+  ['Project', /^Project:/, 'dialog'],
 ] as const)
-  test(`closes what “${name}” opens on New task, and leaves with one press once it is closed`, async ({
+  test(`closes what “${what}” opens on New task, and leaves with one press once it is closed`, async ({
     page,
   }) => {
     await openNewTask(page);
     const popup = page.getByRole(opened);
-    await button(page, name).tap();
+    const opener = page.getByRole('button', { name });
+    await opener.tap();
     await expect(popup).toBeVisible();
     await page.goBack();
     await expect(popup).toBeHidden();
-    await expect(button(page, name)).toBeFocused();
+    await expect(opener).toBeFocused();
     expect(path(page)).toBe('/');
 
     for (const _ of [1, 2]) {
-      await button(page, name).tap();
+      await opener.tap();
       await expect(popup).toBeVisible();
-      await button(page, name).tap();
+      await opener.tap();
       await expect(popup).toBeHidden();
     }
     await page.goBack();

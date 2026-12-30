@@ -38,7 +38,7 @@ export function CallGroupHeader({
         data-timeline-focus={range}
         aria-expanded={open}
         onClick={onToggle}
-        className={`ui-focus-ring flex min-h-8 w-full scroll-mb-52 items-baseline gap-3 py-1.5 pl-3 pr-3 text-left text-[12px] transition-colors [@media(pointer:coarse)]:py-3 hover:bg-surface-hover ${tone}`}
+        className={`ui-focus-ring flex min-h-8 w-full scroll-mb-52 items-baseline gap-3 py-1.5 pl-3 pr-3 text-left text-[12px] transition-colors [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:py-3 hover:bg-surface-hover ${tone}`}
       >
         {/* The role column of a step's row, empty as a call's is. */}
         <span aria-hidden="true" className="w-[68px] shrink-0" />
