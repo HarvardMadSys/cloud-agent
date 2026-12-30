@@ -47,10 +47,10 @@ describe('TrajectoryView: how a run ended', () => {
     render(ended('succeeded'));
     const { row, mark } = rowAndMark('2 recovered tool errors');
     expect(within(row).getByText('runtime')).toBeInTheDocument();
-    expect(within(row).getByText('Completed')).toHaveClass('text-gray-800');
+    expect(within(row).getByText('Completed')).toHaveClass('text-foreground');
     expect(within(row).queryByText('Failed')).toBeNull();
     expect(mark).not.toHaveClass('bg-status-error-mark');
-    expect(mark).toHaveClass('bg-gray-300');
+    expect(mark).toHaveClass('bg-data-idle');
     expect(row.className).not.toMatch(/status-error/);
     expect(screen.getByRole('button', { name: 'Errors 1' })).toBeInTheDocument();
     const call = rowAndMark('Exit code 1');
@@ -71,7 +71,7 @@ describe('TrajectoryView: how a run ended', () => {
   it('ends a stopped run in grey', () => {
     render(ended('cancelled', true));
     const { row, mark } = rowAndMark('2 tool calls failed');
-    expect(within(row).getByText('Stopped by you')).toHaveClass('text-gray-800');
+    expect(within(row).getByText('Stopped by you')).toHaveClass('text-foreground');
     expect(within(row).queryByText('Failed')).toBeNull();
     expect(mark).not.toHaveClass('bg-status-error-mark');
     expect(row.className).not.toMatch(/status-error/);

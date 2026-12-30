@@ -9,7 +9,7 @@ import json
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, ClassVar
 
-from cloud_agent.domain.audited_changes import audited_changes, recorded_value
+from cloud_agent.domain.audited_changes import audited_changes, recorded_changes, recorded_value
 from cloud_agent.domain.configuration import (
     ConfigurationChanged,
     SavedDocument,
@@ -25,6 +25,7 @@ if TYPE_CHECKING:
     from collections.abc import Collection, Mapping, Sequence
     from datetime import datetime
 
+    from cloud_agent.domain.audited_changes import RecordedChange
     from cloud_agent.domain.configuration import Edit, RefusalReason
 
 #: How many revisions a review may be behind and still be compared setting by setting. The records
@@ -44,24 +45,22 @@ class Record:
     """What the audit trail says of one revision of a document."""
 
     revision: int
-    #: The settings it changed, each with its previous value and its value.
-    changes: Mapping[str, Mapping[str, Any]]
+    #: The settings it changed, by key.
+    changes: Mapping[str, RecordedChange]
     by: str
     at: datetime
 
 
 def read_records(rows: Sequence[Any]) -> list[Record]:
     """The rows that say a revision and what it replaced; not every one of an earlier release does."""
-    read = ((json.loads(row["details"]), row) for row in rows)
-    return [
-        Record(details["revision"], details["changes"], row["by"], row["at"])
-        for details, row in read
-        if "revision" in details
-        and all(
-            isinstance(change, dict) and "previous" in change
-            for change in details.get("changes", {"": None}).values()
-        )
-    ]
+    records = []
+    for row in rows:
+        details = json.loads(row["details"])
+        changes = recorded_changes(details)
+        if {"revision", "changes"} <= details.keys() and all(one.has_previous for one in changes):
+            by_key = {one.key: one for one in changes}
+            records.append(Record(details["revision"], by_key, row["by"], row["at"]))
+    return records
 
 
 class Document:
@@ -89,6 +88,13 @@ class Document:
     #: What its records are filed under, and the actions they have.
     target_type: ClassVar[str] = "setting"
     actions: ClassVar[tuple[str, ...]]
+    #: The one setting that an action changes, for those that change no other.
+    alone: ClassVar[Mapping[str, str]] = {}
+    #: The key of a setting that an earlier release recorded under another name, by the action and
+    #: that name.
+    former_names: ClassVar[Mapping[tuple[str, str], str]] = {}
+    #: Of a document of one server, which records ``l`` are the server's, by its id ``{host}``.
+    of_host_sql: ClassVar[str] = ""
 
     def __init__(self, edit: Edit, refused: Sequence[SettingRefusal] = ()) -> None:
         self.refused = tuple(refused)
@@ -187,6 +193,25 @@ class Document:
             self.revision - after,
         )
         return [record for record in read_records(rows) if after < record.revision <= self.revision]
+
+    @classmethod
+    def recorded(cls, action: str, details: Mapping[str, Any]) -> list[RecordedChange]:
+        """The settings a record of ``action`` says were changed, by the keys of this release.
+
+        Each once, also when the record has it under its former name as well.
+        """
+        changes = {}
+        for one in recorded_changes(details):
+            key = cls.former_names.get((action, one.key), one.key)
+            if key in cls.secrets:
+                one = replace(one, previous=bool(one.previous), value=bool(one.value), secret=True)
+            changes[key] = replace(one, key=key)
+        return list(changes.values())
+
+    @classmethod
+    def recorded_host(cls, target_id: str, details: Mapping[str, Any]) -> str | None:
+        """The server a record is about; ``None`` where the document is of the deployment."""
+        return None
 
     def refusal(self, key: str, message: str, reason: RefusalReason = "invalid") -> SettingRefusal:
         """A setting of this document that cannot be saved."""
@@ -291,7 +316,7 @@ class _Trail:
                 break
             trail.known_after = record.revision - 1
             for key, change in record.changes.items():
-                trail._changes.setdefault(key, []).append((record, change["previous"]))
+                trail._changes.setdefault(key, []).append((record, change.previous))
         return trail
 
     def changed(self, key: str, after: int) -> _Changed | None:

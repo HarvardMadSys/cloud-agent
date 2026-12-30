@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any, ClassVar, override
 
+from cloud_agent.domain.audited_changes import RecordedChange
 from cloud_agent.domain.sandbox_group import DeletionState, GroupState
 from cloud_agent.sandbox_archive.archive_values import (
     ARCHIVE_SETTINGS,
@@ -19,11 +21,14 @@ from cloud_agent.storage._sql.rows import load_json
 from cloud_agent_shared.sandbox_archive_settings import SANDBOX_ARCHIVE_PREFIX, SandboxArchivePolicy
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from cloud_agent.domain.configuration import SettingRefusal
 
 _ARCHIVE_SQL = """
 SELECT sandbox_archive_settings, sandbox_archive_revision FROM agent_runner_policy WHERE id"""
 
+_SAVED = "agent.sandbox_archive_settings.set"
 _KEY_ID = "aws_access_key_id"
 _SECRET = "aws_secret_access_key"
 
@@ -99,7 +104,11 @@ class ArchiveDocument(Document):
 
     order = 2
     changes_policy = True
-    actions = ("agent.sandbox_archive_settings.set",)
+    actions = (_SAVED,)
+    former_names: ClassVar = {
+        (_SAVED, "s3_uri"): "bucket",
+        (_SAVED, "aws_secret_access_key_configured"): _SECRET,
+    }
     target_id = "sandbox_archive"
     unset: ClassVar = {
         setting.key: setting.default for setting in ARCHIVE_SETTINGS.values() if not setting.secret
@@ -111,6 +120,20 @@ class ArchiveDocument(Document):
     @override
     def knows(self, key: str) -> bool:
         return key in ARCHIVE_SETTINGS
+
+    @override
+    @classmethod
+    def recorded(cls, action: str, details: Mapping[str, Any]) -> list[RecordedChange]:
+        changes = [
+            replace(one, previous=stored_bucket(one.previous), value=stored_bucket(one.value))
+            if one.key == "bucket"
+            else one
+            for one in super().recorded(action, details)
+        ]
+        if not changes and "new_settings" in details:
+            # The whole policy but for the secret, of a save that changed something.
+            return [RecordedChange(_SECRET, True, True, True, secret=True)]
+        return changes
 
     @override
     async def load(self, conn: Any, *, lock: bool = False) -> None:

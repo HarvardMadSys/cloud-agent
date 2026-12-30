@@ -37,7 +37,7 @@ import { useT } from '@/components/providers';
 
 import type { AgentJobApi } from '@/lib/api/agents';
 import type { Trajectory } from '@/lib/api/agents/spans';
-import { areWhole, NO_TRAJECTORY } from '@/lib/trajectory/trajectory';
+import { isIncomplete, NO_TRAJECTORY } from '@/lib/trajectory/trajectory';
 import { ScrollArea } from '@/components/ui/ScrollArea';
 import { turnActivityOverview } from '@/components/features/agents/conversation/activityOverview';
 import { hasLostContext } from '@/components/features/agents/conversationJob';
@@ -223,7 +223,7 @@ export function JobDetail({
   const views = {
     ...{ panels, job, threadJobs, subagentView, lineage, run, loading },
     ...{ recordedOutputs, singleKeys },
-    incomplete: failed || ![...trajectory.values()].every(areWhole),
+    incomplete: isIncomplete(trajectory, failed),
   };
 
   const content = (

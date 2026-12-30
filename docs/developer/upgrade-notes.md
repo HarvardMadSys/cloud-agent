@@ -1156,6 +1156,11 @@ registry URL** is not stored: save an address there.
 A save of the application settings is refused with 409 only when one of the same
 settings was changed since the review. Before, any save in between refused it.
 
+`0206_configuration_history_index` indexes the audit records that the history of
+the configuration reads. It changes no row, and the control plane being replaced
+serves on it and goes on writing while the index is built. After an interrupted
+build, run the migration again. The downgrade drops the index.
+
 ### Servers keep 5 GiB free for new sandboxes
 
 The default of **Free disk to keep** rises from 1024 to 5120 MiB.
@@ -1264,7 +1269,7 @@ cache hit ratio and the output rate.
 The web app reads the steps of a conversation, its commands and file activity, and its
 Context from `agent_records` and `agent_spans`.
 
-`0206_context_totals` adds columns to `agent_attempts`, `agent_spans` and
+`0207_context_totals` adds columns to `agent_attempts`, `agent_spans` and
 `agent_attempt_totals`, and rewrites no row. It waits at most five seconds for the
 lock of each table. The control plane being replaced serves on it, and the downgrade
 drops the columns.
