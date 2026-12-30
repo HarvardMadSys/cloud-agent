@@ -7,7 +7,8 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { deferred } from '@/test/deferred';
 
 import type { AdminView } from './adminKept';
-import { CursorList } from './CursorList';
+import { LoadMore } from './CursorList';
+import { ReadNotice } from './ReadNotice';
 import { useCursorPages } from './useCursorPages';
 
 interface Page {
@@ -34,13 +35,13 @@ function List({ unreadable }: { unreadable?: string }) {
       <button type="button" onClick={list.reload}>
         Refresh
       </button>
-      <CursorList list={list} what="fruits" count={rows.length} empty={<p>No fruit.</p>}>
-        <ul>
-          {rows.map((row) => (
-            <li key={row}>{row}</li>
-          ))}
-        </ul>
-      </CursorList>
+      <ReadNotice error={list.error} stale={list.stale} what="fruits" onRetry={list.retry} />
+      <ul>
+        {rows.map((row) => (
+          <li key={row}>{row}</li>
+        ))}
+      </ul>
+      <LoadMore list={list} what="fruits" />
     </>
   );
 }
@@ -56,25 +57,17 @@ afterEach(() => {
   vi.resetAllMocks();
 });
 
-it('says that it loads, then shows the rows, and offers more only while there is more', async () => {
-  const answer = deferred<Page>();
-  first.mockReturnValueOnce(answer.promise);
+it('offers more only while there is more', async () => {
+  first.mockResolvedValueOnce({ rows: ['apple'], next_cursor: 'c1' });
   render(<List />);
-  expect(screen.getByRole('status')).toHaveTextContent(/^Loading fruits…$/);
-  await act(async () => answer.resolve({ rows: ['apple'], next_cursor: 'c1' }));
+  expect(screen.queryByRole('button', { name: /more/ })).not.toBeInTheDocument();
+  await act(async () => {});
   expect(rows()).toEqual(['apple']);
-  expect(screen.queryByRole('status')).not.toBeInTheDocument();
 
   next.mockResolvedValueOnce({ rows: ['pear'], next_cursor: null });
   await press('Show more fruits');
   expect(rows()).toEqual(['apple', 'pear']);
   expect(screen.queryByRole('button', { name: /more/ })).not.toBeInTheDocument();
-});
-
-it('says that there are no rows', async () => {
-  first.mockResolvedValueOnce({ rows: [], next_cursor: null });
-  render(<List />);
-  expect(await screen.findByText('No fruit.')).toBeVisible();
 });
 
 it('says under the rows why the next page failed, and Retry there reads that page', async () => {

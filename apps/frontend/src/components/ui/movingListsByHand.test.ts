@@ -46,7 +46,7 @@ function hasUnnamedRows(source: string): boolean {
 }
 
 describe('lists and sections that move', () => {
-  it('open the details of a table row with TableDetailRow', () => {
+  it('open no details in a row of a table: what crosses its columns is always there', () => {
     expect(filesWhere((text) => /<td[^>]*\bcolSpan=/.test(text))).toEqual([
       // What went wrong for an agent, or is under way: nobody opens it.
       'app/(agents)/admin/agents/AgentTable.tsx',
@@ -54,7 +54,6 @@ describe('lists and sections that move', () => {
       'app/(agents)/admin/users/ActionComparison.tsx',
       // Lines of a timetable that are always there.
       'components/features/agents/trajectory/SetupStepDetails.tsx',
-      'components/ui/TableDetailRow.tsx',
     ]);
   });
 

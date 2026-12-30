@@ -2959,7 +2959,7 @@ drawing one by hand:
 | The sections of a long page | [`SectionList`](../../apps/frontend/src/components/ui/SectionList.tsx) |  |
 | On or off | [`Switch`](../../apps/frontend/src/components/ui/Switch.tsx) |  |
 | Details that open in place | [`Disclosure`](../../apps/frontend/src/components/ui/Disclosure.tsx) | `PopupChevron` marks a button that opens a menu or list |
-| A section that a row or a button opens | [`Disclosing`, `DisclosingSlot`](../../apps/frontend/src/components/ui/Disclosing.tsx), [`TableDetailRow`](../../apps/frontend/src/components/ui/TableDetailRow.tsx) | What is below slides to its new place. `DisclosedChange` does the same for a section that reads its content once it is open |
+| A section that a row or a button opens | [`Disclosing`, `DisclosingSlot`](../../apps/frontend/src/components/ui/Disclosing.tsx) | What is below slides to its new place. `DisclosedChange` does the same for a section that reads its content once it is open |
 | A list whose rows come and go | [`MovingRows`](../../apps/frontend/src/components/ui/MovingRows.tsx) | `SettingsGroup` takes the same `rows` |
 | A labelled field | [`FormField`](../../apps/frontend/src/components/ui/FormField.tsx) | Ties the label, hint and error to the control |
 | A number with its unit | [`AmountField`](../../apps/frontend/src/components/ui/AmountField.tsx) | Its value stays in the stored unit. The reader picks the unit it is shown in, and the arrow keys change it by one |
@@ -2996,7 +2996,7 @@ something gets a new property; it is not copied.
 
 An admin page is an [`AdminPage`](../../apps/frontend/src/app/(agents)/admin/AdminPage.tsx). A read of it that failed is
 a `ReadNotice`, which says so when the page still shows the answer from before.
-A list read page by page is a `CursorList`, or has an `OffsetPager` where the
+A list read page by page ends in a `LoadMore`, or has an `OffsetPager` where the
 page is an offset into it. Its filters are kept in the address by `useQueryFilters`.
 Where a row opens in a drawer, its third argument names the open row, and Back
 then closes the drawer.
