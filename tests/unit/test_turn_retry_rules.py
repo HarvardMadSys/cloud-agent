@@ -13,10 +13,10 @@ from unittest.mock import Mock
 
 import httpx
 import pytest
+from tests.support.record_plane import client_of
 from tests.support.runner_fakes import decide_retries, lease_heart, tries_of
 from tests.unit.test_agent_runner import (
     _JOB,
-    _event_control,
     _run_shared_boundary_case,
     _virtual_clock,
 )
@@ -272,7 +272,7 @@ def test_the_control_plane_decides_for_a_runner(goes_back: bool) -> None:
         answer = WorkerStartFailedResponse(goes_back=goes_back)
         return httpx.Response(200, json=answer.model_dump())
 
-    control = _event_control(endpoint)
+    control = client_of(endpoint)
     decided = ask_next_try(control, _tried(3), "sandbox_stopped", heart=lease_heart())
 
     assert decided == NextTry("sandbox_stopped", goes_back)
@@ -291,7 +291,7 @@ def test_a_control_plane_of_the_release_before_leaves_the_decision_to_the_host()
             return httpx.Response(404, json={"detail": "Not Found"})
         return httpx.Response(200, json={"ok": True})
 
-    control, heart = _event_control(endpoint), lease_heart()
+    control, heart = client_of(endpoint), lease_heart()
     job = _tried(4, unserved=2, unserved_s=100.0)
     for reason in ("sandbox_manager_unavailable", "sandbox_stopped"):
         next_try = ask_next_try(control, job, reason, heart=heart)

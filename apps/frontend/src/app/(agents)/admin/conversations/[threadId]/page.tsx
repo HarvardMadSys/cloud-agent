@@ -35,7 +35,8 @@ import { DETAIL_COLUMN, DETAIL_LINK, FINE_PRINT, DetailLines } from '../../conso
 import { SECTION_TEXT } from '../../runs/detail';
 import { RunStatus } from '../../runs/RunStatus';
 import { TurnWaiting } from '../../runs/TurnWaiting';
-import { AdminRequired, number, Time, TimeWithUtc } from '../../shared';
+import { AdminRequired, number } from '../../shared';
+import { Time, TimeWithUtc } from '../../Time';
 import { WorkplaceFact } from '../../workplace';
 import { useCursorPages } from '../../useCursorPages';
 import { Age, Agent } from '../../activity/activityColumns';
@@ -74,7 +75,7 @@ function LinkedFilters({ filters }: { filters: AdminRunFilters | null }) {
     <p className={`break-words ${FINE_PRINT}`}>
       {filters?.since && (
         <>
-          Turns created <Time value={filters.since} /> – <Time value={filters.until} />
+          Turns created <Time value={filters.since} /> to <Time value={filters.until} />
           {rest.length > 0 && ' · '}
         </>
       )}

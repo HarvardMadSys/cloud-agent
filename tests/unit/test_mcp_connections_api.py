@@ -1841,6 +1841,58 @@ class TestAutomaticServerAccess:
         assert resumed.json()["enabled"] is True
         assert store.connections[cid]["access_token_ciphertext"] == "encrypted-credential"
 
+    @pytest.mark.parametrize(
+        "last",
+        [
+            {"status": "active", "error_kind": "none", "error_detail": None},
+            {"status": "draft", "error_kind": "none", "error_detail": None},
+            {
+                "status": "error",
+                "error_kind": "needs_authorization",
+                "error_detail": "the token endpoint answered 400 (invalid_grant)",
+            },
+        ],
+        ids=["connected", "untested", "needs-sign-in"],
+    )
+    def test_a_test_while_off_leaves_the_last_state_for_turning_it_on(
+        self, monkeypatch, last: dict[str, Any]
+    ) -> None:
+        """Another tab can still ask for one. Nor does either switch wait for the server."""
+        contacted = AsyncMock(side_effect=AssertionError("the server was contacted"))
+        monkeypatch.setattr(mcp_connections, "ensure_fresh", contacted)
+        monkeypatch.setattr(mcp_connections.McpHost, "discover", contacted)
+        store = FakeStore()
+        cid = _seed(store, **last)
+        path = f"/v1/agent/mcp/connections/{cid}"
+        with _client(store) as client:
+            assert client.put(f"{path}/enabled", json={"enabled": False}).status_code == 200
+            tested = client.post(f"{path}/test").json()
+            resumed = client.put(f"{path}/enabled", json={"enabled": True}).json()
+        assert tested["ok"] is False
+        assert tested["message"] == "This connection is turned off."
+        assert resumed["enabled"] is True
+        assert {key: resumed[key] for key in last} == last
+        contacted.assert_not_called()
+
+    def test_turning_it_off_while_a_test_renews_its_token_is_no_failure(self, monkeypatch) -> None:
+        """The renewal reads the connection again, so the test goes on with one that is off."""
+        store = FakeStore()
+        cid = _seed(store)
+
+        async def turned_off_meanwhile(_store: Any, **_: Any) -> dict[str, Any]:
+            row = await store.set_mcp_connection_enabled(
+                connection_id=cid, user_id=_OWNER, enabled=False
+            )
+            assert row is not None
+            return row
+
+        monkeypatch.setattr(mcp_connections, "ensure_fresh", turned_off_meanwhile)
+        with _client(store) as client:
+            tested = client.post(f"/v1/agent/mcp/connections/{cid}/test").json()
+        assert tested["message"] == "This connection is turned off."
+        assert store.connections[cid]["status"] == "active"
+        assert store.connections[cid]["error_detail"] is None
+
     def test_cannot_toggle_another_owners_connection(self) -> None:
         store = FakeStore()
         cid = _seed(store, user_id="someone-else")

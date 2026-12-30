@@ -4,6 +4,7 @@ import '@testing-library/jest-dom/vitest';
 import { cleanup, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { clockTime } from '@/components/features/admin/dates';
 import { lookupAccounts } from '@/lib/api/accountLookup';
 import type { AccountEntry } from '@/lib/api/accounts';
 import type { AdminTurnWait } from '@/lib/api/adminRuns';
@@ -58,6 +59,7 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
+const RETRY_AT = '2026-12-29T12:00:30Z';
 const SERVERS = '/admin/servers';
 const OAK = '/admin/servers/runner-a';
 const SANDBOX = '/admin/sandboxes/asbx_1';
@@ -80,8 +82,8 @@ describe('why a turn waits', () => {
       [],
     ],
     [
-      { cause: 'handed_back', ...ON_OAK, reason: 'some_code', retry_at: '2026-12-29T12:00:30Z' },
-      'This turn was given back before it began (some_code). It is offered again at Dec 29, 2026',
+      { cause: 'handed_back', ...ON_OAK, reason: 'some_code', retry_at: RETRY_AT },
+      `This turn was given back before it began (some_code). It is offered again at ${clockTime(RETRY_AT)}.`,
       [],
     ],
     [

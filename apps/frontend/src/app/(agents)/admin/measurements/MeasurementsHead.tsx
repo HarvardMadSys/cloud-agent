@@ -2,6 +2,7 @@
 
 import { Fragment, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 
+import { clockTime, timeTitle } from '@/components/features/admin/dates';
 import { ListHead } from '@/components/features/admin/list/ListHead';
 import { Bone } from '@/components/ui/Bone';
 import { Button } from '@/components/ui/Button';
@@ -16,7 +17,7 @@ import { FINE_PRINT, Notice } from '../console';
 import type { ProfilingControlRead } from '../reads/measurements';
 import { ServerName } from '../serverName';
 import { useHostNames } from '../serverNames';
-import { dateTime, number, timeTitle } from '../shared';
+import { number } from '../shared';
 import type { MeasurementView } from './measurementLink';
 import { SERVER_SIDE_NOTE } from './present';
 import { TurnOnDialog } from './TurnOnDialog';
@@ -279,7 +280,7 @@ function RunFacts({ read, run }: { read: ProfilingControlRead; run: ProfilingCon
   if (run.started_at)
     facts.push(
       <span key="since" title={timeTitle(run.started_at)}>
-        since {dateTime(run.started_at, { form: 'short' })}
+        since {clockTime(run.started_at)}
       </span>,
     );
   facts.push(
@@ -306,9 +307,7 @@ function StoppedRun({ run }: { run: ProfilingControlRun }) {
   const why = stopWords(run.stop_reason);
   return (
     <span title={run.run_id}>
-      {run.stopped_at
-        ? `last run stopped ${dateTime(run.stopped_at, { form: 'short' })}`
-        : 'last run stopped'}
+      {run.stopped_at ? `last run stopped ${clockTime(run.stopped_at)}` : 'last run stopped'}
       {why ? ` (${why})` : ''}
     </span>
   );

@@ -12,7 +12,7 @@ import { isolationName } from '../isolation';
 import { ServerName } from '../serverName';
 import { useHostNames } from '../serverNames';
 import { EMPTY_VALUE, DETAIL_LINK as LINK, ID_LINK } from '../console';
-import { TimeWithUtc } from '../shared';
+import { TimeWithUtc } from '../Time';
 import { agentName } from '../agents/agentNames';
 import { WorkplaceFact } from '../workplace';
 
@@ -63,9 +63,10 @@ export function TurnFacts({
     ],
     ['Created', <TimeWithUtc key="created" value={run.created_at} />],
   ];
-  if (first) facts.push(['Started', <TimeWithUtc key="started" value={first.started_at} />]);
+  if (first)
+    facts.push(['Started', <TimeWithUtc key="started" value={first.started_at} seconds />]);
   if (latest?.finished_at && TERMINAL.has(run.state)) {
-    facts.push(['Finished', <TimeWithUtc key="finished" value={latest.finished_at} />]);
+    facts.push(['Finished', <TimeWithUtc key="finished" value={latest.finished_at} seconds />]);
   }
   if (startup) facts.push(['Startup', startup]);
   if (latest) {

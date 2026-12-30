@@ -3,6 +3,7 @@
 import { useParams, useSearchParams } from 'next/navigation';
 import { Suspense, useCallback, useState, type ReactNode } from 'react';
 
+import { dateTime } from '@/components/features/admin/dates';
 import { useAuth } from '@/components/providers';
 import type { AdminAttempt, AdminRunDetail } from '@/lib/api/adminRuns';
 import { conversationHref } from '@/lib/api/adminConversations';
@@ -26,7 +27,7 @@ import { TurnFigures } from '../TurnFigures';
 import { TurnStartup } from '../TurnStartup';
 import { TurnSteps } from '../TurnSteps';
 import { TurnWaiting } from '../TurnWaiting';
-import { AdminRequired, dateTime } from '../../shared';
+import { AdminRequired } from '../../shared';
 import { DETAIL_COLUMN, WARNING_TEXT, DetailLines } from '../../console';
 import { RunStatus } from '../RunStatus';
 import { UsageSnapshot } from '../UsageSnapshot';

@@ -1,5 +1,7 @@
 'use client';
 
+import { clockTime } from '@/components/features/admin/dates';
+
 import { Time } from '../shared';
 
 /** Said while a page shows an older read of the pool, with when that read was. */
@@ -10,7 +12,7 @@ export function StaleReadNote({ observedAt }: { observedAt: string | null | unde
       {observedAt && (
         <>
           {' from '}
-          <Time value={observedAt} />
+          <Time value={observedAt}>{clockTime(observedAt)}</Time>
         </>
       )}
       .

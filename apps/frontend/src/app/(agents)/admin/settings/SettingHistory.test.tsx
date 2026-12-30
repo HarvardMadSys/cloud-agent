@@ -9,7 +9,7 @@ import { lookupAccounts } from '@/lib/api/accountLookup';
 import type { AccountEntry } from '@/lib/api/accounts';
 import * as api from '@/lib/api/adminConfiguration';
 import { getComputeConnections, type ComputeConnection } from '@/lib/api/compute';
-import { listTime } from '@/components/features/admin/list/listTime';
+import { listTime } from '@/components/features/admin/dates';
 import { appQueryClient } from '@/lib/query/appQueryClient';
 import { APIError } from '@/lib/utils/errors';
 import { accountIdentity } from '@/test/accounts';

@@ -23,7 +23,6 @@ from cloud_agent_shared.trajectory.stages import CLONE, STAGE, STARTUP, StageLog
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Mapping, Sequence
 
-    from cloud_agent_host.claimed_job import ClaimedJob
     from cloud_agent_host.control_plane_client import ControlPlane
 
 logger = get_logger("cloud_agent_host.runner")
@@ -92,13 +91,12 @@ class StartupStages:
         if began is not None:
             self._tell({"within": STARTUP, "stages": [claimed]})
 
-    def send_with(self, control: ControlPlane, job: ClaimedJob) -> None:
-        """Tell of the startup through ``control``, if the control plane reads its stages."""
+    def send_with(self, control: ControlPlane) -> None:
+        """Tell of the startup through ``control``."""
         with self._telling:
-            self._over = self._over or not job.reads_stages
             self._control = control
             untold, self._untold = self._untold, []
-            for event in untold if job.reads_stages else ():
+            for event in untold:
                 self._send(event)
 
     def mark(self, name: str) -> str:

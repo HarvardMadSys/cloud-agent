@@ -2,6 +2,7 @@ import Link from 'next/link';
 import type { ReactNode } from 'react';
 
 import type { AdminRun, AdminTurnWait } from '@/lib/api/adminRuns';
+import { clockTime } from '@/components/features/admin/dates';
 import { Callout } from '@/components/ui/Callout';
 import { WarningIcon } from '@/components/ui/icons';
 
@@ -12,7 +13,7 @@ import { DETAIL_LINK as LINK } from '../console';
 import { settingHref } from '../settings/subjects';
 import { SERVERS_HREF, ServerName } from '../serverName';
 import { useHostNames } from '../serverNames';
-import { dateTime } from '../shared';
+import { Time } from '../shared';
 
 type Cause = AdminTurnWait['cause'];
 
@@ -215,7 +216,13 @@ function HandedBack(of: Waiting) {
   return (
     <>
       <GivenBack {...of} />{' '}
-      {until ? `It is offered again at ${dateTime(until)}.` : 'It is offered to the servers again.'}
+      {until ? (
+        <>
+          It is offered again at <Time value={until}>{clockTime(until)}</Time>.
+        </>
+      ) : (
+        'It is offered to the servers again.'
+      )}
     </>
   );
 }

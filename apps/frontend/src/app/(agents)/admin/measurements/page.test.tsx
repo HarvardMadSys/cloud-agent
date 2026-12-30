@@ -156,10 +156,9 @@ describe('admin measurements page', () => {
     expect(getMeasurement).not.toHaveBeenCalled();
 
     expect(openAbout('Measurements')).toHaveTextContent(/none of these is the wait a user saw/);
-    expect(within(await timings()).getByText('Run Sep 17, 6:00 AM EDT · host-a')).toHaveAttribute(
-      'title',
-      'run-1',
-    );
+    expect(
+      within(await timings()).getByText(/^Run 17 Sep( 2026)?, 06:00 · host-a$/),
+    ).toHaveAttribute('title', 'run-1');
     const heads = within(await timings()).getAllByRole('columnheader');
     expect(heads.map((head) => head.textContent)).toEqual([
       'Operation',
@@ -638,10 +637,10 @@ describe('admin measurements page', () => {
     const replace = vi.spyOn(window.history, 'replaceState');
     render(<AdminMeasurementsPage />);
     const picker = await within(await timings()).findByLabelText('Run');
-    expect(picker).toHaveTextContent('Sep 18, 5:30 AM EDT · all servers');
+    expect(picker).toHaveTextContent(/18 Sep( 2026)?, 05:30 · all servers/);
     expect(vi.mocked(summarizeProfilingRun).mock.calls[0][0]).toBe('run-2');
 
-    chooseOption(picker, 'Sep 17, 6:00 AM EDT · host-a');
+    chooseOption(picker, /^17 Sep( 2026)?, 06:00 · host-a$/);
     await waitFor(() => expect(summarizeProfilingRun).toHaveBeenCalledTimes(2));
     expect(vi.mocked(summarizeProfilingRun).mock.calls[1][0]).toBe('run-1');
     await waitFor(() =>
@@ -855,7 +854,7 @@ describe('measurement collection control', () => {
     expect(await within(card()).findByText('On')).toBeInTheDocument();
     expect(within(card()).getByText('File access')).toBeInTheDocument();
     expect(within(card()).getByText('host-a')).toBeInTheDocument();
-    expect(within(card()).getByText('since Sep 21, 6:00 AM EDT')).toBeInTheDocument();
+    expect(within(card()).getByText(/^since 21 Sep( 2026)?, 06:00$/)).toBeInTheDocument();
     expect(within(card()).queryByText(/stops/)).not.toBeInTheDocument();
     expect(within(card()).getByText('0 samples')).toBeInTheDocument();
     // A change takes a while to reach every process.
@@ -991,7 +990,7 @@ describe('measurement collection control', () => {
       });
 
       expect(await within(card()).findByText('Off')).toBeInTheDocument();
-      expect(within(card()).getByText('last run stopped Sep 21, 6:03 AM EDT')).toHaveAttribute(
+      expect(within(card()).getByText(/^last run stopped 21 Sep( 2026)?, 06:03$/)).toHaveAttribute(
         'title',
         'prun-1',
       );

@@ -11,7 +11,7 @@ import {
   RowName,
   type ListColumn,
 } from '@/components/features/admin/list/ListTable';
-import { listTime } from '@/components/features/admin/list/listTime';
+import { dateTime, listTime, timeTitle } from '@/components/features/admin/dates';
 import { ListToolbar } from '@/components/features/admin/list/ListToolbar';
 import { Section } from '@/components/ui/Section';
 import { listMeasurements, type MeasurementSummary } from '@/lib/api/adminMeasurements';
@@ -21,7 +21,6 @@ import { LoadMore } from '../CursorList';
 import { samples } from '../reads/measurements';
 import { ServerName } from '../serverName';
 import { useHostNames } from '../serverNames';
-import { dateTime, timeTitle } from '../shared';
 import { useCursorPages } from '../useCursorPages';
 import { LISTED_OPERATIONS, operationLabel, operationName } from './present';
 import { SampleDrawer, SAMPLES } from './SampleDrawer';
@@ -105,7 +104,7 @@ const columnsOf = (
     cell: (row) => (
       <span
         className="text-muted"
-        title={`${timeTitle(row.observed_at) ?? ''}\nReceived ${dateTime(row.received_at)}`}
+        title={`${timeTitle(row.observed_at)}\nReceived ${dateTime(row.received_at, { seconds: true })}`}
       >
         {listTime(row.observed_at)}
       </span>

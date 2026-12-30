@@ -80,8 +80,8 @@ CONTROL PLANE  cloud_agent/
 
 HOST  cloud_agent_host/
   programs      archive_relay  candidate_check  claimed_job  cli_versions
-                control_plane_answers  control_plane_client  ephemeral_sign_in  event_sender
-                manager_api  question_change_signals  runner  sandbox_manager
+                control_plane_answers  control_plane_client  ephemeral_sign_in  manager_api
+                ordered_sender  question_change_signals  runner  sandbox_manager
                 sandbox_manager_client  service  source_prefetch  source_preparation
                 terminal_session  turn  turn_log
   supervisor    archive  member_manifest  supervisor
@@ -339,7 +339,7 @@ a runner) and the modules several packages share, such as `claimed_job.py`,
 | `drivers`, `driver_errors`, `harness_event`, `normalized_event`, `reply_preview`, `unreadable_fields`, `line_guard`, `cli_connection`, `native_process_input` | The Driver, Session and Turn contract, its errors and stream items, the events they become, what a CLI is connected to, and its stdin |
 | `launch_record`, `session_lifecycle` | What each launch of a CLI records, and the calls about a group that the runner and the Sandbox Manager share |
 | `member_manifest` | What the supervisor and the archives keep of one member |
-| `claimed_job`, `control_plane_client`, `event_sender`, `question_change_signals`, `turn_log` | A turn's claim, its worker HTTP calls and its event uploads |
+| `claimed_job`, `control_plane_client`, `turn_log`, `ordered_sender`, `question_change_signals` | A turn's claim, its worker HTTP calls, and its log with the uploads of it |
 | `sandbox_manager_client`, `refused_call` | The runner's client for the Sandbox Manager, and the manager's answer when it declines a call |
 | `request_meter` | A member's model requests, as its loopback service reports them |
 | `subscription_sign_in`, `kept_logins`, `github_relay_env`, `ssh_access` | A member's vendor sign-in, its way to the GitHub relay, and its SSH servers |
@@ -409,12 +409,12 @@ each claim carries. Each claimed turn runs in a child process,
   outside the sandbox.
 
 `claimed_job.py` defines claim payloads and lease errors.
-`control_plane_client.py` owns attempt-scoped worker HTTP calls, deadlines and
-event replay; it queues a turn's events on the ordered sender in
-`event_sender.py`, which uploads them in batches. `stream_redaction.py` masks
-the pieces of a streamed text together, so a secret split across two rows is
-stored in neither. `turn_log.py` reads what is told of a turn as the records of its log,
-by the rules in `cloud_agent_shared/trajectory/events/`; no host uploads them yet.
+`control_plane_client.py` owns attempt-scoped worker HTTP calls, their deadlines
+and what is sent again. `stream_redaction.py` masks the pieces of a streamed text
+together, so a secret split across two of them is stored in neither.
+`turn_log.py` then reads what is told of the turn as records, by the rules in
+`cloud_agent_shared/trajectory/events/`, and the ordered sender in
+`ordered_sender.py` uploads them in batches.
 
 ### Containers and the group lifecycle
 

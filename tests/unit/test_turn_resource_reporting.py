@@ -3,19 +3,17 @@
 from __future__ import annotations
 
 import json
-import logging
 from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import Mock
 
-import httpx
 import pytest
 from tests.support.owners import connection_access
+from tests.support.record_plane import RECORDS, RecordPlane, client_of
 from tests.unit.test_secret_redaction import STRADDLED
 
-from cloud_agent.schemas.resources import WorkerResourcesRequest
-from cloud_agent_host.claimed_job import ClaimedJob, LeaseLost
+from cloud_agent_host.claimed_job import ClaimedJob
 from cloud_agent_host.container.sandbox import ContainerBackend
 from cloud_agent_host.control_plane_client import ControlPlane
 from cloud_agent_host.observe.member_resources import CheckpointSchedule
@@ -23,6 +21,8 @@ from cloud_agent_host.runtimes import get_runtime
 from cloud_agent_host.turn import group_reservation, shared_live_attempt, turn_child, turn_stream
 from cloud_agent_shared import shared_protocol
 from cloud_agent_shared.event_payloads import TRUNCATION_NOTICE
+from cloud_agent_shared.trajectory.records import ATTEMPT, Note, Open
+from cloud_agent_shared.trajectory.spans import fold
 
 _JOB = ClaimedJob(
     model_connection=connection_access("claude-code"),
@@ -71,18 +71,6 @@ class _Clock:
 
     def __call__(self) -> float:
         return self.now
-
-
-def _control() -> ControlPlane:
-    """A real client whose placeholder transport the caller replaces."""
-    control = ControlPlane("https://control.test", "test-token")
-    control.close()
-    control.job_id = "ajob_1"
-    return control
-
-
-def _json_body(request: httpx.Request) -> dict[str, Any]:
-    return json.loads(request.content)
 
 
 def _stamp(**_: object) -> dict[str, Any]:
@@ -200,86 +188,21 @@ def test_an_interval_never_fires_twice_without_a_new_mark():
     assert schedule.due() is False
 
 
-def test_a_cumulative_checkpoint_and_a_final_snapshot_share_one_endpoint():
-    """The same method serves both, so the body's own state is what differs."""
-    paths: list[str] = []
-    bodies: list[dict[str, Any]] = []
-
-    def endpoint(request: httpx.Request) -> httpx.Response:
-        paths.append(request.url.path)
-        bodies.append(_json_body(request))
-        return httpx.Response(200, json={"ok": True})
-
-    control = _control()
-    control._client = httpx.Client(timeout=30, transport=httpx.MockTransport(endpoint))
+def test_the_last_report_of_a_turns_window_counts_and_costs_no_request_of_its_own():
+    plane = RecordPlane()
+    control = client_of(plane)
     try:
-        checkpoint = _snapshot(state="collecting", report_seq=9)
-        final = _snapshot(state="final", report_seq=10)
-        control.report_turn_resources(checkpoint)
-        control.report_turn_resources(final)
+        control.report_turn_resources(_snapshot(state="collecting", report_seq=9))
+        control.report_turn_resources(_snapshot(state="final", report_seq=10))
+        control.finish("succeeded")
     finally:
         control.close()
 
-    assert paths == ["/v1/agent/worker/jobs/ajob_1/turn-resources"] * 2
-    assert [body["state"] for body in bodies] == ["collecting", "final"]
-    assert [body["report_seq"] for body in bodies] == [9, 10]
-    assert bodies[0] == checkpoint and bodies[1] == final
-
-
-def test_a_lost_lease_is_fatal_and_never_swallowed():
-    def endpoint(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(409, json={"detail": "lease_lost"})
-
-    control = _control()
-    control._client = httpx.Client(timeout=30, transport=httpx.MockTransport(endpoint))
-    try:
-        with pytest.raises(LeaseLost):
-            control.report_turn_resources(_snapshot())
-    finally:
-        control.close()
-
-
-@pytest.mark.parametrize("answer", ["500", "timeout"])
-def test_a_failed_report_never_fails_a_turn_that_already_ran(answer):
-    def endpoint(request: httpx.Request) -> httpx.Response:
-        if answer == "timeout":
-            raise httpx.ReadTimeout("control plane unreachable", request=request)
-        return httpx.Response(500, json={"detail": "internal error"})
-
-    control = _control()
-    control._client = httpx.Client(timeout=30, transport=httpx.MockTransport(endpoint))
-    try:
-        control.report_turn_resources(_snapshot())
-    finally:
-        control.close()
-
-
-def test_a_refused_rollup_is_logged_with_the_field_it_names(caplog):
-    """The route refuses an unknown field: the turn goes on, and the log says which."""
-
-    def endpoint(request: httpx.Request) -> httpx.Response:
-        refusal = {
-            "type": "extra_forbidden",
-            "loc": ["body", "sample_count"],
-            "msg": "Extra inputs are not permitted",
-            "input": "the refused value",
-        }
-        return httpx.Response(422, json={"detail": [refusal]})
-
-    control = _control()
-    control._client = httpx.Client(timeout=30, transport=httpx.MockTransport(endpoint))
-    try:
-        with caplog.at_level(logging.WARNING):
-            control.report_resources({"sample_count": 3})
-    finally:
-        control.close()
-
-    # The refused value itself is not logged.
-    assert [record.getMessage() for record in caplog.records] == [
-        "agent_control_failure operation=report_resources job_id=ajob_1"
-        " error_type=HTTPStatusError status_code=422",
-        "agent_resources_refused job_id=ajob_1 first_error=body.sample_count:extra_forbidden",
-    ]
+    assert plane.endpoints() == [RECORDS, "finish"]
+    assert [record.facts["member_window"]["report_seq"] for record in plane.records()] == [9, 10]
+    assert fold(enumerate(plane.records()))[ATTEMPT].facts["member_window"] == _snapshot(
+        report_seq=10
+    )
 
 
 @pytest.mark.parametrize(
@@ -301,25 +224,22 @@ def test_a_calls_name_is_masked_before_its_timing_row_cuts_it(name, value, repor
     from cloud_agent_host.harness_event import HarnessEvent
     from cloud_agent_host.observe.turn_recorder import TurnRecorder
 
-    bodies: list[dict[str, Any]] = []
-
-    def endpoint(request: httpx.Request) -> httpx.Response:
-        bodies.append(json.loads(request.content))
-        return httpx.Response(200, json={})
-
     recorder = TurnRecorder("athr_1")
     recorder.observe(HarnessEvent("tool_use", {"id": "t-1", "name": name}))
     framed = json.loads(json.dumps(recorder.report(None)))
-    control = _control()
-    control._client = httpx.Client(timeout=30, transport=httpx.MockTransport(endpoint))
+    plane = RecordPlane()
+    control = client_of(plane)
     control.add_secrets({"API_KEY": value})
     try:
         control.report_resources(framed)
+        control.finish("succeeded")
     finally:
         control.close()
 
-    (call,) = WorkerResourcesRequest.model_validate(bodies[0]).tool_calls
-    assert call.tool_name == reported
+    # No event told of the call, so the log has it as it came.
+    (note,) = plane.records()
+    (call,) = note.data["resources"]["unplaced_calls"]
+    assert call["tool_name"] == reported
 
 
 @pytest.mark.parametrize(
@@ -345,8 +265,8 @@ def test_the_reported_snapshot_is_the_sandbox_manager_payload_unchanged():
     assert turn_stream._reportable_turn_resources(payload) is payload
 
 
-def test_the_terminal_frame_snapshot_is_posted_before_the_lease_is_finished(monkeypatch):
-    """The report is fenced on the live lease, so it cannot follow ``finish``."""
+def test_the_terminal_frame_snapshot_is_told_before_the_turn_is_settled(monkeypatch):
+    """What is told goes out ahead of the write that ends the attempt."""
     monkeypatch.setenv("AGENT_SHARED_RESIDENT_CAPACITY", "8")
     payload = _snapshot()
     run = _run_terminal_turn(
@@ -358,12 +278,9 @@ def test_the_terminal_frame_snapshot_is_posted_before_the_lease_is_finished(monk
 
     assert run.result == 0
     run.control.report_turn_resources.assert_called_once_with(payload)
-    # The rollup the worker schema takes leaves the summary to its own endpoint.
+    # The rollup leaves the summary to its own record.
     run.control.report_resources.assert_called_once_with({})
     run.finish.assert_called_once()
-    # The legacy rollup, then the member window, then the settlement that ends
-    # the running state. ``finish`` is a mocked callback, so the order that
-    # matters here is the control client's.
     assert _control_calls(run) == [
         "report_resources",
         "report_turn_resources",
@@ -397,22 +314,11 @@ def test_a_structurally_invalid_frame_snapshot_is_not_posted(monkeypatch):
     run.finish.assert_called_once()
 
 
-def test_a_running_checkpoint_is_posted_as_collecting_during_the_stream(monkeypatch):
+def test_a_running_checkpoint_is_logged_as_collecting_during_the_stream(monkeypatch):
     """A checkpoint is reported when it arrives, not held back for the final."""
     monkeypatch.setenv("AGENT_SHARED_RESIDENT_CAPACITY", "8")
-    bodies: list[dict[str, Any]] = []
-    events: list[dict[str, Any]] = []
-
-    def endpoint(request: httpx.Request) -> httpx.Response:
-        if request.url.path.endswith("/events:batch"):
-            events.extend(_json_body(request)["events"])
-            return httpx.Response(200, json={"ok": True})
-        assert request.url.path.endswith("/turn-resources")
-        bodies.append(_json_body(request))
-        return httpx.Response(200, json={"ok": True})
-
-    control = _control()
-    control._client = httpx.Client(timeout=30, transport=httpx.MockTransport(endpoint))
+    plane = RecordPlane()
+    control = client_of(plane)
     checkpoint = _snapshot(
         state="collecting",
         report_seq=11,
@@ -446,19 +352,15 @@ def test_a_running_checkpoint_is_posted_as_collecting_during_the_stream(monkeypa
             lease_token="lease",
             timeout_s=30,
         )
+        control.finish("succeeded")
     finally:
         control.close()
 
     assert exit_code == 0
-    for event in events:
-        event.pop("occurred_at")
-    assert events == [
-        {"event_type": "lifecycle", "payload": {"phase": "turn_started"}, "event_seq": 1}
-    ]
-    assert len(bodies) == 1
-    assert bodies[0]["state"] == "collecting"
-    assert bodies[0]["report_seq"] == 11
-    assert bodies[0]["window"]["observed_through_ms"] == 0
+    started, window = plane.records()
+    assert isinstance(started, Open) and started.name == "turn_started"
+    assert isinstance(window, Note) and window.facts == {"member_window": checkpoint}
+    assert plane.news() == [{"prompt_delivered": True}]
 
 
 def test_the_sandbox_manager_and_the_runner_agree_about_where_the_summary_lives(monkeypatch):

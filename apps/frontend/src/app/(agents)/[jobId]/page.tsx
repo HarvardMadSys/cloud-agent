@@ -134,9 +134,9 @@ function AgentJobView({
     );
   }
 
-  // Keyed on the conversation, so moving to its next turn keeps the open view.
+  // What stands over the conversation takes its room from it: the message box stays in the window.
   return (
-    <>
+    <div className="flex h-full flex-col">
       {error && (
         <RetryNotice
           layout="inline"
@@ -147,6 +147,7 @@ function AgentJobView({
         />
       )}
       <ThreadHistoryButton history={history} />
+      {/* Keyed on the conversation, so moving to its next turn keeps the open view. */}
       <JobDetail
         key={job.threadId}
         job={job}
@@ -157,6 +158,6 @@ function AgentJobView({
         failed={Boolean(error)}
         onReload={reload}
       />
-    </>
+    </div>
   );
 }

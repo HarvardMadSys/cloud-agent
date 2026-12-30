@@ -62,7 +62,7 @@ import { jobUsage } from '@/test/responses';
 import { attemptTrajectory, observed, span } from '@/test/trajectories';
 import { openAbout } from '../aboutTestFixtures';
 import { startupOf, startupPage } from '../measurements/startups/startupTestFixtures';
-import { dateTime } from '../shared';
+import { dateTime } from '@/components/features/admin/dates';
 import AdminRunPage from './[jobId]/page';
 
 function run(overrides: Partial<AdminRun> = {}): AdminRun {
@@ -392,15 +392,15 @@ describe('admin run observation', () => {
     const value = (label: string) =>
       within(facts).getByText(label, { selector: 'dt' }).nextElementSibling;
     expect(value('Server')).toHaveTextContent('host-a');
-    expect(value('Started')).toHaveTextContent('Sep 10, 2026, 4:00:00 AM EDT');
-    expect(value('Finished')).toHaveTextContent('Sep 10, 2026, 4:02:00 AM EDT');
-    expect(within(value('Started') as HTMLElement).getByText(/EDT$/)).toHaveAttribute(
+    expect(value('Started')).toHaveTextContent('10 Sep 2026, 04:00:00');
+    expect(value('Finished')).toHaveTextContent('10 Sep 2026, 04:02:00');
+    expect(value('Started')!.querySelector('time')).toHaveAttribute(
       'title',
-      expect.stringMatching(/\nSep 10, 2026, 8:00:00\sAM UTC$/),
+      '10 Sep 2026, 04:00:00 EDT\n10 Sep 2026, 08:00:00 UTC',
     );
     // The facts print UTC as text too, for those who cannot hover.
-    expect(value('Started')).toHaveTextContent('Sep 10, 2026, 8:00:00 AM UTC');
-    expect(value('Finished')).toHaveTextContent('Sep 10, 2026, 8:02:00 AM UTC');
+    expect(value('Started')).toHaveTextContent('10 Sep 2026, 08:00:00 UTC');
+    expect(value('Finished')).toHaveTextContent('10 Sep 2026, 08:02:00 UTC');
     // The turn names its session as the admin list does.
     expect(value('Task')).toHaveTextContent('thread-1');
     // A turn that ran once has no runs to tell apart.
@@ -670,7 +670,7 @@ describe('admin run observation', () => {
     render(<AdminRunPage />);
     await screen.findByText('host-b');
     const note = screen.getByText(
-      'Restarted once: the run on host-a stopped responding (Sep 10, 2026, 4:02:00 AM EDT).',
+      'Restarted once: the run on host-a stopped responding (10 Sep 2026, 04:02).',
     );
     expect(note).toBeVisible();
     // Which sections cover which runs is on hover, not another paragraph.
