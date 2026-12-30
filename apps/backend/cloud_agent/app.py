@@ -12,6 +12,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.responses import PlainTextResponse
 
 from cloud_agent.api._database_unavailable import DatabaseUnavailableGuard
+from cloud_agent.api._host_paths import HostPaths
 from cloud_agent.api._parameters import refuse_unstorable_parameters
 from cloud_agent.api._sensitive_routes import no_store, validation_answer
 from cloud_agent.api.errors import install_domain_errors
@@ -275,6 +276,8 @@ def create_app() -> FastAPI:
     app.add_middleware(_cross_site.CrossSiteWriteGuard)
     # Outside both, so it sees what every route and the guard above let escape.
     app.add_middleware(DatabaseUnavailableGuard)
+    # Outside the guards, so that they see the path that a route has.
+    app.add_middleware(HostPaths)
     app.add_middleware(RequestLogContext)
     # Routes are tried in this order, so the hosts' busy routes come first. The MCP relay
     # is deliberately absent: a sandbox's token replayed here must find no tool route.

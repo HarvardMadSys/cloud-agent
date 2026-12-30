@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: HybridInference Cloud Agent \n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-30 17:53+0000\n"
+"POT-Creation-Date: 2026-12-30 17:54+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: The HybridInference contributors\n"
 "Language: zh_CN\n"
@@ -3622,7 +3622,9 @@ msgid ""
 "message the agent answers is a turn of it. The old paths answer 404. "
 "Database tables and the fields of answers keep their names, and so do the"
 " routes that hosts call."
-msgstr "与网页应用一致，对话在 API 路径中称为任务（task），智能体回答的每条消息是它的一个轮次（turn）。旧路径返回 404。数据库表和响应字段的名称不变，主机调用的路由也不变。"
+msgstr ""
+"与网页应用一致，对话在 API 路径中称为任务（task），智能体回答的每条消息是它的一个轮次（turn）。旧路径返回 "
+"404。数据库表和响应字段的名称不变，主机调用的路由也不变。"
 
 #: ../developer/upgrade-notes.md
 msgid "Before, under `/v1`"
@@ -3661,7 +3663,9 @@ msgstr "`PATCH /tasks/{task_id}`，带 `archived`、`pinned`、`title` 之一"
 msgid ""
 "`/jobs/{id}/files`, `/git`, `/terminals`, `/workspace/archive` and "
 "`/artifacts/images`"
-msgstr "`/jobs/{id}/files`、`/git`、`/terminals`、`/workspace/archive` 和 `/artifacts/images`"
+msgstr ""
+"`/jobs/{id}/files`、`/git`、`/terminals`、`/workspace/archive` 和 "
+"`/artifacts/images`"
 
 #: ../developer/upgrade-notes.md
 #, python-brace-format
@@ -3766,34 +3770,49 @@ msgid ""
 " (`ajob_…`), so links to a task go on working. A browser tab opened "
 "before the update must be reloaded. Before deploying, change a parent "
 "site's proxy and any script that names an old path."
-msgstr "`{task_id}` 是任务自己的 ID（`athr_…`）或它任一轮次的 ID（`ajob_…`），所以任务的链接仍然有效。更新之前打开的浏览器标签页需要重新加载。部署之前，修改上级站点的代理以及写有旧路径的脚本。"
+msgstr ""
+"`{task_id}` 是任务自己的 ID（`athr_…`）或它任一轮次的 "
+"ID（`ajob_…`），所以任务的链接仍然有效。更新之前打开的浏览器标签页需要重新加载。部署之前，修改上级站点的代理以及写有旧路径的脚本。"
 
 #: ../developer/upgrade-notes.md:1825
+msgid "Host routes also answer under one prefix"
+msgstr "主机路由也在同一个前缀下提供"
+
+#: ../developer/upgrade-notes.md:1827
+msgid ""
+"The control plane takes what hosts call under `/v1/host/` too: "
+"`/v1/host/claim` is `/v1/agent/worker/claim`. Hosts go on calling the "
+"former paths, and change in a later release. The edge in this repository "
+"refuses `/api/v1/host/` from the internet. A parent site's proxy must do "
+"the same before the update."
+msgstr "控制平面也在 `/v1/host/` 下接受主机的调用：`/v1/host/claim` 即 `/v1/agent/worker/claim`。主机继续调用原来的路径，在之后的版本中再更换。本仓库的入口拒绝来自互联网的 `/api/v1/host/` 请求。上级站点的代理必须在更新之前也这样做。"
+
+#: ../developer/upgrade-notes.md:1832
 msgid "When a change needs a note here"
 msgstr "哪些改动要在这里说明"
 
-#: ../developer/upgrade-notes.md:1827
+#: ../developer/upgrade-notes.md:1834
 msgid "Describe it here in the same pull request:"
 msgstr "在同一个拉取请求中把它写在这里："
 
-#: ../developer/upgrade-notes.md:1829
+#: ../developer/upgrade-notes.md:1836
 msgid ""
 "a migration: which existing rows it changes, how long it can lock, "
 "whether the control plane being replaced can serve on it until its "
 "replacement, and whether its downgrade refuses;"
 msgstr "迁移：它改动哪些现有行、可能锁多久、即将被替换的控制平面在被替换之前能否在它上面继续服务，以及降级是否会拒绝；"
 
-#: ../developer/upgrade-notes.md:1832
+#: ../developer/upgrade-notes.md:1839
 msgid "a `.env` line an upgraded deployment can then delete;"
 msgstr "升级后的部署随之可以删除的 `.env` 行；"
 
-#: ../developer/upgrade-notes.md:1833
+#: ../developer/upgrade-notes.md:1840
 msgid ""
 "a new pinned Postgres or nginx image, which the next deploy restarts that"
 " service on."
 msgstr "新固定的 Postgres 或 nginx 镜像：下一次部署会重启对应的服务。"
 
-#: ../developer/upgrade-notes.md:1836
+#: ../developer/upgrade-notes.md:1843
 msgid "A note stays until every deployment has upgraded past it."
 msgstr "一条说明会一直保留，直到每个部署都升级到了它之后的版本。"
 

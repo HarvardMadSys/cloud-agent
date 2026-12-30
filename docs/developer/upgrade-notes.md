@@ -1822,6 +1822,13 @@ the fields of answers keep their names, and so do the routes that hosts call.
 update must be reloaded. Before deploying, change a parent site's proxy and any
 script that names an old path.
 
+### Host routes also answer under one prefix
+
+The control plane takes what hosts call under `/v1/host/` too: `/v1/host/claim`
+is `/v1/agent/worker/claim`. Hosts go on calling the former paths, and change in
+a later release. The edge in this repository refuses `/api/v1/host/` from the
+internet. A parent site's proxy must do the same before the update.
+
 ## When a change needs a note here
 
 Describe it here in the same pull request:
