@@ -2,10 +2,11 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
+import { changedPaths } from '../adapt/workspaceGit';
 import { isTooLarge } from '../readFailures';
 import type { AgentJob, AgentWorkspaceGitChange } from '../types';
 import { loadWorkspaceChanges } from './workspaceGitCache';
-import { changedPaths, deletedWorkspacePaths } from './workspaceGitMetadata';
+import { deletedWorkspacePaths } from './workspaceGitMetadata';
 
 type ChangesJob = Pick<
   AgentJob,

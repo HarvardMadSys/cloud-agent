@@ -17,13 +17,13 @@ import { useInspectorSteps, type ForkLineage } from '../fork/useForkLineage';
 import type { SideChatTab, WorkspaceTab } from '../workspace/useWorkspaceTabs';
 import { SideChatsMenu } from '../conversation/LazySideChatsMenu';
 import { shownChangeCount } from '../workspace/changeCount';
-import { changedFileCount } from '../workspace/workspaceGitMetadata';
+import { changedFileCount } from '../conversationJob';
+import { OTHER_DIALOG } from '../pageKeys';
 import { workspaceMayHaveChanged } from '@/components/features/agents/workspaceGitNews';
 import { WorkspaceTabBar } from '../workspace/WorkspaceTabBar';
 import {
   FOOT_SHEET,
   FOOT_SHEET_ROOM,
-  OTHER_DIALOG,
   PART_PAGE,
   SheetScrim,
   sheetRole,

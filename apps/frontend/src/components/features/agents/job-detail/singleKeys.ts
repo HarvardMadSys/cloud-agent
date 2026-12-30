@@ -1,25 +1,11 @@
 'use client';
 
-// Keys pressed alone answer only while focus is outside every field, dialog and menu, and outside
-// the workspace.
-
 import { useEffect } from 'react';
 
-import {
-  KEYBOARD_INPUT_SELECTOR,
-  trajectoryKeyAction,
-  type TrajectoryKeyAction,
-} from '@/lib/keyboardShortcuts';
+import { trajectoryKeyAction, type TrajectoryKeyAction } from '@/lib/keyboardShortcuts';
 import { useSingleKeysPreference } from '@/lib/singleKeysPreference';
-import { OTHER_DIALOG } from './narrowSheet';
+import { takesSingleKeys } from '../pageKeys';
 import type { JobDetailPanels } from './useJobDetailPanels';
-
-const OWNS_KEYS = `${KEYBOARD_INPUT_SELECTOR}, ${OTHER_DIALOG}, [role="menu"], [data-shortcut-recorder], #job-workspace-pane, .xterm`;
-
-/** Whether a key pressed at `target` is the page's to answer. */
-export function takesSingleKeys(target: EventTarget | null): boolean {
-  return !(target instanceof Element && target.closest(OWNS_KEYS));
-}
 
 const VIEWS = {
   showChat: 'chat',
