@@ -20,6 +20,7 @@ export const appShellZhCN: Record<keyof typeof appShellEn, string> = {
   'nav.resizeAdminSections': '调整管理分区宽度',
 
   'shell.reconnecting': '正在重新连接…',
+  'shell.offline': '离线',
 
   'shell.renderError.title': '无法显示此页面',
   'shell.renderError.body': '页面中的部分内容渲染失败。请重试，或打开其他任务或页面。',

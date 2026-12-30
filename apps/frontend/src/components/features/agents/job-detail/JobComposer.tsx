@@ -65,6 +65,8 @@ import { useCommandReason, useModelCommand } from './useJobCommandActions';
 import { effortOverride } from '@/components/features/agents/models/effort';
 import { Button } from '@/components/ui/Button';
 import { sameSkills } from '../composer/messageChoices';
+import type { WaitingSend } from '../composer/useMessageSend';
+import { WaitingInBox } from '../composer/WaitingToSend';
 import { DeferredPromptRewrite } from '../composer/DeferredPromptRewrite';
 import { MessageEnd, MessageStart } from './MessageControls';
 import type { FollowUpSubmission } from './runRecovery';
@@ -141,6 +143,7 @@ export function JobComposer({
   mcpBlockedReason,
   submitting: submission,
   error,
+  waiting,
   onError,
   submitFollowUp,
   steerNow,
@@ -172,6 +175,8 @@ export function JobComposer({
   /** What is out: the draft, a `/goal`, or a message of the page's own, which leaves the draft. */
   submitting: FollowUpSubmission | null;
   error: string | null;
+  /** The message in the box waits for the server to be back. */
+  waiting: WaitingSend | null;
   onError: (error: string | null) => void;
   /** Each runs the `/goal` command it is given first: a draft that is one is not sent. */
   submitFollowUp: (
@@ -362,6 +367,7 @@ export function JobComposer({
                 />
                 <ComposerTextarea
                   textareaRef={followUpBoxRef}
+                  readOnly={waiting !== null}
                   // While empty, Escape here stops the running turn (escapeStopsRun.ts).
                   {...escapeStopsRunMark(attachments.entries.length)}
                   rows={1}
@@ -528,6 +534,7 @@ export function JobComposer({
             />
           </Suspense>
         ) : null}
+        <WaitingInBox waiting={waiting} className="justify-center" />
         {error ? (
           <ErrorText className="mt-2 text-center text-xs" role="alert">
             {ownerFailureMessage(error)}

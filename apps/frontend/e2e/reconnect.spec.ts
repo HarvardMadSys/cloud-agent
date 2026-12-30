@@ -115,7 +115,7 @@ test('with a task on screen, an outage dims what the task showed and not its hea
   await expect(title).toBeVisible();
 
   await context.setOffline(true);
-  const notice = page.getByText('Reconnecting…', { exact: true });
+  const notice = page.getByText('Offline', { exact: true });
   await expect(notice).toBeVisible({ timeout: 30_000 });
   for (const error of OWN_ERRORS) await expect(page.getByText(error)).toHaveCount(0);
   await expect.poll(() => seen(transcript)).toBe(0.6);
