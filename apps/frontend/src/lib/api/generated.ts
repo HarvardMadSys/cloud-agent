@@ -5978,6 +5978,8 @@ export interface ApiSchemas {
     description?: string | null;
     /** The settings that are stored and saved together with it. */
     document: 'application' | 'servers' | 'server' | 'sandbox-archive' | 'compute' | 'autoscaling' | 'lease';
+    /** What an empty text means where the default is another one, such as "Any type". */
+    empty?: string | null;
     /** The name the admin pages showed before, a search word. */
     former_label?: string | null;
     /** The guide section that explains the setting, as page.md#section. */

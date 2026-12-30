@@ -89,6 +89,10 @@ class SettingDefinition(BaseModel):
         description="What no value means where the service does not know the value, such as the "
         "number from the installation of a server.",
     )
+    empty: str | None = Field(
+        None,
+        description='What an empty text means where the default is another one, such as "Any type".',
+    )
     minimum: int | float | None = None
     maximum: int | float | None = None
     maximum_length: int | None = Field(None, description="Of a text, in characters.")
@@ -587,6 +591,7 @@ def _definition(
         kind="integer" if isinstance(setting, HostSetting) else setting.kind,
         default=None if unset else default_now(setting, documents),
         unset=unset,
+        empty=setting.empty or None if isinstance(setting, Setting) else None,
         minimum=setting.minimum,
         maximum=setting.maximum,
         unit=None if setting.unit == "count" else setting.unit,

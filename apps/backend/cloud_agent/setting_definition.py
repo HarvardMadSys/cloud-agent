@@ -86,6 +86,8 @@ class Setting:
     #: What no value means, in words, where it is no value the service knows. ``default`` then only
     #: says the kind.
     unset: str = ""
+    #: What empty means, in words, where the default is something else.
+    empty: str = ""
     minimum: float | None = None
     maximum: float | None = None
     #: The environment variable a first start imports the value from.

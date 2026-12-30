@@ -119,7 +119,7 @@ export function toField(
     kind: kindOf(definition),
     default: definition.secret ? false : valueFrom(definition, definition.default),
     defaultOf: from ? (WHOSE_DEFAULTS[from] ?? 'another setting') : undefined,
-    unset: given(definition.unset),
+    unset: given(definition.unset) ?? given(definition.empty),
     description: given(definition.description),
     guide: given(definition.guide),
     ordered: definition.ordered,

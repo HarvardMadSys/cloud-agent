@@ -33989,6 +33989,18 @@
             "title": "Document",
             "type": "string"
           },
+          "empty": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What an empty text means where the default is another one, such as \"Any type\".",
+            "title": "Empty"
+          },
           "former_label": {
             "anyOf": [
               {

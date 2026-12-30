@@ -120,13 +120,25 @@ PAGE = SettingsPage(
                         "A new server takes the first type with a free node. Empty leaves the "
                         "type to the template."
                     ),
+                    empty="The type of the template",
                     hint=_NODE_TYPES,
                 ),
-                CLOUDLAB.setting("profile_project", "Template project"),
-                CLOUDLAB.setting("profile_name", "Template name"),
+                CLOUDLAB.setting(
+                    "profile_project",
+                    "Template project",
+                    description="The project that publishes the CloudLab profile.",
+                ),
+                CLOUDLAB.setting(
+                    "profile_name",
+                    "Template name",
+                    description="The name of the CloudLab profile that a new server starts from.",
+                ),
                 CLOUDLAB.setting(
                     "node_type_binding",
                     "Node type parameter",
+                    description=(
+                        "The template's parameter that selects the hardware, usually phystype."
+                    ),
                     hint="Use letters, digits and underscores.",
                 ),
                 CLOUDLAB.setting(
@@ -150,6 +162,7 @@ PAGE = SettingsPage(
                         "A lease takes the first type with a node free for its whole length. "
                         "Empty takes any type."
                     ),
+                    empty="Any type",
                     hint=_NODE_TYPES,
                 ),
                 CHAMELEON.setting("image", "Image", hint=_CHAMELEON_NAME),
