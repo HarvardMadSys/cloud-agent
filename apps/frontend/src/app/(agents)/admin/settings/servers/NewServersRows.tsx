@@ -1,15 +1,18 @@
 'use client';
 
-import Link from 'next/link';
-import { useState, type ReactNode } from 'react';
+import {
+  useCallback,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type FocusEvent,
+  type ReactNode,
+} from 'react';
 import toast from 'react-hot-toast';
 
-import { SETTING_ROW_BOX } from '@/components/features/admin/values/SettingRowsOutline';
 import { useSignedInAccount } from '@/components/providers/AuthProvider';
-import { About } from '@/components/ui/About';
 import { Bone } from '@/components/ui/Bone';
-import { Button, buttonClass } from '@/components/ui/Button';
-import { ErrorText } from '@/components/ui/ErrorText';
+import { Button } from '@/components/ui/Button';
 import { StatusText } from '@/components/ui/StatusText';
 import type { ComputeConnection } from '@/lib/api/compute';
 
@@ -17,66 +20,15 @@ import { useAdminView } from '../../adminKept';
 import { EMPTY_VALUE } from '../../console';
 import { ReadNotice } from '../../ReadNotice';
 import { serverSetup, type ServerSetup } from '../../reads/connections';
-import { useKeepsWayBack } from '../../servers/add/fromAddServer';
 import { useAdminRead } from '../../useAdminRead';
 import { CLOUD_ACCOUNTS, SERVER_SETUP, SSH_KEYS } from './addresses';
 import { FirstKey } from './FirstKey';
+import { PageRow, type RowBox } from './PageRow';
 import { PrepareDialog, signInKey, unfinishedRun } from './setup/PrepareDialog';
 
 const SETUP =
   'Preparing gives new servers their environment and their tunnel credentials. A change of the ' +
   'values below, or of the control plane server, takes effect at the next Prepare.';
-
-/** What stands on a page of its own: how much of it there is, and the way there. */
-function PageRow({
-  label,
-  about,
-  href,
-  note,
-  error,
-  actions,
-  children,
-}: {
-  label: string;
-  about?: string;
-  href: string;
-  /** What to know, under the name. */
-  note?: ReactNode;
-  error?: string | null;
-  /** Before the way to the page. */
-  actions?: ReactNode;
-  children: ReactNode;
-}) {
-  const keepWayBack = useKeepsWayBack();
-  const columns = actions
-    ? 'gap-y-2 sm:grid-cols-[minmax(8rem,1fr)_minmax(0,auto)]'
-    : 'grid-cols-[auto_minmax(0,1fr)]';
-  return (
-    <div className={`text-sm ${SETTING_ROW_BOX} ${columns}`}>
-      <div className="min-w-0">
-        <div className="flex items-center gap-1 leading-5">
-          <span className="font-medium">{label}</span>
-          {about ? <About name={label}>{about}</About> : null}
-        </div>
-        {note ? <p className="text-xs leading-4 text-status-warning">{note}</p> : null}
-        {error ? <ErrorText>{error}</ErrorText> : null}
-      </div>
-      <div className={`flex min-w-0 items-center justify-end gap-2 ${actions ? 'flex-wrap' : ''}`}>
-        {children ? (
-          <span className="min-w-0 text-right leading-5 [overflow-wrap:anywhere]">{children}</span>
-        ) : null}
-        {actions}
-        <Link
-          href={keepWayBack(href)}
-          aria-label={`Manage ${label}`}
-          className={`${buttonClass('secondary', 'sm')} shrink-0`}
-        >
-          Manage
-        </Link>
-      </div>
-    </div>
-  );
-}
 
 const names = (items: ComputeConnection[]) =>
   items.map(({ name }) => name).join(', ') || <span className={EMPTY_VALUE}>None</span>;
@@ -96,6 +48,26 @@ const FIRST_KEY_OUTLINE = (
   </>
 );
 
+/**
+ * Keeps the keyboard in a row whose button goes with what it did: the row's next control has the
+ * focus then. What it answers is for the box of the row, which may be another one by then.
+ */
+function useFocusKept(): RowBox {
+  const ref = useRef<HTMLDivElement>(null);
+  const focused = useRef<Element | null>(null);
+  useLayoutEffect(() => {
+    if (!focused.current || focused.current.isConnected) return;
+    focused.current = null;
+    if (document.activeElement !== document.body) return;
+    const next = ref.current?.querySelector<HTMLElement>('button:not(:disabled), a');
+    next?.focus({ preventScroll: true });
+  });
+  const onFocus = useCallback(({ target }: FocusEvent) => {
+    focused.current = target;
+  }, []);
+  return { ref, onFocus };
+}
+
 /** The saved keys. While new servers have none to accept, a key is made or taken here. */
 function KeysRow({
   setup,
@@ -103,7 +75,7 @@ function KeysRow({
   isChosen,
   onChanged,
 }: RowProps & { isChosen: boolean; onChanged: () => void }) {
-  const row = { label: 'SSH keys', href: SSH_KEYS };
+  const row = { label: 'SSH keys', href: SSH_KEYS, box: useFocusKept() };
   const missing = 'New servers have no key to accept yet.';
   if (!setup) {
     const outline = waits && !isChosen ? { note: missing, actions: FIRST_KEY_OUTLINE } : {};
@@ -174,6 +146,7 @@ function SetupRow({ setup, waits, onPrepare }: RowProps & { onPrepare: () => voi
 export function NewServersRows({
   revision,
   hasKey,
+  unread,
   onChanged,
   onDenied,
 }: {
@@ -181,6 +154,8 @@ export function NewServersRows({
   revision: number;
   /** One key is chosen in the settings. */
   hasKey: boolean;
+  /** Why the SSH key of the settings cannot be named. */
+  unread: string | null;
   /** The keys or the setups are others, which the settings name. */
   onChanged: () => void;
   onDenied: () => void;
@@ -195,7 +170,7 @@ export function NewServersRows({
   const waits = error === null ? <Bone className="h-2.5 w-24" /> : null;
   return (
     <>
-      <ReadNotice error={error} stale={stale} onRetry={retry} className="py-3" />
+      <ReadNotice error={error ?? unread} stale={stale} onRetry={changed} className="py-3" />
       <PageRow label="Cloud accounts" href={CLOUD_ACCOUNTS}>
         {data ? names(data.connections.filter((one) => !isKey(one))) : waits}
       </PageRow>

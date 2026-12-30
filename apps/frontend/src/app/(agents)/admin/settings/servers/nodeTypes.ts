@@ -21,6 +21,10 @@ export function namedNodeType(parameters: string, parameter: string): string | n
   return typeof named === 'string' && named ? named : null;
 }
 
+/** `parameters` with `type` in `parameter`, so that every new server gets it. */
+export const withNodeType = (parameters: string, parameter: string, type: string) =>
+  JSON.stringify({ ...objectIn(parameters), [parameter]: type }, null, 2);
+
 /** `parameters` without `parameter`, so that the list is used again. */
 export function withoutNodeType(parameters: string, parameter: string): string {
   const { [parameter]: _, ...others } = objectIn(parameters) ?? {};

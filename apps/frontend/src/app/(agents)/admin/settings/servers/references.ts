@@ -45,7 +45,13 @@ export const sshKeyChoices = (connections: readonly ComputeConnection[] | null, 
     gone: 'A key that is no longer saved',
   });
 
-function unfit({ ready, pending, autoscaling, servers }: ComputeSetup): string | undefined {
+/** Why auto-scaling cannot take a setup. */
+export function unfitSetup({
+  ready,
+  pending,
+  autoscaling,
+  servers,
+}: ComputeSetup): string | undefined {
   if (pending) return 'being prepared';
   if (!ready) return 'not ready';
   // One that auto-scaling has is used by servers of the pool alone.
@@ -60,9 +66,22 @@ export function setupChoices(
   if (!setups) return chosen.map((value) => ({ value, label: value }));
   const known = new Set(setups.map(({ id }) => id));
   return [
-    ...setups.map((one) => withReason(one.id, one.label, unfit(one))),
+    ...setups.map((one) => withReason(one.id, one.label, unfitSetup(one))),
     ...chosen.filter((id) => !known.has(id)).map((id) => withReason(id, id, 'no longer saved')),
   ];
+}
+
+/** How many setups are chosen and needed, while they are enough, and those that servers use. */
+export function setupsInWords(
+  chosen: readonly string[],
+  servers: number,
+  setups: readonly ComputeSetup[] | null,
+): string | null {
+  const enough = servers > chosen.length ? '' : `${chosen.length} chosen, ${servers} needed.`;
+  const inUse = (setups ?? [])
+    .filter((one) => one.autoscaling && one.servers.length)
+    .map((one) => `${one.label} (${one.servers.map(({ name }) => name).join(', ')})`);
+  return [enough, inUse.length ? `In use now: ${inUse.join(', ')}.` : ''].filter(Boolean).join(' ');
 }
 
 /** What to know about a list with fewer setups than the servers that the pool may have. */

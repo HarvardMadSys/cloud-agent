@@ -10,7 +10,6 @@ import type { CloudLabPreferredNodesSnapshot } from '@/lib/api/compute';
 
 import { openAbout } from '../../aboutTestFixtures';
 import { FreeNodeTypes } from './FreeNodeTypes';
-import { NodeTypeNamed } from './NodeTypeNamed';
 
 vi.mock('@/lib/api/compute', async (original) => ({
   ...(await original<typeof import('@/lib/api/compute')>()),
@@ -45,14 +44,19 @@ const answer = (nodes: NodeType[]): CloudLabPreferredNodesSnapshot => ({
 
 function Page({
   first = ['c6525-25g'],
+  broken,
   onClose = () => {},
 }: {
   first?: string[];
+  /** One type alone can be asked for, unless this is left out. */
+  broken?: boolean;
   onClose?: () => void;
 }) {
   const [chosen, setChosen] = useState(first);
+  const [type, setType] = useState<string | null>(null);
   const change = useCallback((next: string[]) => setChosen(next), []);
-  return <FreeNodeTypes chosen={chosen} onChange={change} onClose={onClose} />;
+  const only = broken === undefined ? undefined : { type, broken, onOnly: setType };
+  return <FreeNodeTypes chosen={chosen} only={only} onChange={change} onClose={onClose} />;
 }
 const row = (type: string) => screen.getByRole('row', { name: new RegExp(type) });
 
@@ -94,6 +98,32 @@ describe('FreeNodeTypes', () => {
     expect(screen.getByText('No node type in the list')).toBeInTheDocument();
   });
 
+  it('asks for one type alone, and goes back to the list', async () => {
+    render(<Page broken={false} />);
+    const only = await screen.findByRole('button', { name: 'Use only d430' });
+    expect(only).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(only);
+    expect(only).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText('Only d430, and not the list')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Use only c6525-25g' }));
+    expect(only).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(screen.getByRole('button', { name: 'Use only c6525-25g' }));
+    expect(screen.getByText('In order: c6525-25g')).toBeInTheDocument();
+  });
+
+  it('says why no type can be asked for alone', async () => {
+    render(<Page broken />);
+    expect(await screen.findByRole('button', { name: 'Use only d430' })).toBeDisabled();
+    expect(screen.getByText(/Parameters is no JSON object/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Add d430' })).toBeEnabled();
+  });
+
+  it('offers no type alone where the list is all there is', async () => {
+    render(<Page />);
+    await screen.findByRole('button', { name: 'Add d430' });
+    expect(screen.queryByRole('button', { name: /^Use only/ })).toBeNull();
+  });
+
   it('reads the counts again each minute, and keeps the last ones when that fails', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     render(<Page />);
@@ -126,22 +156,5 @@ describe('FreeNodeTypes', () => {
     render(<Page onClose={onClose} />);
     fireEvent.click(screen.getByRole('button', { name: 'Done' }));
     expect(onClose).toHaveBeenCalledOnce();
-  });
-});
-
-describe('NodeTypeNamed', () => {
-  it('says that the list is not used, and goes back to it', () => {
-    const onChange = vi.fn();
-    const props = { parameter: 'phystype', onChange };
-    const { rerender } = render(
-      <NodeTypeNamed {...props} parameters={'{"phystype": "xl170", "lan": 1}'} />,
-    );
-    expect(
-      screen.getByText('Parameters asks for xl170, so the list of node types is not used.'),
-    ).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Use the list' }));
-    expect(JSON.parse(onChange.mock.calls[0][0])).toEqual({ lan: 1 });
-    rerender(<NodeTypeNamed {...props} parameters="{}" />);
-    expect(screen.queryByRole('button')).not.toBeInTheDocument();
   });
 });

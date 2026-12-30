@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { Fragment, useCallback, useEffect, useState, type ReactNode } from 'react';
 
 import { SettingRow } from '@/components/features/admin/values/SettingRow';
 import { SettingRowsOutline } from '@/components/features/admin/values/SettingRowsOutline';
@@ -29,37 +29,41 @@ interface RowsProps {
   missing: ReadonlySet<string>;
   /** The subject's address in the console. Setup has none to give. */
   address?: string;
+  /** What stands under the row of a setting, by its key. */
+  under?: Record<string, ReactNode>;
   /** For rows away from their page: the address of each, and the name it was found by. */
   placeOf?: (field: SettingField) => { href: string; former?: string };
 }
 
-export function Rows({ fields, settings, missing, address, placeOf }: RowsProps) {
+export function Rows({ fields, settings, missing, address, under, placeOf }: RowsProps) {
   const { editor, savedOf } = settings;
   return fields.map((field) => {
     const { value, followsDefault, problem, ownOn, rollout } = savedOf(field);
     const place = placeOf?.(field);
     const link = place ? `${window.location.origin}${place.href}` : `${address}#${field.key}`;
     return (
-      <SettingRow
-        key={idOf(field)}
-        field={field}
-        value={value}
-        followsDefault={followsDefault}
-        problem={problem}
-        ownOn={ownOn}
-        rollout={rollout}
-        draft={editor.draftOf(field)}
-        refusal={editor.refusalAt(field)}
-        needs={editor.needsAt(field)}
-        onGo={editor.goTo}
-        missing={missing.has(field.key) && !value}
-        id={controlId(field)}
-        link={place || address ? link : undefined}
-        href={place?.href}
-        former={place?.former}
-        onChange={editor.edit}
-        onUndo={editor.undo}
-      />
+      <Fragment key={idOf(field)}>
+        <SettingRow
+          field={field}
+          value={value}
+          followsDefault={followsDefault}
+          problem={problem}
+          ownOn={ownOn}
+          rollout={rollout}
+          draft={editor.draftOf(field)}
+          refusal={editor.refusalAt(field)}
+          needs={editor.needsAt(field)}
+          onGo={editor.goTo}
+          missing={missing.has(field.key) && !value}
+          id={controlId(field)}
+          link={place || address ? link : undefined}
+          href={place?.href}
+          former={place?.former}
+          onChange={editor.edit}
+          onUndo={editor.undo}
+        />
+        {under?.[field.key]}
+      </Fragment>
     );
   });
 }
@@ -145,10 +149,10 @@ function useReveal(subject: Subject, { wanted, found }: ConfigurationState) {
   return { unfolded, unfold };
 }
 
-/** What stands beside or over the rows of a group, and what its (i) opens, by its title. */
+/** What stands beside, over or among the rows of a group, and what its (i) opens, by its title. */
 export type GroupParts = Record<
   string,
-  { actions?: ReactNode; before?: ReactNode; about?: ReactNode }
+  { actions?: ReactNode; before?: ReactNode; about?: ReactNode } & Pick<RowsProps, 'under'>
 >;
 
 /** The settings of one subject that apply now, group by group. */
@@ -187,7 +191,7 @@ export function SubjectGroups({
         >
           <div className={AT_RULE}>
             {parts[title]?.before}
-            <Rows {...shared} fields={fields} />
+            <Rows {...shared} fields={fields} under={parts[title]?.under} />
           </div>
         </Section>
       ))}

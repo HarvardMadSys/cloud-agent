@@ -1,5 +1,6 @@
 'use client';
 
+import { useSearchParams } from 'next/navigation';
 import { useState } from 'react';
 
 import { StatStrip } from '@/components/ui/StatStrip';
@@ -12,6 +13,7 @@ import { RUNNING_HREF, SANDBOXES_HREF } from '../overview/present';
 import { overviewSummary } from '../reads/overview';
 import { sandboxCount } from '../reads/sandboxes';
 import { autoScaling } from '../reads/servers';
+import { asksForAutoscaling, SERVERS_HREF } from '../serverName';
 import { number } from '../shared';
 import { usePartRead, type PartRead } from '../useAdminRead';
 import { useReadPoll } from '../useReadPoll';
@@ -49,7 +51,13 @@ export function ServersFigures({
   allocations: ComputeAllocation[];
   onDenied: () => void;
 }) {
-  const [open, setOpen] = useState(false);
+  const asked = asksForAutoscaling(useSearchParams());
+  const [open, setOpen] = useState(asked);
+  const close = () => {
+    setOpen(false);
+    // A reload after that does not open it again.
+    if (asked) window.history.replaceState(null, '', SERVERS_HREF);
+  };
   const overview = useFigure(useAdminView(overviewSummary), onDenied);
   const running = useFigure(useAdminView(sandboxCount, 'running', false), onDenied);
   const stopped = useFigure(useAdminView(sandboxCount, 'stopped', false), onDenied);
@@ -83,7 +91,7 @@ export function ServersFigures({
         <AutoscalingDrawer
           read={pool}
           names={new Map(allocations.map(({ id, name }) => [id, name]))}
-          onClose={() => setOpen(false)}
+          onClose={close}
         />
       )}
     </>

@@ -23,7 +23,16 @@ const SERVERS: ServerChoices = {
   names: new Map(),
   available: null,
   connections: [account('lab', 'cloudlab'), account('tacc', 'chameleon')],
-  setups: [],
+  setups: [
+    {
+      id: 'one',
+      label: 'One',
+      ready: true,
+      autoscaling: true,
+      servers: [{ id: '1', name: 'elm' }],
+    },
+    { id: 'two', label: 'Two', ready: true, autoscaling: false, servers: [] },
+  ] as unknown as ServerChoices['setups'],
   folders: { cloudlab: '/mydata' },
 };
 
@@ -31,20 +40,22 @@ const SERVERS: ServerChoices = {
 function pool(
   states: Record<string, string | number | boolean> = {},
   entered: Record<string, SettingValue> = {},
+  now: Partial<ServerChoices> = {},
 ) {
+  const servers = { ...SERVERS, ...now };
   const configuration = configurationOf(
     Object.fromEntries(Object.entries(states).map(([key, value]) => [key, { value }])),
   );
-  const catalogue = catalogueOf(configuration, SERVERS);
+  const catalogue = catalogueOf(configuration, servers);
   const savedOf = (field: (typeof catalogue.fields)[number]) =>
-    savedIn(configuration, catalogue, SERVERS, field).value;
+    savedIn(configuration, catalogue, servers, field).value;
   const fieldOf = (key: string, document = 'autoscaling') =>
     catalogue.fields.find((field) => idOf(field) === idOf({ document, key }))!;
   const valueOf = ({ document, key }: ValueRef) => {
     const field = fieldOf(key, document);
     return entered[`${document}/${key}`] ?? (field && savedOf(field));
   };
-  const resolve = poolField(catalogue, SERVERS, savedOf);
+  const resolve = poolField(catalogue, servers, savedOf);
   return {
     valueOf,
     fieldOf,
@@ -90,13 +101,25 @@ describe('a setting of the pool', () => {
     ]);
   });
 
-  it('says that there are fewer setups than servers while the pool is on', () => {
-    const states = { 'autoscaling/max_hosts': 3, 'autoscaling/enabled': true };
-    expect(pool(states).resolved('deployment_profiles').warn?.(['a'])).toBe(
-      'Up to 3 servers need 3 setups, and the list has 1.',
-    );
-    const off = pool({ ...states, 'autoscaling/enabled': false });
-    expect(off.resolved('deployment_profiles').warn?.(['a'])).toBeNull();
+  it('says how many setups are chosen and needed, whether or not the pool is on', () => {
+    for (const on of [true, false]) {
+      const states = { 'autoscaling/max_hosts': 2, 'autoscaling/enabled': on };
+      const { warn, note } = pool(states).resolved('deployment_profiles');
+      expect(warn?.(['one'])).toBe('Up to 2 servers need 2 setups, and the list has 1.');
+      expect(note?.(['one'])).toBe('In use now: One (elm).');
+      expect(warn?.(['one', 'two'])).toBeNull();
+      expect(note?.(['one', 'two'])).toBe('2 chosen, 2 needed. In use now: One (elm).');
+    }
+    const none = pool({}, {}, { setups: null }).resolved('deployment_profiles');
+    expect(none.note?.([])).toBe('0 chosen, 0 needed.');
+  });
+
+  it('fixes the provider while the pool has servers, and says why', () => {
+    const provider = (poolInUse: boolean | null) =>
+      pool({}, {}, { poolInUse }).resolved('provider_id');
+    expect(provider(true).readOnly).toBe('Remove every server of the pool first');
+    expect(provider(false).readOnly).toBeUndefined();
+    expect(provider(null).readOnly).toBeUndefined();
   });
 
   it('names the folder that each new server of the provider prepares', () => {
@@ -158,9 +181,21 @@ describe('what does not fit together', () => {
     expect(Object.keys(refused({ 'cloudlab.bindings': '[1]' }))).toEqual([at('cloudlab.bindings')]);
   });
 
+  it('is said of more servers than there are setups, on or off', () => {
+    const message = 'Each server of the pool needs a server setup of its own.';
+    expect(refused({ max_hosts: 2, deployment_profiles: ['one'] })).toEqual({
+      [at('max_hosts')]: message,
+    });
+  });
+
   it('is nothing where all fits', () => {
     expect(
-      refused({ min_hosts: 1, max_hosts: 1, 'cloudlab.bindings': '{"disk": "nvme"}' }),
+      refused({
+        min_hosts: 1,
+        max_hosts: 1,
+        deployment_profiles: ['one'],
+        'cloudlab.bindings': '{"disk": "nvme"}',
+      }),
     ).toEqual({});
   });
 });

@@ -14,7 +14,8 @@ import {
 } from 'react';
 
 import { ValueEditing } from '@/components/features/admin/values/ValueEditing';
-import { rolloutInWords } from '@/components/features/admin/values/words';
+import type { SettingField } from '@/components/features/admin/values/types';
+import { idOf, rolloutInWords } from '@/components/features/admin/values/words';
 import { About } from '@/components/ui/About';
 import { BackLink } from '@/components/ui/BackLink';
 import { useEscape } from '@/components/ui/escapeLayers';
@@ -37,7 +38,7 @@ import { ReadNotice } from '../ReadNotice';
 import { useBackToAddServer } from '../servers/add/fromAddServer';
 import { AdminRequired, dateTime } from '../shared';
 import { AllSettings } from './AllSettings';
-import { rollout, rolloutOf, type ServerChoices, type Subject } from './catalogue';
+import { fieldsOf, rollout, rolloutOf, type ServerChoices, type Subject } from './catalogue';
 import { COUNTS } from './counts';
 import { GitHubAppRow } from './GitHubAppRow';
 import { ListChips } from './ListChips';
@@ -52,7 +53,7 @@ import { EXPECTED_SUBJECTS, settingIn, SETTINGS, subjectAt, subjectHref } from '
 import { useTests } from './TestButtons';
 import { useConfiguration, type ConfigurationState } from './useConfiguration';
 import { useFindShortcut, useSearch } from './useSearch';
-import { useServerChoices } from './useServerChoices';
+import { unreadInWords, useServerChoices, type Unread } from './useServerChoices';
 
 type Listed = (typeof EXPECTED_SUBJECTS)[number];
 
@@ -285,6 +286,26 @@ function StaleNotice({ failed, readAt, reading, retry }: ConfigurationState) {
   );
 }
 
+/** Why settings among `fields` show an ID in the place of a name. */
+function Unnamed({
+  fields,
+  settings: { catalogue },
+  unread,
+}: {
+  fields: SettingField[];
+  settings: ConfigurationState;
+  unread: Unread;
+}) {
+  const refer = fields.flatMap((field) => catalogue.definitions.get(idOf(field))?.refers_to ?? []);
+  return (
+    <ReadNotice
+      error={unreadInWords(unread, new Set(refer))}
+      onRetry={unread.retry}
+      className="mb-6"
+    />
+  );
+}
+
 /** The groups of one subject, with what stands beside some of them. */
 function SubjectBody({
   subject,
@@ -341,14 +362,20 @@ function SubjectBody({
     'auto-scaling': autoScalingParts(settings, compute),
   };
   return (
-    <SubjectGroups
-      key={subject.key}
-      subject={subject}
-      settings={settings}
-      missing={missingIn(setup)}
-      address={`${window.location.origin}${subjectHref(subject.key)}`}
-      parts={parts[subject.key]}
-    />
+    <>
+      {/* The rows of Servers say it themselves. */}
+      {subject.key === 'servers' ? null : (
+        <Unnamed fields={fieldsOf(subject)} settings={settings} unread={compute.unread} />
+      )}
+      <SubjectGroups
+        key={subject.key}
+        subject={subject}
+        settings={settings}
+        missing={missingIn(setup)}
+        address={`${window.location.origin}${subjectHref(subject.key)}`}
+        parts={parts[subject.key]}
+      />
+    </>
   );
 }
 
@@ -506,6 +533,7 @@ function Overview({
   subjects,
   settings,
   servers,
+  unread,
   setupRead,
   left,
   onShowAll,
@@ -515,6 +543,7 @@ function Overview({
   subjects: readonly Listed[];
   settings: ConfigurationState;
   servers: ServerChoices;
+  unread: Unread;
   setupRead: AdminSetupRead;
   left: SetupLeft | null;
   onShowAll: () => void;
@@ -525,6 +554,11 @@ function Overview({
       {chips ? (
         <ListChips only={search.only} settings={settings} left={left} onOnly={search.showOnly} />
       ) : null}
+      <Unnamed
+        fields={(hits ?? []).flatMap((hit) => ('field' in hit ? hit.field : []))}
+        settings={settings}
+        unread={unread}
+      />
       {search.searching ? (
         <SettingResults
           search={search}
@@ -544,12 +578,16 @@ function Overview({
   );
 }
 
+/** Whether a setting of auto-scaling is on screen, or may be. */
+const showsPool = (subject: string | null, { searching }: ReturnType<typeof useSearch>) =>
+  subject === 'auto-scaling' || searching;
+
 /** Unmounted once a read or a save says admin access is gone, which stops every poll. */
 function SettingsView({ onDenied }: { onDenied: () => void }) {
-  const { servers, readAgain } = useServerChoices();
   const address = useSubjectAddress();
   const { subject: current, visits, go, follow } = address;
   const search = useSearch(current, visits, go);
+  const { servers, pool, unread, readAgain } = useServerChoices(showsPool(current, search));
   const settings = useConfiguration({
     servers,
     onDenied,
@@ -601,6 +639,7 @@ function SettingsView({ onDenied }: { onDenied: () => void }) {
                 subjects={subjects}
                 settings={settings}
                 servers={servers}
+                unread={unread}
                 setupRead={setupRead}
                 left={left}
                 onShowAll={showAll}
@@ -613,6 +652,8 @@ function SettingsView({ onDenied }: { onDenied: () => void }) {
               settings={settings}
               servers={servers}
               followed={visits > 0}
+              pool={pool}
+              unread={unread}
               onChanged={() => {
                 readAgain();
                 void settings.retry();

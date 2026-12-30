@@ -1,43 +1,60 @@
 'use client';
 
+import { useEffect, useRef } from 'react';
+
 import { Callout } from '@/components/ui/Callout';
 import { StatusText } from '@/components/ui/StatusText';
-import { usePoll } from '@/lib/usePoll';
 
-import { useAdminView } from '../../adminKept';
+import type { PoolRead } from '../../hosts/AutoscalingDrawer';
 import { poolReasons, poolState } from '../../hosts/autoscalingWords';
 import { TryAutoscalingAgain } from '../../hosts/TryAutoscalingAgain';
-import { autoScaling } from '../../reads/servers';
-import { useAdminRead } from '../../useAdminRead';
+import { ReadNotice } from '../../ReadNotice';
 
-const POLL_MS = 30_000;
-
-/** Why auto-scaling has stopped, while it has. The rest of what it does is on Servers. */
+/**
+ * Why auto-scaling has stopped, while it has, or why nobody can tell. The rest of what it does is
+ * on Servers.
+ */
 export function PoolStopped({
+  read: { data: pool, error, replace, retry },
   revision,
-  onDenied,
 }: {
+  read: PoolRead;
   /** Of its settings: a save may start it again. */
   revision: number;
-  onDenied: () => void;
 }) {
-  const view = useAdminView(autoScaling);
-  const { data: pool, replace, retry } = useAdminRead(view, revision, onDenied);
-  usePoll(retry, POLL_MS);
-  if (!pool) return null;
-  const { tone, state } = poolState(pool);
-  if (state !== 'Stopped' && state !== 'Not working') return null;
+  const seen = useRef(revision);
+  useEffect(() => {
+    if (seen.current === revision) return;
+    seen.current = revision;
+    retry();
+  }, [revision, retry]);
+  const { tone, state } = pool ? poolState(pool) : { tone: 'neutral' as const, state: '' };
+  const stopped = state === 'Stopped' || state === 'Not working';
   return (
-    <Callout role="status" tone={tone === 'error' ? 'error' : 'warning'} className="my-3 text-sm">
-      <StatusText tone={tone} className="font-medium leading-6">
-        {state}
-      </StatusText>
-      {poolReasons(pool).map((reason) => (
-        <p key={reason} className="mt-1 text-pretty leading-5 [overflow-wrap:anywhere]">
-          {reason}
-        </p>
-      ))}
-      <TryAutoscalingAgain pool={pool} onPool={replace} onAnswered={retry} />
-    </Callout>
+    <>
+      <ReadNotice
+        error={error && `Could not read what auto-scaling does now: ${error}`}
+        stale={stopped}
+        onRetry={retry}
+        className="py-3"
+      />
+      {pool && stopped ? (
+        <Callout
+          role="status"
+          tone={tone === 'error' ? 'error' : 'warning'}
+          className="my-3 text-sm"
+        >
+          <StatusText tone={tone} className="font-medium leading-6">
+            {state}
+          </StatusText>
+          {poolReasons(pool).map((reason) => (
+            <p key={reason} className="mt-1 text-pretty leading-5 [overflow-wrap:anywhere]">
+              {reason}
+            </p>
+          ))}
+          <TryAutoscalingAgain pool={pool} onPool={replace} onAnswered={retry} />
+        </Callout>
+      ) : null}
+    </>
   );
 }

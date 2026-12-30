@@ -37,6 +37,7 @@ vi.mock('@/lib/api/compute', async (original) => ({
   getComputeConnections: vi.fn(async () => Promise.reject(new Error('not part of this test'))),
   getComputeSetups: vi.fn(async () => Promise.reject(new Error('not part of this test'))),
   getComputeProviders: vi.fn(async () => Promise.reject(new Error('not part of this test'))),
+  getCloudLabAutoscaling: vi.fn(async () => Promise.reject(new Error('not part of this test'))),
 }));
 vi.mock('@/lib/api/admin', async (original) => ({
   ...(await original<typeof import('@/lib/api/admin')>()),

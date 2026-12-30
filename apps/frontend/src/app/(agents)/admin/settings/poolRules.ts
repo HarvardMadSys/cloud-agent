@@ -10,8 +10,9 @@ import { idOf, sameValue } from '@/components/features/admin/values/words';
 
 import type { Catalogue } from './catalogue';
 import { withNone, type ServerChoices } from './choices';
+import { poolNeeds } from './poolNeeds';
 import { isObject } from './servers/nodeTypes';
-import { accountChoices, setupsMissing } from './servers/references';
+import { accountChoices, setupsInWords, setupsMissing } from './servers/references';
 
 const POOL = 'autoscaling';
 const pool = (key: string): ValueRef => ({ document: POOL, key });
@@ -21,6 +22,7 @@ const ACCOUNT = pool('connection_id');
 const FOLDER = pool('sandbox_storage_path');
 const FEWEST = pool('min_hosts');
 const MOST = pool('max_hosts');
+const SETUPS = pool('deployment_profiles');
 const PARAMETERS = pool('cloudlab.bindings');
 const renewal = (key: string) => pool(`renewal_policy.${key}`);
 const RENEWS = renewal('enabled');
@@ -42,12 +44,32 @@ function accountsNow(saved: string, valueOf: ValueReader, { connections = null }
   return withNone(accountChoices(connections, provider, isOther ? '' : saved));
 }
 
+/** The pool changes its provider only while it has no server. */
+const providerField = (field: SettingField, { poolInUse }: ServerChoices): SettingField => ({
+  ...field,
+  readOnly: field.readOnly ?? (poolInUse ? 'Remove every server of the pool first' : undefined),
+  warnInReview: () =>
+    'The pool grows with the new provider. The old provider’s settings do not carry over.',
+});
+
+/** The list of setups, with how many are chosen and needed whether or not the pool is on. */
+function setupsField(field: SettingField, valueOf: ValueReader, { setups }: ServerChoices) {
+  const most = Number(valueOf(MOST) ?? 0);
+  const chosen = (value: SettingValue) => (Array.isArray(value) ? value : []);
+  return {
+    ...field,
+    warn: (value: SettingValue) => setupsMissing(chosen(value), most),
+    note: (value: SettingValue) => setupsInWords(chosen(value), most, setups ?? null),
+  };
+}
+
 /** A setting of the pool with what is entered for others: its default, choices and warnings. */
 export function poolField(
-  { definitions }: Catalogue,
+  catalogue: Catalogue,
   servers: ServerChoices,
   savedOf: (field: SettingField) => SettingValue,
 ) {
+  const { definitions } = catalogue;
   return (field: SettingField, valueOf: ValueReader): SettingField => {
     if (field.document !== POOL) return field;
     const { default_from: from, refers_to: reference } = definitions.get(idOf(field)) ?? {};
@@ -59,13 +81,10 @@ export function poolField(
     if (reference === 'account') {
       return { ...field, choices: accountsNow(String(savedOf(field)), valueOf, servers) };
     }
-    if (reference === 'server-setup') {
-      const most = valueOf(ENABLED) === true ? Number(valueOf(MOST) ?? 0) : 0;
-      return {
-        ...field,
-        warn: (value) => (Array.isArray(value) ? setupsMissing(value, most) : null),
-      };
-    }
+    if (reference === 'server-setup') return setupsField(field, valueOf, servers);
+    if (field.key === ENABLED.key)
+      return { ...field, needs: poolNeeds(catalogue, servers, valueOf) };
+    if (field.key === PROVIDER.key) return providerField(field, servers);
     if (field.key !== FOLDER.key) return field;
     const folder = servers.folders?.[String(valueOf(PROVIDER) ?? '')];
     return folder ? { ...field, unset: `${folder}, prepared by each new server` } : field;
@@ -111,6 +130,10 @@ export function unfitPool(changes: Change[], valueOf: ValueReader): Record<strin
   };
   if (number(FEWEST) > number(MOST)) {
     refuse([FEWEST, MOST], 'Fewest servers must not be more than Most servers.');
+  }
+  const setups = valueOf(SETUPS);
+  if (number(MOST) > (Array.isArray(setups) ? setups.length : 0)) {
+    refuse([MOST, SETUPS], 'Each server of the pool needs a server setup of its own.');
   }
   const [horizon, ask, sandboxes, turns] = RENEWAL_ORDER.map(number);
   if (horizon <= ask || ask <= sandboxes || sandboxes < turns) {

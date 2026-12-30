@@ -7,6 +7,7 @@ import { LIST_AREA, PHONE_LINE } from '@/components/features/admin/list/listFold
 import { About } from '@/components/ui/About';
 import { Button } from '@/components/ui/Button';
 import { DialogFrame } from '@/components/ui/DialogFrame';
+import { ErrorText } from '@/components/ui/ErrorText';
 import type { CloudLabPreferredNodesSnapshot } from '@/lib/api/compute';
 import { usePoll } from '@/lib/usePoll';
 
@@ -16,6 +17,7 @@ import { ReadNotice } from '../../ReadNotice';
 import { freeNodeTypes } from '../../reads/servers';
 import { ago, Time } from '../../shared';
 import { useAdminRead } from '../../useAdminRead';
+import type { OnlyType } from './FreeNodesButton';
 
 const POLL_MS = 60_000;
 /** CloudLab's own page of its hardware. */
@@ -28,9 +30,14 @@ const ignoreDenied = () => {};
 const keyOf = ({ site, node_type }: NodeType) => `${site}:${node_type}`;
 const EMPTY = <p>No node type fits these limits.</p>;
 
-function useColumns(chosen: readonly string[], onChange: (chosen: string[]) => void) {
+function useColumns(
+  chosen: readonly string[],
+  onChange: (chosen: string[]) => void,
+  only: OnlyType | undefined,
+) {
+  const { type: used = null, broken = false, onOnly } = only ?? {};
   return useMemo<ListColumn<NodeType>[]>(() => {
-    const toggle = ({ node_type: type }: NodeType) => {
+    const toggle = (type: string) => {
       const has = chosen.includes(type);
       return (
         <Button
@@ -41,6 +48,25 @@ function useColumns(chosen: readonly string[], onChange: (chosen: string[]) => v
         >
           {has ? 'Remove' : 'Add'}
         </Button>
+      );
+    };
+    const actions = ({ node_type: type }: NodeType) => {
+      if (!onOnly) return toggle(type);
+      const alone = used === type;
+      return (
+        <span className="flex flex-wrap justify-end gap-1.5">
+          <Button
+            size="sm"
+            look={alone ? 'secondary' : 'ghost'}
+            disabled={broken}
+            aria-pressed={alone}
+            aria-label={`Use only ${type}`}
+            onClick={() => onOnly(alone ? null : type)}
+          >
+            Use only
+          </Button>
+          {toggle(type)}
+        </span>
       );
     };
     const column = (
@@ -85,12 +111,12 @@ function useColumns(chosen: readonly string[], onChange: (chosen: string[]) => v
         key: 'actions',
         label: 'Actions',
         labelHidden: true,
-        width: 'w-[5.5rem]',
+        width: onOnly ? 'w-[11rem] list-phone:w-[6.5rem]' : 'w-[5.5rem]',
         end: true,
-        cell: toggle,
+        cell: actions,
       },
     ];
-  }, [chosen, onChange]);
+  }, [chosen, onChange, used, broken, onOnly]);
 }
 
 /** Which types are listed, from the server's own limits. */
@@ -115,14 +141,23 @@ function Limits({ filters }: { filters: CloudLabPreferredNodesSnapshot['filters'
   );
 }
 
+/** What new servers ask for with what is chosen in the table. */
+function asked(chosen: readonly string[], only: OnlyType | undefined) {
+  if (only?.type) return `Only ${only.type}, and not the list`;
+  return chosen.length ? `In order: ${chosen.join(', ')}` : 'No node type in the list';
+}
+
 /** How many nodes of each type CloudLab has free now, each to be put in the list or out of it. */
 export function FreeNodeTypes({
   chosen,
+  only,
   onChange,
   onClose,
 }: {
   /** The list of node types, in its order. */
   chosen: readonly string[];
+  /** Where one type alone can be asked for. Its function is to be a stable one as well. */
+  only?: OnlyType;
   /** Pass a stable function: every row is drawn again when it changes. */
   onChange: (chosen: string[]) => void;
   onClose: () => void;
@@ -154,7 +189,7 @@ export function FreeNodeTypes({
       footer={
         <>
           <p className="mr-auto min-w-0 flex-[1_1_16rem] text-sm text-secondary [overflow-wrap:anywhere]">
-            {chosen.length ? `In order: ${chosen.join(', ')}` : 'No node type in the list'}
+            {asked(chosen, only)}
           </p>
           <Button onClick={onClose}>Done</Button>
         </>
@@ -168,12 +203,17 @@ export function FreeNodeTypes({
           className="mb-3"
         />
       ) : null}
+      {only?.broken ? (
+        <ErrorText className="mb-3 text-sm">
+          Parameters is no JSON object. Correct it before you choose one type alone.
+        </ErrorText>
+      ) : null}
       <div className={LIST_AREA}>
         <ListTable
           name="free-node-types"
           what="node types"
           label="Free node types"
-          columns={useColumns(chosen, onChange)}
+          columns={useColumns(chosen, onChange, only)}
           rows={data?.nodes ?? null}
           rowKey={keyOf}
           loading={loading}

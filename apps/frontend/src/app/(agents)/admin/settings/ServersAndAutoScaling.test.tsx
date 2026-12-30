@@ -17,10 +17,10 @@ import type {
 } from '@/lib/api/compute';
 import { appQueryClient } from '@/lib/query/appQueryClient';
 import { APIError } from '@/lib/utils/errors';
-import { autoscalingPool } from '@/test/autoscaling';
+import { autoscalingMember, autoscalingPool } from '@/test/autoscaling';
 import { connectionFields, providerFields } from '@/test/compute';
 import { runnerPool } from '@/test/runnerPool';
-import { settingsServer } from '@/test/settings';
+import { ADA, settingsServer } from '@/test/settings';
 
 import { SettingsPages } from './SettingsPages';
 
@@ -46,6 +46,7 @@ vi.mock('@/lib/api/admin', async (original) => ({
 vi.mock('@/lib/api/compute', async (original) => ({
   ...(await original<typeof import('@/lib/api/compute')>()),
   createAutomaticComputeSetup: vi.fn(),
+  generateComputeSshKey: vi.fn(),
   getCloudLabAutoscaling: vi.fn(),
   getCloudLabPreferredNodes: vi.fn(),
   getComputeAutomaticSetup: vi.fn(),
@@ -84,8 +85,17 @@ const catalog: ComputeCatalog = {
   deployment_profiles: [],
   secret_store_configured: true,
 };
-const setup = (id: string): ComputeSetup =>
-  ({ id, label: id, ready: true, pending: false, automatic: true, servers: [] }) as never;
+const setup = (id: string, over: Partial<ComputeSetup> = {}): ComputeSetup =>
+  ({
+    id,
+    label: id,
+    ready: true,
+    pending: false,
+    automatic: true,
+    autoscaling: false,
+    servers: [],
+    ...over,
+  }) as never;
 const prepared: AutomaticComputeSetupStatus = {
   available: true,
   blocked_reasons: [],
@@ -143,7 +153,18 @@ const row = (id: string) =>
 const control = (key: string) => document.getElementById(`setting-${key}`)!;
 const SERVERS = '/admin/settings/servers';
 const POOL = '/admin/settings/auto-scaling';
-const ON = { 'autoscaling/enabled': { value: true } };
+/** All that auto-scaling needs before it can be on. */
+const READY = {
+  'compute/ssh_connection_id': { value: 'servers-key' },
+  'autoscaling/connection_id': { value: 'lab' },
+  'autoscaling/max_hosts': { value: 1 },
+  'autoscaling/deployment_profiles': { value: 'one' },
+  'autoscaling/cloudlab.project': { value: 'project-a' },
+  'autoscaling/cloudlab.profile_project': { value: 'project-a' },
+  'autoscaling/cloudlab.profile_name': { value: 'profile-a' },
+  'autoscaling/cloudlab.ssh_username': { value: 'ada' },
+};
+const ON = { ...READY, 'autoscaling/enabled': { value: true } };
 
 beforeEach(() => {
   appQueryClient.clear();
@@ -183,13 +204,45 @@ describe('Settings, Servers', () => {
     expect(line('Cloud accounts')).toHaveTextContent('None');
     expect(line('SSH keys')).toHaveTextContent('New servers have no key to accept yet.');
     expect(line('Server setup')).toHaveTextContent('Not prepared');
-    fireEvent.click(within(line('SSH keys')).getByRole('button', { name: 'Use servers-key' }));
+    const saves = save.getMockImplementation()!;
+    save.mockImplementation(async (change) => {
+      answer({ connections: [KEY], setups: [] });
+      return saves(change);
+    });
+    const use = within(line('SSH keys')).getByRole('button', { name: 'Use servers-key' });
+    use.focus();
+    fireEvent.click(use);
     expect(await screen.findByText('New servers use servers-key')).toBeVisible();
+    // The button is gone, and the keyboard goes on in its row.
+    await waitFor(() =>
+      expect(within(line('SSH keys')).getByRole('link', { name: 'Manage SSH keys' })).toHaveFocus(),
+    );
     // The setting under the rows has it at once.
     await waitFor(() =>
       expect(within(row('compute/ssh_connection_id')).getByRole('combobox')).toHaveTextContent(
         'servers-key',
       ),
+    );
+  });
+
+  it('keeps the keyboard in the row once a key was created', async () => {
+    answer({ chosen: null, connections: [], setups: [] });
+    vi.mocked(compute.generateComputeSshKey).mockResolvedValue({ connection: KEY });
+    vi.mocked(compute.validateComputeConnection).mockResolvedValue({} as never);
+    await open(SERVERS);
+    const saves = save.getMockImplementation()!;
+    save.mockImplementation(async (change) => {
+      answer({ connections: [KEY], setups: [] });
+      return saves(change);
+    });
+    const create = within(line('SSH keys')).getByRole('button', { name: 'Create key' });
+    create.focus();
+    fireEvent.click(create);
+    const dialog = await screen.findByRole('dialog', { name: 'Create an SSH key' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Create' }));
+    await waitFor(() => expect(create).not.toBeInTheDocument());
+    await waitFor(() =>
+      expect(within(line('SSH keys')).getByRole('link', { name: 'Manage SSH keys' })).toHaveFocus(),
     );
   });
 
@@ -211,6 +264,22 @@ describe('Settings, Servers', () => {
     expect(row('compute/ssh_connection_id')).toBeVisible();
     fireEvent.click(within(group('New servers')).getByRole('button', { name: 'Retry' }));
     await waitFor(() => expect(line('Server setup')).toHaveTextContent('2 prepared'));
+  });
+
+  it('says that the key cannot be named, and reads the keys again', async () => {
+    vi.mocked(compute.getComputeConnections).mockRejectedValue(new Error('No answer'));
+    await open(SERVERS, settingsServer(READY));
+    const said = await within(group('New servers')).findByText(/No answer/);
+    expect(said).toBeVisible();
+    expect(screen.getAllByText(/No answer/)).toHaveLength(1);
+    answer();
+    fireEvent.click(within(group('New servers')).getByRole('button', { name: 'Retry' }));
+    await waitFor(() =>
+      expect(within(row('compute/ssh_connection_id')).getByRole('combobox')).toHaveTextContent(
+        'servers-key',
+      ),
+    );
+    await waitFor(() => expect(screen.queryByText(/No answer/)).toBeNull());
   });
 
   it('is no page for who may not administer any more', async () => {
@@ -248,9 +317,32 @@ describe('Settings, Servers', () => {
 
 describe('Settings, Auto-scaling', () => {
   const LEASE = 'autoscaling.cloudlab.duration';
+  /** One node type with free nodes. */
+  const FREE = {
+    observed_at: '2026-12-29T10:00:00Z',
+    filters: {
+      general_purpose_only: true,
+      minimum_introduced_year: 2017,
+      minimum_memory_gib: 128,
+      minimum_physical_cores: 16,
+      total_greater_than: 20,
+    },
+    nodes: [
+      {
+        site: 'Utah',
+        node_type: 'd760',
+        available: 3,
+        total: 40,
+        physical_cores: 64,
+        logical_threads: 128,
+        memory_gib: 512,
+        introduced_year: 2024,
+      },
+    ],
+  } as never;
 
   it('shows the saved default of new servers, and stores it as the pool is turned on', async () => {
-    const server = settingsServer({ 'compute/cloudlab.duration': { value: 168 } });
+    const server = settingsServer({ ...READY, 'compute/cloudlab.duration': { value: 168 } });
     await open(POOL, server);
     // 168 hours.
     expect(control(LEASE)).toHaveValue('7');
@@ -272,8 +364,200 @@ describe('Settings, Auto-scaling', () => {
     ]);
   });
 
+  const needs = () => document.getElementById('setting-autoscaling.enabled-needs');
+
+  it('says at the switch what is missing, before and after it is pressed', async () => {
+    const pinned = { 'servers/active_host': { value: 'elm' } };
+    await open(POOL, settingsServer(pinned));
+    expect(needs()).toHaveTextContent(
+      'Account: Choose the one that auto-scaling uses.' +
+        'SSH key: Choose the one that new servers accept.' +
+        'Most servers: Allow one server or more.' +
+        'Server setups: Up to 1 server needs 1 setup, and the list has none.' +
+        'Project: Auto-scaling needs a value.' +
+        'Template project: Auto-scaling needs a value.' +
+        'Template name: Auto-scaling needs a value.' +
+        'SSH user: Auto-scaling needs a value.' +
+        'Start on: New sandboxes start on one chosen server. Choose Any server.',
+    );
+    // Nothing is wrong with a pool that is off.
+    expect(needs()).not.toHaveAttribute('role', 'alert');
+    expect(control('autoscaling.enabled')).not.toHaveAttribute('aria-invalid');
+    fireEvent.click(control('autoscaling.enabled'));
+    expect(needs()).toHaveAttribute('role', 'alert');
+    const review = await openReview();
+    expect(review).toHaveTextContent('Account: Choose the one that auto-scaling uses.');
+    saveIn(review);
+    expect(save).not.toHaveBeenCalled();
+    // Each leads to where it is solved, and what is entered stays.
+    fireEvent.click(within(review).getByRole('button', { name: 'SSH key' }));
+    await waitFor(() => expect(window.location.pathname).toBe(SERVERS));
+    await waitFor(() =>
+      expect(row('compute/ssh_connection_id')).toContainElement(
+        document.activeElement as HTMLElement | null,
+      ),
+    );
+    expect(screen.getByText('1 unsaved change')).toBeInTheDocument();
+  });
+
+  it('says nothing at the switch once all is there, and can be saved', async () => {
+    const { 'autoscaling/connection_id': _, ...rest } = READY;
+    await open(POOL, settingsServer(rest));
+    fireEvent.click(control('autoscaling.enabled'));
+    expect(needs()).toHaveTextContent('Account: Choose the one that auto-scaling uses.');
+    fireEvent.click(control('autoscaling.connection_id'));
+    fireEvent.click(await screen.findByRole('option', { name: 'lab' }));
+    expect(needs()).toBeNull();
+    saveIn(await openReview());
+    await waitFor(() => expect(save).toHaveBeenCalled());
+  });
+
+  it('holds nothing back for what may be solved by now', async () => {
+    answer({ connections: [{ ...LAB, status: 'unverified' }, KEY] });
+    await open(POOL, settingsServer(READY));
+    await waitFor(() => expect(needs()).toHaveTextContent('Cloud accounts: Check lab first.'));
+    expect(within(needs()!).getByRole('link', { name: 'Cloud accounts' })).toHaveAttribute(
+      'href',
+      `${SERVERS}/cloud-accounts`,
+    );
+    fireEvent.click(control('autoscaling.enabled'));
+    const review = await openReview();
+    expect(review).toHaveTextContent('Cloud accounts: Check lab first.');
+    saveIn(review);
+    await waitFor(() => expect(save).toHaveBeenCalled());
+  });
+
+  it('says in the review that another provider brings its own settings', async () => {
+    await open(POOL, settingsServer(READY));
+    fireEvent.click(control('autoscaling.provider_id'));
+    fireEvent.click(await screen.findByRole('option', { name: 'Chameleon' }));
+    expect(await openReview()).toHaveTextContent(
+      'The pool grows with the new provider. The old provider’s settings do not carry over.',
+    );
+  });
+
+  it('fixes the provider while the pool has servers, and says why', async () => {
+    const member = autoscalingMember('elm');
+    vi.mocked(compute.getCloudLabAutoscaling).mockResolvedValue({
+      ...autoscalingPool(),
+      members: [member],
+    });
+    await open(POOL, settingsServer(ON));
+    await waitFor(() =>
+      expect(row('autoscaling/provider_id')).toHaveTextContent(
+        'Remove every server of the pool first',
+      ),
+    );
+    expect(within(row('autoscaling/provider_id')).queryByRole('combobox')).toBeNull();
+    expect(row('autoscaling/provider_id')).toHaveTextContent('CloudLab');
+  });
+
+  it('shows the SSH key that it signs in with, and leads to it', async () => {
+    await open(POOL, settingsServer(READY));
+    const change = within(group('Pool')).getByRole('link', { name: 'Change SSH key' });
+    await waitFor(() =>
+      expect(change.parentElement!.parentElement!).toHaveTextContent('SSH keyservers-keyChange'),
+    );
+    expect(change).toHaveAttribute('href', `${SERVERS}#ssh_connection_id`);
+  });
+
+  it('says how many setups are chosen and needed, and which are in use', async () => {
+    const used = { autoscaling: true, servers: [{ id: '1', name: 'elm' }] };
+    answer({ setups: [setup('one', used), setup('two')] });
+    await open(`${POOL}#deployment_profiles`, settingsServer(READY));
+    await waitFor(() =>
+      expect(row('autoscaling/deployment_profiles')).toHaveTextContent(
+        '1 chosen, 1 needed. In use now: one (elm).',
+      ),
+    );
+  });
+
+  it('says what could not be read, and reads it again', async () => {
+    vi.mocked(compute.getComputeConnections).mockRejectedValue(new Error('No answer'));
+    vi.mocked(compute.getComputeSetups).mockRejectedValue(new Error('No answer'));
+    vi.mocked(compute.getCloudLabAutoscaling).mockRejectedValue(new Error('It is away'));
+    await open(POOL, settingsServer(ON));
+    const named = await screen.findByText(
+      'Could not read the accounts and server setups: No answer',
+    );
+    const pool = await within(group('Pool')).findByText(
+      'Could not read what auto-scaling does now: It is away',
+    );
+    answer();
+    vi.mocked(compute.getCloudLabAutoscaling).mockResolvedValue(
+      autoscalingPool({}, { blocker_code: 'failed_servers', blocker_message: '3 servers failed.' }),
+    );
+    fireEvent.click(screen.getAllByRole('button', { name: 'Retry' })[0]);
+    await waitFor(() => expect(named).not.toBeInTheDocument());
+    expect(control('autoscaling.connection_id')).toHaveTextContent('lab');
+    // It is read with the others.
+    await waitFor(() => expect(pool).not.toBeInTheDocument());
+    expect(within(group('Pool')).getByText('3 servers failed.')).toBeVisible();
+  });
+
+  it('leads to what the pool does now, whatever that is', async () => {
+    await open(POOL);
+    expect(within(group('Pool')).getByRole('link', { name: 'What it does now' })).toHaveAttribute(
+      'href',
+      '/admin/servers?auto-scaling',
+    );
+  });
+
+  /** What the control plane answers where `key` was reviewed with others that were changed. */
+  const changedBeside = (key: string, value: api.ChangedSetting['value']) =>
+    new APIError(api.CONFIGURATION_CHANGED, 'Changed meanwhile.', 409, {
+      settings: [
+        {
+          document: 'autoscaling',
+          key,
+          value,
+          revision: 4,
+          also_changed: [
+            {
+              document: 'autoscaling',
+              key: 'enabled',
+              value: true,
+              by: ADA.actor_label,
+              at: '2026-12-29T10:00:00Z',
+            },
+          ],
+        },
+      ],
+    });
+
+  it('asks about a setting that is not among the changes, and saves with it', async () => {
+    await open(POOL, settingsServer(READY));
+    fireEvent.change(control('autoscaling.cooldown_seconds'), { target: { value: '15' } });
+    save.mockRejectedValueOnce(changedBeside('cooldown_seconds', 600));
+    const review = await openReview();
+    saveIn(review);
+    const keep = await within(review).findByRole('button', { name: 'Save with these' });
+    expect(review).toHaveTextContent(
+      /Auto-scaling › Pool › Auto-scaling is now on, changed by Ada Marsh/,
+    );
+    fireEvent.click(keep);
+    saveIn(review);
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
+    expect(save.mock.lastCall![0].documents[0]).toMatchObject({
+      reviewed: { cooldown_seconds: 4 },
+      changes: { cooldown_seconds: 900 },
+    });
+  });
+
+  it('asks the same of the parameters, of which the server says only that they are set', async () => {
+    const before = JSON.stringify({ disk: 'nvme' });
+    const states = { ...READY, 'autoscaling/cloudlab.bindings': { value: before } };
+    await open(`${POOL}#cloudlab.bindings`, settingsServer(states));
+    fireEvent.change(control('autoscaling.cloudlab.bindings'), { target: { value: '{}' } });
+    save.mockRejectedValueOnce(changedBeside('cloudlab.bindings', true));
+    const review = await openReview();
+    saveIn(review);
+    fireEvent.click(await within(review).findByRole('button', { name: 'Save with these' }));
+    expect(review).toHaveTextContent(`From${before}to{}`);
+  });
+
   it('asks again where the default was changed meanwhile, and sends the new revision', async () => {
-    const server = settingsServer({ 'compute/cloudlab.duration': { value: 168 } });
+    const server = settingsServer({ ...READY, 'compute/cloudlab.duration': { value: 168 } });
     await open(POOL, server);
     fireEvent.click(control('autoscaling.enabled'));
     server.save({
@@ -292,28 +576,7 @@ describe('Settings, Auto-scaling', () => {
   });
 
   it('puts another node type in the list from what is free', async () => {
-    vi.mocked(compute.getCloudLabPreferredNodes).mockResolvedValue({
-      observed_at: '2026-12-29T10:00:00Z',
-      filters: {
-        general_purpose_only: true,
-        minimum_introduced_year: 2017,
-        minimum_memory_gib: 128,
-        minimum_physical_cores: 16,
-        total_greater_than: 20,
-      },
-      nodes: [
-        {
-          site: 'Utah',
-          node_type: 'd760',
-          available: 3,
-          total: 40,
-          physical_cores: 64,
-          logical_threads: 128,
-          memory_gib: 512,
-          introduced_year: 2024,
-        },
-      ],
-    } as never);
+    vi.mocked(compute.getCloudLabPreferredNodes).mockResolvedValue(FREE);
     await open(POOL, settingsServer({ 'compute/cloudlab.node_types': { value: 'c6620' } }));
     fireEvent.click(within(group('Hardware')).getByRole('button', { name: 'Free nodes' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Add d760' }));
@@ -322,6 +585,23 @@ describe('Settings, Auto-scaling', () => {
     fireEvent.click(within(table).getByRole('button', { name: 'Done' }));
     expect(row('autoscaling/cloudlab.node_types')).toHaveTextContent('c6620');
     expect(row('autoscaling/cloudlab.node_types')).toHaveTextContent('d760');
+  });
+
+  it('asks for one node type alone from what is free', async () => {
+    vi.mocked(compute.getCloudLabPreferredNodes).mockResolvedValue(FREE);
+    const states = { 'autoscaling/cloudlab.bindings': { value: '{"disk": "nvme"}' } };
+    await open(POOL, settingsServer(states));
+    fireEvent.click(within(group('Hardware')).getByRole('button', { name: 'Free nodes' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Use only d760' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    expect(group('Hardware')).toHaveTextContent('Parameters asks for d760');
+    saveIn(await openReview());
+    await waitFor(() => expect(save).toHaveBeenCalled());
+    const { changes } = save.mock.lastCall![0].documents[0];
+    expect(JSON.parse(String(changes['cloudlab.bindings']))).toEqual({
+      disk: 'nvme',
+      phystype: 'd760',
+    });
   });
 
   it('has no table of free nodes for a provider without one', async () => {

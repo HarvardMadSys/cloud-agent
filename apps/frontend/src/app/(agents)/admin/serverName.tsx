@@ -9,6 +9,13 @@ export const OPERATIONS_HREF = `${SERVERS_HREF}?${OPERATIONS}`;
 export const asksForOperations = (query: { has: (name: string) => boolean } | null) =>
   query?.has(OPERATIONS) ?? false;
 
+const AUTOSCALING = 'auto-scaling';
+/** The list of servers with what auto-scaling does now open over it. */
+export const AUTOSCALING_HREF = `${SERVERS_HREF}?${AUTOSCALING}`;
+/** Whether an address asks for {@link AUTOSCALING_HREF}. */
+export const asksForAutoscaling = (query: { has: (name: string) => boolean } | null) =>
+  query?.has(AUTOSCALING) ?? false;
+
 /** The tabs of a server's page, by the last part of its address; the first has none. */
 export type ServerTab = 'overview' | 'settings' | 'lease' | 'history';
 

@@ -14,6 +14,8 @@ export interface ServerChoices {
   /** The saved accounts and SSH keys. Null until they are read. */
   connections?: readonly ComputeConnection[] | null;
   setups?: readonly ComputeSetup[] | null;
+  /** Whether the pool has servers. Null until it is read. */
+  poolInUse?: boolean | null;
   /** The folder for sandboxes that a provider prepares on each new server, by the provider's ID. */
   folders?: Readonly<Record<string, string>>;
 }

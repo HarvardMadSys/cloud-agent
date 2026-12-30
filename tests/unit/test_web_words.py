@@ -11,13 +11,17 @@ import inspect
 import re
 from datetime import timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
 import pytest
+from tests.support.saved_settings import adopt_settings
 
 from cloud_agent.application import compute_autoscale, compute_pool_readiness
 from cloud_agent.domain import slot_limit
+from cloud_agent.domain.compute_forms import COMPUTE_FORMS
 from cloud_agent.ports.errors import ConflictCode
+from cloud_agent.providers.compute.compute_registry import build_registry
 from cloud_agent.storage.repositories.compute import autoscaling
 from cloud_agent.storage.repositories.compute.autoscaling import AutoscalingMixin
 
@@ -28,6 +32,7 @@ if TYPE_CHECKING:
 REPO = Path(__file__).resolve().parents[2]
 BACKEND = REPO / "apps/backend"
 DICTIONARIES = REPO / "apps/frontend/src/lib/i18n/dictionaries"
+POOL_NEEDS = REPO / "apps/frontend/src/app/(agents)/admin/settings/poolNeeds.ts"
 AUTOSCALING_WORDS = REPO / "apps/frontend/src/app/(agents)/admin/hosts/autoscalingWords.ts"
 
 MCP_PRESETS = ("cloud_agent/api/mcp_connections.py", "cloud_agent/mcp/sandbox_servers.py")
@@ -133,3 +138,29 @@ def test_the_page_takes_the_controller_to_be_away_as_soon_as_the_service_does() 
     minutes = re.search(r"WATCH_GAP_MS = (\d+) \* 60_000", AUTOSCALING_WORDS.read_text())
     assert minutes is not None
     assert timedelta(minutes=int(minutes.group(1))) == compute_pool_readiness._WATCH_GAP
+
+
+def test_the_page_names_each_value_that_a_provider_needs_for_auto_scaling(monkeypatch) -> None:
+    adopt_settings(monkeypatch, {"compute.cloudlab_api_url": "https://portal.example.org"})
+    registry = build_registry(resolver=SimpleNamespace(), transport=SimpleNamespace())
+    # The others are refused at their own setting when they are empty.
+    needed = {
+        provider: [
+            key
+            for field in registry.get(provider).fields
+            if field.get("required")
+            and "provision" in field.get("modes", ("provision",))
+            and (key := field["key"]) in form.fields
+            and not form.check({key: ""})[1]
+        ]
+        for provider, form in COMPUTE_FORMS.items()
+        if provider != "server_setup"
+    }
+    block = re.search(
+        r"^const ASKED_FOR\b[^=]*= \{\n(.*?)^\};", POOL_NEEDS.read_text(), re.S | re.M
+    )
+    assert block is not None
+    written = re.findall(r"^  (\w+): \[([^\]]*)\],$", block.group(1), re.M)
+    assert {name: sorted(re.findall(r"'(\w+)'", keys)) for name, keys in written} == {
+        provider: sorted(keys) for provider, keys in needed.items() if keys
+    }
