@@ -4,7 +4,7 @@ import { useMemo } from 'react';
 
 import type { SettingChange } from '@/lib/api/adminConfiguration';
 
-import { useNamesFor } from '../audit/useRecordNames';
+import { useNamesFor } from '../audit/useNamesFor';
 import type { ServerChoices } from './catalogue';
 import { connectionsIn } from './recorded';
 

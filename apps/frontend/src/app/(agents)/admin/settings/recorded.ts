@@ -4,8 +4,7 @@ import { valueInWords } from '@/components/features/admin/values/words';
 import type { SettingPlace } from '@/lib/api/admin';
 import type { SettingChange } from '@/lib/api/adminConfiguration';
 
-import { holdsConnection, textValue } from '../audit/changes';
-import { unnamed, type RecordNames } from '../audit/recordNames';
+import { holdsConnection, textValue, unnamed, type RecordNames } from '../audit/recordNames';
 import { entriesOf, type Catalogue } from './catalogue';
 
 /** What the records of a setting are asked for by. */
