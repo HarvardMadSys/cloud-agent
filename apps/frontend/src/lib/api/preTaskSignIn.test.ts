@@ -76,16 +76,14 @@ describe('streamPreTaskSignIn', () => {
     expect(paths.map((path) => path.split('after=')[1])).toEqual(['0', '2', '2', '2']);
   });
 
-  it('reads a character split between two events, or between two connections', async () => {
-    // "é" is C3 A9 and "✓" is E2 9C 93.
-    answers = [
-      bytes(1, 0xc3) + bytes(2, 0xa9, 0xe2, 0x9c),
-      ATTACHED + bytes(2, 0xa9, 0xe2, 0x9c) + bytes(3, 0x93) + exit(4, 0),
-    ];
+  it('reads a character split over two chunks, also when the stream drops between them', async () => {
+    // Two box-drawing characters of three bytes each, as `btoa` takes them.
+    const [first, second, third] = ['\xe2\x95', '\xad\xe2', '\x94\x80'];
+    answers = [output(1, first) + output(2, second), output(3, third) + exit(4, 0)];
     const { seen, done } = stream();
     await vi.runAllTimersAsync();
     await done;
-    expect(seen.join('')).toBe('é✓');
+    expect(seen.join('')).toBe('╭─');
   });
 
   it('does not complete a character with what follows dropped output', async () => {

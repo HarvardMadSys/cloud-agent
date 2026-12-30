@@ -128,7 +128,7 @@ class RunRecorder:
             # Nothing is kept while checkpoints are off. The next pass asks again.
             self._failures.pop(sandbox_id, None)
             return
-        wait_s = min(RUN_RECORD_POLL_S * 2 ** (failures + 1), MAX_RETRY_WAIT_S)
+        wait_s = min(RUN_RECORD_POLL_S * 2 ** min(failures + 1, 16), MAX_RETRY_WAIT_S)
         self._failures[sandbox_id] = (failures + 1, self._clock() + wait_s)
         if not failures:
             _log(

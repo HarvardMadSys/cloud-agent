@@ -21,8 +21,8 @@ from tests.support.control_plane_wire import ControlPlaneWire
 from tests.support.host_calls import app_of
 from tests.support.workspace_manager import CHAT, WorkspaceManager
 
-from cloud_agent.application.chat_workspace import ChatWorkspace
-from cloud_agent.application.workspace_repositories import WorkspaceRepositories
+from cloud_agent.application.workspace.chat_workspace import ChatWorkspace
+from cloud_agent.application.workspace.workspace_repositories import WorkspaceRepositories
 from cloud_agent.sandbox_manager.sandbox_manager_client import (
     SandboxManagerClient,
     SandboxManagerError,

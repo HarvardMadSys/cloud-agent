@@ -27,11 +27,11 @@ export const UNTOLD: Record<SettingChange['origin'], string> = {
  * of its own for are those of every server.
  */
 export function recordedField(
-  { published, ofOneServer }: Catalogue,
+  { fields, ofOneServer }: Catalogue,
   { document, key }: Pick<SettingPlace, 'document' | 'key'>,
 ): SettingField | undefined {
   const among = (one: string) =>
-    [...published, ...ofOneServer].find((field) => field.document === one && field.key === key);
+    [...fields, ...ofOneServer].find((field) => field.document === one && field.key === key);
   return among(document) ?? (document === 'server' ? among('servers') : undefined);
 }
 
@@ -58,14 +58,20 @@ export function recordedInWords(
   { document = field?.document, names }: { document?: string; names?: RecordNames } = {},
 ): string {
   if (!field) return value === null ? 'Not set' : String(value);
-  // The value that the deployment has now was not saved, so it is not the one of a record.
-  const saved = { ...field, given: undefined };
+  // The value that the deployment has now was not saved, so it is not the one of a record. Nor is
+  // the reason why something cannot be chosen now.
+  const choices = field.choices?.map((one) => ({ ...one, label: one.name ?? one.label }));
+  const saved = { ...field, given: undefined, choices };
   const recorded = recordedValue(field, value);
   if (recorded !== null) {
     const words = valueInWords(saved, recorded);
-    // One that is no choice now, of a setting that names something.
-    const isId = field.kind === 'choice' && words !== '' && words === recorded;
-    return isId ? textValue(words, field.key, names) : words;
+    // An account or a key has the words of the audit log, and so has what is no choice now.
+    const isId =
+      field.kind === 'choice' &&
+      typeof recorded === 'string' &&
+      recorded !== '' &&
+      (words === recorded || holdsConnection(field.key));
+    return isId ? textValue(recorded, field.key, names) : words;
   }
   // Having none has words of its own, such as "Any server".
   if (field.default === '') return valueInWords(saved, '');

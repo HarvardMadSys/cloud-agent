@@ -28,7 +28,6 @@ ROOT = "/admin/agent"
 #: runtime and member rows as the tables hold them, every column included.
 FREE_FORM = {
     ("GET", f"{ROOT}/compute-autoscaling/cloudlab"),
-    ("PUT", f"{ROOT}/compute-autoscaling/cloudlab"),
     ("POST", f"{ROOT}/compute-autoscaling/retry"),
     # Server setups, which the web client reads elsewhere.
     ("GET", f"{ROOT}/compute-deployment-profiles"),
@@ -225,10 +224,6 @@ async def test_accounts_ssh_keys_and_the_catalog_are_described(compute_api) -> N
     )
     described(views.ComputeConnectionResponse, renamed)
     described(views.ComputeConnectionList, await answer(client, "GET", "/compute-connections"))
-    described(
-        views.ComputeSignInKey,
-        await answer(client, "PUT", "/compute-ssh-key", json={"ssh_connection_id": key["id"]}),
-    )
     described(views.ComputeCatalog, await answer(client, "GET", "/compute-providers"))
     repo.remove_connection = AsyncMock()
     removed = await answer(
@@ -241,14 +236,8 @@ async def test_accounts_ssh_keys_and_the_catalog_are_described(compute_api) -> N
 
 
 @pytest.mark.asyncio
-async def test_defaults_availability_and_setup_status_are_described(compute_api) -> None:
+async def test_availability_and_setup_status_are_described(compute_api) -> None:
     client, _, _ = compute_api
-    saved = await answer(client, "GET", "/compute-defaults/cloudlab")
-    described(views.CloudLabDefaultsResponse, saved)
-    described(
-        views.CloudLabDefaultsResponse,
-        await answer(client, "PUT", "/compute-defaults/cloudlab", json=saved["defaults"]),
-    )
     described(
         views.CloudLabPreferredNodes, await answer(client, "GET", "/compute-availability/cloudlab")
     )

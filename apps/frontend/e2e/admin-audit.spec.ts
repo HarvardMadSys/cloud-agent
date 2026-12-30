@@ -148,7 +148,7 @@ test.describe('at the width an administrator reads it', () => {
 
     // A press anywhere on a row opens it.
     const change = row(page, 'Changed Longest turn');
-    await expect(change).toContainText('1 h → 2 h');
+    await expect(change).toContainText('1 hour → 2 hours');
     await change.getByRole('cell').last().click();
     const drawer = page.getByRole('dialog', { name: 'Changed Longest turn' });
     await expect(drawer).toBeVisible();
@@ -584,6 +584,19 @@ test.describe('on a phone', () => {
     }
   });
 
+  test('a time with its year stays in its column', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 760 });
+    await asAdministrator(page, [], [entry(1, { created_at: '2020-12-28T12:00:00Z' })]);
+    await page.goto('/admin/audit');
+    const time = page.locator('[data-row] time');
+    await expect(time).toHaveText(/^28 Dec 2020, /);
+    const room = await time.evaluate((shown) => {
+      const [text, cell] = [shown, shown.closest('td')!].map((one) => one.getBoundingClientRect());
+      return Math.min(text.left - cell.left, cell.right - text.right);
+    });
+    expect(room).toBeGreaterThanOrEqual(0);
+  });
+
   test('names and links in a row and in an entry have a finger’s reach', async ({ page }) => {
     const account = (over: object = {}) => ({ subject_label: 'kit@example.test', ...over });
     await asAdministrator(
@@ -709,7 +722,7 @@ test.describe('on a phone', () => {
 
     await row(page, 'Changed Longest turn').tap();
     const drawer = page.getByRole('dialog', { name: 'Changed Longest turn' });
-    await expect(drawer.getByText('2 h', { exact: true })).toBeVisible();
+    await expect(drawer.getByText('2 hours', { exact: true })).toBeVisible();
     await expect.poll(async () => (await drawer.boundingBox())!.x).toBe(0);
     expect((await drawer.boundingBox())!.width).toBe(404);
     expect(await drawer.evaluate((panel) => panel.scrollWidth - panel.clientWidth)).toBe(0);

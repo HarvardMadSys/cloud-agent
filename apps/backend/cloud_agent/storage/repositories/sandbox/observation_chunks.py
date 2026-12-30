@@ -410,6 +410,7 @@ async def _record_lifecycles(
                     conn,
                     group,
                     checkpoint_start_seq=item.observation.get("checkpoint_start_seq"),
+                    host_active=item.observation.get("activity_active") is True,
                 )
             continue
         if not durable_activity and only_lost_members(members):

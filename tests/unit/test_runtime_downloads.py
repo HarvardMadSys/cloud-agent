@@ -1605,6 +1605,13 @@ def test_a_version_this_host_never_downloaded_says_how_to_fix_it(downloaded):
         runtime_install.ensure_downloaded_runtime(FakeManager(), None, "claude-code", "2.1.301")
 
 
+def test_a_listing_that_failed_does_not_say_the_version_is_missing(downloaded):
+    downloaded.held_ls_exit = 1
+    with pytest.raises(SandboxError, match="could not list") as failed:
+        runtime_install.ensure_downloaded_runtime(FakeManager(), None, "claude-code", "2.1.300")
+    assert type(failed.value) is SandboxError
+
+
 def test_a_chat_gone_mid_call_says_so_before_any_image_is_looked_up(downloaded):
     """Even for a version this host never downloaded: the chat is what went missing."""
 

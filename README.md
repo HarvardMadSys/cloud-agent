@@ -203,6 +203,20 @@ Before you open it to untrusted users, read [SECURITY.md](SECURITY.md) and the
 The [local guide](deploy/local/README.md) covers configuration, logs, and
 parallel stacks.
 
+## Architecture
+
+The control plane decides what runs and keeps the records. Each host runs the
+agents, in sandboxes that its Sandbox Manager owns. An agent reaches GitHub,
+MCP servers, and models the deployment provides through relays, which hold the
+real credentials.
+
+![The browser reaches the web app and the control plane's API. The runner on each host claims turns and calls the Sandbox Manager, which runs the agent CLIs in a sandbox. The CLIs reach GitHub, MCP servers and provided models through the control plane's relays](.github/readme/architecture.svg)
+
+The code is three stacks of layers.
+[Code structure](docs/developer/code-structure.md) says what belongs in each.
+
+![Three stacks of layers. Web app: app, screens, parts, task, UI, platform, design. Control plane: programs, routes, application, adapters, capabilities, ports, schemas, settings, domain, foundation. Host: programs, supervisor, sessions, sandbox, network, engine, foundation](.github/readme/layers.svg)
+
 ## For developers
 
 The [developer README](docs/README.md) explains how Cloud Agent works, how to
@@ -213,8 +227,9 @@ lives. Read it, [CONTRIBUTING.md](CONTRIBUTING.md), and the
 ## Questions and bug reports
 
 Report bugs and ask questions in
-[GitHub issues](https://github.com/HarvardMadSys/cloud-agent/issues). Report
-vulnerabilities privately, as [SECURITY.md](SECURITY.md) describes.
+[GitHub issues](https://github.com/HarvardMadSys/cloud-agent/issues). Every
+issue created by an agent must have the `agent` label. Report vulnerabilities
+privately, as [SECURITY.md](SECURITY.md) describes.
 
 ## Acknowledgements
 

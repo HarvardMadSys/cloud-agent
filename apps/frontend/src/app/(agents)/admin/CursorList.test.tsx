@@ -4,10 +4,12 @@ import '@testing-library/jest-dom/vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 
+import { ListTable, type ListColumn } from '@/components/features/admin/list/ListTable';
 import { deferred } from '@/test/deferred';
 
 import type { AdminView } from './adminKept';
-import { CursorList } from './CursorList';
+import { LoadMore } from './CursorList';
+import { ReadNotice } from './ReadNotice';
 import { useCursorPages } from './useCursorPages';
 
 interface Page {
@@ -20,6 +22,9 @@ const next = vi.fn<() => Promise<Page>>();
 const onDenied = vi.fn();
 const view: AdminView<Page> = { last: () => null, read: first, reread: first, keep: () => {} };
 
+const COLUMNS: ListColumn<string>[] = [{ key: 'name', label: 'Fruit', cell: (row) => row }];
+
+/** Put together as the pages do. */
 function List({ unreadable }: { unreadable?: string }) {
   const list = useCursorPages<Page>({
     first: view,
@@ -28,24 +33,28 @@ function List({ unreadable }: { unreadable?: string }) {
     merge: (previous, more) => ({ ...more, rows: [...previous.rows, ...more.rows] }),
     onDenied,
   });
-  const rows = list.page?.rows ?? [];
   return (
     <>
       <button type="button" onClick={list.reload}>
         Refresh
       </button>
-      <CursorList list={list} what="fruits" count={rows.length} empty={<p>No fruit.</p>}>
-        <ul>
-          {rows.map((row) => (
-            <li key={row}>{row}</li>
-          ))}
-        </ul>
-      </CursorList>
+      <ReadNotice error={list.error} stale={list.stale} what="fruits" onRetry={list.retry} />
+      <ListTable
+        name="test:fruits"
+        label="Fruits"
+        what="fruits"
+        columns={COLUMNS}
+        rows={list.page?.rows ?? null}
+        rowKey={(row) => row}
+        loading={list.loading}
+        empty={<p>No fruit.</p>}
+        more={<LoadMore list={list} what="fruits" />}
+      />
     </>
   );
 }
 
-const rows = () => screen.queryAllByRole('listitem').map((row) => row.textContent);
+const rows = () => screen.queryAllByRole('rowheader').map((row) => row.textContent);
 const press = async (name: string) => {
   await act(async () => fireEvent.click(screen.getByRole('button', { name })));
 };
@@ -90,7 +99,7 @@ it('says under the rows why the next page failed, and Retry there reads that pag
   await press('Show more fruits');
   const alert = screen.getByRole('alert');
   expect(alert).toHaveTextContent(/^Connection lost\.$/);
-  expect(screen.getByRole('list').compareDocumentPosition(alert)).toBe(
+  expect(screen.getByRole('table').compareDocumentPosition(alert)).toBe(
     Node.DOCUMENT_POSITION_FOLLOWING,
   );
   // The button pressed is the one that says Retry, and it still has the focus.
@@ -122,7 +131,7 @@ it('says over the rows that a refresh failed, and Retry there keeps the later ro
   await press('Refresh');
   const alert = screen.getByRole('alert');
   expect(alert).toHaveTextContent('Connection lost. The fruits below are from the previous read.');
-  expect(screen.getByRole('list').compareDocumentPosition(alert)).toBe(
+  expect(screen.getByRole('table').compareDocumentPosition(alert)).toBe(
     Node.DOCUMENT_POSITION_PRECEDING,
   );
   expect(rows()).toEqual(['apple', 'pear']);

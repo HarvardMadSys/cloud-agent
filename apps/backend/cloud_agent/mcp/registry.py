@@ -291,18 +291,21 @@ async def _load_snapshot(
         return snapshot
 
 
+#: Why a connection that its owner turned off is not usable.
+TURNED_OFF_MESSAGE = "This connection is turned off."
+
+
 async def resolve_connection(
     store: _BoundConnections,
     *,
     row: Mapping[str, Any],
-    cipher: CredentialCipher | None = None,
     load_snapshot: bool = True,
 ) -> ResolvedConnection:
     """Turn one stored connection row into a usable one, or one with the reason it is not."""
     resolved = ResolvedConnection(connection=connection_from_row(row))
     connection = resolved.connection
     if not connection.enabled or connection.status is ConnectionStatus.DISABLED:
-        return replace(resolved, error="This connection is turned off.")
+        return replace(resolved, error=TURNED_OFF_MESSAGE)
     if row.get("deleted_at") is not None:
         return replace(resolved, error="This connection was disconnected.")
 
@@ -317,7 +320,7 @@ async def resolve_connection(
         return replace(unauthorized, error=refusal)
 
     try:
-        resolved_cipher = cipher or mcp_cipher()
+        cipher = mcp_cipher()
     except CredentialCipherError:
         logger.error(
             "agent_mcp_encryption_key_missing",
@@ -329,7 +332,7 @@ async def resolve_connection(
         return replace(resolved, error="MCP is not configured on this deployment.")
 
     try:
-        secret = resolved_cipher.decrypt(str(row["access_token_ciphertext"]))
+        secret = cipher.decrypt(str(row["access_token_ciphertext"]))
     except CredentialCipherError:
         logger.warning(
             "agent_mcp_credential_unreadable",

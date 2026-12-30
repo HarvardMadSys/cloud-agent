@@ -176,6 +176,19 @@ def test_the_backoff_grows_and_is_capped(pool) -> None:
     assert waits == [0.0, 0.0, 5.0, 10.0, 20.0, 20.0]
 
 
+def test_the_backoff_stays_capped_after_any_number_of_failures(pool) -> None:
+    """Doubled without a bound, the wait overflows a float after about a thousand."""
+    turns, scripted, _launched, clock = pool
+    turns._launch_failures = 5000
+    scripted.append(LaunchResult(LAUNCH_NOT_STARTED, None, "broken"))
+
+    turns.launch(_job())
+
+    assert not turns.may_claim(3)
+    clock.now += 20.0
+    assert turns.may_claim(3)
+
+
 def test_a_successful_launch_clears_the_reason_and_the_backoff(pool) -> None:
     turns, scripted, _launched, _clock = pool
     for _ in range(3):

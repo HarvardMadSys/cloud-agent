@@ -170,7 +170,8 @@ row each (`StatusRows.tsx`, `transcriptStatus.ts`):
   **Compact** name it by the step's title instead. Otherwise it reads
   **Thinking…** or **Receiving LLM response**. A blue dot stands before the
   words, and the [mark of reasoning](web-chat-steps.md#the-mark-of-reasoning) while it reads
-  **Thinking…**. Before the sandbox is ready it
+  **Thinking…**. While a request that the model provider refused is tried again,
+  it reads **Retrying the model request…**. Before the sandbox is ready it
   reads **Setting up sandbox…**, and the line is hidden while a setup row says
   the same. From there to the agent's first output it names two steps,
   described below. From the agent's closing `result` record until the job ends

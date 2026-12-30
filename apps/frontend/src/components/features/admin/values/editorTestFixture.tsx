@@ -1,7 +1,7 @@
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { vi } from 'vitest';
 
-import { ToastProvider } from '@/components/providers/ToastProvider';
+import { ToastProvider } from '@/components/ui/ToastProvider';
 
 import { SettingRow } from './SettingRow';
 import type { Change, Save, SaveOutcome, SettingField, SettingValue } from './types';
@@ -40,15 +40,18 @@ export function saver(answers: SaveOutcome[] = []) {
   return { save, sent, store, answers };
 }
 
+const NONE: Values = {};
+
 /** An editor of `fields` with everything a page of settings gives it. */
 export function Editor({
   fields,
   initial,
   server,
-  everyServer = {},
+  everyServer = NONE,
   counts,
   takesNote,
   theirs = { turns: 12 },
+  defaults,
   ...options
 }: {
   fields: SettingField[];
@@ -60,16 +63,24 @@ export function Editor({
   takesNote?: boolean;
   /** What somebody else saves. */
   theirs?: Values;
+  /** The revision of the defaults: a setting with `defaultOf` follows them until it has a value. */
+  defaults?: number;
 } & Partial<ValueEditorOptions>) {
   const [{ values, revision }, setSaved] = useState({ values: initial, revision: 1 });
   const setValues = (next: (all: Values) => Values) =>
     setSaved((all) => ({ values: next(all.values), revision: all.revision + 1 }));
-  const savedOf = (one: SettingField) => ({
-    value: values[one.key] ?? everyServer[one.key] ?? one.default,
-    revision,
-    everyServer: everyServer[one.key],
-    own: values[one.key] !== undefined,
-  });
+  // The same until something is saved, as the pages have it.
+  const savedOf = useCallback(
+    (one: SettingField) => ({
+      value: values[one.key] ?? everyServer[one.key] ?? one.default,
+      revision,
+      everyServer: everyServer[one.key],
+      own: values[one.key] !== undefined,
+      followsDefault: (one.defaultOf && values[one.key] === undefined) || undefined,
+      defaults,
+    }),
+    [values, revision, everyServer, defaults],
+  );
   server.store.set = (changes) => {
     setValues((all) => ({
       ...all,
@@ -98,7 +109,9 @@ export function Editor({
           everyServer={savedOf(one).everyServer}
           own={savedOf(one).own}
           draft={editor.draftOf(one)}
+          followsDefault={savedOf(one).followsDefault}
           refusal={editor.refusalAt(one)}
+          needs={editor.needsAt(one)}
           secret={editor.secretFor(one)}
           onShow={editor.show}
           id={`control-${one.key}`}

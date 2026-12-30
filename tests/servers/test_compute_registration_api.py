@@ -13,7 +13,7 @@ from tests.support.services import use_services
 from tests.support.storage import partial_storage
 
 from cloud_agent.api import compute_registration
-from cloud_agent.application.compute_resources import ComputeCommands
+from cloud_agent.application.compute.compute_resources import ComputeCommands
 from cloud_agent.domain.host_pool import hash_secret
 
 TOKEN = "node-token-" + "x" * 40

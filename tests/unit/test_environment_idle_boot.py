@@ -7,6 +7,7 @@ import subprocess
 from dataclasses import replace
 from types import SimpleNamespace
 from typing import TYPE_CHECKING
+from unittest.mock import patch
 
 import pytest
 from tests.support.archive_policy import hooked_supervisor
@@ -17,12 +18,14 @@ from tests.unit.test_shared_session_supervisor import (
 )
 
 from cloud_agent_host.container.chat_sandbox import RetainedChatLost
+from cloud_agent_host.container.retained_backend import RetainedChatBackend
 from cloud_agent_host.environment.environment_preparation import (
     EnvironmentPreparation,
     runs_no_script,
 )
 from cloud_agent_host.session_lifecycle import SessionLeaseLost
-from cloud_agent_shared.environment import BoundEnvironment
+from cloud_agent_shared.environment import BoundEnvironment, EnvironmentVariable
+from cloud_agent_shared.errors import SandboxError
 
 if TYPE_CHECKING:
     import threading
@@ -110,6 +113,54 @@ def test_an_empty_start_script_is_recorded_for_this_boot_without_a_writer_freeze
     assert supervisor.state.members["athr_source"].life.exclusive is None
 
 
+def test_a_new_containers_environment_without_scripts_is_prepared_without_a_writer_freeze(
+    tmp_path,
+):
+    manager, supervisor, lease, preparer = _booted(tmp_path, {})
+    path, _lock = preparer._receipt(_CONTAINER)
+    path.unlink()
+    variable = EnvironmentVariable(name="STAGE", value="test")
+    environment = BoundEnvironment(binding_id="bound", variables=[variable])
+
+    result = supervisor.prepare_environment(
+        "athr_source", environment, preparer, activation_owner=lease.token
+    )
+
+    assert _froze(manager) == []
+    # The shared tool home is still made.
+    assert [uid for _argv, uid in manager.execs] == [30000]
+    assert [(step["phase"], step["state"], step["ran"]) for step in result["steps"]] == [
+        ("setup", "succeeded", False),
+        ("start", "succeeded", False),
+    ]
+    backend = SimpleNamespace(manager=manager, spec=_spec())
+    assert preparer.status(backend, "bound")["ready"] is True
+
+    # A start script it has on a later boot runs, with the writers held off as ever.
+    name = _spec().container_name
+    manager.items[name] = replace(manager.items[name], started_at="boot-three")
+    preparer._inspections.clear()
+    scripts: list[tuple[str, list[str]]] = []
+
+    def spawn(_backend, *, script, **_kwargs):
+        scripts.append((script, _froze(manager)))
+        raise SandboxError("not run here")
+
+    with (
+        patch.object(RetainedChatBackend, "spawn_environment_script", spawn),
+        pytest.raises(SandboxError, match="not run here"),
+    ):
+        supervisor.prepare_environment(
+            "athr_source",
+            environment.model_copy(update={"start_script": "serve"}),
+            preparer,
+            activation_owner=lease.token,
+        )
+
+    assert scripts == [("serve", ["freeze"])]
+    assert _froze(manager) == ["freeze", "thaw"]
+
+
 @pytest.mark.parametrize(
     ("receipt", "start_script"),
     [
@@ -192,10 +243,20 @@ def test_an_unfrozen_preparation_still_proves_its_exact_container(tmp_path):
         (_installed(update_pending=True), BoundEnvironment(binding_id="bound"), False),
         (_installed(setup_done=False), BoundEnvironment(binding_id="bound"), False),
         (_installed(container_id="other"), BoundEnvironment(binding_id="bound"), False),
-        ({"ready": False}, BoundEnvironment(binding_id="bound"), False),
+        # A new container, whose environment has no receipt here yet.
+        ({"ready": False}, BoundEnvironment(binding_id="bound"), True),
+        ({"ready": False}, BoundEnvironment(binding_id="bound", setup_script=" \n"), True),
+        (
+            {"ready": False},
+            BoundEnvironment(binding_id="bound", start_script="serve", skip_start=True),
+            True,
+        ),
+        ({"ready": False}, BoundEnvironment(binding_id="bound", setup_script="install"), False),
+        ({"ready": False}, BoundEnvironment(binding_id="bound", update_script="update"), False),
+        ({"ready": False}, BoundEnvironment(binding_id="bound", start_script="serve"), False),
     ],
 )
-def test_runs_no_script_only_for_this_containers_finished_installation(
+def test_runs_no_script_only_without_one_or_after_this_containers_installation(
     receipt, environment, expected
 ):
     assert runs_no_script(receipt, environment, _CONTAINER) is expected

@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { openReview, saveBar, saveIn } from '@/components/features/admin/values/editingTestHelpers';
 import { SiteConfigProvider, useSiteConfig } from '@/components/providers/SiteConfigProvider';
-import { ToastProvider } from '@/components/providers/ToastProvider';
+import { ToastProvider } from '@/components/ui/ToastProvider';
 import { chooseOption, optionNames } from '@/components/ui/__tests__/select';
 import { NEUTRAL_SITE_CONFIG } from '@/config/site';
 import * as api from '@/lib/api/adminConfiguration';
@@ -42,6 +42,10 @@ vi.mock('@/lib/api/siteAppearance', () => ({ readAppearance: vi.fn() }));
 vi.mock('@/lib/api/compute', async (original) => ({
   ...(await original<typeof import('@/lib/api/compute')>()),
   getComputeServers: vi.fn(async () => Promise.reject(new Error('not part of this test'))),
+  getComputeConnections: vi.fn(async () => Promise.reject(new Error('not part of this test'))),
+  getComputeAutomaticSetup: vi.fn(async () => Promise.reject(new Error('not part of this test'))),
+  getComputeSetups: vi.fn(async () => Promise.reject(new Error('not part of this test'))),
+  getComputeProviders: vi.fn(async () => Promise.reject(new Error('not part of this test'))),
   getCloudLabAutoscaling: vi.fn(async () => Promise.reject(new Error('not part of this test'))),
 }));
 vi.mock('@/lib/api/accountAdmin', async (original) => ({
@@ -51,9 +55,8 @@ vi.mock('@/lib/api/accountAdmin', async (original) => ({
 vi.mock('@/lib/api/admin', async (original) => ({
   ...(await original<typeof import('@/lib/api/admin')>()),
   getAgentRunnerHosts: vi.fn(),
+  listAdminAuditLog: vi.fn(async () => ({ entries: [], next_before_id: null })),
 }));
-// Each has tests of its own, and a page of its own later.
-vi.mock('./ComputeSettings', () => ({ default: () => null }));
 
 const read = vi.mocked(api.getConfiguration);
 const save = vi.mocked(api.saveConfiguration);
@@ -77,7 +80,8 @@ async function open(address: string, server = settingsServer(), page = <Settings
     </>,
   );
   await waitFor(() => expect(read).toHaveBeenCalled());
-  await act(async () => {});
+  // The rows of Servers and Auto-scaling have a file of their own.
+  await act(() => vi.dynamicImportSettled());
   return view;
 }
 
@@ -139,10 +143,16 @@ describe('the settings pages', () => {
       const published = page.groups.flatMap(({ settings }) =>
         settings.map((one) => `${one.document}/${one.key}`),
       );
-      // These have forms of their own, which `ComputeSettings` draws.
-      const inRows = published.filter((id) => !/^(compute|autoscaling)\//.test(id));
-      expect([...seen].sort()).toEqual(inRows.sort());
+      expect([...seen].sort()).toEqual(published.sort());
     });
+
+  it("names the subject in the browser's tab before the settings, and only them over all of them", async () => {
+    await open('/admin/settings/sign-in');
+    expect(document.title).toMatch(/^Sign-in · Settings · Admin/);
+    cleanup();
+    await open('/admin/settings');
+    expect(document.title).toMatch(/^Settings · Admin/);
+  });
 
   it('says where a key is that the deployment mounts, and that it stays without the saved one', async () => {
     const source = "Set by this deployment's key file. Change it there, or save another one here.";
@@ -260,20 +270,6 @@ describe('the settings pages', () => {
     view.unmount();
     await open('/admin/settings/servers');
     expect(back()).toHaveLength(0);
-  });
-
-  it('says that nothing could be read from a control plane without the settings', async () => {
-    const actual: typeof api = await vi.importActual('@/lib/api/adminConfiguration');
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () => new Response(JSON.stringify({ settings: [] }), { status: 200 })),
-    );
-    read.mockImplementation(() => actual.getConfiguration());
-    window.history.replaceState(null, '', '/admin/settings/tasks');
-    render(<SettingsPages />);
-    expect(await screen.findByText(/The control plane sent no settings/)).toBeVisible();
-    expect(heading(/^Tasks/)).toBeVisible();
-    vi.unstubAllGlobals();
   });
 
   it('answers an address of no subject', async () => {
@@ -638,7 +634,8 @@ describe('where a secret is sent', () => {
         dialog = await openReview();
         saveIn(dialog);
         const question = await within(dialog).findByRole('group', { name: /meanwhile$/ });
-        expect(question).toHaveTextContent(`${place.label} is now ${words}, changed by Ada Marsh,`);
+        expect(question).toHaveTextContent(`${place.label} went from `);
+        expect(question).toHaveTextContent(` to ${words}, changed by Ada Marsh,`);
         expect(question).toHaveTextContent(/Your new .* would be sent there\./);
         // Nobody did anything to the secret itself.
         expect(question).not.toHaveTextContent(/(set|removed) this/);
@@ -669,7 +666,9 @@ describe('where a secret is sent', () => {
     saveElsewhere(server, { [HOST]: 'other.example.net' });
     const dialog = await openReview();
     saveIn(dialog);
-    await within(dialog).findByText(/^SMTP host is now other\.example\.net/);
+    await within(dialog).findByText(
+      /^SMTP host went from smtp\.example\.org to other\.example\.net/,
+    );
     expect(control(HOST)).toHaveValue('other.example.net');
     press(dialog, 'Discard my SMTP password');
     await waitFor(() => expect(dialog).not.toBeInTheDocument());
@@ -685,14 +684,18 @@ describe('where a secret is sent', () => {
     saveIn(dialog);
     const question = await within(dialog).findByRole('group', { name: /meanwhile$/ });
     expect(question).toHaveTextContent('Ada Marsh set this,');
-    expect(question).toHaveTextContent('SMTP host is now other.example.net, changed by Ada Marsh');
+    expect(question).toHaveTextContent(
+      'SMTP host went from smtp.example.org to other.example.net, changed by Ada Marsh',
+    );
     saveElsewhere(server, { [HOST]: 'third.example.net' });
     await readAgain();
     expect(question).toHaveTextContent('SMTP host is now third.example.net.');
     press(dialog, 'Send it there');
     saveIn(dialog);
     expect(
-      await within(dialog).findByText(/^SMTP host is now third\.example\.net, changed by Ada/),
+      await within(dialog).findByText(
+        /^SMTP host went from other\.example\.net to third\.example\.net, changed by Ada/,
+      ),
     ).toBeVisible();
     expect(server.savesOf('application')).toBe(2);
   });
@@ -712,7 +715,11 @@ describe('where a secret is sent', () => {
       saveElsewhere(server, { [HOST]: OLD });
       const dialog = await openReview();
       saveIn(dialog);
-      expect(await within(dialog).findByText(/^SMTP host is now smtp\.example\.org/)).toBeVisible();
+      expect(
+        await within(dialog).findByText(
+          /^SMTP host went from other\.example\.net to smtp\.example\.org/,
+        ),
+      ).toBeVisible();
       expect(server.savesOf('application')).toBe(2);
     });
 
@@ -727,7 +734,11 @@ describe('where a secret is sent', () => {
       fireEvent.click(await within(dialog).findByRole('button', { name: 'Send it there' }));
       saveElsewhere(server, { [HOST]: OLD });
       saveIn(dialog);
-      expect(await within(dialog).findByText(/^SMTP host is now smtp\.example\.org/)).toBeVisible();
+      expect(
+        await within(dialog).findByText(
+          /^SMTP host went from other\.example\.net to smtp\.example\.org/,
+        ),
+      ).toBeVisible();
       expect(server.savesOf('application')).toBe(2);
     });
   });

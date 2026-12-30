@@ -110,12 +110,12 @@ own status line gives.
 
 - [Restructuring the code: a plan](agents/specs/2026-11-28-code-restructure-plan.md): proposed; steps 0b, 0c, 4a and 4b have shipped.
 - [One owner for each thing: a plan for the web app](agents/specs/2026-12-29-web-app-one-owner.md): accepted; step 0 in progress.
-- [Layers and platform](agents/specs/2026-12-29-layers-and-platform.md): accepted; its steps are being built.
+- [Layers and platform](agents/specs/2026-12-29-layers-and-platform.md): accepted, being built. Replaces phase 1 of the restructuring plan.
 
 ### Accounts
 
 - [Signing in with an identity provider](agents/specs/2026-12-06-provider-sign-in.md): implemented. AGENTS.md §5 relies on its conditions for signing in through another service.
-- [Separate accounts, linked by their owner](agents/specs/2026-12-29-separate-linked-accounts.md): implemented. AGENTS.md §5 relies on it.
+- [Separate accounts, linked by their owner](agents/specs/2026-12-29-separate-linked-accounts.md): implemented. AGENTS.md §5 relies on its condition for the account a provider made.
 
 ### Models
 
@@ -124,11 +124,10 @@ own status line gives.
 - [Running an agent on its owner's own subscription](agents/specs/2026-12-05-subscription-sign-in.md): implemented for Claude Code, Codex, Grok Build, Muse Code and Antigravity.
 - [Keeping a subscription sign-in across an owner's chats](agents/specs/2026-12-09-kept-subscription-sign-in.md): implemented for Codex, Grok Build and Muse Code; never for Claude Code or Antigravity.
 
-### Records of a turn
+### Turns
 
 - [One trajectory](agents/specs/2026-12-29-trajectory.md): in progress.
-- [The stages of a turn's startup](agents/specs/2026-12-29-startup-stages.md): steps 1 to 3, 5 and 6 are built; step 4, the Trajectory view, is not.
-- [What the service records, and where](agents/specs/2026-12-29-what-is-recorded.md): proposed.
+- [The stages of a turn's startup](agents/specs/2026-12-29-startup-stages.md): built, except step 4, the Trajectory view.
 
 ### Memory
 

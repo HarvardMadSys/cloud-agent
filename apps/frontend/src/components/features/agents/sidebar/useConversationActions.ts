@@ -107,7 +107,8 @@ function usePageActions(
 /** Archive, pin and delete for the sidebar's rows, over the rows of the render that built them. */
 export function useConversationActions({
   userId,
-  pathname,
+  route,
+  active,
   activeKey,
   current,
   results,
@@ -117,7 +118,9 @@ export function useConversationActions({
   holdRows,
 }: {
   userId: string | undefined;
-  pathname: string;
+  /** The address the reader is at, which `pathname` is not behind a settings page. */
+  route: string;
+  active: boolean;
   activeKey: string | null;
   current: SidebarConversation | undefined;
   /** The rows a search found. */
@@ -147,9 +150,10 @@ export function useConversationActions({
   });
 
   // The lists forget a row as its archive is announced: the address still shows that task.
-  const page = useRef({ key: activeKey, pathname });
-  if (activeKey !== null || page.current.pathname !== pathname)
-    page.current = { key: activeKey, pathname };
+  // Behind a settings page the list keeps the row it had, whose task is not open.
+  const open = { key: active ? activeKey : null, route };
+  const page = useRef(open);
+  if (open.key !== null || page.current.route !== route) page.current = open;
   /** Leaves the page of a task that has gone, where the reader is on it at the answer. */
   const leavePage = (key: string) => {
     if (page.current.key === key) router.replace('/');

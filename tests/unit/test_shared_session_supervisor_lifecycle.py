@@ -43,8 +43,8 @@ from tests.unit.test_shared_session_supervisor import (
     threading,
 )
 
+from cloud_agent_host.cli_events.harness_event import HarnessEvent
 from cloud_agent_host.container.sandbox import KATA_RUNTIME
-from cloud_agent_host.harness_event import HarnessEvent
 from cloud_agent_host.observe.guest_observer import GuestObserverCursor
 from cloud_agent_host.observe.member_resources import CheckpointSchedule
 from cloud_agent_host.session_lifecycle import SessionInTransition, StaleStartFence
@@ -1069,10 +1069,6 @@ class _RotatingJournalManager(_Manager):
             )
         payload = bytes(self.journal[cursor.offset :])
         return payload, cursor.offset + len(payload)
-
-    def rotate_journal(self, *, new_size: int = 0) -> None:
-        self.journal = bytearray(new_size)
-        self.journal_ino += 1
 
     def append_journal(self, payload: bytes) -> None:
         self.journal.extend(payload)

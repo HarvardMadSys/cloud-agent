@@ -14,8 +14,8 @@ from starlette.requests import Request
 
 from cloud_agent.api import admin_token_access
 from cloud_agent.api._progress_answer import answer_with_progress
-from cloud_agent.application import send_now
 from cloud_agent.application.detached_work import start_detached
+from cloud_agent.application.messages import send_now
 from cloud_agent.bootstrap import lifespan as lifespan_module
 from cloud_agent.workers.stop_notice import StopNotice
 

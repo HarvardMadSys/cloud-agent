@@ -38,6 +38,8 @@ export interface ConfigurationStore {
 }
 
 type Definitions = ReadonlyMap<string, SettingDefinition>;
+/** The revision now of the document that has the defaults of another one, by that other one. */
+type DefaultsNow = ReadonlyMap<string, number>;
 type Document = ConfigurationChange['documents'][number] & { reviewed: Record<string, number> };
 
 /** Of every setting, by the id it has without a server: a server's own value is of `servers`. */
@@ -49,6 +51,14 @@ function definitionsIn({ pages, server = [], lease = [] }: Configuration): Defin
     ...known.map((one) => [idOf(one), one] as const),
     ...own.map((one) => [idOf({ document: 'server', key: one.key }), one] as const),
   ]);
+}
+
+function defaultsNow({ documents }: Configuration, definitions: Definitions): DefaultsNow {
+  const found = new Map<string, number>();
+  for (const { document, default_from: from } of definitions.values()) {
+    if (from) found.set(document, documents[from]?.revision ?? 0);
+  }
+  return found;
 }
 
 /** A lease is named by its allocation alone, since its server may be changing. */
@@ -63,9 +73,10 @@ const placeOf = ({
 
 /**
  * Each change goes with the revision that it was made from, from which the server tells whether
- * somebody has changed the setting since, or where a secret is sent.
+ * somebody has changed the setting since, or where a secret is sent. The same is said of the
+ * defaults that a document may store: `defaults` has their revision for a change without one.
  */
-function requestFor(changes: Change[], note: string) {
+function requestFor(changes: Change[], note: string, defaults: DefaultsNow) {
   const documents = new Map<string, Document>();
   for (const change of changes) {
     const { document, host, allocation, key, to, revision } = change;
@@ -81,6 +92,10 @@ function requestFor(changes: Change[], note: string) {
     found.reviewed_revision = Math.min(found.reviewed_revision, revision);
     found.reviewed[key] = revision;
     found.changes[key] = valueToSend(to);
+    const reviewed = change.defaults ?? defaults.get(document);
+    if (reviewed !== undefined) {
+      found.defaults_revision = Math.min(found.defaults_revision ?? reviewed, reviewed);
+    }
     documents.set(place, found);
   }
   return { ...(note ? { note } : {}), documents: [...documents.values()] };
@@ -92,8 +107,19 @@ const valueIn = (definitions: Definitions, { document, key }: ValueRef, value: u
   return definition ? valueFrom(definition, value) : (value as SettingValue);
 };
 
+type Related = NonNullable<ChangedSetting['also_changed']>[number];
+
 function conflictOf(changed: ChangedSetting, definitions: Definitions): Conflict {
   const { document, key: named, value, revision, by, at, destinations } = changed;
+  const { also_changed: besides, defaults_revision: defaults } = changed;
+  /** `previous` is null where it is not known. */
+  const related = (one: Related) => ({
+    key: one.key,
+    value: valueIn(definitions, one, one.value),
+    previous: one.previous == null ? undefined : valueIn(definitions, one, one.previous),
+    by: one.by,
+    at: one.at,
+  });
   return {
     ...placeOf(changed),
     key: named,
@@ -105,12 +131,9 @@ function conflictOf(changed: ChangedSetting, definitions: Definitions): Conflict
     revision,
     by: by ?? undefined,
     at: at ?? undefined,
-    destinations: destinations?.map((one) => ({
-      key: one.key,
-      value: valueIn(definitions, one, one.value),
-      by: one.by,
-      at: one.at,
-    })),
+    destinations: destinations?.map(related),
+    beside: besides?.map((one) => ({ document: one.document, ...related(one) })),
+    defaults: defaults ?? undefined,
   };
 }
 
@@ -122,8 +145,7 @@ function savedDocumentOf(
   return {
     ...placeOf(saved),
     revision,
-    // A control plane from before this page says nothing of it, so nothing can be taken back.
-    replaced: (changes ?? []).map(
+    replaced: changes.map(
       ({ key, previous, final, previous_cut: cut }): Replaced => ({
         key,
         previous: previous === null ? null : valueIn(definitions, { document, key }, previous),
@@ -133,10 +155,6 @@ function savedDocumentOf(
     ),
   };
 }
-
-/** The control plane is from before this page, as while an update is under way. */
-const UPDATING =
-  'Nothing was saved, because the server is being updated. Save again when the update is finished.';
 
 function refusalOf(cause: unknown, definitions: Definitions): SaveOutcome {
   const settings = cause instanceof APIError ? cause.details?.settings : undefined;
@@ -149,10 +167,9 @@ function refusalOf(cause: unknown, definitions: Definitions): SaveOutcome {
       };
     }
     if (cause.code === CONFIGURATION_CHANGED) {
-      const changed = settings as ChangedSetting[];
-      // Without it the answer to a question could not be saved.
-      if (changed.some(({ revision }) => typeof revision !== 'number')) return { failed: UPDATING };
-      return { conflicts: changed.map((one) => conflictOf(one, definitions)) };
+      return {
+        conflicts: (settings as ChangedSetting[]).map((one) => conflictOf(one, definitions)),
+      };
     }
   }
   return { failed: getErrorMessage(cause) };
@@ -231,7 +248,7 @@ export function configurationSave(store: ConfigurationStore): Save {
     try {
       before = await current();
       definitions = definitionsIn(before);
-      ({ documents } = await send(requestFor(changes, note)));
+      ({ documents } = await send(requestFor(changes, note, defaultsNow(before, definitions))));
     } catch (cause) {
       if (cause instanceof APIError && cause.code === SAVED_NOT_LOADED) {
         await readAgain().catch(() => undefined);

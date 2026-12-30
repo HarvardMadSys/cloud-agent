@@ -200,6 +200,8 @@ const ANSWERS: Record<string, unknown> = {
   '/admin/agent/runner-hosts/compute-000/capacity-history': answerTo('capacityHistory', 'many'),
   '/admin/agent/compute-providers': answerTo('providers', 'many'),
   '/admin/agent/compute-connections': answerTo('connections', 'many'),
+  '/admin/agent/compute-deployment-profiles': answerTo('setups', 'many'),
+  '/admin/agent/compute-automatic-setup': answerTo('setupStatus', 'many'),
   '/admin/agent/compute-operations': answerTo('operations', 'many'),
   '/admin/agent/compute-autoscaling/cloudlab': answerTo('autoScaling', 'many'),
   '/admin/agent/sandboxes': answerTo('sandboxes', 'many'),

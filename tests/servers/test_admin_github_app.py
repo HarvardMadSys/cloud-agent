@@ -21,7 +21,7 @@ from cloud_agent import settings
 from cloud_agent.api import admin_github_app as api
 from cloud_agent.api.deps import get_storage, verify_admin_access
 from cloud_agent.api.errors import install_domain_errors
-from cloud_agent.application import github_app_manifest as flow
+from cloud_agent.application.integrations import github_app_manifest as flow
 from cloud_agent.setting_definition import SettingsRevisionConflict
 
 START = "/admin/agent/source-control/github-app/manifest"

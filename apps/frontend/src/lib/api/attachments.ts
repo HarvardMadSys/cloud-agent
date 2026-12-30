@@ -2,6 +2,7 @@
 // control plane collects any that no job claims. Bytes travel as base64 because the control plane
 // has no binary surface.
 
+import { toBase64 } from '@/lib/base64';
 import { APIError, worded } from '@/lib/utils/errors';
 import { fetchWithAuth, jsonOrThrow } from './client';
 import type { ApiSchemas } from './generated';
@@ -12,16 +13,6 @@ import { jsonRequest, requestOk } from './request';
 export type AttachmentApi = Pick<ApiSchemas['AttachmentView'], 'id'>;
 
 const PATH = '/v1/agent/uploads';
-
-/** `String.fromCharCode(...bytes)` throws on a multi-megabyte file: engines cap argument counts. */
-function toBase64(bytes: Uint8Array): string {
-  const CHUNK = 0x8000;
-  let binary = '';
-  for (let at = 0; at < bytes.length; at += CHUNK) {
-    binary += String.fromCharCode(...bytes.subarray(at, at + CHUNK));
-  }
-  return btoa(binary);
-}
 
 // The API reads two uploads at a time, so more would only wait there with their files in memory.
 const SENT_AT_ONCE = 2;

@@ -12,6 +12,7 @@ import type {
   AgentThreadChangeApi,
 } from '@/lib/api/agentChanges';
 import { streamAgentChanges } from '@/lib/api/agentChanges';
+import { dropOpeningReads, endOpening, onOpeningReadLost } from '@/lib/api/openingReads';
 
 import {
   type AccountLink,
@@ -189,7 +190,29 @@ export function receiveHint(kind: AgentChangeHint, id: string, usage?: AgentJobU
   });
 }
 
-export function receiveSync(): void {
+/**
+ * How long ago this page was opened, so no read it holds is older. One clock can stop while the
+ * computer sleeps and the other can be set back: the longer time holds.
+ */
+function pageAgeMs(): number {
+  return Math.max(performance.now(), Date.now() - performance.timeOrigin);
+}
+
+/**
+ * The stream is up, or changes were missed: everything is read again. Not when nothing changed for
+ * the last `quietMs` and the page was opened within them: its first reads are then still right, and
+ * later changes are pushed. If one of those reads is lost, everything is read again after all.
+ */
+export function receiveSync(quietMs = 0): void {
+  if (endOpening() && pageAgeMs() < quietMs) {
+    onOpeningReadLost(resync);
+    return;
+  }
+  dropOpeningReads();
+  resync();
+}
+
+function resync(): void {
   // Pushes may have been missed, so the next one is compared with nothing.
   shownThreads.clear();
   queue((batch) => {
@@ -257,12 +280,13 @@ export function resetAgentPush(): void {
   latestJobs.clear();
   latestThreads.clear();
   shownThreads.clear();
+  dropOpeningReads();
   setAgentPushLive(false);
 }
 
 /** What the tab leading an account tells its other tabs about the stream. */
 type PushRelay =
-  | { type: 'push-sync'; live: boolean }
+  | { type: 'push-sync'; live: boolean; quietMs?: number }
   | { type: 'push-job'; change: AgentJobChangeApi }
   | { type: 'push-thread'; change: AgentThreadChangeApi }
   | { type: 'push-hint'; kind: AgentChangeHint; id: string; usage?: AgentJobUsageApi }
@@ -284,11 +308,11 @@ function holdChangeStream(relay: AccountLink | null): () => void {
   const controller = new AbortController();
   void streamAgentChanges({
     signal: controller.signal,
-    onSync: (nowLive) => {
+    onSync: (nowLive, quietMs) => {
       endGrace();
       setAgentPushLive(nowLive);
-      receiveSync();
-      tell({ type: 'push-sync', live: nowLive });
+      receiveSync(quietMs);
+      tell({ type: 'push-sync', live: nowLive, quietMs });
     },
     onJob: (change) => {
       receiveJobChange(change);
@@ -328,7 +352,8 @@ function followChangeStream(link: AccountLink): () => void {
     const message = received as PushRelay | { type: 'leader' };
     if (message.type === 'push-sync') {
       setAgentPushLive(message.live);
-      receiveSync();
+      // Each tab opened at its own time, so each decides for itself.
+      receiveSync(message.quietMs);
     } else if (message.type === 'push-job') receiveJobChange(message.change);
     else if (message.type === 'push-thread') receiveThreadChange(message.change);
     else if (message.type === 'push-hint') receiveHint(message.kind, message.id, message.usage);

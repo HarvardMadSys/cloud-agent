@@ -41,8 +41,8 @@ from cloud_agent.api.auth import (
 )
 from cloud_agent.api.deps import get_client_ip, get_owner_directory, local_session_owner
 from cloud_agent.api.errors import typed_error
-from cloud_agent.application.accounts import InvalidCredentials
-from cloud_agent.application.phone_accounts import (
+from cloud_agent.application.accounts.accounts import InvalidCredentials
+from cloud_agent.application.accounts.phone_accounts import (
     InvalidPhoneCode,
     PhoneFlows,
     normalize_phone,

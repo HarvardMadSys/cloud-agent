@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
+import { inYear } from '@/test/inYear';
+
 import { queryFromSelection, rowsOf, selectionFromQuery, withDays, withPicked } from './filters';
 import {
   heldTo,
@@ -12,6 +14,8 @@ import {
   turnSteps,
 } from './turnSteps';
 import { selectionKey } from '../reads/selectionKey';
+
+inYear(2026);
 
 const DAY = 86_400_000;
 const until = '2026-12-29T14:30:00Z';

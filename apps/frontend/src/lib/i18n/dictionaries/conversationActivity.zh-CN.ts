@@ -31,6 +31,7 @@ export const conversationActivityZhCN: Record<keyof typeof conversationActivityE
   'liveStatus.output': '最新输出',
   'liveStatus.outputLater': '命令结束后会显示输出。',
   'liveStatus.waiting': '正在思考…',
+  'liveStatus.retrying': '正在重试模型请求…',
   'liveStatus.receiving': '正在接收 LLM 响应',
   'liveStatus.summarizing': '正在总结对话…',
   'liveStatus.finishing': '正在收尾…',

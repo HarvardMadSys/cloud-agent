@@ -1166,7 +1166,13 @@ def test_a_script_ends_at_a_stop_or_its_time_while_its_waits_fail(guest, monkeyp
 def test_a_cancel_ends_a_script_while_its_guest_wait_is_in_flight(guest):
     guest.helper.say("installing\n")
     cancel = threading.Event()
-    threading.Timer(0.3, cancel.set).start()
+
+    def cancel_in_flight():
+        # A busy machine can take longer than any fixed pause to start the wait.
+        _eventually(lambda: guest.running)
+        cancel.set()
+
+    threading.Thread(target=cancel_in_flight, daemon=True).start()
     started = time.monotonic()
 
     result = run_setup(

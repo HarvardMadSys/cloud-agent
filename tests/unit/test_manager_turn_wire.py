@@ -32,11 +32,11 @@ from cloud_agent.sandbox_manager.sandbox_manager_client import (
     SandboxManagerClient as ControlPlanesClient,
 )
 from cloud_agent_host.bounded_output import MAX_PROTOCOL_LINE_BYTES
+from cloud_agent_host.cli_events.harness_event import LINE, HarnessEvent
 from cloud_agent_host.container.chat_sandbox import RetainedChatLost
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.driver_errors import DriverError, NativeSessionGone
 from cloud_agent_host.drivers import TurnResult
-from cloud_agent_host.harness_event import LINE, HarnessEvent
 from cloud_agent_host.manager_api import turns
 from cloud_agent_host.runtimes import RuntimeEffortUnsupportedError
 from cloud_agent_host.sandbox_manager_client import SandboxManagerClient, SandboxManagerError

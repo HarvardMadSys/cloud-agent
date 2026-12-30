@@ -20,11 +20,12 @@ from tests.unit.test_runner_host_service import (
     service,  # noqa: F401 - the pytest fixture
 )
 
+from cloud_agent.schemas.workers import WorkerClaimRequest
 from cloud_agent_host.loops import HostLoops
 from cloud_agent_host.sandbox_manager_client import HostObservation, SandboxManagerError
 from cloud_agent_host.service import enrollment, host_service, runner_stop
 from cloud_agent_host.service.enrollment import HostHeartbeat
-from cloud_agent_host.service.host_control import ClaimUnreachable
+from cloud_agent_host.service.host_control import ClaimUnreachable, claim_payload
 from cloud_agent_host.service.host_runtime import (
     LAUNCH_NOT_STARTED,
     LAUNCH_STARTED,
@@ -318,3 +319,26 @@ def test_the_heartbeat_carries_the_loops_of_both_processes(host, monkeypatch):
     monkeypatch.setattr(host_service, "claim_payload", and_beat)
     host.serve()
     assert reported == [{"claims": None, "idle_sweep": 7, "lost_turns": None}]
+
+
+def test_a_claim_says_that_the_host_writes_the_logs_of_its_turns() -> None:
+    """A control plane that cannot take them refuses the claim instead of giving a turn."""
+    asked: list[bytes] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        asked.append(request.content)
+        return httpx.Response(200, content=b"null")
+
+    with httpx.Client(transport=httpx.MockTransport(answer)) as client:
+        claimed = claim_payload(
+            base_url="http://control",
+            host_credential="credential",
+            worker_id="w1",
+            lease_ttl=120,
+            attestation={},
+            client=client,
+        )
+
+    assert claimed is None
+    (body,) = asked
+    assert WorkerClaimRequest.model_validate_json(body).writes_records is True

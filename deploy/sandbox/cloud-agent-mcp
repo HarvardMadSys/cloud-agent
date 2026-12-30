@@ -757,7 +757,9 @@ class Backend:
 
     @property
     def idle_for(self) -> float:
-        return 0.0 if self.active else time.monotonic() - self.last_used
+        # A list counts as a call: it may have just started the server again.
+        listing = self._listing is not None and not self._listing.done()
+        return 0.0 if self.active or listing else time.monotonic() - self.last_used
 
     async def ensure(self) -> None:
         async with self.lock:
@@ -928,7 +930,9 @@ class Backend:
             message["params"] = params
         await self._write(message)
 
-    async def _request(self, method: str, params: dict[str, Any], *, timeout: float) -> Any:
+    async def _request(
+        self, method: str, params: dict[str, Any], *, timeout: float
+    ) -> dict[str, Any]:
         request_id = self.next_id
         self.next_id += 1
         future: asyncio.Future[dict[str, Any]] = asyncio.get_running_loop().create_future()
@@ -947,7 +951,10 @@ class Backend:
         if "error" in reply:
             error = reply["error"] if isinstance(reply["error"], dict) else {}
             raise RemoteError(error.get("code", -32603), str(error.get("message", "error")))
-        return reply.get("result", {})
+        result = reply.get("result", {})
+        if not isinstance(result, dict):
+            raise GatewayError(f"{self.spec.alias}: {method} returned no object")
+        return result
 
     def _give_up(self, request_id: int, reason: str) -> None:
         """Tell the server that nobody waits for this answer, without waiting for it to read so."""
@@ -996,7 +1003,12 @@ class Backend:
             for _ in range(50):
                 params = {"cursor": cursor} if cursor else {}
                 result = await self._request("tools/list", params, timeout=START_TIMEOUT_S)
-                tools.extend(tool for tool in result.get("tools", []) if isinstance(tool, dict))
+                page = result.get("tools")
+                if page is None:  # some servers without tools answer null
+                    page = []
+                if not isinstance(page, list):
+                    raise GatewayError(f"{self.spec.alias}: tools/list returned no list of tools")
+                tools.extend(tool for tool in page if isinstance(tool, dict))
                 cursor = result.get("nextCursor")
                 if not cursor:
                     break

@@ -616,7 +616,7 @@ class TestTheLeaseAfterANetworkFailure:
         monkeypatch.setenv("AGENT_EGRESS_PROTECTED_CIDRS", "93.184.216.0/24")
         monkeypatch.setattr(socket, "getaddrinfo", protected_address)
         store = FakeStore(_row())
-        with pytest.raises(refresh.RefreshRefused, match="this deployment protects") as raised:
+        with pytest.raises(refresh.RefreshRefused, match="or protected address") as raised:
             await refresh.refresh_credential(store, row=store.row)
         assert raised.value.kind == "blocked_target"
         assert store.released == [1]

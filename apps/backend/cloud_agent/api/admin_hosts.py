@@ -7,9 +7,10 @@ claimable only on its owning host.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, TypeVar
+from typing import TYPE_CHECKING, Annotated, Any, TypeVar
 
 from fastapi import Depends, HTTPException, Query, Request
+from pydantic import AwareDatetime  # noqa: TC002 — FastAPI resolves the annotation.
 
 from cloud_agent.api._admin_router import admin_router
 from cloud_agent.api.deps import (
@@ -20,8 +21,12 @@ from cloud_agent.api.deps import (
     verify_admin_access,
 )
 from cloud_agent.api.errors import typed_error
-from cloud_agent.application.host_commands import HostCommandError, HostCommands, SandboxPlacement
-from cloud_agent.application.host_pool_view import pool_snapshot
+from cloud_agent.application.compute.host_commands import (
+    HostCommandError,
+    HostCommands,
+    SandboxPlacement,
+)
+from cloud_agent.application.compute.host_pool_view import pool_snapshot
 from cloud_agent.domain.host_pool import (
     ENROLL_TOKEN_TTL_S,
     HOST_DRAINING,
@@ -33,7 +38,6 @@ from cloud_agent.schemas.admin_hosts import (
     ListAgentRunnerHostsResponse,
     ReleaseHostDrainFenceRequest,
     SetActiveAgentRunnerHostRequest,
-    SetHostSettingsRequest,
     SetHostSlotsRequest,
     SetRuntimeVersionRequest,
 )
@@ -133,19 +137,6 @@ async def set_agent_runtime_version(
             version=payload.version,
             actor_id=change.actor,
             admin_ip=change.admin_ip,
-        )
-    )
-    return await pool_snapshot(change.store)
-
-
-@router.put("/agent/runner-hosts/{host}/settings", response_model=ListAgentRunnerHostsResponse)
-async def set_agent_runner_host_settings(
-    host: str, payload: SetHostSettingsRequest, change: _PoolChange = Depends()
-) -> ListAgentRunnerHostsResponse:
-    """Set or clear runtime settings for one server, over the global values."""
-    await _apply(
-        change.commands.settings(
-            host=host, changes=payload.settings, actor_id=change.actor, admin_ip=change.admin_ip
         )
     )
     return await pool_snapshot(change.store)
@@ -310,6 +301,15 @@ async def get_agent_runner_host_capacity_history(
         alias="range",
         description="How far back to read: 1h, 6h or 24h.",
     ),
+    points_since: Annotated[
+        AwareDatetime | None,
+        Query(
+            description=(
+                "Answer only the points from this minute on, for a client that holds the ones"
+                " before it. `since` and `until` stay those of the whole range."
+            )
+        ),
+    ] = None,
     store: Storage | None = Depends(get_storage),
 ) -> AgentHostCapacityHistoryResponse:
     """Read one host's stored CPU and memory history, of its current epoch only.
@@ -325,7 +325,7 @@ async def get_agent_runner_host_capacity_history(
             ),
         )
     history = await require_store(store).host_capacity.host_capacity_history(
-        host=host, range_seconds=seconds
+        host=host, range_seconds=seconds, points_since=points_since
     )
     if history is None:
         raise HTTPException(status_code=404, detail=f"Unknown runner host: {host}")
@@ -337,6 +337,6 @@ async def get_agent_runner_host_capacity_history(
         until=history["until"],
         observed_at=history["observed_at"],
         points=history_point_grid(
-            rows=history["rows"], since=history["since"], until=history["until"]
+            rows=history["rows"], since=history["points_from"], until=history["until"]
         ),
     )

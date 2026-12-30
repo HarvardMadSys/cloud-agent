@@ -5,17 +5,12 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { openReview, saveIn } from '@/components/features/admin/values/editingTestHelpers';
-import { ToastProvider } from '@/components/providers/ToastProvider';
+import { ToastProvider } from '@/components/ui/ToastProvider';
 import { chooseOption } from '@/components/ui/__tests__/select';
 import { lookupAccounts } from '@/lib/api/accountLookup';
 import type { AccountEntry } from '@/lib/api/accounts';
 import * as api from '@/lib/api/adminConfiguration';
-import {
-  getCloudLabAutoscaling,
-  getComputeConnections,
-  getComputeServers,
-  type CloudLabAutoscalingSnapshot,
-} from '@/lib/api/compute';
+import { getComputeConnections, getComputeServers } from '@/lib/api/compute';
 import { getAgentRunnerHosts } from '@/lib/api/admin';
 import { appQueryClient } from '@/lib/query/appQueryClient';
 import { accountIdentity } from '@/test/accounts';
@@ -42,15 +37,16 @@ vi.mock('@/lib/api/adminConfiguration', async (original) => ({
 }));
 vi.mock('@/lib/api/compute', async (original) => ({
   ...(await original<typeof import('@/lib/api/compute')>()),
-  getCloudLabAutoscaling: vi.fn(),
-  getComputeConnections: vi.fn(),
   getComputeServers: vi.fn(),
+  getComputeConnections: vi.fn(async () => Promise.reject(new Error('not part of this test'))),
+  getComputeSetups: vi.fn(async () => Promise.reject(new Error('not part of this test'))),
+  getComputeProviders: vi.fn(async () => Promise.reject(new Error('not part of this test'))),
+  getCloudLabAutoscaling: vi.fn(async () => Promise.reject(new Error('not part of this test'))),
 }));
 vi.mock('@/lib/api/admin', async (original) => ({
   ...(await original<typeof import('@/lib/api/admin')>()),
   getAgentRunnerHosts: vi.fn(),
 }));
-vi.mock('./ComputeSettings', () => ({ default: () => null }));
 
 const NAMED = {
   id: 'acc-ada',
@@ -139,9 +135,6 @@ beforeEach(() => {
   vi.mocked(getAgentRunnerHosts).mockResolvedValue(
     runnerPool({ hosts: [runnerHost({ host: 'runner-a' })] }),
   );
-  vi.mocked(getCloudLabAutoscaling).mockResolvedValue({
-    policy: { enabled: true, min_hosts: 2, max_hosts: 6, provider_id: 'cloudlab' },
-  } as CloudLabAutoscalingSnapshot);
 });
 afterEach(() => {
   cleanup();
@@ -161,6 +154,9 @@ describe('All settings', () => {
         'application/brave_search_api_key': { configured: true },
         'application/github_app_id': { value: '7' },
         'application/alert_webhook_url': { configured: true },
+        'autoscaling/enabled': { value: true },
+        'autoscaling/min_hosts': { value: 2 },
+        'autoscaling/max_hosts': { value: 6 },
       }),
     );
     expect(subject('General')).toHaveTextContent('Cloud Agent at agent.example.org1 changed');
@@ -402,8 +398,9 @@ describe('All settings', () => {
       connections.mockResolvedValue(named('new'));
       const change = await openChanged();
       await waitFor(() => expect(change).toHaveTextContent('old (removed)→ to Key new'));
-      // Once more for the one without a name, which could be newer than the first answer.
-      expect(connections).toHaveBeenCalledTimes(2);
+      // For the settings that name one, for the list, and once more for the one without a name,
+      // which could be newer than the answer before.
+      expect(connections).toHaveBeenCalledTimes(3);
     });
 
     it('and keeps a place for the names until they are read', async () => {
@@ -426,13 +423,15 @@ describe('All settings', () => {
       await waitFor(() => expect(change).toHaveTextContent('Key old→ to Key new'));
     });
 
-    it('and reads no names where no change has one', async () => {
+    it('and reads no names for the list where no change has one', async () => {
+      connections.mockResolvedValue(named());
       const server = settingsServer();
       const changes = { 'site.app_name': 'Lab' };
       server.save({ documents: [{ document: 'application', reviewed_revision: 0, changes }] });
       await open('/admin/settings', server);
       await recentSaves(1);
-      expect(connections).not.toHaveBeenCalled();
+      // The settings that name one have read them.
+      expect(connections).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -457,7 +456,7 @@ describe('All settings', () => {
     ['compute', 'Servers', 'servers'],
     ['autoscaling', 'Auto-scaling', 'auto-scaling'],
   ] as const)(
-    'tells a change of %s, and finds nothing of its form twice',
+    'tells a change of %s, counts it and finds the setting',
     async (stored, page, address) => {
       const server = settingsServer({ [`${stored}/cloudlab.project`]: { value: 'old-lab' } });
       const changes = { 'cloudlab.project': 'new-lab' };
@@ -471,9 +470,12 @@ describe('All settings', () => {
         'href',
         `/admin/settings/${address}#cloudlab.project`,
       );
-      expect(subject(page)).not.toHaveTextContent('changed');
+      expect(subject(page)).toHaveTextContent('1 changed');
       type('cloudlab.project');
-      expect(document.querySelector(`[data-setting^="${stored}/"]`)).toBeNull();
+      const row = document.querySelector<HTMLElement>(
+        `[data-setting="${stored}//cloudlab.project"]`,
+      )!;
+      expect(within(row).getByRole('textbox')).toHaveValue('new-lab');
     },
   );
 
@@ -549,7 +551,6 @@ describe('All settings', () => {
   });
 
   it('keeps the settings when the changes cannot be read', async () => {
-    vi.mocked(getCloudLabAutoscaling).mockRejectedValue(new Error('No answer'));
     const server = settingsServer();
     await open('/admin/settings', server);
     cleanup();
@@ -610,20 +611,6 @@ describe('Find a setting', () => {
       'href',
       '/admin/security#admin-tokens',
     );
-    type('grow shrink');
-    fireEvent.click(screen.getByRole('link', { name: 'Auto-scaling settings' }));
-    expect(at()).toBe('/admin/settings/auto-scaling');
-    expect(heading(/^Auto-scaling/)).toHaveFocus();
-  });
-
-  it('tells the setting that turns auto-scaling on from the page of its settings', async () => {
-    await open();
-    type('auto-scaling');
-    const [setting, page] = screen
-      .getAllByRole('link', { name: /^Auto-scaling/ })
-      .filter((link) => !rail().contains(link));
-    expect(setting.parentElement).toHaveTextContent(/^Auto-scalingAuto-scaling › Pool$/);
-    expect(page.parentElement).toHaveTextContent(/^Auto-scaling settingsAuto-scaling$/);
   });
 
   it('leads from a setting that does not apply to the one that keeps it from it', async () => {
@@ -674,5 +661,7 @@ it('says when the archive settings were saved last, and by whom', async () => {
   const about = openAbout('Archives');
   // Its code came with the subject, so the read starts with the press.
   expect(api.getRecentSaves).toHaveBeenCalledWith(1, 'sandbox-archive', expect.anything());
-  await waitFor(() => expect(about).toHaveTextContent(/Last saved Dec 29, 2026.* by Ada Marsh$/));
+  await waitFor(() =>
+    expect(about).toHaveTextContent(/Last saved 29 Dec 2026, \d\d:\d\d by Ada Marsh$/),
+  );
 });

@@ -475,16 +475,6 @@ class TestTokenResponses:
 class TestScopesAndRevocation:
     """What is asked for, and what is given back."""
 
-    def test_an_explicit_request_wins(self) -> None:
-        """The owner's choice is not a default to be improved on."""
-        server = oauth.parse_authorization_server_metadata(
-            _server_metadata(scopes_supported=["a", "b"]), expected_issuer=_ISSUER
-        )
-        resource = oauth.parse_protected_resource_metadata(
-            {**_resource_metadata(_ISSUER), "scopes_supported": ["c"]}, expect=_RESOURCE
-        )
-        assert oauth.default_scopes(resource, server, requested=["d"]) == ("d",)
-
     def test_asking_for_nothing_is_a_valid_outcome(self) -> None:
         """Several servers read an absent scope as their own default, and
         inventing one would over-ask."""

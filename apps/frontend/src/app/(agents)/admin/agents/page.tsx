@@ -14,7 +14,7 @@ import { useRefocus } from '@/lib/useRefocus';
 import { AdminPage } from '../AdminPage';
 import type { NamedHost } from '../hosts/HostSettings';
 import { Outlined } from '../outlines';
-import { settingHref } from '../overview/security';
+import { settingHref } from '../settings/subjects';
 import { ReadNotice } from '../ReadNotice';
 import { accessDenied, AdminRequired } from '../shared';
 import { agentName } from './agentNames';

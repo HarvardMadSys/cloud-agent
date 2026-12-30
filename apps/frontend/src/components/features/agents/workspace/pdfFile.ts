@@ -3,6 +3,7 @@ import {
   FILE_DOWNLOAD_MAX_BYTES,
   type AgentJobFileApi,
 } from '@/lib/api/agents';
+import { fromBase64 } from '@/lib/base64';
 
 /** Past the preview limit, but small enough for the download route. */
 export function isDownloadable(file: AgentJobFileApi): boolean {
@@ -27,8 +28,7 @@ export function isPdf(file: AgentJobFileApi): boolean {
 }
 
 export async function readPdf(jobId: string, file: AgentJobFileApi): Promise<Uint8Array> {
-  if (file.content_base64 != null)
-    return Uint8Array.from(atob(file.content_base64), (char) => char.charCodeAt(0));
+  if (file.content_base64 != null) return fromBase64(file.content_base64);
   if (file.content != null) return new TextEncoder().encode(file.content);
   return new Uint8Array(await (await downloadAgentJobFile(jobId, file.path)).arrayBuffer());
 }

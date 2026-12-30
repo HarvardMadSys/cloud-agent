@@ -1,4 +1,4 @@
-"""An environment script's own failure reaches the run's record; no other failure does."""
+"""What a run records of its environment: the receipt, or the script's own failure and no other."""
 
 from __future__ import annotations
 
@@ -325,3 +325,29 @@ def test_the_runner_records_the_script_failure_as_the_runs_reason(monkeypatch):
     ]
     assert errors == [{"text": said}]
     control.admit_chat_turn.assert_not_called()
+
+
+def test_the_receipt_of_a_prepared_environment_goes_beside_the_log(monkeypatch):
+    """The control plane acts on what the host says of it, and on no record."""
+    receipt = {"binding_id": "b", "status": "ready"}
+
+    def configure(_control, supervisor, _finish):
+        supervisor.prepare_environment.side_effect = lambda *_args, **_kwargs: receipt
+
+    result, control, _supervisor, _finish = _run_shared_boundary_case(
+        monkeypatch,
+        0,
+        None,
+        "claude-code",
+        configure=configure,
+        job_changes={"environment": BoundEnvironment(binding_id="b", setup_script="npm ci")},
+    )
+
+    assert result == 0
+    (told,) = [
+        call
+        for call in control.append_event.call_args_list
+        if call.args[0].payload.get("phase") == "environment_prepared"
+    ]
+    assert told.args[0].payload == {"phase": "environment_prepared", **receipt}
+    assert told.kwargs["news"] == {"environment": receipt}

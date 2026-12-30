@@ -20,7 +20,7 @@ from tests.support.recorded_provider import RecordedProvider
 
 from cloud_agent.api import admin_operator_models, model_connections as api_connections
 from cloud_agent.api._owner_auth import require_agent_owner
-from cloud_agent.application.model_connections import (
+from cloud_agent.application.models.model_connections import (
     connection_residency_credential,
     model_connection_cipher,
     operator_connection_cipher,

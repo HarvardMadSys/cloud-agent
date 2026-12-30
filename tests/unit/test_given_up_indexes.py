@@ -14,7 +14,7 @@ from typing import Any, get_args
 import pytest
 from tests.support.migrations import REPO
 
-from cloud_agent.application.compute_steps import _RETRIED_BY_HAND
+from cloud_agent.application.compute.compute_steps import _RETRIED_BY_HAND
 from cloud_agent.domain.goals import GoalPauseReason
 from cloud_agent.domain.sandbox_group import DeletionState
 from cloud_agent.schemas.accounts import BroadcastEntry

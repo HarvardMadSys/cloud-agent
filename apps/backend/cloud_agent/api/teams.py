@@ -17,7 +17,7 @@ from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api._sensitive_routes import SensitiveRoute
 from cloud_agent.api.deps import get_owner_directory, get_storage, require_store
 from cloud_agent.api.errors import error_detail
-from cloud_agent.application import teams as flows
+from cloud_agent.application.accounts import teams as flows
 from cloud_agent.application.conversation_access import AgentAccessUnavailable
 from cloud_agent.domain.teams import (
     AUDIT_PAGE_LIMIT,
@@ -99,7 +99,6 @@ def _team(team: TeamRecord) -> TeamResponse:
     return TeamResponse(
         id=team.id,
         name=team.name,
-        owner_user_id=team.owner_user_id,
         role=team.role,
         revision=team.revision,
         member_count=team.member_count,
@@ -362,7 +361,6 @@ async def list_audit_events(
         events=[
             TeamAuditEventResponse(
                 id=event.id,
-                actor_user_id=event.actor_user_id,
                 action=event.action,  # type: ignore[arg-type]
                 target_user_id=event.target_user_id,
                 target_id=event.target_id,

@@ -14,7 +14,7 @@ import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { useRequestFacts, type RequestFacts } from '@/components/providers/requestFacts';
 import { SiteConfigProvider } from '@/components/providers/SiteConfigProvider';
 import { ThemeProvider } from '@/components/providers/ThemeProvider';
-import { ToastProvider } from '@/components/providers/ToastProvider';
+import { ToastProvider } from '@/components/ui/ToastProvider';
 import { clearAdminDrafts } from '@/lib/adminDrafts';
 import { followTouchKeyboard } from '@/lib/windowEdges';
 

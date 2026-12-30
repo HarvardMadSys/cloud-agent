@@ -385,9 +385,6 @@ async def test_a_narrowed_token_is_not_served_from_the_full_token_cache(config):
     assert [payload["repositories"] for payload in minted] == [["n"], ["n"]]
 
 
-_WRITE = {"contents": "write", "pull_requests": "write"}
-
-
 def _minting(minted: list[str]):
     def respond(request: httpx.Request) -> httpx.Response:
         if request.url.path.endswith("/installation"):

@@ -57,6 +57,24 @@ export function storedAmount(count: number, size: AmountSize | undefined): numbe
   return Number((count * (size?.factor ?? 1)).toPrecision(15));
 }
 
+/**
+ * The same where only whole numbers are stored: 2.1 GiB is 2150 MiB. What is typed in the stored
+ * unit itself is left as it is, and nothing becomes 0, which can mean that there is no limit.
+ */
+export function wholeAmount(count: number, size: AmountSize | undefined): number {
+  const exact = storedAmount(count, size);
+  return size && size.factor > 1 ? Math.round(exact) || Math.sign(exact) : exact;
+}
+
+/** The shortest number of `size` that `wholeAmount` stores as `value`: 2.1 for 2150 MiB in GiB. */
+export function wholeAmountIn(value: number, size: AmountSize | undefined): number {
+  for (let digits = 0; digits < 12; digits += 1) {
+    const count = Number((value / (size?.factor ?? 1)).toFixed(digits));
+    if (wholeAmount(count, size) === value) return count;
+  }
+  return amountIn(value, size);
+}
+
 /** `4 hours`, `128 MiB`, `1,024`. The digits of a port are a name and stand together. */
 export function amountInWords(value: number, unit: string | undefined): string {
   const size = fittingSize(value, amountSizes(unit));

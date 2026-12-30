@@ -1,3 +1,4 @@
+import { fromBase64, toBase64 } from '@/lib/base64';
 import { APIError, worded } from '@/lib/utils/errors';
 import '@/lib/i18n/dictionaries/guidedSignIn';
 import { fetchWithAuth, jsonOrThrow } from './client';
@@ -30,24 +31,6 @@ export async function startPreTaskSignIn(
   );
 }
 
-/** Encode UTF-8 text into base64 for PTY stdin transport. */
-function encodeUtf8Base64(text: string): string {
-  const bytes = new TextEncoder().encode(text);
-  let binary = '';
-  for (const byte of bytes) binary += String.fromCharCode(byte);
-  return btoa(binary);
-}
-
-/** The bytes of one base64 PTY stdout chunk. */
-function decodeBase64(encoded: string): Uint8Array {
-  const binary = atob(encoded);
-  const bytes = new Uint8Array(binary.length);
-  for (let index = 0; index < binary.length; index += 1) {
-    bytes[index] = binary.charCodeAt(index);
-  }
-  return bytes;
-}
-
 /** A page whose sign-in gave way to another, or is about to, reads why, in its own language. */
 const REFUSALS = {
   sign_in_replaced: 'subscription.guidedReplaced',
@@ -65,7 +48,7 @@ export async function sendPreTaskSignInInput(
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ data: encodeUtf8Base64(text) }),
+      body: JSON.stringify({ data: toBase64(new TextEncoder().encode(text)) }),
     },
   ).catch(worded(REFUSALS));
 }
@@ -133,12 +116,11 @@ export async function streamPreTaskSignIn(
 ): Promise<void> {
   const { signal, onOutput, onExit } = handlers;
   const path = `${PATH}/${encodeURIComponent(runtime)}/sign-in/${encodeURIComponent(sessionId)}/stream`;
+  // One for the whole session: a character can be split over two chunks, also over a reconnect.
+  const outputDecoder = new TextDecoder();
   let cursor = 0;
   let exited = false;
   let failures = 0;
-  // A character may be split between two events. A new connection goes on from the event after the
-  // last one read, so the decoder outlives each of them.
-  const outputDecoder = new TextDecoder();
 
   const dispatch = ({ event, data }: SseFrame): void => {
     let payload: { seq?: number; data?: string; exit_code?: number } | null;
@@ -152,7 +134,7 @@ export async function streamPreTaskSignIn(
     cursor = payload.seq;
     failures = 0;
     if (event === 'output' && typeof payload.data === 'string') {
-      onOutput(outputDecoder.decode(decodeBase64(payload.data), { stream: true }));
+      onOutput(outputDecoder.decode(fromBase64(payload.data), { stream: true }));
     } else if (event === 'reset') {
       // Output was dropped here: what follows is not the rest of a character begun before it.
       outputDecoder.decode();

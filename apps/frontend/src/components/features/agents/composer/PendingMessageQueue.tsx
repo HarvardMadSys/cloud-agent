@@ -272,8 +272,8 @@ function OnHold({ disabled, onContinue }: { disabled: boolean; onContinue: () =>
 
 /**
  * The messages waiting behind the running turn. Opening the editor holds a message (the queue will
- * not send past it); saving or cancelling lets it go again. A change another tab made first is
- * shown, never overwritten, and the owner's draft is kept.
+ * not send past it); saving or cancelling lets it go again, but cancelling leaves a refused message
+ * held. A change another tab made first is shown, never overwritten, and the owner's draft is kept.
  */
 export function PendingMessageQueue({
   queue,
@@ -333,6 +333,12 @@ export function PendingMessageQueue({
     async (message: PendingMessageApi, prompt: string | null) => {
       const editor = editors[message.id];
       if (!editor || editor.saving) return;
+      if (prompt === null && isRefused(message)) {
+        // Its hold is the refusal's, not the editor's: let go, it would be sent again unchanged.
+        forgetEditor(message.id);
+        setEditors((current) => without(current, message.id));
+        return;
+      }
       if (prompt !== null && !prompt.trim()) {
         setEditors((current) => ({
           ...current,

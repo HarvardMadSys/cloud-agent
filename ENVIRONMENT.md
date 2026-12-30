@@ -482,7 +482,7 @@ host's `.env`. **Admin → Settings → Sandboxes** sets a value for every serve
 (document `servers` of `PUT /admin/agent/configuration`), with the terminal,
 workspace and storage limits and **Move a turn after silence of** under Advanced,
 and a server's settings under **Servers** set one for that server alone
-(`PUT /admin/agent/runner-hosts/<host>/settings`). The
+(document `server` of the same request, with the server's name as `host`). The
 [operations guide](docs/developer/operations.md#sandbox-settings) shows a request.
 A host uses, highest first:
 

@@ -45,8 +45,9 @@ const MAX_URL_CONTINUATIONS = 6;
 
 // Common device-code renderings printed by OpenAI Codex, xAI Grok Build, and Meta Muse CLIs:
 // e.g. `Enter code: ABCD-1234`, `one-time code: A1B2-C3D4`, or standalone `ABCD-EFGH`.
+// The code is in capitals, so a sentence such as "The code expires in 15 minutes" names none.
 const LABELED_CODE_PATTERN =
-  /(?:one-time\s+code|device\s+code|verification\s+code|enter(?:\s+the)?\s+code|code)\s*(?:[:：]\s*)?([A-Z0-9]{3,5}-[A-Z0-9]{3,5}|[A-Z0-9]{6,10})\b/i;
+  /(?:[Cc]ode|CODE)\s*(?:[:：]\s*)?([A-Z0-9]{3,5}-[A-Z0-9]{3,5}|[A-Z0-9]{6,10})\b/;
 // A line with nothing but the code, as Codex and Grok Build print it. It can be letters alone.
 const CODE_LINE_PATTERN = /^[ \t]*([A-Z0-9]{4}-[A-Z0-9]{4,5})[ \t]*$/m;
 const HYPHENATED_CODE_PATTERN = /\b([A-Z0-9]{4}-[A-Z0-9]{4,5})\b/;
@@ -142,7 +143,7 @@ export function parseCliSignInOutput(runtime: string, rawText: string): ParsedCl
     if (line?.[1]) {
       code = line[1];
     } else if (labeled?.[1]) {
-      code = labeled[1].toUpperCase();
+      code = labeled[1];
     } else {
       const hyphenated = withoutUrls.match(HYPHENATED_CODE_PATTERN);
       if (hyphenated?.[1] && /[A-Z]/.test(hyphenated[1]) && /[0-9]/.test(hyphenated[1])) {

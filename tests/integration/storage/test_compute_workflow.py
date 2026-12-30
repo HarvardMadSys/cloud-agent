@@ -13,8 +13,8 @@ from tests.support.compute_workflow import rig, run_next
 from tests.support.host_calls import listed_sandbox
 from tests.support.storage import partial_storage
 
-from cloud_agent.application.compute_autoscale import CloudLabAutoscaler
-from cloud_agent.application.compute_reconcile import ComputeReconciler
+from cloud_agent.application.compute.compute_autoscale import CloudLabAutoscaler
+from cloud_agent.application.compute.compute_reconcile import ComputeReconciler
 from cloud_agent.domain.compute_values import RenewalPolicy
 from cloud_agent.ports.external.compute_provider import (
     ProviderReceipt,

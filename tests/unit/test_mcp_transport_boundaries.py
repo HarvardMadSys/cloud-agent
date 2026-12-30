@@ -13,7 +13,7 @@ from fastapi import HTTPException
 from tests.support.storage import partial_storage
 
 from cloud_agent.api import mcp_authorization
-from cloud_agent.application import mcp_connection_inputs
+from cloud_agent.application.integrations import mcp_connection_inputs
 from cloud_agent.domain.errors import Refused
 from cloud_agent.mcp import (
     catalog,
@@ -22,12 +22,12 @@ from cloud_agent.mcp import (
     oauth_authorization,
     protocol,
     refresh,
+    registry,
     sse,
     transports,
 )
 from cloud_agent.mcp.jsonrpc import decode
 from cloud_agent.mcp.models import AuthKind, AuthProfile, HeaderAuth
-from cloud_agent.mcp.registry import resolve_connection
 from cloud_agent.mcp.transports import RemoteTransportConfig, TransportError
 from cloud_agent.outbound.addresses import (
     EgressPolicy,
@@ -172,7 +172,7 @@ def test_dispatch_rejects_forbidden_headers_in_existing_static_profiles(name):
 
 
 @pytest.mark.asyncio
-async def test_resolving_an_existing_forbidden_profile_holds_its_credential():
+async def test_resolving_an_existing_forbidden_profile_holds_its_credential(monkeypatch):
     row = {
         "id": 1,
         "user_id": "owner",
@@ -184,12 +184,9 @@ async def test_resolving_an_existing_forbidden_profile_holds_its_credential():
         "auth_config": {"header_name": "Host", "scheme": ""},
         "access_token_ciphertext": "synthetic-ciphertext",
     }
-    resolved = await resolve_connection(
-        AsyncMock(),
-        row=row,
-        cipher=SimpleNamespace(decrypt=lambda _: "synthetic"),
-        load_snapshot=False,
-    )
+    cipher = SimpleNamespace(decrypt=lambda _: "synthetic")
+    monkeypatch.setattr(registry, "mcp_cipher", lambda: cipher)
+    resolved = await registry.resolve_connection(AsyncMock(), row=row, load_snapshot=False)
     assert not resolved.usable
     assert resolved.credential == {}
 

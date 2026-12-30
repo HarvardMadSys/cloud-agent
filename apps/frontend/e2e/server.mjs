@@ -87,7 +87,6 @@ try {
     [app, readingApp].map((server) =>
       waitForResponse(`http://127.0.0.1:${server.port}/login`, {
         server,
-        timeoutMs: 10_000,
         acceptResponse: (response) => response.ok,
       }),
     ),

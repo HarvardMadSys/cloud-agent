@@ -1,0 +1,104 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="600" viewBox="0 0 880 600" role="img" aria-labelledby="title desc">
+  <title id="title">The layers of Cloud Agent</title>
+  <desc id="desc">Three stacks of layers. Web app: app, screens, parts, task, UI, platform, design. Control plane: programs, routes, application, adapters, capabilities, ports, schemas, settings, domain, foundation. Host: programs, supervisor, sessions, sandbox, network, engine, foundation. The control plane and the host share the contract between them. Code imports only from its own layer and the layers below it.</desc>
+  <style>
+    text { font: 400 12.5px "Hanken Grotesk", system-ui, -apple-system, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif; fill: #111; }
+    .title { font-size: 17px; font-weight: 500; }
+    .strong { font-weight: 600; }
+    .bg { fill: #fff; } .slab { fill: #d8d8d4; } .ink { fill: #111; } .on { fill: #fff; }
+    .line { stroke: #111; fill: none; } .node { fill: #fff; stroke: #111; stroke-width: 1.4; }
+    .gap { stroke: #fff; stroke-width: 7; fill: none; }
+    @media (prefers-color-scheme: dark) {
+      text { fill: #f1f0ec; }
+      .bg { fill: #0d1117; } .slab { fill: #3a3a37; } .ink { fill: #f1f0ec; } .on { fill: #0d1117; }
+      .line { stroke: #f1f0ec; } .node { fill: #0d1117; stroke: #f1f0ec; }
+      .gap { stroke: #0d1117; }
+    }
+  </style>
+  <defs>
+    <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" orient="auto">
+      <path d="M0 0 L10 5 L0 10 Z" class="ink"/>
+    </marker>
+  </defs>
+
+  <rect width="880" height="600" class="bg"/>
+  <text x="20" y="38" class="title">Web app</text>
+  <rect x="20.5" y="52.5" width="271" height="58.4" class="slab"/>
+  <text x="32" y="78.7" class="strong">App</text>
+  <text x="32" y="94.7">Pages and their addresses</text>
+  <rect x="20.5" y="115.9" width="271" height="58.4" class="slab"/>
+  <text x="32" y="142.1" class="strong">Screens</text>
+  <text x="32" y="158.1">Sidebar, task page, settings, usage, admin</text>
+  <rect x="20.5" y="179.4" width="271" height="58.4" class="slab"/>
+  <text x="32" y="205.6" class="strong">Parts</text>
+  <text x="32" y="221.6">Message box, conversation, workspace</text>
+  <rect x="20.5" y="242.8" width="271" height="58.4" class="slab"/>
+  <text x="32" y="269.0" class="strong">Task</text>
+  <text x="32" y="285.0">What several parts read about a task</text>
+  <rect x="20.5" y="306.2" width="271" height="58.4" class="slab"/>
+  <text x="32" y="332.4" class="strong">UI</text>
+  <text x="32" y="348.4">Buttons, menus, tables, dialogs</text>
+  <rect x="20.5" y="369.6" width="271" height="58.4" class="slab"/>
+  <text x="32" y="395.9" class="strong">Platform</text>
+  <text x="32" y="411.9">API client, cache, session, languages</text>
+  <rect x="20.5" y="433.1" width="271" height="58.4" class="slab"/>
+  <text x="32" y="459.3" class="strong">Design</text>
+  <text x="32" y="475.3">Colors, fonts, sizes</text>
+  <text x="304" y="38" class="title">Control plane</text>
+  <rect x="304.5" y="52.5" width="271" height="39.4" class="slab"/>
+  <text x="316" y="69.2" class="strong">Programs</text>
+  <text x="316" y="85.2">What starts and stops a process</text>
+  <rect x="304.5" y="96.9" width="271" height="39.4" class="slab"/>
+  <text x="316" y="113.6" class="strong">Routes</text>
+  <text x="316" y="129.6">Owner, admin and worker API, relays</text>
+  <rect x="304.5" y="141.3" width="271" height="39.4" class="slab"/>
+  <text x="316" y="158.0" class="strong">Application</text>
+  <text x="316" y="174.0">Turns, goals, compute, accounts</text>
+  <rect x="304.5" y="185.7" width="271" height="39.4" class="slab"/>
+  <text x="316" y="202.4" class="strong">Adapters</text>
+  <text x="316" y="218.4">Storage, hosts, outside providers</text>
+  <rect x="304.5" y="230.1" width="271" height="39.4" class="slab"/>
+  <text x="316" y="246.8" class="strong">Capabilities</text>
+  <text x="316" y="262.8">Memory, skills, MCP, source control, usage</text>
+  <rect x="304.5" y="274.5" width="271" height="39.4" class="slab"/>
+  <text x="316" y="291.2" class="strong">Ports</text>
+  <text x="316" y="307.2">Interfaces that a layer above implements</text>
+  <rect x="304.5" y="318.9" width="271" height="39.4" class="slab"/>
+  <text x="316" y="335.6" class="strong">Schemas</text>
+  <text x="316" y="351.6">What goes over the wire</text>
+  <rect x="304.5" y="363.3" width="271" height="39.4" class="slab"/>
+  <text x="316" y="380.0" class="strong">Settings</text>
+  <text x="316" y="396.0">What an administrator can set</text>
+  <rect x="304.5" y="407.7" width="271" height="39.4" class="slab"/>
+  <text x="316" y="424.4" class="strong">Domain</text>
+  <text x="316" y="440.4">Rules, without I/O</text>
+  <rect x="304.5" y="452.1" width="271" height="39.4" class="slab"/>
+  <text x="316" y="468.8" class="strong">Foundation</text>
+  <text x="316" y="484.8">Outside requests, encryption, logging</text>
+  <text x="588" y="38" class="title">Host</text>
+  <rect x="588.5" y="52.5" width="271" height="58.4" class="slab"/>
+  <text x="600" y="78.7" class="strong">Programs</text>
+  <text x="600" y="94.7">Runner and Sandbox Manager</text>
+  <rect x="588.5" y="115.9" width="271" height="58.4" class="slab"/>
+  <text x="600" y="142.1" class="strong">Supervisor</text>
+  <text x="600" y="158.1">Life of a sandbox, checkpoints</text>
+  <rect x="588.5" y="179.4" width="271" height="58.4" class="slab"/>
+  <text x="600" y="205.6" class="strong">Sessions</text>
+  <text x="600" y="221.6">Live agents, one adapter for each CLI</text>
+  <rect x="588.5" y="242.8" width="271" height="58.4" class="slab"/>
+  <text x="600" y="269.0" class="strong">Sandbox</text>
+  <text x="600" y="285.0">One container: files and terminals</text>
+  <rect x="588.5" y="306.2" width="271" height="58.4" class="slab"/>
+  <text x="600" y="332.4" class="strong">Network</text>
+  <text x="600" y="348.4">Which addresses a sandbox may reach</text>
+  <rect x="588.5" y="369.6" width="271" height="58.4" class="slab"/>
+  <text x="600" y="395.9" class="strong">Engine</text>
+  <text x="600" y="411.9">Docker and Kata, room on the host</text>
+  <rect x="588.5" y="433.1" width="271" height="58.4" class="slab"/>
+  <text x="600" y="459.3" class="strong">Foundation</text>
+  <text x="600" y="475.3">Files, bounded output, logging</text>
+  <rect x="304" y="504" width="556" height="46" class="ink"/>
+  <text x="316" y="524" class="strong on">Shared by the control plane and the host</text>
+  <text x="316" y="540" class="on">The contract between them, the record of a turn, the agent CLIs, the network rules</text>
+  <text x="20" y="578">Code imports only from its own layer and the layers below it. Checks in CI refuse a new import against this order.</text>
+</svg>

@@ -1,6 +1,7 @@
 // How the Usage page's numbers read: shortened, compared with the window before, and qualified when
 // they are not final.
 
+import { utcDayName } from '@/components/features/admin/dates';
 import type { AdminUsageAggregate, AdminUsageDay, AdminUsageFilters } from '@/lib/api/adminUsage';
 import { compactCount } from '@/lib/metricFormat';
 import { formatUsd } from '@/lib/money';
@@ -70,9 +71,10 @@ export function previousLabel(filters: AdminUsageFilters): string {
   return days === 1 ? 'previous day' : `previous ${days} days`;
 }
 
-/** `Sep 3 – Sep 10`, or `Sep 3` alone. */
+/** `3 Sep to 10 Sep`, or `3 Sep` alone. */
 export function dayRange(firstDay: string, lastDay: string): string {
-  return firstDay === lastDay ? shortDay(firstDay) : `${shortDay(firstDay)} – ${shortDay(lastDay)}`;
+  const first = utcDayName(firstDay);
+  return firstDay === lastDay ? first : `${first} to ${utcDayName(lastDay)}`;
 }
 
 /** `previous 8 UTC days`: the relay records cost by whole UTC day. */
@@ -161,17 +163,6 @@ export function share(group: AdminUsageAggregate, whole: AdminUsageAggregate): n
 /** None of the requests has a known price: recorded at no cost, but what they cost is unknown. */
 export function hasNoPrice(cost: { requests: number; unpriced_requests: number }): boolean {
   return cost.requests > 0 && cost.unpriced_requests === cost.requests;
-}
-
-/** `Sep 23`, in UTC. */
-export function shortDay(value: string | null | undefined): string {
-  const time = Date.parse(value ?? '');
-  if (!Number.isFinite(time)) return '—';
-  return new Date(time).toLocaleDateString('en-US', {
-    month: 'short',
-    day: 'numeric',
-    timeZone: 'UTC',
-  });
 }
 
 /** The window covers only part of this UTC day, as its first and last days can. */

@@ -19,7 +19,7 @@ from tests.support.services import use_services
 from tests.support.storage import partial_storage
 
 from cloud_agent.api import admin_compute
-from cloud_agent.application.compute_resources import ComputeCommands
+from cloud_agent.application.compute.compute_resources import ComputeCommands
 from cloud_agent.domain.compute import BOOTSTRAP_REASONS
 from cloud_agent.ports.external.compute_provider import ProviderError
 from cloud_agent.providers.compute.compute_registry import build_registry

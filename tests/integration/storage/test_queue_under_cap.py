@@ -15,6 +15,7 @@ from tests.support.follow_ups import append_follow_up
 from tests.support.held_claims import recorded
 from tests.support.local_accounts import LOCAL_SECRET, make_account
 from tests.support.queue_health import enrol_host
+from tests.support.sandbox_restores import covered
 
 from cloud_agent.accounts import config as account_config
 from cloud_agent.deployment.operational_health import queue_alarm
@@ -158,6 +159,49 @@ async def test_a_turn_waits_for_a_host_from_when_its_owner_left_the_cap(job_pool
     # The monitor counts what has waited for ten minutes.
     assert await _old(job_store, 3) == 4
     assert await _old(job_store, 2) == 0
+
+
+@pytest.mark.parametrize("cap", [0, 1])
+async def test_a_turn_only_a_removed_host_could_run_does_not_wait_for_a_host(
+    job_pool, job_store, cap
+):
+    held, _, _ = await reserve_shared_chat(job_store, user_id="busy")
+    await job_pool.execute(
+        "UPDATE agent_sandboxes SET state = 'stopped', container_id = 'container-aa'"
+    )
+    await job_pool.execute(
+        "UPDATE agent_jobs SET state = 'queued', created_at = NOW() - INTERVAL '60 minutes' "
+        "WHERE id = $1",
+        held["id"],
+    )
+    # A silent host may come back, so the turn waits for it.
+    await job_pool.execute(
+        "UPDATE agent_runner_hosts SET status = 'offline', "
+        "last_heartbeat_at = NOW() - INTERVAL '11 minutes' WHERE host = 'shared-runner'"
+    )
+    assert await _queue(job_store, cap) == (1, 60)
+
+    assert await job_store.host_pool.remove_host(host="shared-runner", force=True) == "ok"
+    assert await _queue(job_store, cap) == (0, 0)
+    # Nor does it take the one place its owner's cap leaves from a turn that can run.
+    await _queued(job_pool, job_store, "busy", minutes=20)
+    assert await _queue(job_store, cap) == (1, 20)
+
+
+@pytest.mark.parametrize("cap", [0, 1])
+async def test_a_turn_of_a_removed_hosts_saved_sandbox_waits_for_any_host(job_pool, job_store, cap):
+    job, _ = await covered(job_pool, job_store)
+    turn = await append_follow_up(
+        job_pool, parent_job_id=job["id"], user_id=job["user_id"], prompt="Later"
+    )
+    assert turn is not None
+    await job_pool.execute(
+        "UPDATE agent_runner_hosts SET last_heartbeat_at = NOW() - INTERVAL '11 minutes' "
+        "WHERE host = 'runner-a'"
+    )
+    assert await job_store.host_pool.remove_host(host="runner-a", force=True) == "ok"
+    assert await job_pool.fetchval("SELECT state FROM agent_sandboxes") == "cold"
+    assert (await _queue(job_store, cap))[0] == 1
 
 
 async def test_a_place_goes_to_a_turn_a_claim_would_hand_out(job_pool, job_store):

@@ -40,7 +40,7 @@ function RunSummary({
   onRestart,
 }: { turnNo: number; facts: RunFacts } & RestartProps) {
   const t = useT();
-  const { state, startedAt, finishedAt, failureNote, guidance, restartable } = facts;
+  const { state, startedAt, finishedAt, failureNote, guidance, restart } = facts;
   return (
     <section
       aria-label={t('runDetails.summary', { number: turnNo })}
@@ -73,7 +73,7 @@ function RunSummary({
         </p>
       ) : null}
       {guidance ? <p className="mt-2 text-xs leading-relaxed text-secondary">{guidance}</p> : null}
-      {restartable ? (
+      {restart ? (
         <div className="mt-4">
           {restartError ? (
             <ErrorText className="text-[12px]">{say(t, restartError)}</ErrorText>

@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import hashlib
 import secrets
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Iterable, Mapping
 
 #: Registered, credential issued, no heartbeat yet. Cannot claim.
 HOST_ENROLLING = "enrolling"
@@ -68,6 +68,15 @@ def new_enroll_token() -> str:
 def hash_secret(value: str) -> str:
     """Hash a credential for storage; a fast hash, because these are 256-bit random tokens."""
     return hashlib.sha256(value.encode()).hexdigest()
+
+
+def room_for_a_turn(host: Mapping[str, Any]) -> float:
+    """How many CPUs each turn of ``host`` would have if it ran one more.
+
+    So a large host is preferred to a small one, and as it fills the others get their share.
+    One that has not reported its CPUs counts as having one.
+    """
+    return (host.get("cpu_logical_count") or 1) / ((host.get("slots_used") or 0) + 1)
 
 
 def normalize_capabilities(values: Iterable[str] | None) -> list[str]:

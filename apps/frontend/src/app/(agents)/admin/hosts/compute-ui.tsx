@@ -28,7 +28,7 @@ export function revealInvalidControl(event: SyntheticEvent<HTMLFormElement>) {
 }
 
 /** One row of a form that is not a labelled field: a tick box, a note or a choice. */
-export const FORM_ROW = 'border-t border-border/60 py-3.5 first:border-t-0';
+const FORM_ROW = 'border-t border-border/60 py-3.5 first:border-t-0';
 
 /** A tick box with its words, as a form row. */
 export const CHECK_ROW = `${FORM_ROW} flex items-start gap-3 text-sm leading-6 text-foreground`;

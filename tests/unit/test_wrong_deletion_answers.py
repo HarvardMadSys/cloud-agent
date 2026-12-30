@@ -26,7 +26,8 @@ from tests.support.wrong_answers import (
 from tests.unit import test_sandbox_deletion_worker as deletions
 
 from cloud_agent.api import admin_sandboxes
-from cloud_agent.application import account_erasure, compute_retirement
+from cloud_agent.application.accounts import account_erasure
+from cloud_agent.application.compute import compute_retirement
 from cloud_agent.domain.accounts import SandboxCopiesHeld
 from cloud_agent.domain.sandbox_deletion import DELETION_RETRY_MAX_ATTEMPTS
 from cloud_agent.ports.external.compute_provider import ProviderError

@@ -21,7 +21,7 @@ from cloud_agent.application.conversation_access import (
 from cloud_agent.application.goals.decision import GoalContext, decide
 from cloud_agent.application.goals.prompts import render_round_prompt
 from cloud_agent.application.goals.retry_policy import capped_backoff, is_exhausted, wakeup_backoff
-from cloud_agent.application.pending_messages import settle_queue
+from cloud_agent.application.messages.pending_messages import settle_queue
 from cloud_agent.domain.execution import TERMINAL_STATES
 from cloud_agent.domain.goals import (
     GOAL_REPORT_RUNTIMES,

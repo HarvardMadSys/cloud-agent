@@ -125,8 +125,10 @@ async function serverEdit(
   }
   const prompt = patch.prompt ?? row.prompt;
   const state = patch.state ?? row.state;
+  // Only a message that was refused stays refused.
+  const last_error = state === 'queued' || row.state === 'queued' ? null : row.last_error;
   return {
-    pending: stored({ ...row, ...patch, prompt, state, revision: row.revision + 1 }),
+    pending: stored({ ...row, ...patch, prompt, state, last_error, revision: row.revision + 1 }),
     job: null,
   };
 }
@@ -336,6 +338,32 @@ describe('PendingMessageQueue', () => {
         state: 'queued',
       }),
     );
+  });
+
+  it.each([
+    ['Escape', () => fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Escape' })],
+    ['Cancel', () => fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))],
+  ])('closes the editor of a refused message with %s, and leaves it held', async (_, cancel) => {
+    vi.mocked(editPendingMessage).mockImplementation(serverEdit);
+    queueWith([message({ state: 'held', last_error: 'Model gone.' })]);
+    render(<Harness />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit queued message' }));
+    await screen.findByRole('textbox', { name: 'Edit queued message' });
+    cancel();
+    await waitFor(() => expect(screen.queryByRole('textbox')).toBeNull());
+    expect(editPendingMessage).not.toHaveBeenCalled();
+    expect(screen.getByText('Not sent · Model gone.')).toBeInTheDocument();
+  });
+
+  it('puts a message back in line on cancel after a "Send now" that failed', async () => {
+    vi.mocked(editPendingMessage).mockImplementation(serverEdit);
+    queueWith([message({ last_error: 'The host was unreachable.' })]);
+    render(<Harness />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit queued message' }));
+    await screen.findByRole('textbox', { name: 'Edit queued message' });
+    await waitFor(() => expect(server.pending_messages[0].state).toBe('held'));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(server.pending_messages[0].state).toBe('queued'));
   });
 
   it('keeps an unsaved edit while the reader is on another page', async () => {

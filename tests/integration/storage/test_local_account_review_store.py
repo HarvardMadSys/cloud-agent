@@ -19,7 +19,7 @@ from tests.support.storage import partial_storage
 
 from cloud_agent.accounts import config, tokens
 from cloud_agent.accounts.passwords import hash_password
-from cloud_agent.application.accounts import InvalidToken, LocalAccountFlows
+from cloud_agent.application.accounts.accounts import InvalidToken, LocalAccountFlows
 from cloud_agent.domain.accounts import AccountTransitionRefused, permissions_for
 
 if TYPE_CHECKING:
@@ -787,7 +787,7 @@ async def _broadcast(storage: Storage, *, body: str = "Hi") -> str:
 
 
 async def test_a_sender_that_dies_mid_batch_resends_nothing_it_handed_over(storage, pool):
-    from cloud_agent.application.account_broadcasts import send_broadcast
+    from cloud_agent.application.accounts.account_broadcasts import send_broadcast
 
     for index in range(4):
         await make_account(storage, f"reader{index}@example.edu", admission="approved")
@@ -817,7 +817,7 @@ async def test_a_sender_that_dies_mid_batch_resends_nothing_it_handed_over(stora
 
 async def test_a_stalled_sender_stops_once_another_took_its_claim(storage, pool):
     """Review R1: the first sender resumes after a takeover and sends nothing more."""
-    from cloud_agent.application.account_broadcasts import send_broadcast
+    from cloud_agent.application.accounts.account_broadcasts import send_broadcast
 
     for index in range(3):
         await make_account(storage, f"stalled{index}@example.edu", admission="approved")
@@ -858,7 +858,7 @@ async def test_a_stalled_sender_stops_once_another_took_its_claim(storage, pool)
 
 
 async def test_a_message_tencent_ses_cannot_take_is_recorded_with_why(storage, monkeypatch):
-    from cloud_agent.application.account_broadcasts import send_broadcast
+    from cloud_agent.application.accounts.account_broadcasts import send_broadcast
 
     await make_account(storage, "long@example.edu", admission="approved")
     accounts = storage.local_accounts
