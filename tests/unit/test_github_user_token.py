@@ -16,6 +16,7 @@ import cloud_agent.source_control.github_user_token as github_user_token
 import cloud_agent.source_control.token_renewal as token_renewal
 from cloud_agent.settings import number_setting
 from cloud_agent.source_control.github_app import (
+    GITHUB_API,
     AppConfig,
     GitHubAppCredentials,
     GitHubAppError,
@@ -35,6 +36,8 @@ _OTHER = "user-other"
 
 class _App:
     """The App's refresh endpoint, counted."""
+
+    api_address = GITHUB_API
 
     def __init__(self, *, request_timeout_s: float = 30.0) -> None:
         self.cipher = SourceControlCipher("test-source-control-key")
@@ -68,6 +71,7 @@ class _Store:
     def __init__(self, app: _App, *, expires_in: timedelta | None, lease_held: bool = False):
         self.cipher = app.cipher
         self.row: dict[str, Any] | None = {
+            "connected_to": GITHUB_API,
             "access_token_ciphertext": app.cipher.encrypt("ghu_old"),
             "access_expires_at": (
                 datetime.now(UTC) + expires_in if expires_in is not None else None
@@ -160,6 +164,7 @@ class _Accounts:
 
     def add(self, user_id: str, *, expires_in: timedelta, access: str = "ghu_old") -> None:
         self.rows[user_id] = {
+            "connected_to": GITHUB_API,
             "access_token_ciphertext": self.cipher.encrypt(access),
             "access_expires_at": datetime.now(UTC) + expires_in,
             "refresh_token_ciphertext": self.cipher.encrypt("ghr_old"),
@@ -301,6 +306,37 @@ async def test_a_token_far_from_expiry_is_used_as_it_is():
 
     assert token is not None and token.value == "ghu_old"
     assert app.refreshed_with == [] and not store.lease_held
+
+
+@pytest.mark.parametrize("expires_in", [timedelta(hours=2), timedelta(minutes=2), None])
+async def test_a_token_goes_only_to_the_address_it_is_for(expires_in):
+    app = _App()
+    store = _Store(app, expires_in=expires_in)
+    app.api_address = "https://github.example.org/api/v3"
+
+    assert await user_access_token(_USER, store=store, app_credentials=app) is None
+
+    # It is not renewed either, and stays for when the address is the former one again.
+    assert (app.refreshed_with, store.written, store.lease_held) == ([], [], False)
+    app.api_address = GITHUB_API
+    assert await user_access_token(_USER, store=store, app_credentials=app) is not None
+
+
+async def test_the_same_address_written_another_way_needs_no_new_connection():
+    app = _App()
+    store = _Store(app, expires_in=timedelta(hours=8))
+    app.api_address = "https://API.GitHub.com:443/"
+    assert await user_access_token(_USER, store=store, app_credentials=app) is not None
+
+
+async def test_a_caller_waiting_for_a_renewal_gets_no_token_for_another_address():
+    app = _App()
+    store = _Store(app, expires_in=timedelta(minutes=-1), lease_held=True)
+    store.on_reread = lambda moved: moved.row.update(
+        connected_to="https://github.example.org/api/v3",
+        access_expires_at=datetime.now(UTC) + timedelta(hours=8),
+    )
+    assert await user_access_token(_USER, store=store, app_credentials=app) is None
 
 
 async def test_an_expiring_token_is_renewed_under_the_lease_and_written_back():
