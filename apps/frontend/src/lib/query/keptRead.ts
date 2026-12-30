@@ -44,7 +44,8 @@ export interface KeptRead<T, A extends readonly unknown[]> {
  *
  * `most` is how many answers are kept, the latest ones, where the arguments can be anything, such
  * as the words of a search. `key` is which of them tell two answers apart, where not all do: of a
- * week that ends now, the exact ends do not.
+ * week that ends now, the exact ends do not. `readOn` reads instead of `load` while the last answer
+ * may still be shown, from that answer: for one that grows, of which only the end is new.
  */
 export function keptRead<T, A extends readonly unknown[] = []>(
   name: string,
@@ -52,7 +53,12 @@ export function keptRead<T, A extends readonly unknown[] = []>(
   {
     most = Infinity,
     key = (...args) => args,
-  }: { most?: number; key?: (...args: A) => readonly unknown[] } = {},
+    readOn,
+  }: {
+    most?: number;
+    key?: (...args: A) => readonly unknown[];
+    readOn?: (last: T, signal: AbortSignal, ...args: A) => Promise<T>;
+  } = {},
 ): KeptRead<T, A> {
   const keyOf = (account: string, ...args: A): QueryKey => [name, account, ...key(...args)];
   const answers = appQueryClient.getQueryCache();
@@ -99,7 +105,10 @@ export function keptRead<T, A extends readonly unknown[] = []>(
           const at = Date.now();
           sent.set(id, at);
           try {
-            const loaded = await load(signal, ...args);
+            const before = readOn ? last(account, ...args) : null;
+            const loaded = await (readOn && before !== null
+              ? readOn(before, signal, ...args)
+              : load(signal, ...args));
             if (!signal.aborted) outdated.delete(id);
             return loaded;
           } finally {

@@ -7948,6 +7948,7 @@
             "type": "string"
           },
           "points": {
+            "description": "One point per minute of the window; from `points_since` on, where it was asked for.",
             "items": {
               "$ref": "#/components/schemas/AgentHostCapacityPoint"
             },
@@ -45812,6 +45813,25 @@
               "description": "How far back to read: 1h, 6h or 24h.",
               "title": "Range",
               "type": "string"
+            }
+          },
+          {
+            "description": "Answer only the points from this minute on, for a client that holds the ones before it. `since` and `until` stay those of the whole range.",
+            "in": "query",
+            "name": "points_since",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Answer only the points from this minute on, for a client that holds the ones before it. `since` and `until` stay those of the whole range.",
+              "title": "Points Since"
             }
           },
           {
