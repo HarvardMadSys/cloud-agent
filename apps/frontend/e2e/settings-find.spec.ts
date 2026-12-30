@@ -1,5 +1,5 @@
 import { type Page } from '@playwright/test';
-import { expectStill, heldAdministrator, readsOf, settings, watchShifts } from './adminPages';
+import { expectStill, heldAdministrator, MAIL_NEEDED, readsOf, watchShifts } from './adminPages';
 import { noUnknownCalls } from './fixture';
 import { settled } from './motion';
 import { expect, test } from './network-change';
@@ -10,9 +10,13 @@ import { SettingsServer } from './settingsServer';
 let server: SettingsServer;
 
 test.beforeEach(async ({ page }) => {
-  const { answer } = await heldAdministrator(page, 'few', { settings: settings(true) });
+  const { answer } = await heldAdministrator(page, 'few');
   for (const read of readsOf('/admin/settings')) await answer(read);
-  server = new SettingsServer({ 'application/turns.max_running_per_user': { value: 9 } });
+  server = new SettingsServer(
+    { 'application/turns.max_running_per_user': { value: 9 } },
+    {},
+    MAIL_NEEDED,
+  );
   await server.route(page);
 });
 

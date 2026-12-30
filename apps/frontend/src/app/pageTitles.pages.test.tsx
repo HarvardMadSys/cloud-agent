@@ -28,8 +28,8 @@ vi.mock('@/components/features/agents/job-detail/JobDetail', () => ({ JobDetail:
 vi.mock('@/components/features/agents/composer/TaskComposer', () => ({
   TaskComposer: () => null,
 }));
-vi.mock('@/lib/api/adminSettings', () => ({
-  getAgentAdminSettings: vi.fn(() => new Promise(() => {})),
+vi.mock('@/lib/api/adminConfiguration', () => ({
+  getConfiguration: vi.fn(() => new Promise(() => {})),
 }));
 vi.mock('@/lib/api/accounts', () => ({
   getAuthOptions: vi.fn(() => new Promise(() => {})),

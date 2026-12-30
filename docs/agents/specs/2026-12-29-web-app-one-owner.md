@@ -58,7 +58,7 @@ ui         controls, without feature code
 platform   API client, query cache, text, session, locale, theme, browser storage
 ```
 
-An import goes down, or sideways without a cycle. The layers name today's folders. `src/config/layers.json` lists them and the 160 exceptions of today, and a test (0.4 s) fails on a new one and on one that is no longer needed. A feature has no index file: one per feature would double what New task reaches, from 465 to 923 modules.
+An import goes down, or sideways without a cycle. The layers name today's folders. `src/config/layers.json` lists them and the exceptions: 160 when the test came on 2026-12-29, 12 on 2026-12-30, each with why it stays. The test (0.4 s) fails on one that is not listed, on one without a reason and on one that is no longer needed. A feature has no index file: one per feature would double what New task reaches, from 465 to 923 modules.
 
 ### Button
 

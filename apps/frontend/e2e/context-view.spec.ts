@@ -2,7 +2,7 @@
 // and the browser answer one another.
 import { type APIRequestContext, type Locator, type Page } from '@playwright/test';
 import { ATTEMPT, REQUESTS, routeContext } from './contextFixture';
-import { configure, noUnknownCalls } from './fixture';
+import { configure, noUnknownCalls, outlineGone } from './fixture';
 import { expectSlides, settled } from './motion';
 import { expect, test } from './network-change';
 
@@ -22,6 +22,7 @@ async function open(page: Page) {
   await page.goto('/source?view=context');
   await expect(card(page, 'Context browser').getByText('Largest items')).toBeVisible();
   await expect(card(page, 'Timing stats').getByText('elapsed')).toBeVisible();
+  await outlineGone(page);
   await settled(page.locator('main').first());
 }
 

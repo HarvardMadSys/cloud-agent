@@ -1,7 +1,7 @@
 // The order of the folders. layers.json names the layers, highest first, and the folders of each:
 // `a/b` is all of a folder, `a/b/*` only the files directly in it. An import goes to a lower layer,
 // or to a folder of the same layer from which no import leads back. `exceptions` are the imports
-// that were against this when the rule was made, so the list only gets shorter.
+// against this, each with why it stays and what would have to change for it to go.
 //
 // CI runs this for every change to the web app because the reader it imports reads files, which
 // `scripts/affected-unit-tests.mjs` takes as depending on anything.
@@ -11,7 +11,7 @@ import { describe, expect, it } from 'vitest';
 
 import { isUnitTest, listFiles, readModule } from '../../scripts/affected-unit-tests.mjs';
 import { CODE_MODULE_PATTERN } from '../../test-discovery.mjs';
-import { exceptions, layers } from './layers.json';
+import { exceptions as reasons, layers } from './layers.json';
 
 const SOURCE = resolve(__dirname, '..');
 const TEST_SUPPORT = /^test\/|\/__tests__\/|Test(?:Support|Fixtures)\.tsx?$/;
@@ -49,6 +49,7 @@ const imports = modules.flatMap((module) =>
   }),
 );
 
+const exceptions = Object.keys(reasons);
 const excepted = new Set(exceptions);
 /** The folders of its own layer that a folder imports, the exceptions aside. */
 const beside = new Map<Place, Set<Place>>(places.map((place) => [place, new Set()]));
@@ -96,6 +97,13 @@ describe('the order of imports', () => {
     ).toEqual([]);
   });
 
+  it('says of a listed import why it stays, and what would have to change', () => {
+    expect(
+      Object.entries(reasons).filter(([, reason]) => !/^\S.*\. Goes when \S.*\.$/.test(reason)),
+      'Say why the import is needed, then "Goes when …": what would let it go.',
+    ).toEqual([]);
+  });
+
   it('goes to the module itself, not to an index file that loads all of a feature', () => {
     expect(
       modules.filter((module) => /^components\/features(\/[\w-]+){1,2}\/index\./.test(module)),
@@ -104,6 +112,6 @@ describe('the order of imports', () => {
 
   // Two branches that change the list then rarely touch the same lines.
   it('lists them in order', () => {
-    expect(exceptions).toEqual([...new Set(exceptions)].sort());
+    expect(exceptions).toEqual([...exceptions].sort());
   });
 });

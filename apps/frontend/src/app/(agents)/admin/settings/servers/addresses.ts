@@ -9,3 +9,7 @@ export const NEW_SETUP = `${SERVER_SETUP}/new`;
 /** Cloud accounts, with the form open to add one of this provider. */
 export const addAccountHref = (providerId: string) =>
   `${CLOUD_ACCOUNTS}?add=${encodeURIComponent(providerId)}`;
+
+/** Cloud accounts, with the form of this account open, or only the page where its id is unknown. */
+export const editAccountHref = (id: string | null) =>
+  id === null ? CLOUD_ACCOUNTS : `${CLOUD_ACCOUNTS}?edit=${encodeURIComponent(id)}`;

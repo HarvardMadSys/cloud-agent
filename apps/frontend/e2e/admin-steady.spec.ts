@@ -7,7 +7,7 @@ import {
   heldAdministrator,
   PAGES,
   readsOf,
-  settings,
+  needingSetup,
   step,
   watchShifts,
   type AdminPath,
@@ -98,8 +98,8 @@ for (const [name, viewport] of [
       });
 
       test(`${path} is not pushed down by the console's notices`, async ({ page }) => {
-        const order = [...PAGES[path], 'settings', 'queue'] as Read[];
-        const replies = { queue: ALARM, settings: settings(true) };
+        const order = [...PAGES[path], 'configuration', 'queue'] as Read[];
+        const replies = { queue: ALARM, configuration: needingSetup() };
         await openInTurn(page, path, order, 'few', replies);
         if (path === '/admin') {
           // It has a line for each in the place of a notice.
@@ -313,7 +313,7 @@ test.describe('a list that is read again', () => {
 
 test('notices known from one page are at the foot of the next as it opens', async ({ page }) => {
   await page.setViewportSize(DESKTOP);
-  const replies = { queue: ALARM, settings: settings(true) };
+  const replies = { queue: ALARM, configuration: needingSetup() };
   await openInTurn(page, '/admin/users', readsOf('/admin/users'), 'few', replies);
   const setup = page.getByText('Administrator setup required: Account mail links.');
   const place = async () => [await turnsNotStarting(page).boundingBox(), await setup.boundingBox()];
@@ -433,7 +433,7 @@ test.describe("a page opened from the console's links", () => {
 
 test('the bar of unsaved settings stands above the notices', async ({ page }) => {
   await page.setViewportSize(PHONE);
-  const replies = { queue: ALARM, settings: settings(true) };
+  const replies = { queue: ALARM, configuration: needingSetup() };
   const address = '/admin/settings/general';
   await openInTurn(page, address, readsOf(address), 'few', replies);
   await page.locator('[data-setting]').getByRole('textbox').first().fill('changed');
@@ -449,7 +449,7 @@ test('the bar of unsaved settings stands above the notices', async ({ page }) =>
 
 test('a control that takes the focus is scrolled out from under the notices', async ({ page }) => {
   await page.setViewportSize(PHONE);
-  const replies = { queue: ALARM, settings: settings(true) };
+  const replies = { queue: ALARM, configuration: needingSetup() };
   await openInTurn(page, '/admin/users', readsOf('/admin/users'), 'many', replies);
   await page.getByRole('button', { name: 'Refresh', exact: true }).focus();
   const covered: string[] = [];
@@ -472,7 +472,7 @@ test('a control that takes the focus is scrolled out from under the notices', as
 
 test('the end of a page is clear of the notices once it is scrolled to', async ({ page }) => {
   await page.setViewportSize(PHONE);
-  const replies = { queue: ALARM, settings: settings(true) };
+  const replies = { queue: ALARM, configuration: needingSetup() };
   await openInTurn(page, '/admin/users', readsOf('/admin/users'), 'many', replies);
   const last = page.getByRole('button', { name: 'Show more accounts' });
   const scrolled = await page.locator('#agents-workspace').evaluate((main) => {

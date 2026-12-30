@@ -10,13 +10,6 @@ export function clip(text: string, limit: number): string {
   return text.length > limit ? `${cutText(text, limit)}…` : text;
 }
 
-/** A cutoff a reader can check at a round scale. */
-export function cutoffLabel(ms: number): string {
-  if (ms % 60_000 === 0) return `${ms / 60_000}m`;
-  if (ms % 1_000 === 0) return `${ms / 1_000}s`;
-  return `${ms}ms`;
-}
-
 export function statusTone(status: CommandExecutionApi['status']): {
   glyph: string;
   className: string;
