@@ -341,7 +341,9 @@ class EnvironmentPreparation:
             raise
         step.update(ran=result.ran, detail=redactor.text(result.detail))
         receipt[phase + "_done"] = result.exit_code == 0
-        receipt["boot_id"] = boot_id
+        if phase == "start":
+            # ``start_done`` is about this boot; an installation says nothing of the start script.
+            receipt["boot_id"] = boot_id
         if phase == "update" and result.exit_code == 0:
             receipt["update_pending"] = False
         if phase in ("setup", "update") and result.exit_code == 0:

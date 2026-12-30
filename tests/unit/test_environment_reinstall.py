@@ -68,6 +68,19 @@ def test_a_forgotten_installation_runs_again_and_the_start_script_does_not(tmp_p
     assert preparer.status(backend, "bound")["ready"] is True
 
 
+def test_an_installation_that_runs_again_after_a_restart_leaves_the_start_script_to_run(tmp_path):
+    """The start script's processes ended with the boot before."""
+    backend, preparer = _Marked(), EnvironmentPreparation(tmp_path)
+    preparer.prepare(backend, _bound())
+    preparer.forget_installation(backend, "exact-container")
+    backend.boot = "boot-two"
+
+    preparer.prepare(backend, _bound())
+
+    assert backend.ran() == ["install", "start", "install", "start"]
+    assert preparer.status(backend, "bound")["ready"] is True
+
+
 def test_a_restored_container_forgets_the_marker_it_brought(tmp_path):
     """This server has no receipt of it yet, and forgetting makes none."""
     backend = _Marked()
