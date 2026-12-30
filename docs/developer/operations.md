@@ -386,7 +386,7 @@ connections to the control plane and the web app open between requests. It
 closes an idle one after 4 seconds, before uvicorn and the web app's Node
 server would at 5. It gzips JSON answers of 1 KiB or more, except pgAdmin's
 pages, and buffers API answers in memory. The event streams (`/api/v1/agent/changes`,
-`/api/v1/agent/jobs/<job>/stream`, `/api/v1/agent/jobs/<job>/trajectory/stream`,
+`/api/v1/agent/jobs/<job>/trajectory/stream`,
 `/api/v1/agent/jobs/<job>/terminals/open` and
 `/api/v1/agent/jobs/<job>/terminals/<terminal>/stream`) and the workspace
 archive pass through unbuffered and uncompressed, because buffering and
@@ -397,7 +397,7 @@ must treat those paths the same way. Every event stream also sends
 Every open page holds an event stream, which takes two of the 8,192 connections
 each nginx worker has, one worker per processor. The image's own limit is 1,024.
 
-A page of a task's events carries a weak `ETag`. A browser that opens the task
+A page of a task's trajectory carries a weak `ETag`. A browser that opens the task
 again asks with `If-None-Match`, and an unchanged page is answered with an empty
 `304`. nginx passes both headers on, and leaves a weak tag as it is when it
 compresses. A proxy that takes the edge's place should do the same; if it drops
@@ -1186,11 +1186,8 @@ once, a retry's attempt counts as its own report, and a Fork's copied history is
 not counted again. A turn that reported nothing shows as pending, then
 unavailable, never as zero.
 
-The control plane builds the context profile behind Context insights within about
-15 seconds of an attempt's end, so that opening the page does not wait for it.
-After a release that changes how it is made, it builds the profiles again, the
-newest attempts first and up to 10,000 events in 15 seconds. Context insights
-opened before that is done fills in as it asks again.
+Context insights reads the same tables. What an attempt's requests carried is among
+its totals, so no step is needed before the page can be opened.
 
 | Agent | What it reports | Input total |
 |---|---|---|
@@ -2882,8 +2879,8 @@ the chat is terminal.
 
 #### Removing a server
 
-Open the server's page under **Admin → Servers** and choose **Remove server** in the menu beside its
-name. The dialog lists what is on the server and asks for its name. While a host of it is at work,
+Under **Admin → Servers**, choose **Remove server** in the menu of the server, in the list or on its
+page. The dialog lists what is on the server and asks for its name. While a host of it is at work,
 this [takes the server out of use](operations-compute.md#recovery-and-release-boundaries) and keeps
 its records: those of a server added by hand are then under **Removed** on the Servers page, with
 **Forget**. Once no host is at work, the same dialog removes the records, which cannot be recovered:
@@ -4250,7 +4247,11 @@ a server as a dial: around it a segment for each turn it runs at once, lit where
 runs (one unbroken arc from 37 turns), and inside it an arc for CPU and one for memory, amber from 80%. A server of several
 machines adds up their turns and shows the highest CPU and memory among them, with each
 machine and its own figures beside the dial. **Table** shows
-the same servers in rows, and the choice is kept in the browser. The
+the same servers in rows, and the choice is kept in the browser. A server that has not
+reported for 90 seconds is **Offline**; one that is paused, updated or being removed stays so
+and says how long it has been silent. The menu of a server
+pauses it or puts it back to work, sends new sandboxes to it, releases it or removes it, as
+its own page does. The
 **New sandbox location** selector over the list picks where a chat with no sandbox is
 created; the default, **Automatic**, lets whichever host polls first take it.
 Once a group exists, only its owning host can claim its turns. Runners pull work,

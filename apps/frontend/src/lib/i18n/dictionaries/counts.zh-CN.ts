@@ -22,7 +22,7 @@ export const countsZhCN: Record<keyof typeof countsEn, string> = {
   'dashboard.timing.executions': '{count} 次执行',
   'dashboard.timing.toolCallsOne': '1 次工具调用',
   'dashboard.timing.toolCalls': '{count} 次工具调用',
-  'dashboard.timing.unpairedOne': '1 次调用没有结果，也就没有时长。',
+  'dashboard.timing.untimedTipOne': '1 次调用没有记录时长。',
   'goal.roundsRunOne': '已执行 1 轮',
   'files.filesCountOne': '1 个文件',
   'attach.mcpToolsOne': '1 个工具',

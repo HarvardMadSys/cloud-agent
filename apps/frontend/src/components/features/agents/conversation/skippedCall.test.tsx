@@ -4,56 +4,37 @@ import '@testing-library/jest-dom/vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import type { AgentJobApi, AgentJobEventApi } from '@/lib/api/agents';
-import { RUNNING_JOB } from '@/test/agentJobs';
 import { stepResult, stepRow, stepToggle, workLine } from '@/test/chatSteps';
-import { displayEvents } from '../adapt/transcriptFold';
+import { attemptLog, call, happened } from '@/test/trajectories';
+import { turnRows } from '../adapt/turnRows';
 import { EventList, EventRow } from './ChatMessages';
 import type { TranscriptPresentation } from './transcriptPresentation';
 
 // Claude Code answers an edit that would change nothing with an error result, recorded as skipped.
 
 const jobId = 'ajob_1';
-const DONE_JOB: AgentJobApi = { ...RUNNING_JOB, state: 'succeeded' };
 /** What Claude Code tells the model about an edit whose two strings are the same. */
 const NO_CHANGE =
   '<tool_use_error>No changes to make: old_string and new_string are exactly the same.' +
   '</tool_use_error>';
 
-function stored(id: number, event_type: string, payload: Record<string, unknown>) {
-  return { id, attempt_id: 1, seq: id, event_type, payload, created_at: null } as AgentJobEventApi;
-}
+const answer = { output: NO_CHANGE, facts: { status: 'skipped' } } as const;
 
-/** A turn whose edit had nothing to change, then whose lint failed. */
-const LOG = [
-  stored(1, 'tool_use', {
-    id: 'edit',
-    name: 'Edit',
-    input: { file_path: 'src/app.ts', old_string: 'a', new_string: 'a' },
-  }),
-  stored(2, 'tool_result', {
-    tool_use_id: 'edit',
-    content: NO_CHANGE,
-    is_error: true,
-    native_tool_status: 'skipped',
-  }),
-  stored(3, 'tool_use', { id: 'lint', name: 'Bash', input: { command: 'npm run lint' } }),
-  stored(4, 'tool_result', { tool_use_id: 'lint', content: 'Exit code 1', is_error: true }),
-];
+/** The rows of a turn whose edit had nothing to change, then whose lint failed. */
+const EVENTS = turnRows([
+  attemptLog([
+    call('Edit', { file_path: 'src/app.ts', old_string: 'a', new_string: 'a' }, null, answer),
+    call('Bash', { command: 'npm run lint' }, 'Exit code 1', { state: 'failed' }),
+  ]),
+]);
 
 function renderLog(presentation: TranscriptPresentation) {
-  const events = displayEvents(LOG, DONE_JOB);
-  render(<EventList {...{ events, jobId, presentation }} />);
+  render(<EventList {...{ events: EVENTS, jobId, presentation }} />);
 }
 
 afterEach(cleanup);
 
 describe('an edit that had nothing to change', () => {
-  it('folds into a skipped call that is no error', () => {
-    const [edit] = displayEvents(LOG, DONE_JOB).filter((event) => event.kind === 'tool_use');
-    expect(edit).toMatchObject({ resultState: 'skipped', outputIsError: false });
-  });
-
   it.each(['standard', 'compact', 'detailed'] as const)(
     'reads Skipped on a plain row in %s, beside a failed call in red',
     (presentation) => {
@@ -77,9 +58,8 @@ describe('an edit that had nothing to change', () => {
   });
 
   it('says Skipped in grey on a result whose call was not stored', () => {
-    const [result] = displayEvents([LOG[1]!], DONE_JOB);
-    expect(result).toMatchObject({ kind: 'tool_result', skipped: true, isError: false });
-    render(<EventRow event={result!} blockKey="result" />);
+    const [result] = turnRows([attemptLog([happened('tool_result', {}, answer)])]);
+    render(<EventRow event={result} blockKey="result" />);
     const summary = screen.getByText(/Unmatched tool result/);
 
     expect(summary).toHaveTextContent('Unmatched tool result · Skipped');

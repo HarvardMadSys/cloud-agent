@@ -4,94 +4,23 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
-import type { CommandExecutionApi, ThreadCommandsApi } from '@/lib/api/agents';
-import { getEventContent, getThreadContextCommands } from '@/lib/api/agents';
+import type { CommandExecutionApi } from '@/lib/api/agents';
+import { getThreadContextCommands } from '@/lib/api/agents';
 import { SCROLL_AREA } from '@/components/ui/ScrollArea';
+import { command, commandsPage } from '@/test/contextCalls';
 import { CommandExecutions } from './CommandExecutions';
 
 vi.mock('@/lib/api/agents', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api/agents')>()),
   getThreadContextCommands: vi.fn(),
-  getEventContent: vi.fn(),
 }));
 
 const mocked = vi.mocked(getThreadContextCommands);
 
-function execution(
-  index: number,
-  overrides: Partial<CommandExecutionApi> = {},
-): CommandExecutionApi {
-  return {
-    id: `1:c${index}`,
-    job_id: 'j1',
-    turn_no: 1,
-    attempt_id: 1,
-    attempt_no: 1,
-    command: `grep -rn needle src/module-${index}.ts`,
-    command_truncated: false,
-    cwd: '/srv/app',
-    status: index % 5 === 0 ? 'failed' : 'completed',
-    exit_code: index % 5 === 0 ? 1 : 0,
-    tool_error: false,
-    background: false,
-    superseded: false,
-    duration_ms: index * 250,
-    duration_basis: 'recorded',
-    at: '2026-10-30T09:00:00Z',
-    event_id: 100 + index,
-    result_event_id: 500 + index,
-    output_preview: 'match '.repeat(40),
-    output_chars: 240,
-    output_truncated: false,
-    program: 'grep',
-    runtime: 'claude-code',
-    tool: 'Bash',
-    ...overrides,
-  };
-}
-
-function page(rows: CommandExecutionApi[], next: string | null = null): ThreadCommandsApi {
-  return {
-    generated_at: '2026-10-30T09:00:00Z',
-    slow_cutoff_ms: 10_000,
-    summary: {
-      total: rows.length,
-      settled: rows.length,
-      failed: 1,
-      failure_rate: 1 / rows.length,
-      cumulative_ms: rows.reduce((sum, row) => sum + (row.duration_ms ?? 0), 0),
-      durations_known: rows.length,
-      durations_missing: 0,
-      running: 0,
-      unknown: 0,
-      duration_basis: 'recorded',
-      background: 0,
-    },
-    coverage: {
-      executions_total: rows.length,
-      executions_covered: rows.length,
-      truncated: false,
-      copied_jobs_excluded: 0,
-      unsupported_runtimes: [],
-      results_partial: false,
-    },
-    counts: { all: rows.length, failed: 1, slow: 1, background: 0 },
-    attention: {
-      slowest: rows.at(-1) ?? null,
-      failing: { name: 'grep', count: 1, share: 1 },
-      repeats: { command: rows[0].command, count: 2 },
-      background: 0,
-    },
-    programs: Array.from({ length: 14 }, (_, index) => ({
-      name: `program-${index}`,
-      count: 14 - index,
-      share: (14 - index) / 14,
-    })),
-    executions: rows,
-    page: { total: rows.length, next_cursor: next },
-    program: null,
-  };
-}
+const page = (rows: CommandExecutionApi[]) =>
+  commandsPage(rows, {
+    attention: { ...commandsPage(rows).attention, failing: { name: 'grep', count: 1 } },
+  });
 
 function renderSection() {
   return render(
@@ -109,14 +38,15 @@ function card(): HTMLElement {
 beforeEach(() => {
   localStorage.clear();
   mocked.mockReset();
-  vi.mocked(getEventContent).mockReset();
 });
 
 afterEach(cleanup);
 
 describe('compact Command executions card', () => {
   it('bounds the card and scrolls the list inside it, not the page', async () => {
-    mocked.mockResolvedValue(page(Array.from({ length: 40 }, (_, index) => execution(index))));
+    mocked.mockResolvedValue(
+      page(Array.from({ length: 40 }, (_, no) => command({ span_id: `1:${no}` }))),
+    );
     renderSection();
     // The card's heading renders before the first page; wait for the rows.
     const list = await screen.findByRole('list', { name: 'Command executions' });
@@ -130,7 +60,7 @@ describe('compact Command executions card', () => {
 
   it('shows an initial read failure and its retry with the rail collapsed', async () => {
     mocked.mockRejectedValueOnce(new Error('backend down'));
-    mocked.mockResolvedValue(page([execution(0)]));
+    mocked.mockResolvedValue(page([command()]));
     renderSection();
     // The rail starts collapsed, so the alert must live in the main column.
     expect(screen.getByRole('button', { name: 'Details' })).toHaveAttribute(
@@ -145,10 +75,9 @@ describe('compact Command executions card', () => {
   });
 
   it('keeps tool-error, superseded and truncated-command facts once expanded', async () => {
-    const row = execution(0, {
+    const row = command({
       status: 'failed',
       exit_code: 0,
-      tool_error: true,
       superseded: true,
       command_truncated: true,
     });
@@ -171,7 +100,7 @@ describe('compact Command executions card', () => {
   });
 
   it('collapses the rail on a narrow card and keeps the list primary', async () => {
-    mocked.mockResolvedValue(page([execution(0)]));
+    mocked.mockResolvedValue(page([command()]));
     renderSection();
     // Collapsed with its contents loaded, not merely before they arrive.
     await screen.findByRole('heading', { name: 'Attention' });

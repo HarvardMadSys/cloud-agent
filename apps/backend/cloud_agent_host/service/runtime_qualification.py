@@ -1,6 +1,6 @@
 """Prove a host's Kata runtime once, and again only when something changes.
 
-The full probe boots a throwaway Kata guest (``ContainerBackend.preflight``), so the host
+The full probe boots a throwaway Kata guest (``sandbox_preflight.preflight``), so the host
 service runs it, not every turn's child: at start, when the installer's runtime epoch or
 the sandbox image changes, and at least every half hour. Each child receives the verdict
 in its turn payload. The network rules are mutable, so they travel as a verification of
@@ -18,6 +18,7 @@ from typing import Any
 
 from cloud_agent_host.container.runtime_epoch import RUNTIME_STATE_PATH, check_runtime_state
 from cloud_agent_host.container.sandbox import KATA_RUNTIME, ContainerBackend, SandboxBackend
+from cloud_agent_host.container.sandbox_preflight import preflight
 from cloud_agent_host.network.network_guard import GUARD_RENEW_S, VERIFICATION_KEY
 from cloud_agent_host.service.host_runtime import LAUNCH_BACKOFF_CAP_S, LAUNCH_BACKOFF_S
 from cloud_agent_shared.errors import SandboxError
@@ -145,7 +146,7 @@ class HostQualification:
 
     def _prove(self, epoch: dict[str, Any]) -> None:
         image = _image_id(self.backend)
-        self.backend.preflight(check_network=False)
+        preflight(self.backend, check_network=False)
         # An update during the probe would leave the verdict describing the old runtime.
         if (
             check_runtime_state(self.runtime_state_path) != epoch

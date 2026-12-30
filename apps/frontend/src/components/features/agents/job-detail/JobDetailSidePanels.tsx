@@ -8,7 +8,7 @@ import { KEYBOARD_INPUT_SELECTOR } from '@/lib/keyboardShortcuts';
 import { usePhone } from '@/lib/phoneScreen';
 import { SCROLL_AREA } from '@/components/ui/ScrollArea';
 import { memo, useCallback, useEffect, useRef, type CSSProperties, type ReactNode } from 'react';
-import type { StoredEvent } from '../trajectory/trajectorySteps';
+import type { Trajectory } from '@/lib/api/agents/spans';
 import { chatSignIn } from '@/components/features/agents/models/providedModels';
 import { PANE_SEAM_PX, PaneResizer } from '../PaneResizer';
 import type { RecordedFileSelection } from '../conversation/recordedTurnOutputs';
@@ -447,9 +447,9 @@ export function JobDetailSidePanels({
   userId,
   presentation,
   config,
-  events,
-  eventsLoading,
-  eventsFailed,
+  trajectory,
+  loading,
+  failed,
   threadJobs,
   lineage = null,
   terminalWorkspaceReady,
@@ -463,10 +463,10 @@ export function JobDetailSidePanels({
   /** The level of Chat, for the side chats too. */
   presentation?: TranscriptPresentation;
   config: AgentConfigApi | null;
-  events: StoredEvent[];
-  /** The page is still reading the events, or could not read them all. */
-  eventsLoading: boolean;
-  eventsFailed: boolean;
+  trajectory: Trajectory;
+  /** The page is still reading the trajectory, or could not read all of it. */
+  loading: boolean;
+  failed: boolean;
   threadJobs: AgentJobApi[];
   /** Where a fork came from: its inherited steps can be inspected too. */
   lineage?: ForkLineage | null;
@@ -605,7 +605,7 @@ export function JobDetailSidePanels({
           <TrajectoryInspector
             selection={inspector}
             steps={inspectorSteps}
-            {...{ events, eventsLoading, eventsFailed }}
+            {...{ trajectory, loading, failed }}
             jobs={threadJobs}
             currentJob={job}
             query={trajectoryQuery}

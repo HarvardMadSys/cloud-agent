@@ -158,7 +158,7 @@ describe('AdminServersPage', () => {
     expect(screen.queryByText(/free/)).not.toBeInTheDocument();
   });
 
-  it('shows several environments of one server as that server, without controls of its own', async () => {
+  it('shows several environments of one server as that server, with a menu for the server alone', async () => {
     answerPool(
       pool(
         [
@@ -192,7 +192,7 @@ describe('AdminServersPage', () => {
     expect(screen.queryByRole('button', { name: 'Any host' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Pin' })).not.toBeInTheDocument();
     expect(screen.getByLabelText('New sandbox location')).toBeInTheDocument();
-    expect(within(row).queryByRole('button')).not.toBeInTheDocument();
+    expect(within(row).getByRole('button')).toHaveAccessibleName('Actions for gpu-box');
   });
 
   it('keeps the multi-server selector visible after choosing Automatic', async () => {

@@ -11,7 +11,7 @@ test('each figure leads to what it counts, and auto-scaling opens what it does',
   await page.goto('/admin/servers');
   await expect(strip(page).getByRole('link')).toHaveCount(2);
   await expect(strip(page)).toContainText('6 of 82 offline');
-  await expect(strip(page).getByRole('link', { name: 'Turns running 14 of 24' })).toHaveAttribute(
+  await expect(strip(page).getByRole('link', { name: 'Turns running 14 of 18' })).toHaveAttribute(
     'href',
     '/admin/activity?level=turns&days=90&state=running',
   );

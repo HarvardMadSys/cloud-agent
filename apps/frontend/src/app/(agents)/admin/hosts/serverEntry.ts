@@ -1,5 +1,7 @@
 // One server as the Servers page lists it, for its dials and its table.
 
+import type { ReactNode } from 'react';
+
 import type { ServerLease } from './serverCells';
 import type { ServerLoad } from './serverLoad';
 
@@ -18,6 +20,9 @@ export interface ServerNodeEntry {
   /** A host of the server on none of its machines, and so no machine to count. */
   apart?: boolean;
 }
+
+/** The menu of a server, by its `id`. */
+export type MenuOf = (id: string) => ReactNode;
 
 export interface ServerEntry {
   /** What the address of its page names it by. */

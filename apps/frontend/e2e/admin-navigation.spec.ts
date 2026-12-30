@@ -260,6 +260,7 @@ test.describe('at 1,440px', () => {
               allocation_id: null,
               retained_groups: 1,
               status: 'online',
+              last_heartbeat_at: iso(now),
             },
           ],
           active_host: null,
@@ -270,7 +271,7 @@ test.describe('at 1,440px', () => {
     await page.route('**/api/admin/agent/runner-hosts', (route) =>
       route.fulfill({
         json: {
-          hosts: [host({ host: 'lab-box' })],
+          hosts: [host({ host: 'lab-box', last_heartbeat_at: iso(now) })],
           active_host: null,
           execution_profile: 'untrusted-kata-v1',
           host_settings: {},

@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 from tests.support.model_urls import connection_url
-from tests.support.usage import reported_tokens
+from tests.support.usage import reported_requests, reported_tokens
 from tests.unit.test_claude_turn_settlement import (
     _INIT,
     _INTERRUPTED,
@@ -23,7 +23,6 @@ from tests.unit.test_claude_turn_settlement import (
     _turn,
 )
 
-from cloud_agent.context.context_profile import ContextProfileAccumulator
 from cloud_agent.domain.execution import ReportedEvent
 from cloud_agent_host.cli_connection import EMPTY_RUNTIME_MCP_CONFIG
 from cloud_agent_host.drivers import LaunchContext
@@ -137,15 +136,15 @@ class _Chat:
         _Background(read).result()
         return self.counted(attempt)
 
+    def reported(self, attempt: int) -> list[ReportedEvent]:
+        return [
+            ReportedEvent(event["event_type"], event["payload"])
+            for event in self.events
+            if event["attempt_id"] == attempt
+        ]
+
     def counted(self, attempt: int) -> Counts:
-        tokens = reported_tokens(
-            "claude-code",
-            [
-                ReportedEvent(event["event_type"], event["payload"])
-                for event in self.events
-                if event["attempt_id"] == attempt
-            ],
-        )
+        tokens = reported_tokens("claude-code", self.reported(attempt))
         return (
             tokens.input_tokens or 0,
             tokens.cache_read_tokens or 0,
@@ -486,25 +485,15 @@ def test_the_late_result_of_a_stopped_report_gives_its_cost_to_no_turn(chat):
     assert _costs(talk)[-2:] == [None, 0.25]
 
 
-def test_the_context_view_reads_nothing_from_a_results_usage(chat):
+def test_a_turns_own_count_is_not_the_size_of_a_request(chat):
     talk = chat()
     talk.turn(
         _call("sub_1", AGENT, owner="toolu_1"),
         _call("msg_1", MAIN),
         _result(MAIN, {"m": _plus(MAIN, AGENT)}),
     )
-    (result,) = (e["payload"] for e in talk.events if e["payload"].get("usage_scope") == "attempt")
+    events = talk.reported(1)
+    (result,) = (e.payload for e in events if e.payload.get("usage_scope") == "attempt")
     assert result["usage"]["input_tokens"] == MAIN[0] + AGENT[0]
-
-    def profile(results: dict[str, Any]) -> dict[str, Any]:
-        reducer = ContextProfileAccumulator(attempt_id=1, job_id="job")
-        reducer.extend(
-            {**event, "payload": {**event["payload"], **results}}
-            if event["payload"].get("usage_scope") == "attempt"
-            else event
-            for event in talk.events
-        )
-        return reducer.finish()
-
-    as_claude_wrote_it = {"usage": dict(zip(_USAGE, MAIN, strict=True))}
-    assert profile({}) == profile(as_claude_wrote_it) == profile({"usage": None})
+    assert reported_requests("claude-code", events) == [sum(MAIN[:3])]
+    assert reported_requests("claude-code", events, of_subagents=True) == [sum(AGENT[:3])]

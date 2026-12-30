@@ -1,16 +1,8 @@
 import { type APIRequestContext, type Page } from '@playwright/test';
-import {
-  configure,
-  emit,
-  emitEvents,
-  event,
-  fromEnd,
-  noUnknownCalls,
-  outlineGone,
-  view,
-} from './fixture';
+import { configure, emitRecords, fromEnd, noUnknownCalls, outlineGone, view } from './fixture';
 import { settled } from './motion';
 import { expect, test } from './network-change';
+import { at, attempt, ends, grows, opens, setUp, text } from './turns';
 
 // A reply is drawn while it is written. The transcript follows its end: what is below the reply
 // stands still, whatever makes the page taller, and a reader who has scrolled up keeps their line.
@@ -26,10 +18,15 @@ const PIECES = [
   `\n${SENTENCE}${SENTENCE}That is all of it.`,
 ];
 
-let next = 100;
-
-const piece = (delta: string) =>
-  event((next += 1), 'raw', { protocol: 'reply-preview', preview_id: 'reply', delta });
+const BEFORE = [
+  ...setUp(),
+  ...Array.from({ length: 6 }, (_, index) =>
+    text(`Note ${index}. ${SENTENCE.repeat(4)}`, at(40 - index)),
+  ),
+];
+/** The number of the reply's span. */
+const REPLY = BEFORE.length + 1;
+const piece = (words: string) => [grows(REPLY, words)];
 
 /** The line under the reply that says what the agent is doing. */
 const status = '[data-turn-key] [role="status"]';
@@ -39,20 +36,12 @@ const reply = (page: Page) => view(page).locator('[data-markdown]').last();
 async function writing(page: Page, request: APIRequestContext) {
   await configure(request, {
     jobs: { source: { state: 'running', conversation_state: 'running', current_attempt_id: 1 } },
-    threadEvents: {
-      source: [
-        event(1, 'lifecycle', { phase: 'started' }, 60),
-        event(2, 'lifecycle', { phase: 'workspace_ready' }, 58),
-        event(3, 'lifecycle', { phase: 'turn_started' }, 57),
-        ...Array.from({ length: 6 }, (_, index) =>
-          event(4 + index, 'message', { text: `Note ${index}. ${SENTENCE.repeat(4)}` }, 40 - index),
-        ),
-      ],
-    },
+    attempts: [attempt(BEFORE)],
   });
   await page.goto('/source');
   await expect(page.getByRole('status', { name: 'Agent status' })).toBeVisible();
-  await emitEvents(request, [piece(FIRST)]);
+  await emitRecords(request, [opens(REPLY, text(''))]);
+  await emitRecords(request, piece(FIRST));
   await expect(reply(page)).toContainText('First, a look at the parser.');
   await outlineGone(page);
 }
@@ -84,7 +73,7 @@ test('nothing under a reply moves while it is written, on any frame', async ({ p
 
   const height = await view(page).evaluate((node) => node.scrollHeight);
   for (const delta of PIECES) {
-    await emit(request, { job: 'source', events: [piece(delta)] });
+    await emitRecords(request, piece(delta));
     await page.waitForTimeout(200);
   }
   await expect(reply(page)).toContainText('That is all of it.');
@@ -138,14 +127,14 @@ test('a reader who has scrolled up keeps their line, and Back to bottom follows 
   const top = (await note.boundingBox())!.y;
 
   for (const delta of PIECES) {
-    await emit(request, { job: 'source', events: [piece(delta)] });
+    await emitRecords(request, piece(delta));
   }
   await expect(reply(page)).toContainText('That is all of it.');
   expect((await note.boundingBox())!.y).toBeCloseTo(top, 0);
   expect(await fromEnd(page)).toBeGreaterThan(250);
 
   await back.click();
-  await emit(request, { job: 'source', events: [piece(` ${SENTENCE.repeat(3)}And the end.`)] });
+  await emitRecords(request, piece(` ${SENTENCE.repeat(3)}And the end.`));
   await expect(reply(page)).toContainText('And the end.');
   expect(await fromEnd(page)).toBeLessThanOrEqual(2);
 });
@@ -183,17 +172,14 @@ test('a piece is drawn a few words at a time, and the complete reply at once', a
   await stopClock(page);
 
   const more = SENTENCE.repeat(3);
-  await emit(request, { job: 'source', events: [piece(more)] });
+  await emitRecords(request, piece(more));
   const drawn = await readings(page, 1000);
   const whole = (FIRST + more).trimEnd();
   expect(drawn.at(-1)).toBe(whole);
   expect(drawn.length).toBeGreaterThan(2);
   for (const text of drawn) expect(whole.startsWith(text)).toBe(true);
 
-  await emit(request, {
-    job: 'source',
-    events: [event((next += 1), 'message', { text: FIRST + more + more, preview_id: 'reply' })],
-  });
+  await emitRecords(request, [ends(REPLY, { output: FIRST + more + more })]);
   expect(await readings(page, 600)).toEqual([(FIRST + more + more).trimEnd()]);
 });
 
@@ -202,6 +188,6 @@ test('with reduced motion each piece is drawn at once', async ({ page, request }
   await page.clock.install();
   await writing(page, request);
   await stopClock(page);
-  await emit(request, { job: 'source', events: [piece(SENTENCE.repeat(3))] });
+  await emitRecords(request, piece(SENTENCE.repeat(3)));
   expect(await readings(page, 600)).toEqual([(FIRST + SENTENCE.repeat(3)).trimEnd()]);
 });

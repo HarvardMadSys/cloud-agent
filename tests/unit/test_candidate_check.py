@@ -29,6 +29,13 @@ def test_candidate_probe_failure_preserves_the_live_marker(tmp_path):
     assert "starting the three" not in result.stdout
 
 
+@pytest.fixture
+def preflight(monkeypatch):
+    checked = Mock()
+    monkeypatch.setattr(candidate_check, "preflight", checked)
+    return checked
+
+
 def _backend():
     backend = Mock(spec=ContainerBackend)
     backend.version_stamp.return_value = {
@@ -47,30 +54,30 @@ def _backend():
         ("helper_versions", "claude-session-fork"),
     ],
 )
-def test_image_pin_drift_names_the_mismatch(field, key):
+def test_image_pin_drift_names_the_mismatch(preflight, field, key):
     backend = _backend()
     backend.version_stamp.return_value[field][key] = "wrong"
     with pytest.raises(SandboxError, match=key):
         check_candidate(backend)
-    backend.preflight.assert_called_once()
+    preflight.assert_called_once()
 
 
-def test_real_preflight_failure_is_not_replaced_by_static_success():
+def test_real_preflight_failure_is_not_replaced_by_static_success(preflight):
     backend = _backend()
-    backend.preflight.side_effect = SandboxError("observer boundaries missing")
+    preflight.side_effect = SandboxError("observer boundaries missing")
     with pytest.raises(SandboxError, match="observer boundaries"):
         check_candidate(backend)
     backend.version_stamp.assert_not_called()
 
 
-def test_the_candidate_installs_no_host_rules():
+def test_the_candidate_installs_no_host_rules(preflight):
     """It runs no group, so the live stack's table is not its to touch."""
     backend = _backend()
     check_candidate(backend)
-    backend.preflight.assert_called_once_with(check_network=False)
+    preflight.assert_called_once_with(backend, check_network=False)
 
 
-def test_the_candidate_is_built_without_a_deployment_network(monkeypatch):
+def test_the_candidate_is_built_without_a_deployment_network(monkeypatch, preflight):
     """No pool, resolver or relay network exists where a candidate is proved."""
     built = {}
 

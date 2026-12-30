@@ -397,7 +397,10 @@ describe('the view Startup', () => {
     counted.mockRejectedValue(new APIError('SERVER_ERROR', 'boom', 500));
     listed.mockRejectedValue(new APIError('SERVER_ERROR', 'boom', 500));
     fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
-    expect(await screen.findAllByText(/^Could not refresh\. Showing \d\d:\d\d\.$/)).toHaveLength(2);
+    // The figures and the list are read apart, so one of the two can say so before the other.
+    await waitFor(() =>
+      expect(screen.getAllByText(/^Could not refresh\. Showing \d\d:\d\d\.$/)).toHaveLength(2),
+    );
     expect(figure('Startups')).toHaveTextContent('1,644');
     expect(await table('Startups')).toBeVisible();
   });

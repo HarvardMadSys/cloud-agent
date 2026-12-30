@@ -14,7 +14,6 @@ import type { AgentJob } from '../types';
 import { shouldHoldReading } from '../conversation/readingPosition';
 import { useConversationScroll } from '../conversation/useConversationScroll';
 import { endFirstLook, isFirstLook } from '../sidebar/useConversationReadState';
-import { EVENTS_PAGE } from '@/lib/api/agents/events';
 import { usePhone } from '@/lib/phoneScreen';
 import type { JobDetailPanels } from './useJobDetailPanels';
 
@@ -25,11 +24,9 @@ import type { JobDetailPanels } from './useJobDetailPanels';
  */
 function useFirstLook(
   job: AgentJob,
-  { userId, events, loading }: { userId?: string; events: readonly unknown[]; loading: boolean },
+  { userId, loading }: { userId?: string; loading: boolean },
 ): boolean {
   const phone = usePhone();
-  // The page came with the whole log. A full page of it may have more behind it.
-  const [whole] = useState(() => events.length > 0 && events.length < EVENTS_PAGE);
   const asked = useRef({ over: false, jobId: '' });
   const { id, threadId, state } = job;
   if (!asked.current.over && phone && (state === 'done' || state === 'needs_review')) {
@@ -41,7 +38,9 @@ function useFirstLook(
     asked.current.over = true;
     endFirstLook(threadId);
   }, [loading, threadId]);
-  return asked.current.jobId === id && (whole || !loading);
+  // The turn's own rows are there once all that was done in it is read. Earlier turns can follow.
+  const answered = job.events.some(({ kind }) => kind === 'message');
+  return asked.current.jobId === id && (answered || !loading);
 }
 
 /** Shared turn descriptions, navigation announcements, and reader-controlled scrolling. */
@@ -52,8 +51,7 @@ export function useJobConversation({
   liveAttempt,
   setAttemptNo,
   userId,
-  events,
-  eventsLoading,
+  loading,
 }: {
   job: AgentJob;
   panels: JobDetailPanels;
@@ -61,11 +59,10 @@ export function useJobConversation({
   liveAttempt: number;
   setAttemptNo: (attemptNo: number) => void;
   userId?: string;
-  events: readonly unknown[];
-  eventsLoading: boolean;
+  loading: boolean;
 }) {
   const t = useT();
-  const firstLook = useFirstLook(job, { userId, events, loading: eventsLoading });
+  const firstLook = useFirstLook(job, { userId, loading });
   const { tab, subagent, wideLayout, workspaceOpen, inspector } = panels;
   const currentAttemptNo = job.currentAttemptNo;
   const historicalRows = job.historyTurns;

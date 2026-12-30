@@ -23,7 +23,7 @@ import {
 import { useTrendCamera } from './trendCamera';
 import {
   lineRuns,
-  stackedRuns,
+  stackedAreas,
   type DnaItems,
   type Granularity,
   type Maxima,
@@ -216,19 +216,17 @@ function AreasView({
 }) {
   return (
     <>
-      {stackedRuns(columns, keys, x, y).map((area) =>
-        area.polygons.map((polygon, i) => (
-          <polygon
-            key={`${area.key}-${i}`}
-            points={polygon}
-            data-part={partOf(area.key)}
-            // The page's own colour between two areas, as between a bar's segments.
-            className={`stroke-surface ${swatchOf(area.key).fill}`}
-            strokeWidth={0.75}
-            vectorEffect="non-scaling-stroke"
-          />
-        )),
-      )}
+      {stackedAreas(columns, keys, x, y).map(({ key, points }) => (
+        <polygon
+          key={key}
+          points={points}
+          data-part={partOf(key)}
+          // The page's own colour between two areas, as between a bar's segments.
+          className={`stroke-surface ${swatchOf(key).fill}`}
+          strokeWidth={0.75}
+          vectorEffect="non-scaling-stroke"
+        />
+      ))}
       {gap ? <UnitemizedGap id={gap} columns={columns} x={x} y={y} /> : null}
     </>
   );

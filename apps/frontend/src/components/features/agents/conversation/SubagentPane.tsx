@@ -23,7 +23,7 @@ import {
   type OverviewSubagent,
 } from './activityOverview';
 import { EventList } from './ChatMessages';
-import type { InspectEvent } from './steps/types';
+import type { InspectCall } from './steps/types';
 import { subagentNow } from './subagentNow';
 import { DelegationReplyDetails, Status, activityTitle } from './ToolActivityDetails';
 import type { TranscriptPresentation } from './transcriptPresentation';
@@ -47,7 +47,7 @@ function SubagentBox({
   presentation,
   current,
   onOpen,
-  onInspectEvent,
+  onInspectCall,
 }: {
   record: SubagentRecord;
   jobId: string;
@@ -55,7 +55,7 @@ function SubagentBox({
   presentation?: TranscriptPresentation;
   current: boolean;
   onOpen: () => void;
-  onInspectEvent?: InspectEvent;
+  onInspectCall?: InspectCall;
 }) {
   const t = useT();
   const { agent, events } = record;
@@ -154,7 +154,7 @@ function SubagentBox({
           completed={status === 'completed'}
           live={now !== null}
           now={now}
-          onInspectEvent={onInspectEvent}
+          onInspectCall={onInspectCall}
           finalMessage={subagentFinalMessage(agent, events)}
         />
         {returned ? (
@@ -180,7 +180,7 @@ export function SubagentPane({
   openKey,
   onOpen,
   onClose,
-  onInspectEvent,
+  onInspectCall,
 }: {
   pane: ResizablePane;
   records: SubagentRecord[];
@@ -192,7 +192,7 @@ export function SubagentPane({
   openKey: string | null;
   onOpen: (key: string) => void;
   onClose: () => void;
-  onInspectEvent?: InspectEvent;
+  onInspectCall?: InspectCall;
 }) {
   const t = useT();
   return (
@@ -226,7 +226,7 @@ export function SubagentPane({
                 presentation={presentation}
                 current={record.agent.key === openKey}
                 onOpen={() => onOpen(record.agent.key)}
-                onInspectEvent={onInspectEvent}
+                onInspectCall={onInspectCall}
               />
             </li>
           ))}

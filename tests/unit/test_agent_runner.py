@@ -1423,7 +1423,7 @@ def test_a_long_reason_still_releases_the_activation():
 
 def test_run_forever_refuses_to_enroll_a_host_that_cannot_attest(monkeypatch):
     backend = ProcessBackend(acknowledged_unsafe=True)
-    monkeypatch.setattr(backend, "preflight", lambda **_kwargs: None)
+    monkeypatch.setattr(backend, "check_ready", lambda **_kwargs: None)
 
     with pytest.raises(RuntimeError, match="cannot attest shared-sandbox-v1"):
         host_service.run_forever(

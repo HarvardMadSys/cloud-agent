@@ -13,7 +13,6 @@ from tests.support.attempt_ledger import seed_attempt
 from tests.support.follow_ups import append_follow_up
 
 from cloud_agent.storage._sql.trajectory import append_records
-from cloud_agent.storage.repositories.trajectories import PostgresTrajectoryRepository
 from cloud_agent_shared.trajectory.facts import MAX_COUNT
 from cloud_agent_shared.trajectory.records import ATTEMPT, End, Note, Open, Window
 from cloud_agent_shared.trajectory.spans import Span
@@ -51,28 +50,8 @@ async def _attempt(pool, store: Storage, *records: Record) -> Attempt:
     """A new attempt with ``records``, as it is read."""
     job, attempt_id = await seed_attempt(pool, store)
     await _record(pool, attempt_id, *records)
-    [attempt] = (await store.trajectories.attempts([job["id"]], user_id=OWNER, limit=10))[job["id"]]
+    [attempt] = await store.trajectories.turn(job["id"])
     return attempt
-
-
-async def test_only_the_owners_turns_are_read_and_none_of_a_deleted_conversation(
-    job_pool, job_store: Storage
-) -> None:
-    owned, attempt_id = await seed_attempt(job_pool, job_store)
-    another = await create_job(job_store, user_id="user-2")
-    deleted = await create_job(job_store)
-    for job in (another, deleted):
-        await seed_attempt(job_pool, job_store, job=job)
-    await job_pool.execute(
-        "UPDATE agent_threads SET deleted_at = NOW() WHERE id = $1", deleted["thread_id"]
-    )
-    asked = [owned["id"], another["id"], deleted["id"], "ajob_unknown"]
-
-    turns = await job_store.trajectories.attempts(asked, user_id=OWNER, limit=10)
-
-    assert {job_id: [attempt.id for attempt in runs] for job_id, runs in turns.items()} == {
-        owned["id"]: [attempt_id]
-    }
 
 
 async def test_a_conversation_is_the_attempts_of_all_its_turns_in_their_order(
@@ -109,75 +88,48 @@ async def test_a_conversation_is_the_attempts_of_all_its_turns_in_their_order(
 
 async def test_a_turn_that_has_not_run_has_no_attempts(job_store: Storage) -> None:
     job = await create_job(job_store)
-    turns = await job_store.trajectories.attempts([job["id"]], user_id=OWNER, limit=10)
-    assert turns == {job["id"]: []}
+    own = await job_store.trajectories.own_turn(job["id"], user_id=OWNER)
+    assert own is not None
+    assert own.attempts == await job_store.trajectories.turn(job["id"]) == []
 
 
-async def test_the_attempts_of_many_turns_are_read_in_one_statement(
+async def test_a_turns_attempts_are_oldest_first_and_each_as_it_is_read_alone(
     job_pool, job_store: Storage
 ) -> None:
-    """Oldest first, and each as it is when it is read alone."""
-    ran = {}
-    for _ in range(3):
-        # The later attempt has the lower id, so only its number can put it second.
-        job, second_id = await seed_attempt(
-            job_pool, job_store, attempt_no=2, started_at=NOON + timedelta(minutes=2)
-        )
-        _, first_id = await seed_attempt(
-            job_pool,
-            job_store,
-            job=job,
-            started_at=NOON,
-            finished_at=NOON + timedelta(minutes=1),
-        )
-        await _record(job_pool, first_id, _call(0, 40))
-        ran[job["id"]] = [first_id, second_id]
-    await job_pool.execute(
-        "UPDATE agent_attempts SET continuity_mode = 'hot', context_status = 'live' "
-        "WHERE attempt_no = 2"
+    # The later attempt has the lower id, so only its number can put it second.
+    job, second_id = await seed_attempt(
+        job_pool, job_store, attempt_no=2, started_at=NOON + timedelta(minutes=2)
     )
-    statements: list[Any] = []
-    async with job_pool.acquire() as conn:
-        with conn.query_logger(statements.append):
-            turns = await PostgresTrajectoryRepository(conn).attempts(
-                list(ran), user_id=OWNER, limit=10
-            )
+    _, first_id = await seed_attempt(
+        job_pool, job_store, job=job, started_at=NOON, finished_at=NOON + timedelta(minutes=1)
+    )
+    await _record(job_pool, first_id, _call(0, 40))
+    await job_pool.execute(
+        "UPDATE agent_attempts SET continuity_mode = 'hot', context_status = 'live' WHERE id = $1",
+        second_id,
+    )
 
-    assert len(statements) == 1
-    assert {job_id: [attempt.id for attempt in runs] for job_id, runs in turns.items()} == ran
-    for job_id, (first, second) in turns.items():
-        assert (first.no, first.status, first.duration_ms) == (1, "finished", 60_000)
-        assert (first.continuity_mode, first.context_status, first.tools_ms) == (None, None, 40)
-        assert (second.no, second.status, second.duration_ms) == (2, "running", None)
-        assert (second.continuity_mode, second.context_status) == ("hot", "live")
-        for attempt in (first, second):
-            alone = await job_store.trajectories.attempt(
-                job_id=job_id, attempt_id=attempt.id, kinds=["tool"], limit=1
-            )
-            assert alone is not None and alone.attempt == attempt
+    first, second = await job_store.trajectories.turn(job["id"])
 
-
-async def test_a_turn_of_very_many_attempts_is_not_read_whole(job_pool, job_store: Storage) -> None:
-    job, first = await seed_attempt(job_pool, job_store, finished_at=NOON)
-    _, second = await seed_attempt(job_pool, job_store, job=job, attempt_no=2, finished_at=NOON)
-    await seed_attempt(job_pool, job_store, job=job, attempt_no=3)
-
-    turns = await job_store.trajectories.attempts([job["id"]], user_id=OWNER, limit=1)
-
-    assert [attempt.id for attempt in turns[job["id"]]] == [first, second]
-
-
-async def test_a_turn_without_attempts_takes_nothing_from_the_limit(
-    job_pool, job_store: Storage
-) -> None:
-    """Only an answer with as many attempts as the limit can lack something."""
-    waiting = [await create_job(job_store) for _ in range(2)]
-    ran, _ = await seed_attempt(job_pool, job_store)
-    asked = {job["id"] for job in (*waiting, ran)}
-
-    turns = await job_store.trajectories.attempts(list(asked), user_id=OWNER, limit=2)
-
-    assert turns.keys() == asked
+    assert (first.id, first.no, first.status, first.duration_ms) == (
+        first_id,
+        1,
+        "finished",
+        60_000,
+    )
+    assert (first.continuity_mode, first.context_status, first.tools_ms) == (None, None, 40)
+    assert (second.id, second.no, second.status, second.duration_ms) == (
+        second_id,
+        2,
+        "running",
+        None,
+    )
+    assert (second.continuity_mode, second.context_status) == ("hot", "live")
+    for attempt in (first, second):
+        alone = await job_store.trajectories.attempt(
+            job_id=job["id"], attempt_id=attempt.id, kinds=["tool"], limit=1
+        )
+        assert alone is not None and alone.attempt == attempt
 
 
 async def test_an_attempt_is_read_only_as_part_of_its_own_turn(
@@ -343,7 +295,7 @@ async def test_the_tools_time_is_that_of_counting_the_milliseconds_one_by_one(
         expected.append(None if None in lengths else len(busy))
         await _record(job_pool, attempt_id, *calls, *ends)
 
-    turns = await job_store.trajectories.attempts([job["id"]], user_id=OWNER, limit=300)
+    attempts = await job_store.trajectories.turn(job["id"])
 
     assert None in expected and len(set(expected)) > 100
-    assert [attempt.tools_ms for attempt in turns[job["id"]]] == expected
+    assert [attempt.tools_ms for attempt in attempts] == expected

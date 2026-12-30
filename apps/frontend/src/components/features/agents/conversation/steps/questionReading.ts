@@ -72,7 +72,7 @@ function answerTo(
   asked: readonly string[],
   event: ToolUseEvent,
 ): string | undefined {
-  if (event.resultState !== undefined && event.resultState !== 'received') return undefined;
+  if (event.resultState !== 'received') return undefined;
   const recorded = asRecord(asRecord(event.structuredOutput).answers)[question];
   if (typeof recorded === 'string') return firstText(recorded);
   return firstText(writtenAnswer(event.output?.join('\n') ?? '', question, asked));

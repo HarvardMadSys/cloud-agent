@@ -118,7 +118,7 @@ def events(monkeypatch) -> list[str]:
 
 def _serve() -> int:
     backend = ProcessBackend(acknowledged_unsafe=True)
-    backend.preflight = lambda **_kw: None  # type: ignore[method-assign]
+    backend.check_ready = lambda **_kw: None  # type: ignore[method-assign]
     return host_service.run_forever(
         base_url="http://control",
         worker_id="runner-a",

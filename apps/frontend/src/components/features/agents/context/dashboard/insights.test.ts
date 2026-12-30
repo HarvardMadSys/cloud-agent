@@ -48,7 +48,7 @@ describe('recentGrowth', () => {
 });
 
 describe('largestJumps', () => {
-  const point = (index: number, delta: number | null, categories: number[] | null) =>
+  const point = (index: number, delta: number | null, categories: number[]) =>
     ({ index, delta_tokens: delta, categories }) as ContextPointApi;
   const KEYS = ['user', 'tool_results'];
 
@@ -58,7 +58,7 @@ describe('largestJumps', () => {
       point(1, 50, [2, 40]),
       point(2, -30, [2, 10]),
       point(3, 80, [70, 20]),
-      point(4, 50, null),
+      point(4, 50, [70, 20]),
     ];
     expect(
       largestJumps(points, KEYS).map(({ point: at, tokens, category }) => [

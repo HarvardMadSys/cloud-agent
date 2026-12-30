@@ -24,7 +24,7 @@ export const countsEn = {
   'dashboard.timing.executions': '{count} executions',
   'dashboard.timing.toolCallsOne': '1 tool call',
   'dashboard.timing.toolCalls': '{count} tool calls',
-  'dashboard.timing.unpairedOne': '1 call had no result and no time.',
+  'dashboard.timing.untimedTipOne': '1 call has no recorded length.',
   'goal.roundsRunOne': '1 round run',
   'files.filesCountOne': '1 file',
   'attach.mcpToolsOne': '1 tool',

@@ -1,79 +1,41 @@
 import { type Page } from '@playwright/test';
-import { box, configure, emit, messageBox, noUnknownCalls, openView } from './fixture';
+import type { TimingKind } from '../src/lib/api/agents/context';
+import { contextPoint, threadContext, threadTiming } from '../src/test/threadContext';
+import { ago, box, configure, emitRecords, messageBox, noUnknownCalls, openView } from './fixture';
 import { settled } from './motion';
 import { expect, test } from './network-change';
+import { at, attempt, call, happened, opens, text } from './turns';
 
 const T0 = Date.parse('2026-10-17T00:00:05.000Z');
 
-function contextView() {
-  const requests = [42_000, 88_000, 121_000, 150_000].map((prompt_tokens, index) => ({
-    index,
-    job_id: 'source',
-    turn_no: 1,
-    attempt_id: 1,
-    seq: index + 1,
-    event_id: 100 + index,
-    at: null,
-    prompt_tokens,
-    cache_read_tokens: 0,
-    cache_write_tokens: 0,
-    uncached_input_tokens: prompt_tokens,
-    output_tokens: 900,
-    context_window: 200_000,
-    model: 'fixture-model',
-    delta_tokens: null,
-    after_compaction: false,
-    categories: [4000 * (index + 1), 30_000 * (index + 1)],
-    step_ms: 4000,
-    usage_id: `r${index}`,
-  }));
-  return {
-    thread_id: 'thread-source',
-    generated_at: '2026-10-17T00:00:00Z',
-    latest: { point: requests[3], compacted_after: false, turn_active: false },
-    peak: requests[3],
-    turns: [],
-    requests,
-    compactions: [],
-    coverage: {
-      attempts_observed: 1,
-      main_requests: 4,
-      subagent_requests: 0,
-    },
-    events: [],
-    event_counts: { injection: 0, compaction: 0, prune: 0, model_switch: 0, mode: 0 },
-    events_omitted: 0,
-    event_capabilities: [],
-    category_keys: ['user', 'tool_results'],
-    tokens: {
-      recorded: [],
-      recorded_total: 0,
-      not_recorded: ['system_prompt', 'tool_schemas'],
-      turns_read: 1,
-      turns: 1,
-      truncated: false,
-    },
-  };
-}
+const CONTEXT = threadContext({
+  requests: [42_000, 88_000, 121_000, 150_000].map((prompt_tokens, index) =>
+    contextPoint(index, {
+      job_id: 'source',
+      prompt_tokens,
+      uncached_input_tokens: prompt_tokens,
+      context_window: 200_000,
+      categories: [4000 * (index + 1), 30_000 * (index + 1)],
+      step_ms: 4000,
+    }),
+  ),
+  category_keys: ['user', 'tool_results'],
+});
 
 function timing() {
-  const kinds = ['reasoning', 'text', 'toolarg', 'tools'];
+  const kinds: TimingKind[] = ['reasoning', 'text', 'toolarg', 'tools'];
   let at = T0;
   const segments = Array.from({ length: 40 }, (_, index) => {
     const ms = 1000 + (index % 5) * 700;
     at += ms;
     return { kind: kinds[index % 4], start_ms: at - ms, end_ms: at };
   });
-  return {
+  return threadTiming({
     active_ms: 151_000,
     totals: { reasoning: 41_000, text: 20_000, toolarg: 9_000, tools: 61_000, unsplit: 20_000 },
-    executions: 1,
     tool_calls: 46,
-    tool_calls_unpaired: 0,
-    blocks: {},
     segments,
-    segments_merged: false,
-  };
+  });
 }
 
 const STATS = {
@@ -90,7 +52,7 @@ const STATS = {
 async function routeContext(page: Page) {
   await page.route('**/api/v1/agent/jobs/source/thread/context**', (route) => {
     const path = new URL(route.request().url()).pathname;
-    if (path.endsWith('/thread/context')) return route.fulfill({ json: contextView() });
+    if (path.endsWith('/thread/context')) return route.fulfill({ json: CONTEXT });
     if (path.endsWith('/thread/context/timing')) return route.fulfill({ json: timing() });
     return route.fulfill({ status: 404, json: { detail: 'Not in this fixture' } });
   });
@@ -114,40 +76,29 @@ async function overflowPastColumn(page: Page) {
   });
 }
 
-function plannedRun() {
-  const plan = [
-    'Read the logger module',
-    'Add a JSON formatter',
-    'Wire the formatter into setup',
-    'Add tests for the formatter',
-    'Update the README',
-    'Run the test suite',
-  ];
-  const payloads: [string, Record<string, unknown>][] = [
-    ['lifecycle', { phase: 'turn_started' }],
+const PLAN = [
+  'Read the logger module',
+  'Add a JSON formatter',
+  'Wire the formatter into setup',
+  'Add tests for the formatter',
+  'Update the README',
+  'Run the test suite',
+];
+
+const planWith = (steps: string[], status: string) => ({
+  plan: steps.map((step) => ({ step, status })),
+});
+
+const plannedRun = (fields: Parameters<typeof attempt>[1] = {}) =>
+  attempt(
     [
-      'tool_use',
-      {
-        id: 'plan-1',
-        name: 'update_plan',
-        input: { plan: plan.map((step) => ({ step, status: 'completed' })) },
-      },
+      happened('turn_started'),
+      call('update_plan', planWith(PLAN, 'completed'), 'Plan updated'),
+      text('Structured logging is in place. All 48 tests pass.'),
+      happened('turn_completed'),
     ],
-    ['tool_result', { tool_use_id: 'plan-1', content: 'Plan updated' }],
-    ['message', { text: 'Structured logging is in place. All 48 tests pass.' }],
-    ['lifecycle', { phase: 'turn_completed' }],
-  ];
-  return payloads.map(([event_type, payload], index) => ({
-    id: index + 1,
-    seq: index + 1,
-    attempt_id: 1,
-    job_id: 'source',
-    turn_no: 1,
-    event_type,
-    payload,
-    created_at: new Date(T0 + index * 2000).toISOString(),
-  }));
-}
+    fields,
+  );
 
 test.afterEach(noUnknownCalls);
 
@@ -220,7 +171,7 @@ test.describe('the to-dos and subagents pane', () => {
     request,
   }) => {
     await page.setViewportSize({ width: 1084, height: 685 });
-    await configure(request, { threadEvents: { source: plannedRun() } });
+    await configure(request, { attempts: [plannedRun()] });
     await page.goto('/source');
     const column = page.getByRole('region', { name: 'Task progress', exact: true });
     await expect(column).toContainText('All 48 tests pass.');
@@ -252,7 +203,7 @@ test.describe('the to-dos and subagents pane', () => {
 
   test('on a phone it is a sheet for this visit only', async ({ page, request }) => {
     await page.setViewportSize({ width: 404, height: 685 });
-    await configure(request, { threadEvents: { source: plannedRun() } });
+    await configure(request, { attempts: [plannedRun()] });
     await page.goto('/source');
     await expect(page.getByText('All 48 tests pass.')).toBeVisible();
     const sheet = page.getByRole('dialog', { name: 'To-dos pane' });
@@ -278,21 +229,7 @@ test.describe('the to-dos and subagents pane', () => {
   });
 });
 
-const MEASURED = {
-  jobs: {
-    source: {
-      attempt_telemetry: [
-        {
-          attempt_id: 1,
-          attempt_no: 1,
-          continuity_mode: null,
-          context_status: null,
-          duration_ms: 168_000,
-        },
-      ],
-    },
-  },
-};
+const MEASURED = { attempts: [plannedRun({ duration_ms: 168_000 })] };
 
 test.describe('the status line on the composer', () => {
   test('gives the to-dos, the time and the tool calls once, on top of the box', async ({
@@ -300,7 +237,7 @@ test.describe('the status line on the composer', () => {
     request,
   }) => {
     await page.setViewportSize({ width: 1084, height: 685 });
-    await configure(request, { ...MEASURED, threadEvents: { source: plannedRun() } });
+    await configure(request, MEASURED);
     await page.goto('/source');
     const todos = page.getByRole('button', { name: 'To-dos 6 of 6 done' });
     await expect(todos).toHaveText('To-dos6 of 6');
@@ -338,30 +275,16 @@ test.describe('the status line on the composer', () => {
   }) => {
     await page.setViewportSize({ width: 404, height: 685 });
     const reply = Array.from({ length: 30 }, (_, index) => `Paragraph ${index + 1}.`).join('\n\n');
-    const now = Date.now();
-    const stored = [
-      ['lifecycle', { phase: 'turn_started' }],
-      ['message', { text: reply }],
-    ].map(([event_type, payload], index) => ({
-      id: index + 1,
-      seq: index + 1,
-      attempt_id: 1,
-      job_id: 'source',
-      turn_no: 1,
-      event_type,
-      payload,
-      created_at: new Date(now - 30_000 + index * 1000).toISOString(),
-    }));
     await configure(request, {
       jobs: {
         source: {
           state: 'running',
           conversation_state: 'running',
           current_attempt_id: 1,
-          started_at: new Date(now - 60_000).toISOString(),
+          started_at: ago(60),
         },
       },
-      threadEvents: { source: stored },
+      attempts: [attempt([happened('turn_started', {}, at(30)), text(reply, at(29))])],
     });
     await page.goto('/source');
     const transcript = page.getByRole('region', { name: 'Task progress', exact: true });
@@ -374,29 +297,9 @@ test.describe('the status line on the composer', () => {
     ).toBeGreaterThan(200);
     await expect(page.getByRole('button', { name: /^To-dos \d/ })).toHaveCount(0);
 
-    await expect
-      .poll(async () => (await emit(request, { job: 'source' })).streams)
-      .toBeGreaterThan(0);
     const plan = ['Read the logger', 'Add a formatter', 'Run the tests'];
-    await emit(request, {
-      job: 'source',
-      events: [
-        {
-          id: 3,
-          seq: 3,
-          attempt_id: 1,
-          job_id: 'source',
-          turn_no: 1,
-          event_type: 'tool_use',
-          payload: {
-            id: 'plan-1',
-            name: 'update_plan',
-            input: { plan: plan.map((step) => ({ step, status: 'pending' })) },
-          },
-          created_at: new Date().toISOString(),
-        },
-      ],
-    });
+    const called = call('update_plan', planWith(plan, 'pending'), null);
+    await emitRecords(request, [opens(3, called)]);
     const todos = page.getByRole('button', { name: 'To-dos 0 of 3 done' });
     await expect(todos).toBeVisible();
     await expect(todos).toHaveAttribute('data-fresh', 'true');
@@ -408,7 +311,7 @@ test.describe('the status line on the composer', () => {
 
   test('on a phone keeps the to-dos alone', async ({ page, request }) => {
     await page.setViewportSize({ width: 404, height: 685 });
-    await configure(request, { ...MEASURED, threadEvents: { source: plannedRun() } });
+    await configure(request, MEASURED);
     await page.goto('/source');
     const todos = page.getByRole('button', { name: 'To-dos 6 of 6 done' });
     await expect(todos).toBeVisible();

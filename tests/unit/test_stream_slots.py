@@ -1,6 +1,6 @@
 """One account may hold only so many event streams open on one process.
 
-Each open change stream or job event stream keeps reading Postgres for as long
+Each open change stream or trajectory stream keeps reading Postgres for as long
 as it lives. What has to hold:
 
 * the stream past the ceiling is refused with a 429 the web app backs off on;
@@ -14,22 +14,21 @@ as it lives. What has to hold:
 from __future__ import annotations
 
 import gc
-from types import SimpleNamespace
 from typing import Any
 
 import pytest
 from fastapi import HTTPException
 from tests.support.observers import open_streams
 from tests.support.refusals import raises_http
+from tests.support.storage import partial_storage
 
-from cloud_agent.api import _stream_slots, changes, threads
+from cloud_agent.api import _stream_slots, changes, turn_stream
 from cloud_agent.api._stream_slots import (
     DEFAULT_MAX_STREAMS_PER_USER,
     STREAM_SLOTS,
     StreamSlots,
     max_streams_per_user,
 )
-from cloud_agent.domain.execution import JobStreamState
 from cloud_agent.workers.owner_change_signal import OwnerChangeSignal
 
 #: The variable ``streams.max_per_user`` is read from until settings are adopted.
@@ -150,7 +149,7 @@ async def _change_stream(user_id: str) -> Any:
     response = await changes.stream_owner_changes(
         request=_Request(),  # type: ignore[arg-type]
         user={"user_id": user_id},
-        store=SimpleNamespace(conversation_queries=None),
+        store=partial_storage(conversation_queries=None),
         signal=signal,
     )
     return response.body_iterator
@@ -176,37 +175,27 @@ class _Jobs:
     async def owns_job(self, *, job_id: str, user_id: str) -> bool:
         return user_id == "stream-slots-job-owner"
 
-    async def job_stream_page(
-        self, *, job_id: str, user_id: str, after_id: int, limit: int
-    ) -> tuple[list[Any], JobStreamState, bool]:
-        return [], JobStreamState("running", None), False
 
-    async def list_events_after(self, *, job_id: str, after_id: int, limit: int) -> list[Any]:
-        return []
-
-
-async def _job_stream(job_id: str, user_id: str = "stream-slots-job-owner") -> Any:
-    response = await threads.stream_agent_job_events(
+async def _turn_stream(job_id: str, user_id: str = "stream-slots-job-owner") -> Any:
+    response = await turn_stream.stream_turn_trajectory(
         job_id=job_id,
         request=_Request(),  # type: ignore[arg-type]
-        last_event_id=None,
-        after=0,
         user={"user_id": user_id},
-        store=SimpleNamespace(conversation_queries=_Jobs(), execution_queries=_Jobs()),
+        store=partial_storage(conversation_queries=_Jobs(), trajectories=None),
         signal=None,
     )
     return response.body_iterator
 
 
-async def test_the_job_stream_route_shares_the_same_count():
+async def test_the_trajectory_stream_route_shares_the_same_count():
     owner = "stream-slots-job-owner"
-    first, second = await _job_stream("ajob_1"), await _job_stream("ajob_2")
+    first, second = await _turn_stream("ajob_1"), await _turn_stream("ajob_2")
     with pytest.raises(HTTPException) as refused:
-        await _job_stream("ajob_3")
+        await _turn_stream("ajob_3")
     assert refused.value.status_code == 429
     # Ownership is decided first: someone else's job is still a 404, not a 429.
     with raises_http() as hidden:
-        await _job_stream("ajob_4", user_id="stream-slots-intruder")
+        await _turn_stream("ajob_4", user_id="stream-slots-intruder")
     assert hidden.value.status_code == 404
     for stream in (first, second):
         await stream.aclose()

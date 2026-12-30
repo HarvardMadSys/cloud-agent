@@ -49,8 +49,7 @@ function scope() {
     getAgentJobThread: vi.fn(),
     shownTasks: createShownTasks(),
     prefetch: vi.fn(),
-    takeEvents: vi.fn(),
-    readEventsEarly: vi.fn(),
+    readTrajectoryPage: vi.fn(),
     invalidate: vi.fn(),
   } satisfies AgentReadScope;
 }

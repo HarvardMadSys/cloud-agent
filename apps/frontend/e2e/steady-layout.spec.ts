@@ -1,42 +1,31 @@
 import { type Page } from '@playwright/test';
-import { box, configure, emit, noUnknownCalls, outlineGone, overlaps } from './fixture';
+import { box, configure, emitRecords, noUnknownCalls, outlineGone, overlaps } from './fixture';
 import { settled } from './motion';
 import { expect, test } from './network-change';
+import { answer, attempt, call, happened, opens, text } from './turns';
 
 const T0 = Date.parse('2026-10-17T00:00:05.000Z');
 
-function event(id: number, event_type: string, payload: Record<string, unknown>, seconds: number) {
-  return {
-    id,
-    seq: id,
-    attempt_id: 1,
-    job_id: 'source',
-    turn_no: 1,
-    event_type,
-    payload,
-    created_at: new Date(T0 + seconds * 1000).toISOString(),
-  };
-}
+const seconds = (after: number, took?: number) => ({
+  started_at: new Date(T0 + after * 1000).toISOString(),
+  duration_ms: took === undefined ? null : took * 1000,
+});
 
-function steps(count: number) {
-  const events = [event(1, 'lifecycle', { phase: 'turn_started' }, 1)];
-  for (let index = 0; index < count; index += 1) {
-    const id = events.length + 1;
-    const usage_id = `msg-${index}`;
-    const at = 5 + index * 10;
-    events.push(
-      event(id, 'message', { text: `I will look at part ${index + 1}.`, usage_id }, at),
-      event(
-        id + 1,
-        'tool_use',
-        { id: `call-${index}`, name: 'commandExecution', input: `ls part${index + 1}`, usage_id },
-        at + 1,
-      ),
-      event(id + 2, 'tool_result', { tool_use_id: `call-${index}`, content: 'done' }, at + 2),
-    );
-  }
-  return events;
-}
+const steps = (count: number) => ({
+  attempts: [
+    attempt([
+      happened('turn_started', {}, seconds(1)),
+      ...Array.from({ length: count }, (_, index) => {
+        const from = 5 + index * 10;
+        return [
+          answer({}, seconds(from, 2)),
+          text(`I will look at part ${index + 1}.`, seconds(from)),
+          call('commandExecution', `ls part${index + 1}`, 'done', seconds(from + 1, 1)),
+        ];
+      }).flat(),
+    ]),
+  ],
+});
 
 const RUNNING = {
   state: 'running',
@@ -136,7 +125,7 @@ test.describe('in a 1046x685 window', () => {
   test('the composer keeps its place when the task line on it fills', async ({ page, request }) => {
     await configure(request, {
       jobs: { source: RUNNING },
-      threadEvents: { source: [event(1, 'message', { text: 'Looking around.' }, 1)] },
+      attempts: [attempt([text('Looking around.', seconds(1))])],
     });
     await page.clock.install({ time: T0 + 60_000 });
     await open(page);
@@ -144,13 +133,7 @@ test.describe('in a 1046x685 window', () => {
     await expect(totals).toHaveCount(0);
     const before = await box(composer(page));
 
-    await expect
-      .poll(async () => (await emit(request, { job: 'source' })).streams)
-      .toBeGreaterThan(0);
-    await emit(request, {
-      job: 'source',
-      events: [event(2, 'tool_use', { id: 'call-1', name: 'commandExecution', input: 'ls' }, 50)],
-    });
+    await emitRecords(request, [opens(2, call('commandExecution', 'ls', null, seconds(50)))]);
     await page.clock.runFor(16_000);
     await expect(totals).toHaveText('1 tool call');
     const after = await box(composer(page));
@@ -164,7 +147,7 @@ test.describe('in a 1046x685 window', () => {
   }) => {
     await configure(request, {
       jobs: { source: { ...RUNNING, started_at: new Date(T0).toISOString() } },
-      threadEvents: { source: steps(2) },
+      ...steps(2),
     });
     await page.clock.install({ time: T0 + 100_000 });
     await open(page);
@@ -191,7 +174,7 @@ test.describe('in a 1046x685 window', () => {
     request,
   }) => {
     await page.setViewportSize({ width: 1280, height: 720 });
-    await configure(request, { jobs: { source: RUNNING }, threadEvents: { source: steps(12) } });
+    await configure(request, { jobs: { source: RUNNING }, ...steps(12) });
     await open(page);
     const transcript = page.getByRole('region', { name: 'Task progress', exact: true });
     const controls = page.getByRole('button', { name: /^(Run ls part\d+|View execution$)/ });
@@ -221,7 +204,7 @@ test.describe('in a 1046x685 window', () => {
     page,
     request,
   }) => {
-    await configure(request, { jobs: { source: RUNNING }, threadEvents: { source: steps(6) } });
+    await configure(request, { jobs: { source: RUNNING }, ...steps(6) });
     await routeQueue(page);
     await open(page);
     await followUp(page).fill('Check the tests first');
@@ -245,7 +228,7 @@ test.describe('in a 1046x685 window', () => {
     page,
     request,
   }) => {
-    await configure(request, { jobs: { source: RUNNING }, threadEvents: { source: steps(12) } });
+    await configure(request, { jobs: { source: RUNNING }, ...steps(12) });
     await open(page);
     const before = await box(composer(page));
     await page.getByRole('button', { name: 'Open workspace' }).click();
@@ -275,7 +258,7 @@ test.describe('in a 1046x685 window', () => {
     page,
     request,
   }) => {
-    await configure(request, { jobs: { source: RUNNING }, threadEvents: { source: steps(12) } });
+    await configure(request, { jobs: { source: RUNNING }, ...steps(12) });
     await open(page);
     const transcript = page.getByRole('region', { name: 'Task progress', exact: true });
     const end = (node: Element) => node.scrollHeight - node.clientHeight - node.scrollTop;
@@ -298,7 +281,7 @@ test.describe('in a 1046x685 window', () => {
     page,
     request,
   }) => {
-    await configure(request, { threadEvents: { source: steps(12) } });
+    await configure(request, steps(12));
     await open(page);
     await openTrajectory(page);
     const resting = await box(composer(page));
@@ -335,7 +318,7 @@ test.describe('in a 1046x685 window', () => {
     page,
     request,
   }) => {
-    await configure(request, { threadEvents: { source: steps(12) } });
+    await configure(request, steps(12));
     await open(page);
     await openTrajectory(page);
     const selected = page.locator('[data-step-key][aria-current="true"]');
@@ -370,7 +353,7 @@ test.describe('in a 1046x685 window', () => {
     page,
     request,
   }) => {
-    await configure(request, { threadEvents: { source: steps(12) } });
+    await configure(request, steps(12));
     await open(page);
     await openTrajectory(page);
     const controlsRow = page.locator('.ui-composer-controls');
@@ -409,7 +392,7 @@ test.describe('in a 1046x685 window', () => {
     page,
     request,
   }) => {
-    await configure(request, { jobs: { source: RUNNING }, threadEvents: { source: steps(12) } });
+    await configure(request, { jobs: { source: RUNNING }, ...steps(12) });
     const pending = [1, 2, 3, 4, 5].map((position) => ({
       id: `apmsg_${position}`,
       thread_id: 'thread-source',

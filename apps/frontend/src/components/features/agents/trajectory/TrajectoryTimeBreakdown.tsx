@@ -2,7 +2,6 @@ import { Disclosure } from '@/components/ui/Disclosure';
 import { Fact, Facts } from '@/components/ui/Facts';
 import { useT } from '@/components/providers';
 import { formatDuration } from '@/lib/metricFormat';
-import type { AgentJobApi } from '@/lib/api/agents';
 import { TIME_SWATCH } from '@/design/colors/trajectory';
 import { LiveDot } from './OverviewStrip';
 import { elapsedNote, useTimeBreakdown } from './useTimeBreakdown';
@@ -11,10 +10,10 @@ import { elapsedNote, useTimeBreakdown } from './useTimeBreakdown';
  * The runs' one length, Elapsed, over a bar of its two parts: time using tools and the rest. What
  * a total leaves out is said in the number's tooltip.
  */
-export function TrajectoryTimeBreakdown({ jobs }: { jobs: AgentJobApi[] }) {
+export function TrajectoryTimeBreakdown() {
   const t = useT();
   const { attempts, approximate, leftOut, execution, tools, other, shares, live } =
-    useTimeBreakdown(jobs);
+    useTimeBreakdown();
   const missing = (value: string, partial: boolean) => {
     if (value === '—') return t('trajectory.time.unavailable');
     return partial ? t('trajectory.time.partial') : null;

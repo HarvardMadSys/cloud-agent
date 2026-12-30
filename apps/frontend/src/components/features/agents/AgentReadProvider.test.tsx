@@ -5,6 +5,7 @@ import type { ReactNode } from 'react';
 import { getAgentJob, type AgentJobApi } from '@/lib/api/agents';
 import { announceAgentSessionsChanged } from '@/lib/api/agentSessionEvents';
 import { listThreadQuestions, type AgentQuestionsApi } from '@/lib/api/questions';
+import { NO_TRAJECTORY } from '@/lib/trajectory/trajectory';
 import { AgentReadProvider, useAgentReads, useQuestionReads } from './AgentReadProvider';
 import {
   PUSH_BATCH_MS,
@@ -105,7 +106,7 @@ describe('the shell read scope', () => {
     for (const name of ['a', 'b', 'c']) {
       const job = { id: `job-${name}`, thread_id: `thread-${name}` } as AgentJobApi;
       const thread = { ...threadFields(job.thread_id), jobs: [job], messages: [] };
-      shownTasks.keep({ job, thread, events: [], after: 0, ended: true, prompts: new Map() });
+      shownTasks.keep({ job, thread, trajectory: NO_TRAJECTORY, ended: true, prompts: new Map() });
     }
     const push = (send: () => void) =>
       act(() => {

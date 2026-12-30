@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { EVENTS } from './contextFixture';
+import { ATTEMPT } from './contextFixture';
 import {
   configure,
   holdDown,
@@ -19,7 +19,7 @@ import { expect, test } from './network-change';
 test.use({ viewport: { width: 393, height: 720 }, isMobile: true, hasTouch: true });
 test.beforeEach(async ({ page, request }) => {
   await page.addInitScript(() => localStorage.setItem('agents.locale', 'en'));
-  await configure(request, { threadEvents: { source: EVENTS } });
+  await configure(request, { attempts: [ATTEMPT] });
 });
 test.afterEach(noUnknownCalls);
 

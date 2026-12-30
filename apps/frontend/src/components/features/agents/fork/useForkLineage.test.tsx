@@ -1,41 +1,33 @@
 // @vitest-environment jsdom
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { getAgentJob, listAllAgentThreadEvents } from '@/lib/api/agents';
-import type { AgentJobApi, AgentThreadEventApi } from '@/lib/api/agents';
+import { getAgentJob, readTrajectory, type AgentJobApi } from '@/lib/api/agents';
+import type { AttemptLog } from '@/lib/api/agents/spans';
 import { APIError } from '@/lib/utils/errors';
 import { jobRow } from '@/test/agentJobs';
+import { attemptLog, text } from '@/test/trajectories';
 import { useForkLineage } from './useForkLineage';
 
 vi.mock('@/lib/api/agents', () => ({
   getAgentJob: vi.fn(),
-  listAllAgentThreadEvents: vi.fn(),
+  readTrajectory: vi.fn(),
 }));
 
 afterEach(() => vi.clearAllMocks());
 
-function event(id: number, jobId: string, turnNo: number): AgentThreadEventApi {
-  return {
-    id,
-    attempt_id: 1,
-    seq: id,
-    event_type: 'message',
-    payload: { text: `reply ${id}` },
-    created_at: '2026-12-01T00:00:00Z',
-    job_id: jobId,
-    turn_no: turnNo,
-  } as AgentThreadEventApi;
-}
+/** The attempt of a turn, which wrote one reply. */
+const ran = (attempt_id: number, job_id: string, turn_no: number) =>
+  attemptLog([text(`reply ${attempt_id}`)], { attempt_id, job_id, turn_no });
 
 // G ran turns 1 and 2; P forked G at turn 1 and ran 2 to 4; F forked P at
-// turn 3. F's turns 1 to 3 are copies: turn 1's events are G's, 2 and 3 are P's.
+// turn 3. F's turns 1 to 3 are copies: turn 1 was run by G, 2 and 3 by P.
 const TASKS: Record<string, AgentJobApi> = {
   'p-3': jobRow({ id: 'p-3', title: 'Parent task', turn_no: 3, fork_anchor_job_id: 'g-1' }),
   'g-1': jobRow({ id: 'g-1', title: 'First task', turn_no: 1, fork_anchor_job_id: null }),
 };
-const THREADS: Record<string, AgentThreadEventApi[]> = {
-  'p-3': [event(20, 'p-2', 2), event(30, 'p-3', 3), event(40, 'p-4', 4)],
-  'g-1': [event(10, 'g-1', 1), event(11, 'g-2', 2)],
+const THREADS: Record<string, AttemptLog[]> = {
+  'p-3': [ran(20, 'p-2', 2), ran(30, 'p-3', 3), ran(40, 'p-4', 4)],
+  'g-1': [ran(10, 'g-1', 1), ran(11, 'g-2', 2)],
 };
 const FORK_ROWS = [
   jobRow({ id: 'f-1', turn_no: 1, task_prompt: 'One', forked_from_job_id: 'p-1' }),
@@ -46,7 +38,7 @@ const FORK_ROWS = [
 
 function serveChain() {
   vi.mocked(getAgentJob).mockImplementation(async (id) => TASKS[id]);
-  vi.mocked(listAllAgentThreadEvents).mockImplementation(async (id) => THREADS[id]);
+  vi.mocked(readTrajectory).mockImplementation(async (id) => THREADS[id]);
 }
 
 describe('a fork’s lineage', () => {
@@ -74,7 +66,7 @@ describe('a fork’s lineage', () => {
       }),
     );
     expect(result.current?.inherited.status).toBe('idle');
-    expect(listAllAgentThreadEvents).not.toHaveBeenCalled();
+    expect(readTrajectory).not.toHaveBeenCalled();
     expect(result.current?.copiedJobIds).toEqual(new Set(['f-1', 'f-2', 'f-3']));
 
     rerender(true);
@@ -87,10 +79,10 @@ describe('a fork’s lineage', () => {
     expect(steps.some((step) => step.detail === 'reply 11')).toBe(false);
 
     // Read once: closing and opening the trajectory reads nothing again.
-    const reads = vi.mocked(listAllAgentThreadEvents).mock.calls.length;
+    const reads = vi.mocked(readTrajectory).mock.calls.length;
     rerender(false);
     rerender(true);
-    expect(vi.mocked(listAllAgentThreadEvents).mock.calls.length).toBe(reads);
+    expect(vi.mocked(readTrajectory).mock.calls.length).toBe(reads);
   });
 
   it('says the task it came from was deleted, and that its steps could not be read', async () => {
@@ -104,7 +96,7 @@ describe('a fork’s lineage', () => {
 
   it.each([
     ['row', 'getAgentJob' as const],
-    ['events', 'listAllAgentThreadEvents' as const],
+    ['steps', 'readTrajectory' as const],
   ])(
     'keeps what it read, and says the earliest steps are missing, when an earlier task’s %s cannot be read',
     async (_part, failing) => {
@@ -113,8 +105,8 @@ describe('a fork’s lineage', () => {
         if (failing === 'getAgentJob' && id === 'g-1') throw new APIError('NOT_FOUND', 'Gone', 404);
         return TASKS[id];
       });
-      vi.mocked(listAllAgentThreadEvents).mockImplementation(async (id) => {
-        if (failing === 'listAllAgentThreadEvents' && id === 'g-1') throw new Error('Bad gateway');
+      vi.mocked(readTrajectory).mockImplementation(async (id) => {
+        if (failing === 'readTrajectory' && id === 'g-1') throw new Error('Bad gateway');
         return THREADS[id];
       });
       const { result } = renderHook(() =>
@@ -135,12 +127,12 @@ describe('a fork’s lineage', () => {
       const index = chain.indexOf(id);
       return jobRow({ id, turn_no: 5 - index, fork_anchor_job_id: chain[index + 1] ?? null });
     });
-    vi.mocked(listAllAgentThreadEvents).mockResolvedValue([]);
+    vi.mocked(readTrajectory).mockResolvedValue([]);
     const { result } = renderHook(() =>
       useForkLineage({ job: { forkSourceJobId: 'a-5' }, threadJobs: FORK_ROWS, load: true }),
     );
     await waitFor(() => expect(result.current?.inherited.status).toBe('partial'));
-    expect(vi.mocked(listAllAgentThreadEvents).mock.calls.map(([id]) => id)).toEqual([
+    expect(vi.mocked(readTrajectory).mock.calls.map(([id]) => id)).toEqual([
       'a-5',
       'b-4',
       'c-3',
@@ -150,7 +142,7 @@ describe('a fork’s lineage', () => {
 
   it('reads again after a failed read: when the trajectory opens again, and on Try again', async () => {
     serveChain();
-    vi.mocked(listAllAgentThreadEvents).mockRejectedValueOnce(new Error('Bad gateway'));
+    vi.mocked(readTrajectory).mockRejectedValueOnce(new Error('Bad gateway'));
     const { result, rerender, unmount } = renderHook(
       (load: boolean) =>
         useForkLineage({ job: { forkSourceJobId: 'p-3' }, threadJobs: FORK_ROWS, load }),
@@ -163,7 +155,7 @@ describe('a fork’s lineage', () => {
     expect(result.current?.inherited.retry).toBeUndefined();
 
     unmount();
-    vi.mocked(listAllAgentThreadEvents).mockRejectedValueOnce(new Error('Bad gateway'));
+    vi.mocked(readTrajectory).mockRejectedValueOnce(new Error('Bad gateway'));
     const again = renderHook(() =>
       useForkLineage({ job: { forkSourceJobId: 'p-3' }, threadJobs: FORK_ROWS, load: true }),
     );

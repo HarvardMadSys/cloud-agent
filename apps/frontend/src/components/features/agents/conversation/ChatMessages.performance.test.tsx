@@ -61,7 +61,7 @@ function toolsFixture(count = 300) {
       kind: 'tool_use',
       tool: 'Probe',
       detail: command,
-      sourceEventId: index + 1,
+      spanId: `1:${index + 1}`,
       resultState: 'received',
       input: { command, toJSON: () => serialize(command) },
       output,
@@ -151,9 +151,9 @@ describe('transcript disclosure rendering work', () => {
   it('unmounts the rows of a folded line, and restores what was open in it', () => {
     const { events, serialize, joinOutput } = toolsFixture();
     const allEvents: AgentEvent[] = [
-      { kind: 'thinking', text: 'Review **each file**.', sourceEventId: 1000 },
+      { kind: 'thinking', text: 'Review **each file**.', spanId: '1:1000' },
       ...events,
-      { kind: 'message', text: 'Review complete.', sourceEventId: 1001 },
+      { kind: 'message', text: 'Review complete.', spanId: '1:1001' },
     ];
     render(
       <RowDisclosureProvider>
@@ -192,25 +192,25 @@ describe('transcript disclosure rendering work', () => {
     const props = { events, jobId: 'conversation', presentation: 'detailed' as const };
     const inspect = () =>
       fireEvent.click(screen.getByRole('button', { name: /^Open in Trajectory: / }));
-    const { rerender } = render(<EventList {...props} onInspectEvent={firstInspect} />);
+    const { rerender } = render(<EventList {...props} onInspectCall={firstInspect} />);
     inspect();
-    expect(firstInspect).toHaveBeenCalledWith(events[0], 'conversation');
+    expect(firstInspect).toHaveBeenCalledWith(events[0]);
 
     const latest = { ...events[0], output: ['Latest complete result.'] } as AgentEvent;
-    rerender(<EventList {...props} events={[latest]} onInspectEvent={latestInspect} />);
+    rerender(<EventList {...props} events={[latest]} onInspectCall={latestInspect} />);
     expect(screen.getByRole('group', { name: 'Result' })).toHaveTextContent(
       'Latest complete result.',
     );
     inspect();
     expect(firstInspect).toHaveBeenCalledTimes(1);
-    expect(latestInspect).toHaveBeenCalledWith(latest, 'conversation');
+    expect(latestInspect).toHaveBeenCalledWith(latest);
   });
 
   it('draws again only the rows a streamed event changed', () => {
     const inspect = vi.fn();
     const rows: AgentEvent[] = Array.from({ length: 60 }, (_, index): AgentEvent[] => [
-      { kind: 'message', text: `Reply ${index}`, attemptNo: 1, sourceEventId: index * 3 + 1 },
-      { kind: 'thinking', text: `Thought ${index}`, attemptNo: 1, sourceEventId: index * 3 + 2 },
+      { kind: 'message', text: `Reply ${index}`, attemptNo: 1, spanId: `1:${index * 3 + 1}` },
+      { kind: 'thinking', text: `Thought ${index}`, attemptNo: 1, spanId: `1:${index * 3 + 2}` },
       {
         kind: 'tool_use',
         tool: 'Bash',
@@ -218,12 +218,12 @@ describe('transcript disclosure rendering work', () => {
         resultState: 'received',
         output: ['ok'],
         attemptNo: 1,
-        sourceEventId: index * 3 + 3,
+        spanId: `1:${index * 3 + 3}`,
       },
     ]).flat();
     // As the job page draws its turn: a new row function on every render.
     const list = (events: AgentEvent[]) => (
-      <EventList events={events} jobId="job" presentation="standard" onInspectEvent={inspect} />
+      <EventList events={events} jobId="job" presentation="standard" onInspectCall={inspect} />
     );
     const view = render(list(rows));
     drawn.markdown = [];
@@ -236,7 +236,7 @@ describe('transcript disclosure rendering work', () => {
       kind: 'message',
       text: 'Reply 60',
       attemptNo: 1,
-      sourceEventId: 999,
+      spanId: '1:999',
     };
     view.rerender(list([...rows.slice(0, last), answered, reply]));
 
@@ -247,29 +247,28 @@ describe('transcript disclosure rendering work', () => {
   });
 
   it('draws again only the subagent whose call a streamed event changed', () => {
-    const start = (id: string, description: string, sourceEventId: number): AgentEvent => ({
+    const start = (spanId: string, description: string): AgentEvent => ({
       kind: 'tool_use',
       tool: 'Agent',
-      id,
       detail: description,
       input: { description, prompt: description },
       resultState: 'waiting',
-      sourceEventId,
+      spanId,
     });
-    const read = (parentToolUseId: string, sourceEventId: number): AgentEvent => ({
+    const read = (starter: string, file: string): AgentEvent => ({
       kind: 'tool_use',
       tool: 'Read',
-      detail: `${parentToolUseId} ${sourceEventId}`,
-      input: { file_path: `${parentToolUseId}-${sourceEventId}.ts` },
+      detail: file,
+      input: { file_path: file },
       resultState: 'waiting',
-      parentToolUseId,
-      sourceEventId,
+      starter,
+      spanId: `1:${file}`,
     });
     const rows = [
-      start('be', 'Review the backend', 1),
-      start('fe', 'Review the frontend', 2),
-      ...[3, 5, 7].map((id) => read('be', id)),
-      ...[4, 6, 8].map((id) => read('fe', id)),
+      start('be', 'Review the backend'),
+      start('fe', 'Review the frontend'),
+      ...['a.py', 'b.py', 'c.py'].map((file) => read('be', file)),
+      ...['a.ts', 'b.ts', 'c.ts'].map((file) => read('fe', file)),
     ];
     const list = (events: AgentEvent[]) => (
       <EventList events={events} jobId="job" presentation="standard" />
@@ -284,11 +283,11 @@ describe('transcript disclosure rendering work', () => {
 
     // The frontend subagent's row draws again; the backend's is left as it was.
     const backend = rows.filter(
-      (event) => event.kind === 'tool_use' && (event.id === 'be' || event.parentToolUseId === 'be'),
+      (event) => event.kind === 'tool_use' && (event.spanId === 'be' || event.starter === 'be'),
     );
     expect(drawn.calls.size).toBeGreaterThan(0);
     expect([...drawn.calls].filter((event) => backend.includes(event as AgentEvent))).toEqual([]);
     fireEvent.click(stepToggle('Review the frontend'));
-    expect(stepToggle('Read fe-8.ts')).not.toHaveTextContent('Running');
+    expect(stepToggle('Read c.ts')).not.toHaveTextContent('Running');
   });
 });

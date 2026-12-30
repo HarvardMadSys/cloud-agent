@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { answerQueue } from '@/test/jobDetailPage';
+import { answerQueue, did } from '@/test/jobDetailPage';
 import { stepTitles, stepToggle, trajectoryLink } from '@/test/chatSteps';
 import { displayJob } from '@/test/displayJob';
 import '@testing-library/jest-dom/vitest';
@@ -7,9 +7,7 @@ import '@testing-library/jest-dom/vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { AgentThreadEventApi } from '@/lib/api/agents';
-import { storedOnClock } from '@/test/storedEvents';
-import { displayEvents } from '@/components/features/agents/adapt/transcriptFold';
+import { call, text } from '@/test/trajectories';
 import { transcriptPresentationDefaultKey } from '@/components/features/agents/conversation/transcriptPresentation';
 import { JobDetail } from './JobDetail';
 import { stubMedia } from '@/lib/mediaTestSupport';
@@ -19,74 +17,53 @@ beforeAll(() => DeferredSubagentConversation.load());
 
 answerQueue('job-a', 'succeeded', { mid_turn_input_supported: true });
 
-const stored = (id: number, type: string, payload: Record<string, unknown>) =>
-  storedOnClock(id, type, payload, { job_id: 'job-a' });
+const [BACKEND, FRONTEND] = [2, 3];
 
-/** A subagent's call and its result, both naming the call that started it. */
-function subagentRead(id: number, parent: string, file: string): AgentThreadEventApi[] {
-  return [
-    stored(id, 'tool_use', {
-      id: `read-${id}`,
-      name: 'Read',
-      input: { file_path: file },
-      parent_tool_use_id: parent,
-    }),
-    stored(id + 1, 'tool_result', {
-      tool_use_id: `read-${id}`,
-      content: `contents of ${file}`,
-      parent_tool_use_id: parent,
-    }),
-  ];
-}
+/** A file that the subagent of the call `agent` read. */
+const subagentRead = (agent: number, file: string) =>
+  call('Read', { file_path: file }, `contents of ${file}`, { agent });
 
 /**
- * A plan, two subagents and a call of the main agent's own. The backend
- * reviewer reads four files and answers; the frontend reviewer reads one.
+ * A plan, two subagents and a call of the main agent's own. The backend reviewer reads four files
+ * and answers; the frontend reviewer reads one.
  */
-const STORED = [
-  stored(1, 'tool_use', {
-    id: 'plan-1',
-    name: 'TodoWrite',
-    input: { todos: [{ content: 'Review both halves', status: 'in_progress' }] },
+const PAGE = did(
+  displayJob({
+    id: 'job-a',
+    threadId: 'thread-a',
+    title: 'Task thread-a',
+    prompt: 'Review the change',
   }),
-  stored(2, 'tool_result', { tool_use_id: 'plan-1', content: 'Todos updated' }),
-  stored(3, 'tool_use', {
-    id: 'toolu_backend',
-    name: 'Agent',
-    input: {
-      description: 'Review the backend',
-      prompt: 'Check the API handlers.',
-      subagent_type: 'code-reviewer',
-    },
-  }),
-  stored(4, 'tool_use', {
-    id: 'toolu_frontend',
-    name: 'Agent',
-    input: { description: 'Review the frontend', prompt: 'Check the forms.' },
-  }),
-  ...subagentRead(10, 'toolu_backend', 'src/api.py'),
-  ...subagentRead(12, 'toolu_backend', 'src/models.py'),
-  ...subagentRead(14, 'toolu_backend', 'src/routes.py'),
-  ...subagentRead(16, 'toolu_backend', 'src/auth.py'),
-  stored(18, 'message', {
-    text: 'The handlers validate input.',
-    parent_tool_use_id: 'toolu_backend',
-  }),
-  ...subagentRead(20, 'toolu_frontend', 'src/form.tsx'),
-  stored(30, 'tool_result', { tool_use_id: 'toolu_backend', content: 'Backend reviewed' }),
-  stored(31, 'tool_result', { tool_use_id: 'toolu_frontend', content: 'Frontend reviewed' }),
-  stored(32, 'tool_use', { id: 'tests', name: 'Bash', input: { command: 'pytest -q' } }),
-  stored(33, 'tool_result', { tool_use_id: 'tests', content: '2 passed' }),
-  stored(34, 'message', { text: 'Both reviews are done.' }),
-];
-
-const JOB = displayJob({
-  id: 'job-a',
-  threadId: 'thread-a',
-  title: 'Task thread-a',
-  prompt: 'Review the change',
-  events: displayEvents(STORED).map((event) => ({ ...event, attemptNo: 1 })),
-});
+  [
+    call(
+      'TodoWrite',
+      { todos: [{ content: 'Review both halves', status: 'in_progress' }] },
+      'Todos updated',
+    ),
+    call(
+      'Agent',
+      {
+        description: 'Review the backend',
+        prompt: 'Check the API handlers.',
+        subagent_type: 'code-reviewer',
+      },
+      'Backend reviewed',
+    ),
+    call(
+      'Agent',
+      { description: 'Review the frontend', prompt: 'Check the forms.' },
+      'Frontend reviewed',
+    ),
+    subagentRead(BACKEND, 'src/api.py'),
+    subagentRead(BACKEND, 'src/models.py'),
+    subagentRead(BACKEND, 'src/routes.py'),
+    subagentRead(BACKEND, 'src/auth.py'),
+    text('The handlers validate input.', { agent: BACKEND }),
+    subagentRead(FRONTEND, 'src/form.tsx'),
+    call('Bash', { command: 'pytest -q' }, '2 passed'),
+    text('Both reviews are done.'),
+  ],
+);
 
 let wide = true;
 
@@ -106,7 +83,7 @@ afterEach(() => {
 /** Standard draws each step as its own row; Compact folds them. */
 function renderPage() {
   localStorage.setItem(transcriptPresentationDefaultKey('reader'), 'standard');
-  render(<JobDetail job={JOB} events={STORED} threadJobs={[]} userId="reader" />);
+  render(<JobDetail {...PAGE} userId="reader" />);
   return {
     transcript: () => screen.getByRole('region', { name: 'Task progress' }),
     pane: () => screen.queryByRole('region', { name: 'Subagents' }),

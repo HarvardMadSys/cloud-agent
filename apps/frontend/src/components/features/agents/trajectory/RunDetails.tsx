@@ -1,20 +1,15 @@
 'use client';
 
 import { createTarget } from '@/lib/temporaryWorkspace';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useSignedInAccount, useT } from '@/components/providers';
 import { failure, say, type Message } from '@/lib/i18n/translate';
 
-import {
-  createAgentJob,
-  type AgentJobApi,
-  type AgentJobUsageApi,
-  type AgentThreadEventApi,
-} from '@/lib/api/agents';
-import type { StoredEvent } from './trajectorySteps';
+import { createAgentJob, type AgentJobApi, type AgentJobUsageApi } from '@/lib/api/agents';
+import type { AttemptLog } from '@/lib/api/agents/spans';
+import { areWhole } from '@/lib/trajectory/trajectory';
 import { useJobUsageReads } from '../AgentReadProvider';
 
-import { useAttemptNumbers } from '../job-detail/attemptNumbers';
 import { TabPanel } from './StepDetailParts';
 import { useGoToTask } from '../taskMove';
 import { untilNamed } from '../taskOpening';
@@ -103,29 +98,6 @@ function useJobUsage(jobId: string): {
   return { usage, loaded, error: error ? say(t, error) : null };
 }
 
-/**
- * The number each of a turn's attempts has within the turn, by its id, as far as the page knows
- * it. The turn's own record and the attempts' timing (`timed`) number the attempts they list; the
- * turn the page has loaded fills in what those leave out. A number they give one attempt is never
- * given to another.
- */
-export function turnAttemptNumbers(
-  record: AgentJobApi | null | undefined,
-  loaded: AgentJob | null | undefined,
-  timed: ReadonlyMap<number, number> = new Map(),
-): Map<number, number> {
-  const numbers = new Map(timed);
-  for (const attempt of record?.attempt_telemetry ?? []) {
-    numbers.set(attempt.attempt_id, attempt.attempt_no);
-  }
-  const recorded = new Set(numbers.values());
-  for (const attempt of loaded?.attempts ?? []) {
-    if (attempt.id === undefined || numbers.has(attempt.id) || recorded.has(attempt.no)) continue;
-    numbers.set(attempt.id, attempt.no);
-  }
-  return numbers;
-}
-
 /** The attempt a host is running now, or null. A turn that waits to run again has none. */
 function runningAttempt(
   record: AgentJobApi | null | undefined,
@@ -143,9 +115,9 @@ export function RunDetails({
   tab,
   job,
   fallback,
-  events,
-  eventsLoading = false,
-  eventsFailed = false,
+  attempts,
+  loading = false,
+  failed = false,
   onSelectTab,
   onOpenGitDiff,
 }: {
@@ -155,15 +127,16 @@ export function RunDetails({
   job?: AgentJobApi | null;
   /** The turn the page has loaded, which may be another one. */
   fallback?: AgentJob | null;
-  events: StoredEvent[];
-  /** The page is still reading the conversation's events. */
-  eventsLoading?: boolean;
+  /** The turn's attempts, as far as the page has read them. */
+  attempts: readonly AttemptLog[];
+  loading?: boolean;
   /** The page's last read of them failed: some may be missing. */
-  eventsFailed?: boolean;
+  failed?: boolean;
   onSelectTab: (tab: RunTab) => void;
   onOpenGitDiff: () => void;
 }) {
   const t = useT();
+  const unread = { loading, failed: failed || !areWhole(attempts) };
   const goToTask = useGoToTask();
   const account = useSignedInAccount();
   const idPrefix = `run-${jobId}`;
@@ -172,27 +145,11 @@ export function RunDetails({
   // A Message, so it is said in the language on screen, not the one it was set in.
   const [restartError, setRestartError] = useState<Message | null>(null);
 
-  const runEvents = useMemo(
-    () => (events as AgentThreadEventApi[]).filter((event) => event.job_id === jobId),
-    [events, jobId],
-  );
-  const attempts = useMemo(() => {
-    const grouped = new Map<number, AgentThreadEventApi[]>();
-    for (const event of runEvents) {
-      const group = grouped.get(event.attempt_id);
-      if (group) group.push(event);
-      else grouped.set(event.attempt_id, [event]);
-    }
-    return [...grouped.entries()].sort(([a], [b]) => a - b);
-  }, [runEvents]);
-
   // The loaded conversation can describe a different turn, and must never supply that turn's status
   // or metadata.
   const loadedTurn = fallback?.id === jobId ? fallback : null;
   const facts = runFacts(job, loadedTurn, t);
   const { turnFallback, repo, prompt, model } = facts;
-  const timed = useAttemptNumbers().get(jobId);
-  const attemptNumbers = turnAttemptNumbers(job, loadedTurn, timed);
 
   async function restartInNewSession() {
     if (restarting || !repo || !prompt || !model) return;
@@ -237,7 +194,7 @@ export function RunDetails({
           // Another run's figures are another read.
           key={jobId}
           runningAttemptId={runningAttempt(job, loadedTurn)}
-          {...{ turnNo, jobId, job, attempts, attemptNumbers, eventsLoading, eventsFailed }}
+          {...{ turnNo, jobId, job, attempts, ...unread }}
         />
       </TabPanel>
     );
@@ -246,12 +203,7 @@ export function RunDetails({
   if (tab === 'raw') {
     return (
       <TabPanel idPrefix={idPrefix} tab="raw">
-        <RunRawTab
-          turnNo={turnNo}
-          runEvents={runEvents}
-          attempts={attempts}
-          attemptNumbers={attemptNumbers}
-        />
+        <RunRawTab {...{ turnNo, attempts, ...unread }} />
       </TabPanel>
     );
   }
@@ -261,6 +213,7 @@ export function RunDetails({
       <RunOverviewTab
         turnNo={turnNo}
         job={job}
+        attempts={attempts}
         facts={facts}
         restarting={restarting}
         restartError={restartError}
