@@ -35,6 +35,11 @@ describe('what can be done with a server', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Pause' }));
     await waitFor(() => expect(mocked.drain).toHaveBeenCalledWith('runner-a'));
     expect(await screen.findByText('Paused')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Server actions' }));
+    expect(screen.getByRole('menuitem', { name: 'Remove server' })).toBeInTheDocument();
+    // It is beside the menu already.
+    expect(screen.queryByRole('menuitem', { name: 'Resume' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Server actions' }));
     expect(screen.getByText('Takes no new turns')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Resume' }));
@@ -113,6 +118,20 @@ describe('what can be done with a server', () => {
       await chooseAction(item);
       await waitFor(() => expect(mocked.undrain.mock.calls).toEqual([['box-1']]));
     });
+  });
+
+  it('pauses the one machine of a group that has a host under its own name', async () => {
+    const [node] = managed().nodes;
+    answerPool(pool([host({ labels: { physical_host: 'machine-1' } })]), [
+      managed({ nodes: [node, { ...node, id: 'node-b', name: 'node 2', hosts: [] }] }),
+    ]);
+    openServer('resource-a');
+    await serverShown('CloudLab experiment');
+    const [pause, ...others] = screen.getAllByRole('button', { name: 'Pause' });
+    expect(others).toEqual([]);
+    // Under the tabs, beside the name of the machine.
+    expect(screen.getByRole('banner')).not.toContainElement(pause);
+    expect(screen.getAllByLabelText('Node')[0]).toHaveTextContent('machine-1');
   });
 
   it('starts new sandboxes on a server, and puts back what was chosen before', async () => {

@@ -4,7 +4,6 @@ import {
   forgetAgentRunnerHost,
   removeAgentRunnerHost,
   setActiveAgentRunnerHost,
-  type AgentRunnerHost,
   type AgentRunnerHostPool,
 } from '@/lib/api/admin';
 import {
@@ -15,6 +14,7 @@ import {
 import { useAction } from '@/lib/useAction';
 import { APIError } from '@/lib/utils/errors';
 
+import type { KnownHost } from '../../hosts/hostState';
 import type { RunnerPool } from '../../hosts/useRunnerPool';
 import { accessDenied, countOf } from '../../shared';
 import {
@@ -31,7 +31,7 @@ import {
 
 /** What a removal is about: a whole server, or with `records` null one of its nodes. */
 export interface Removal {
-  hosts: AgentRunnerHost[];
+  hosts: KnownHost[];
   /** What is on record for the server, which goes once nothing of it is left to stop. */
   records: { hosts: string[]; allocation: ComputeAllocation | null } | null;
   /** Its provider's name. */
@@ -238,7 +238,7 @@ function progress({
 }: {
   done: Stop[];
   left: Stop[];
-  hosts: AgentRunnerHost[];
+  hosts: KnownHost[];
   gone: boolean;
   unrecorded: number;
 }): string {

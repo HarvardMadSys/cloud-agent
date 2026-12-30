@@ -74,7 +74,7 @@ test('an update is asked about, sent, and shown while it downloads', async ({ pa
   let now = upgrades();
   const sent = await routeUpgrades(page, () => now);
   await page.goto('/admin/agents');
-  await expect(row(page, 'Claude Code')).toContainText('All 8 online');
+  await expect(row(page, 'Claude Code')).toContainText('All 6 online');
   await expect(row(page, 'Kilo Code')).toContainText('Not checked');
   await page.getByRole('button', { name: 'Update Claude Code to 2.1.9' }).click();
   const dialog = page.getByRole('dialog');

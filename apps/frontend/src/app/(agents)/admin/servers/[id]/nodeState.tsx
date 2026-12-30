@@ -51,11 +51,26 @@ function wayBack(host: AgentRunnerHost): 'Resume' | 'Keep' | null {
 }
 
 /**
- * Pause, or the way back from what holds the machine from new turns. A machine may have several
- * hosts at work, and pausing only one would leave it taking turns.
+ * Pause, or the way back from what holds the machine from new turns, if either can be done. A
+ * machine may have several hosts at work, and pausing only one would leave it taking turns.
  */
+export function pauseAction({ host, compatible }: ServerNode, actions: HostActions) {
+  if (host.status === 'online')
+    return {
+      label: 'Pause',
+      act: () => actions.pause(compatible.filter((item) => item.status === 'online')),
+    };
+  const back = wayBack(host);
+  return (
+    back && {
+      label: back === 'Keep' ? 'Keep server' : back,
+      act: () => actions.resume(compatible.filter((item) => wayBack(item) === back)),
+    }
+  );
+}
+
 export function PauseButton({
-  node: { host, compatible },
+  node,
   busy,
   actions,
 }: {
@@ -63,22 +78,16 @@ export function PauseButton({
   busy: boolean;
   actions: HostActions;
 }) {
-  const back = wayBack(host);
-  const online = host.status === 'online';
-  if (!online && back === null) return null;
-  const label = online ? 'Pause' : back === 'Keep' ? 'Keep server' : back;
-  const act = () =>
-    online
-      ? actions.pause(compatible.filter((item) => item.status === 'online'))
-      : actions.resume(compatible.filter((item) => wayBack(item) === back));
+  const pause = pauseAction(node, actions);
+  if (!pause) return null;
   return (
     <button
       type="button"
       className="ui-button ui-button-secondary ui-button-held"
       aria-disabled={busy}
-      onClick={act}
+      onClick={pause.act}
     >
-      {label}
+      {pause.label}
     </button>
   );
 }

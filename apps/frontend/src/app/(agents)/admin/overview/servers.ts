@@ -5,6 +5,7 @@ import type { ComputeAllocation, ComputeServerSnapshot } from '@/lib/api/compute
 import { serverNames, type ServerName } from '@/lib/api/serverNames';
 
 import { serverInventory } from '../hosts/format';
+import { knownHosts, withPool } from '../hosts/hostState';
 import { turnsAtOnce } from '../hosts/serverLoad';
 import { allocationHosts, currentServers, type ServerSummary } from '../hosts/serverStatus';
 import type { RunnerPoolRead } from '../reads/servers';
@@ -36,11 +37,13 @@ function latest(times: (string | null | undefined)[]): string | null {
 }
 
 export function overviewServers(
-  inventory: ComputeServerSnapshot,
+  read: ComputeServerSnapshot,
   { pool }: RunnerPoolRead,
 ): OverviewServers {
+  const known = knownHosts({ hosts: pool.hosts, observedAt: pool.observed_at }, read);
+  const inventory = withPool(read, known);
   const allocations = new Map(inventory.allocations.map((item) => [item.id, item]));
-  const list = currentServers(inventory, serverInventory(pool.hosts, pool.execution_profile)).map(
+  const list = currentServers(inventory, serverInventory(known, pool.execution_profile)).map(
     (server) => {
       const allocation = allocations.get(server.key) ?? null;
       const hosts = allocation
@@ -58,6 +61,6 @@ export function overviewServers(
     list,
     names: serverNames(inventory),
     observedAt: inventory.observed_at,
-    turnsAtOnce: turnsAtOnce(pool.hosts),
+    turnsAtOnce: turnsAtOnce(known),
   };
 }
