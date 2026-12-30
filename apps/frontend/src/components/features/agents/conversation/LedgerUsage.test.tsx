@@ -224,7 +224,7 @@ describe('LedgerUsage', () => {
 });
 
 describe('LedgerUsage with the owner change stream', () => {
-  it.each(['succeeded', 'running'] as const)(
+  it.each(['done', 'running'] as const)(
     'reads a %s turn once as the stream comes up, and again at a break and after it',
     async (turn) => {
       await mount({ ...job, state: turn });
