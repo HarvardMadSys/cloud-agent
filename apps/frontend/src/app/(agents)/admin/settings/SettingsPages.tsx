@@ -45,7 +45,7 @@ import type { ComputeSettingsProps } from './ComputeSettings';
 import { GitHubAppRow } from './GitHubAppRow';
 import { IssuerConsequence } from './IssuerChangeImpact';
 import { ListChips } from './ListChips';
-import { LastSaved } from './RecentChanges';
+import { LastSaved } from './LastSaved';
 import { SettingHistoryProvider } from './SettingHistoryProvider';
 import { found, foundInWords, SettingResults } from './SettingResults';
 import type { Found } from './searchSettings';
