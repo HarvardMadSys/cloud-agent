@@ -1,7 +1,7 @@
 import type { AdminAuditActor } from '@/lib/api/admin';
 
 import { AccountName } from '../accountNames';
-import { describeActor } from './describe';
+import { describeActor } from './actors';
 
 const TONE: Record<string, string> = {
   alert: 'font-medium text-status-error',

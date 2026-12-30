@@ -1,7 +1,7 @@
 import { amountInWords } from '@/lib/amounts';
 import { cachedRelativeTimeFormat } from '@/lib/intlCache';
 
-import type { Change, Saved, SettingField, SettingValue, ValueRef } from './types';
+import type { Change, Rollout, Saved, SettingField, SettingValue, ValueRef } from './types';
 
 /** One name for a value among all documents. */
 export const idOf = ({ document, host, key }: ValueRef) => [document, host ?? '', key].join('/');
@@ -20,12 +20,13 @@ const isEmpty = (value: SettingValue) =>
 export function valueInWords(field: SettingField, value: SettingValue): string {
   if (field.kind === 'secret') return value ? 'Set' : 'Not set';
   if (typeof value === 'boolean') return value ? 'On' : 'Off';
-  if (isEmpty(value)) return 'Not set';
+  const choice = field.choices?.find((one) => one.value === value);
+  if (choice) return choice.label;
+  if (isEmpty(value)) return field.unset ?? 'Not set';
   if (typeof value === 'number') {
     return value === 0 && field.zero ? field.zero : amountInWords(value, field.unit);
   }
-  if (Array.isArray(value)) return value.join(', ');
-  return field.choices?.find((choice) => choice.value === value)?.label ?? value;
+  return Array.isArray(value) ? value.join(', ') : value;
 }
 
 const lowerFirst = (words: string) => words.charAt(0).toLowerCase() + words.slice(1);
@@ -42,16 +43,35 @@ export function valueInLine(field: SettingField, value: SettingValue): string {
 export const valueWithout = (field: SettingField, { everyServer }: Saved): SettingValue =>
   field.kind === 'secret' ? false : (everyServer ?? field.default);
 
-/** Whether `draft` differs from what is saved. */
+/** Whether this is a server's setting that has no value of its own, but the one of every server. */
+export const followsAll = ({ everyServer, own }: Saved) => everyServer !== undefined && !own;
+
+/** Whether `draft` is what such a server has from all of them. */
+export const isShared = (saved: Saved, draft: SettingValue | null) =>
+  followsAll(saved) && draft !== null && sameValue(draft, saved.value);
+
+/** Said after a value that a server has because every server has it. */
+export const AS_EVERY_SERVER = ', as every server';
+
+/** Whether saving `draft` would change what is stored. */
 export function isChange(field: SettingField, saved: Saved, draft: SettingValue | null): boolean {
+  // What is used now is not what is stored, so saving the same replaces it.
+  if (saved.problem !== undefined) return field.kind !== 'secret' || draft !== '';
   if (field.kind === 'secret') return draft === null ? saved.value === true : draft !== '';
-  // On a server, giving up its own value counts even where the two are the same now.
-  if (draft === null && saved.everyServer !== undefined) return true;
+  // Whether a server has a value of its own counts, even where it is the one of every server now.
+  if (saved.everyServer !== undefined) {
+    if (draft === null) return saved.own === true;
+    if (!saved.own) return true;
+  }
   return !sameValue(draft ?? valueWithout(field, saved), saved.value);
 }
 
-/** The line under a name: `Default 2 hours`, where the value differs and the default says much. */
+/**
+ * The line under a name: `Default 2 hours`, where the value differs and the default says much, or
+ * what the setting is without a value.
+ */
 export function defaultInLine(field: SettingField, value: SettingValue): string | null {
+  if (field.unset !== undefined && isEmpty(value)) return field.unset;
   if (field.kind === 'secret' || field.kind === 'list' || field.kind === 'longText') return null;
   if (isEmpty(field.default) || sameValue(value, field.default)) return null;
   return `Default ${valueInLine(field, field.default)}`;
@@ -104,16 +124,24 @@ export function refusalOf(field: SettingField, value: SettingValue | null): stri
 }
 
 /** Whether the consequence of `field` follows from `change`. */
-export function hasConsequence(field: SettingField, { from, to }: Change, after: SettingValue) {
+export function hasConsequence(
+  field: SettingField,
+  { from, to }: Pick<Change, 'from' | 'to'>,
+  after: SettingValue,
+) {
   const when = field.consequence?.when;
-  if (!when) return false;
-  if (when === 'lowered') return typeof from === 'number' && Number(after) < from;
+  if (!when || sameValue(from, after)) return false;
+  if (when === 'lowered') {
+    // The number that it has without a value is not known here, and may be the higher or the lower.
+    return isEmpty(from) || isEmpty(after) || Number(after) < Number(from);
+  }
   // Secrets say only whether they were set, and a new one is another one.
   if (when === 'changed') {
     return field.kind === 'secret'
       ? from === true && to !== null
       : !isEmpty(from) && !isEmpty(after);
   }
+  if (when === 'set') return field.kind === 'secret' ? to !== null : !isEmpty(after);
   return sameValue(when.to, after);
 }
 
@@ -140,3 +168,15 @@ export function agoInWords(at: string, now = Date.now()): string {
     unit,
   );
 }
+
+/** `3 servers`, or `2 of 3 servers, not yet cedar`. */
+export function rolloutInWords({ using, notYet }: Rollout): string {
+  if (!notYet.length) return countOf(using, 'server');
+  const all = countOf(using + notYet.length, 'server');
+  return `${using} of ${all}, not yet ${notYet.join(', ')}`;
+}
+
+/** Said of a save where nothing tells whether the server made it. */
+export const ANSWER_LOST = 'No answer came to this save. The page shows what is stored now.';
+export const ANSWER_LOST_UNREAD =
+  'No answer came to this save, and the settings could not be read again.';

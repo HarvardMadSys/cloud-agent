@@ -76,8 +76,8 @@ describe('numbers written for a reader', () => {
       'app/(agents)/admin/servers/[id]/ServerPage.tsx',
       // Drops the word that opened Operations, once they are closed.
       'app/(agents)/admin/servers/page.tsx',
-      // The tab that is open, not a filter.
-      'app/(agents)/admin/settings/page.tsx',
+      // The subject that is open, not a filter.
+      'app/(agents)/admin/settings/SettingsPages.tsx',
       // Takes away what a link opened, so that a reload does not open it again.
       'app/(agents)/admin/settings/servers/cloud-accounts/page.tsx',
       'app/(agents)/admin/useQueryFilters.ts',

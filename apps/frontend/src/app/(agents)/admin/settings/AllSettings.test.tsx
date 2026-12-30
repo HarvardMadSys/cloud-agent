@@ -1,0 +1,390 @@
+// @vitest-environment jsdom
+import '@testing-library/jest-dom/vitest';
+
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { openReview, saveIn } from '@/components/features/admin/values/editingTestHelpers';
+import { ToastProvider } from '@/components/providers/ToastProvider';
+import * as api from '@/lib/api/adminConfiguration';
+import { getAgentAdminSettings } from '@/lib/api/adminSettings';
+import { getCloudLabAutoscaling, type CloudLabAutoscalingSnapshot } from '@/lib/api/compute';
+import { appQueryClient } from '@/lib/query/appQueryClient';
+import { runnerHost } from '@/test/runnerHost';
+import { runnerPool } from '@/test/runnerPool';
+import { ADA, settingsServer } from '@/test/settings';
+
+import { openAbout } from '../aboutTestFixtures';
+import { SettingsPages } from './SettingsPages';
+
+vi.mock('next/navigation', async () => (await import('@/test/windowNavigation')).windowNavigation);
+vi.mock('@/components/providers/AuthProvider', async (original) => ({
+  ...(await original<typeof import('@/components/providers/AuthProvider')>()),
+  useSignedInAccount: () => 'admin-a',
+}));
+vi.mock('@/lib/api/adminConfiguration', async (original) => ({
+  ...(await original<typeof import('@/lib/api/adminConfiguration')>()),
+  getConfiguration: vi.fn(),
+  saveConfiguration: vi.fn(),
+  getRecentSaves: vi.fn(),
+}));
+vi.mock('@/lib/api/adminSettings', () => ({
+  getAgentAdminSettings: vi.fn(),
+  setAgentAdminSettings: vi.fn(),
+}));
+vi.mock('@/lib/api/compute', async (original) => ({
+  ...(await original<typeof import('@/lib/api/compute')>()),
+  getCloudLabAutoscaling: vi.fn(),
+  getComputeServers: vi.fn(async () => Promise.reject(new Error('not part of this test'))),
+}));
+vi.mock('@/lib/api/admin', async (original) => ({
+  ...(await original<typeof import('@/lib/api/admin')>()),
+  getAgentRunnerHosts: vi.fn(async () => runnerPool({ hosts: [runnerHost({ host: 'runner-a' })] })),
+}));
+vi.mock('./ComputeSettings', () => ({ default: () => null }));
+
+const WEB_ADDRESS = { key: 'web_base_url', label: 'Web address' };
+const CREDENTIAL_KEY = { key: 'source_control_encryption_key', label: 'User credential key' };
+const setup = {
+  required: true,
+  bootstrap_missing: [{ key: 'AGENT_ROOT', label: 'Settings encryption root key' }],
+  groups: [
+    { key: 'sign_in', label: 'Account mail links', needs_setup: true, missing: [WEB_ADDRESS] },
+    { key: 'credentials', label: 'User connections', needs_setup: true, missing: [CREDENTIAL_KEY] },
+    {
+      key: 'gitlab',
+      label: 'GitLab account connections',
+      needs_setup: true,
+      missing: [{ key: 'gitlab_client_id', label: 'OAuth client ID' }, CREDENTIAL_KEY],
+    },
+    {
+      key: 'compute',
+      label: 'Compute credential storage',
+      needs_setup: false,
+      missing: [{ key: 'compute_encryption_key', label: 'Server credential key' }],
+    },
+  ],
+};
+
+async function open(address = '/admin/settings', server = settingsServer()) {
+  vi.mocked(api.getConfiguration).mockImplementation(async () => server.read());
+  vi.mocked(api.saveConfiguration).mockImplementation(async (change) => server.save(change));
+  vi.mocked(api.getRecentSaves).mockImplementation(async (limit, document) =>
+    server.history(document, limit),
+  );
+  window.history.replaceState(null, '', address);
+  render(
+    <>
+      <SettingsPages />
+      <ToastProvider />
+    </>,
+  );
+  await act(async () => {});
+  return server;
+}
+
+const at = () => `${window.location.pathname}${window.location.search}${window.location.hash}`;
+const field = () => screen.getByRole('searchbox', { name: 'Find a setting' });
+const type = (value: string) => fireEvent.change(field(), { target: { value } });
+const heading = (name: string | RegExp) => screen.getByRole('heading', { level: 2, name });
+const control = (key: string) => document.getElementById(`setting-${key}`)!;
+const row = (key: string) => control(key).closest<HTMLElement>('[data-setting]')!;
+const rail = () => screen.getByRole('navigation', { name: 'Settings' });
+const subject = (name: string) =>
+  within(screen.getByRole('list', { name: 'Subjects' })).getByRole('link', {
+    name: new RegExp(`^${name}`),
+  });
+/** jsdom lays nothing out. */
+const drawn = () =>
+  vi.spyOn(Element.prototype, 'getClientRects').mockReturnValue([{}] as unknown as DOMRectList);
+
+beforeEach(() => {
+  appQueryClient.clear();
+  vi.mocked(getAgentAdminSettings).mockRejectedValue(new Error('not part of this test'));
+  vi.mocked(getCloudLabAutoscaling).mockResolvedValue({
+    policy: { enabled: true, min_hosts: 2, max_hosts: 6, provider_id: 'cloudlab' },
+  } as CloudLabAutoscalingSnapshot);
+});
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+const withSetup = () =>
+  vi
+    .mocked(getAgentAdminSettings)
+    .mockResolvedValue({ setup } as unknown as Awaited<ReturnType<typeof getAgentAdminSettings>>);
+
+describe('All settings', () => {
+  it('says of each subject what it is set to and how much was changed', async () => {
+    await open(
+      '/admin/settings',
+      settingsServer({
+        'application/web_base_url': { value: 'https://agent.example.org/' },
+        'application/accounts.signup_enabled': { value: true },
+        'application/web_search_provider': { value: 'brave' },
+        'application/github_app_id': { value: '7' },
+        'application/alert_webhook_url': { configured: true },
+      }),
+    );
+    expect(subject('General')).toHaveTextContent('Cloud Agent at agent.example.org1 changed');
+    expect(subject('Sign-in')).toHaveTextContent('Sign-up open, an administrator approves');
+    expect(subject('Email and SMS')).toHaveTextContent('SMTP, text messages off');
+    expect(subject('Tasks')).toHaveTextContent(/\d+ running and \d+ queued turns per user/);
+    expect(subject('Models')).toHaveTextContent(/of 5 own subscriptions allowed/);
+    expect(subject('Integrations')).toHaveTextContent('GitHub, Brave Search2 changed');
+    expect(subject('Sandboxes')).toHaveTextContent('2 cores, 4 GB, containers');
+    expect(subject('Servers')).toHaveTextContent('1 server');
+    expect(subject('Auto-scaling')).toHaveTextContent('2 to 6 servers on CloudLab');
+    expect(subject('Security')).toHaveTextContent('Server signing key');
+    expect(subject('Alerts and logs')).toHaveTextContent('Alerts go to a webhook');
+    expect(within(rail()).getByRole('link', { name: 'All settings' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+  });
+
+  it('lists what was changed, and follows a value that goes back to its default', async () => {
+    await open(
+      '/admin/settings',
+      settingsServer({ 'application/site.app_name': { value: 'Lab' } }),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Changed 1' }));
+    expect(at()).toBe('/admin/settings?show=changed');
+    expect(heading('1 changed')).toBeVisible();
+    fireEvent.change(control('site.app_name'), { target: { value: 'Cloud Agent' } });
+    saveIn(await openReview());
+    await waitFor(() => expect(heading('0 changed')).toBeVisible());
+    expect(screen.getByText('Every setting is at its default.')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Show all' }));
+    expect(at()).toBe('/admin/settings');
+    expect(subject('General')).toBeVisible();
+    // The record names the setting, both values and who saved it.
+    const change = (await screen.findByRole('link', { name: 'Service name General' })).closest(
+      'li',
+    )!;
+    expect(change).toHaveTextContent('Lab→ to Cloud Agent');
+    expect(change).toHaveTextContent('Ada Marsh');
+    expect(screen.getByRole('link', { name: 'Audit log' })).toHaveAttribute('href', '/admin/audit');
+  });
+
+  it('tells a person from access that belongs to nobody, and one save of two settings as two', async () => {
+    const server = settingsServer();
+    const saveAs = (changes: Record<string, unknown>, by?: typeof ADA) =>
+      server.save({ documents: [{ document: 'application', reviewed_revision: 0, changes }] }, by);
+    saveAs({ 'site.app_name': 'Lab', 'turns.max_running_per_user': 9 });
+    const nobody = { actor_type: 'break_glass', actor_id: 'admin-token', actor_label: null };
+    saveAs({ 'site.app_name': 'Our agent' }, { ...ADA, ...nobody } as typeof ADA);
+    await open('/admin/settings', server);
+    const recent = within(await screen.findByRole('region', { name: 'Recently changed' }));
+    await waitFor(() => expect(recent.getAllByRole('listitem')).toHaveLength(3));
+    const [newest, ...before] = recent.getAllByRole('listitem');
+    expect(newest).toHaveTextContent('Lab→ to Our agent');
+    expect(newest).toHaveTextContent('Shared recovery token');
+    for (const one of before) expect(one).toHaveTextContent('Ada Marsh');
+    expect(before.at(-1)).toHaveTextContent('Running turns Tasks');
+  });
+
+  it('tells a change of a setting that has a form of its own, and does not find it twice', async () => {
+    const server = settingsServer({ 'compute/cloudlab.project': { value: 'old-lab' } });
+    const changes = { 'cloudlab.project': 'new-lab' };
+    server.save({ documents: [{ document: 'compute', reviewed_revision: 0, changes }] });
+    await open('/admin/settings', server);
+    const recent = within(await screen.findByRole('region', { name: 'Recently changed' }));
+    const change = await recent.findByRole('listitem');
+    expect(change).toHaveTextContent('Project Servers');
+    expect(change).toHaveTextContent('old-lab→ to new-lab');
+    expect(recent.getByRole('link', { name: 'Project Servers' })).toHaveAttribute(
+      'href',
+      '/admin/settings/servers#cloudlab.project',
+    );
+    expect(subject('Servers')).not.toHaveTextContent('changed');
+    type('cloudlab.project');
+    expect(document.querySelector('[data-setting^="compute/"]')).toBeNull();
+  });
+
+  it('lists what is left to set up under what waits for it, each setting once', async () => {
+    withSetup();
+    await open();
+    expect(subject('General')).toHaveTextContent('1 to set up');
+    expect(subject('Security')).toHaveTextContent('1 to set up');
+    fireEvent.click(await screen.findByRole('button', { name: 'To set up 4' }));
+    expect(at()).toBe('/admin/settings?show=setup');
+    const gitlab = screen.getByRole('region', { name: 'GitLab account connections' });
+    expect(gitlab).toContainElement(control('gitlab_client_id'));
+    expect(gitlab).toHaveTextContent('Also needs User credential key.');
+    expect(screen.getByRole('region', { name: 'User connections' })).toContainElement(
+      control('source_control_encryption_key'),
+    );
+    expect(screen.queryByText('Compute credential storage')).toBeNull();
+    expect(
+      screen.getByText(
+        /Ask the deployment administrator to configure Settings encryption root key/,
+      ),
+    ).toBeVisible();
+  });
+
+  it('says that what is left to set up is being read, then that nothing is', async () => {
+    let answer = (_: unknown) => {};
+    const read = new Promise((resolve) => (answer = resolve));
+    vi.mocked(getAgentAdminSettings).mockReturnValue(
+      read as ReturnType<typeof getAgentAdminSettings>,
+    );
+    await open('/admin/settings?show=setup');
+    expect(heading('To set up')).toBeVisible();
+    expect(screen.getByText('Loading what is left to set up…')).toBeInTheDocument();
+    expect(screen.queryByText('Nothing is left to set up.')).toBeNull();
+    expect(screen.getByRole('button', { name: 'To set up' })).toBeVisible();
+    await act(async () =>
+      answer({ setup: { required: false, groups: [], bootstrap_missing: [] } }),
+    );
+    expect(await screen.findByRole('heading', { name: '0 to set up' })).toBeVisible();
+    expect(screen.getByText('Nothing is left to set up.')).toBeVisible();
+  });
+
+  it.each([
+    ['the read failed', () => Promise.reject(new Error('No answer')), /: No answer/],
+    ['the server does not say it', () => Promise.resolve({}), /: The server does not say it/],
+  ])('says that what is left to set up is not known where %s', async (_when, read, why) => {
+    vi.mocked(getAgentAdminSettings).mockImplementation(
+      read as unknown as typeof getAgentAdminSettings,
+    );
+    await open();
+    fireEvent.click(screen.getByRole('button', { name: 'To set up' }));
+    const said = /Could not read what is left to set up/;
+    expect(screen.getByText(said)).toHaveTextContent(why);
+    expect(screen.queryByText('Nothing is left to set up.')).toBeNull();
+    withSetup();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByRole('heading', { name: '4 to set up' })).toBeVisible();
+    expect(screen.queryByText(said)).toBeNull();
+  });
+
+  it('keeps the focus on the chip that was pressed', async () => {
+    withSetup();
+    await open(
+      '/admin/settings',
+      settingsServer({ 'application/site.app_name': { value: 'Lab' } }),
+    );
+    for (const [name, list] of [
+      ['Changed 1', '1 changed'],
+      ['To set up 4', '4 to set up'],
+    ]) {
+      const chip = await screen.findByRole('button', { name });
+      chip.focus();
+      fireEvent.click(chip);
+      expect(heading(list)).toBeVisible();
+      expect(screen.getByRole('button', { name, pressed: true })).toHaveFocus();
+    }
+    fireEvent.click(screen.getByRole('button', { pressed: true }));
+    expect(at()).toBe('/admin/settings');
+    expect(screen.getByRole('button', { name: 'To set up 4', pressed: false })).toHaveFocus();
+  });
+
+  it('keeps the settings when the changes cannot be read', async () => {
+    vi.mocked(getCloudLabAutoscaling).mockRejectedValue(new Error('No answer'));
+    const server = settingsServer();
+    await open('/admin/settings', server);
+    cleanup();
+    appQueryClient.clear();
+    vi.mocked(api.getRecentSaves).mockRejectedValue(new Error('Not Found'));
+    render(<SettingsPages />);
+    expect(await screen.findByText(/Could not read the newest changes: Not Found/)).toBeVisible();
+    expect(subject('Tasks')).toHaveTextContent('queued turns per user');
+  });
+
+  it('says that the settings could not be read, with the subjects to go to', async () => {
+    vi.mocked(api.getRecentSaves).mockResolvedValue({ changes: [], next_before: null });
+    vi.mocked(api.getConfiguration).mockRejectedValue(new Error('No answer'));
+    window.history.replaceState(null, '', '/admin/settings');
+    render(<SettingsPages />);
+    expect(await screen.findByText(/Could not read the settings: No answer/)).toBeVisible();
+    expect(subject('Tasks')).toBeVisible();
+  });
+});
+
+describe('Find a setting', () => {
+  it('edits a hit in place, and brings the subject back with the change', async () => {
+    await open('/admin/settings/general');
+    type('Running turns per user');
+    expect(screen.queryByRole('heading', { level: 2, name: /^General/ })).toBeNull();
+    expect(within(rail()).queryByRole('link', { current: 'page' })).toBeNull();
+    const key = 'turns.max_running_per_user';
+    expect(within(row(key)).getByRole('link')).toHaveTextContent('Tasks › Limits per user');
+    expect(
+      screen.getByText(/^\d+ settings?$/, { selector: '[role="status"]' }),
+    ).toBeInTheDocument();
+    fireEvent.change(control(key), { target: { value: '9' } });
+    // One Escape takes the entry back, the next one the search.
+    fireEvent.keyDown(control(key), { key: 'Escape' });
+    expect(field()).toHaveValue('Running turns per user');
+    fireEvent.change(control(key), { target: { value: '9' } });
+    fireEvent.keyDown(field(), { key: 'Escape' });
+    expect(field()).toHaveValue('');
+    expect(field()).toHaveFocus();
+    expect(heading(/^General/)).toBeVisible();
+    expect(within(rail()).getByRole('link', { name: /Tasks.*1 not saved/ })).toBeVisible();
+  });
+
+  it('opens a hit in its closed group and goes to its row', async () => {
+    await open('/admin/settings/integrations');
+    type('mcp_request_timeout_s');
+    fireEvent.click(within(row('mcp_request_timeout_s')).getByRole('link'));
+    expect(at()).toBe('/admin/settings/integrations#mcp_request_timeout_s');
+    expect(field()).toHaveValue('');
+    expect(heading(/^Integrations/)).toBeVisible();
+    await waitFor(() => expect(control('mcp_request_timeout_s')).toHaveFocus());
+  });
+
+  it('leads to what is no published setting', async () => {
+    await open('/admin/settings/general');
+    type('revoke token');
+    expect(screen.getByRole('link', { name: 'Admin tokens' })).toHaveAttribute(
+      'href',
+      '/admin/security#admin-tokens',
+    );
+    type('autoscaling pool');
+    const found = screen.getAllByRole('link', { name: 'Auto-scaling' });
+    fireEvent.click(found.find((link) => !rail().contains(link))!);
+    expect(at()).toBe('/admin/settings/auto-scaling#compute-setting-autoscaling');
+  });
+
+  it('leads from a setting that does not apply to the one that keeps it from it', async () => {
+    await open('/admin/settings', settingsServer());
+    type('Tencent SES region');
+    expect(row('accounts.email_provider')).toBeVisible();
+    expect(control('accounts.tencent_ses_region')).toBeNull();
+  });
+
+  it('shows the first results and the rest on request', async () => {
+    await open();
+    type('advanced');
+    const rows = () => document.querySelectorAll('[data-setting]').length;
+    expect(rows()).toBe(40);
+    fireEvent.click(screen.getByRole('button', { name: /^Show \d+ more$/ }));
+    expect(rows()).toBeGreaterThan(40);
+    type('nothing like it');
+    expect(screen.getByText('No setting matches.')).toBeVisible();
+  });
+
+  it('takes the focus with /, but not from a field', async () => {
+    drawn();
+    await open('/admin/settings/general');
+    fireEvent.keyDown(control('site.app_name'), { key: '/' });
+    expect(field()).not.toHaveFocus();
+    fireEvent.keyDown(document.body, { key: '/' });
+    expect(field()).toHaveFocus();
+  });
+});
+
+it('says when the archive settings were saved last', async () => {
+  const server = settingsServer();
+  server.save({
+    documents: [
+      { document: 'sandbox-archive', reviewed_revision: 1, changes: { region: 'eu-west-1' } },
+    ],
+  });
+  await open('/admin/settings/sandboxes', server);
+  const about = openAbout('Archives');
+  await waitFor(() => expect(about).toHaveTextContent(/Last saved Dec 29, 2026.* by Ada Marsh/));
+});

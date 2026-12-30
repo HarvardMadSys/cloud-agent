@@ -6,14 +6,16 @@ import type { TranslationKey } from '@/lib/i18n/translate';
 import { CrossfadeLabel, useHeldState } from '@/components/ui/CrossfadeLabel';
 import { useNow } from '@/lib/useNow';
 import { connectionAgentName } from '@/components/features/agents/models/modelConnectionDisplay';
-import type { AgentJob } from '../types';
+import type { AgentJob, LiveNote, LiveTool } from '../types';
 import type { RunState } from '../runState';
-import { REPORTS_OUTPUT, type LiveNote, type LiveTool } from '../trajectory/liveStatus';
 import { LatestOutputLine } from './LatestOutputLine';
 import { latestOutputLines } from './latestOutputLines';
 import { LiveMark } from './LiveMark';
 import { GROUND_END } from './steps/StepHeader';
 import { toolKind, toolSummary } from './toolSummary';
+
+/** The runtimes that tell a command's output before it ends. */
+const REPORTS_OUTPUT: ReadonlySet<string> = new Set(['codex', 'opencode', 'kilo']);
 
 const NOTES: Record<LiveNote, TranslationKey> = {
   'Starting agent': 'liveStatus.starting',

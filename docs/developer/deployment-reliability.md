@@ -201,7 +201,7 @@ changes scheduling or relaxes isolation. A dead API cannot monitor itself, so
 keep external process and HTTP monitoring.
 
 Events are always logged. For notifications, set **Webhook** in
-Admin → Settings → Operations (initially `AGENT_ALERT_WEBHOOK_URL`) to a receiver
+Admin → Settings → Alerts and logs (initially `AGENT_ALERT_WEBHOOK_URL`) to a receiver
 you own; the alert timings are under Advanced there. Queue alerts send JSON with
 `text`, `event`, `deployment_sha` and aggregate `queue` counts, never prompts,
 repository names, job IDs, credentials or logs; chat providers may need an

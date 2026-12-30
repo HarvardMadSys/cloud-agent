@@ -5,7 +5,7 @@
 // pages instead of in each server's `.env`.
 //
 // Two places, one precedence: the Settings page sets a value for every server
-// (`settings/SandboxDefaults.tsx`), and a server's own page, here, can set one that wins over it.
+// (`settings/SettingsPages.tsx`), and a server's own page, here, can set one that wins over it.
 // Clearing a value falls back a level, ending at the deployment's built-in
 // default. Nothing here claims a value is in force until the server
 // reports applying it.
@@ -73,37 +73,23 @@ function settingGroup(key: string): string {
   return 'Other settings';
 }
 
-/**
- * The sections both pages list, in order. The Settings page collapses the
- * advanced ones, which most deployments keep at their defaults, under one
- * Advanced section; a server's own page shows them all.
- */
+/** The sections of a server's own page, in order. */
 const SECTIONS = [
   {
     title: 'Session resources',
     groups: ['Container resources', 'Session limits', 'Other settings'],
-    advanced: false,
   },
   {
     title: 'Terminal and storage limits',
     groups: ['Terminal limits', 'Workspace limits', 'Storage admission'],
-    advanced: true,
   },
   {
     title: 'Turn handoff',
     groups: ['Leases'],
-    advanced: true,
   },
 ];
 
-/** Whether the Settings page lists a sandbox setting under its collapsed Advanced section. */
-export function isAdvancedHostSetting(key: string): boolean {
-  const group = settingGroup(key);
-  return SECTIONS.some((section) => section.advanced && section.groups.includes(group));
-}
-
-/** Keep the same organization for defaults and individual server overrides. */
-export function organizeSettings(definitions: HostSettingDefinition[]) {
+function organizeSettings(definitions: HostSettingDefinition[]) {
   return SECTIONS.map(({ groups, ...section }) => ({
     ...section,
     groups: groups
@@ -114,8 +100,6 @@ export function organizeSettings(definitions: HostSettingDefinition[]) {
       .filter((group) => group.definitions.length > 0),
   })).filter((section) => section.groups.length > 0);
 }
-
-export type SettingsSectionOf = ReturnType<typeof organizeSettings>[number];
 
 /** What saving a lower value than the one in use would cut short, if anything. */
 function shorteningNote(
@@ -268,7 +252,7 @@ export function ServerDefaultsNote() {
   return (
     <p className="mt-1 max-w-3xl text-[13px] leading-5 text-secondary max-sm:mt-3 [@media(pointer:coarse)]:-mb-2 [@media(pointer:coarse)]:mt-0 [@media(pointer:coarse)]:leading-[44px]">
       Settings for every server:{' '}
-      <Link href="/admin/settings?tab=sandbox" className={NOTE_LINK_CLASS}>
+      <Link href="/admin/settings/sandboxes" className={NOTE_LINK_CLASS}>
         sandbox defaults
       </Link>
       ,{' '}
@@ -276,7 +260,7 @@ export function ServerDefaultsNote() {
         agent versions
       </Link>{' '}
       and{' '}
-      <Link href="/admin/settings?tab=compute" className={NOTE_LINK_CLASS}>
+      <Link href="/admin/settings/servers" className={NOTE_LINK_CLASS}>
         compute setup
       </Link>
       .
@@ -307,8 +291,8 @@ export function ServerSettingsPanel({
           about={
             <>
               Values set here override the defaults for every server in{' '}
-              <Link href="/admin/settings?tab=sandbox" className={SETTINGS_LINK_CLASS}>
-                Settings › Sandbox
+              <Link href="/admin/settings/sandboxes" className={SETTINGS_LINK_CLASS}>
+                Settings › Sandboxes
               </Link>
               .
             </>

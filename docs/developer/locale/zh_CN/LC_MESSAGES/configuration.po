@@ -232,15 +232,15 @@ msgstr ""
 
 #: ../../ENVIRONMENT.md:90
 msgid ""
-"After that, edit values in **Admin → Settings**. **Reset** restores the "
-"built-in default (empty for a credential), never an old environment "
-"value. Listeners pick up changes within five seconds, and the web server "
-"reads saved appearance on every request, with no rebuild or restart. "
-"Existing user and compute encryption keys cannot be replaced or reset in "
-"the editor; that needs a separate re-encryption procedure."
+"After that, edit values in **Admin → Settings**. **Use default**, or "
+"**Remove** for a credential, restores the built-in default, never an old "
+"environment value. Listeners pick up changes within five seconds, and the"
+" web server reads saved appearance on every request, with no rebuild or "
+"restart. Existing user and compute encryption keys cannot be replaced or "
+"reset in the editor; that needs a separate re-encryption procedure."
 msgstr ""
-"之后请在 **Admin → Settings** 中修改。**Reset** "
-"恢复的是内置默认值（凭据的默认值为空），而不是旧的环境变量值。各监听进程在五秒内获取改动，Web "
+"之后请在 **Admin → Settings** 中修改。**Use default**（凭据则是 "
+"**Remove**）恢复的是内置默认值，而不是旧的环境变量值。各监听进程在五秒内获取改动，Web "
 "服务器每次请求都读取已保存的外观设置，无需重新构建或重启。已有的用户凭据加密密钥和计算凭据加密密钥不能在编辑器里替换或重置，这需要单独的重新加密流程。"
 
 #: ../../ENVIRONMENT.md:97
@@ -259,9 +259,9 @@ msgstr ""
 #: ../../ENVIRONMENT.md:103
 msgid ""
 "The table below lists every saved setting an environment variable "
-"imports: its group and label in Admin → Settings, its built-in default "
-"and the values it accepts. The rows in the sections further down say what"
-" each one does. The table is generated from "
+"imports: its page and label in Admin → Settings, its built-in default and"
+" the values it accepts. The rows in the sections further down say what "
+"each one does. The table is generated from "
 "[`cloud_agent/settings_pages/`](apps/backend/cloud_agent/settings_pages),"
 " which declares each setting with the rules the admin pages check its "
 "value against. After changing one, run `uv run python "
@@ -270,7 +270,7 @@ msgid ""
 "of date."
 msgstr ""
 "下表列出由环境变量导入的每一项已保存设置：它在 Admin → Settings "
-"中的分组和名称、内置默认值以及接受的取值。后面各节中的行说明每一项的作用。这张表由 "
+"中的页面和名称、内置默认值以及接受的取值。后面各节中的行说明每一项的作用。这张表由 "
 "[`cloud_agent/settings_pages/`](apps/backend/cloud_agent/settings_pages) "
 "生成，其中声明了每项设置以及管理页面检查其取值的规则。修改设置后，运行 `uv run python "
 "scripts/render_environment_settings.py`；表格过时时 "
@@ -281,8 +281,8 @@ msgid "Variable"
 msgstr "变量"
 
 #: ../developer/configuration.md:1
-msgid "Admin group"
-msgstr "管理页面分组"
+msgid "Admin page"
+msgstr "管理页面"
 
 #: ../developer/configuration.md:1
 msgid "Admin label"
@@ -297,36 +297,96 @@ msgid "Accepts"
 msgstr "接受的取值"
 
 #: ../developer/configuration.md:1
-msgid "`AGENT_LOCAL_ADMIN_EMAILS`"
-msgstr "`AGENT_LOCAL_ADMIN_EMAILS`"
-
-#: ../../ENVIRONMENT.md:339 ../developer/configuration.md:1
-msgid "Accounts"
-msgstr "账号"
+msgid "`AGENT_PUBLIC_API_URL`"
+msgstr "`AGENT_PUBLIC_API_URL`"
 
 #: ../developer/configuration.md:1
-msgid "Always administrators"
-msgstr "始终是管理员"
+msgid "General"
+msgstr "通用"
+
+#: ../developer/configuration.md:1
+msgid "API address"
+msgstr "API 地址"
 
 #: ../developer/configuration.md:1
 msgid "Empty"
 msgstr "空"
 
 #: ../developer/configuration.md:1
-msgid "`AGENT_LOCAL_EMAIL_PROVIDER`"
-msgstr "`AGENT_LOCAL_EMAIL_PROVIDER`"
+msgid "URL"
+msgstr "URL"
 
 #: ../developer/configuration.md:1
-msgid "Send email with"
-msgstr "邮件发送方式"
-
-#: ../developer/configuration.md:1
-msgid "`smtp`"
+msgid "`AGENT_WEB_APP_NAME`"
 msgstr ""
 
 #: ../developer/configuration.md:1
-msgid "`smtp`, `tencent_ses`"
+msgid "Service name"
+msgstr "服务名称"
+
+#: ../developer/configuration.md:1
+msgid "`Cloud Agent`"
 msgstr ""
+
+#: ../developer/configuration.md:1
+msgid "`AGENT_WEB_BASE_URL`"
+msgstr ""
+
+#: ../developer/configuration.md:1
+msgid "Web address"
+msgstr "Web 地址"
+
+#: ../developer/configuration.md:1
+msgid "`AGENT_WEB_CONTACT_URL`"
+msgstr ""
+
+#: ../developer/configuration.md:1
+msgid "Contact"
+msgstr "联系方式"
+
+#: ../developer/configuration.md:1
+msgid "`AGENT_WEB_DOCS_URL`"
+msgstr ""
+
+#: ../developer/configuration.md:1
+msgid "Documentation"
+msgstr "文档"
+
+#: ../developer/configuration.md:1
+msgid "`AGENT_WEB_ORG_NAME`"
+msgstr ""
+
+#: ../developer/configuration.md:1
+msgid "Organization name"
+msgstr "组织名称"
+
+#: ../developer/configuration.md:1
+msgid "`AGENT_WEB_ORG_URL`"
+msgstr ""
+
+#: ../developer/configuration.md:1
+msgid "Organization address"
+msgstr "组织网址"
+
+#: ../developer/configuration.md:1
+msgid "`AGENT_WEB_STATUS_URL`"
+msgstr ""
+
+#: ../developer/configuration.md:1
+msgid "Status page"
+msgstr "状态页"
+
+#: ../developer/configuration.md:1
+msgid "`AGENT_LOCAL_ADMIN_EMAILS`"
+msgstr "`AGENT_LOCAL_ADMIN_EMAILS`"
+
+#: ../developer/configuration.md:1
+msgid "Sign-in"
+msgstr "登录"
+
+#: ../developer/configuration.md:1
+msgid "Always administrators"
+msgstr "始终是管理员"
 
 #: ../developer/configuration.md:1
 msgid "`AGENT_LOCAL_LOGIN_ACCOUNT_RATE_LIMIT_PER_15MIN`"
@@ -513,22 +573,6 @@ msgid "Phone sign-in"
 msgstr "手机号登录"
 
 #: ../developer/configuration.md:1
-msgid "`AGENT_LOCAL_SMS_PROVIDER`"
-msgstr ""
-
-#: ../developer/configuration.md:1
-msgid "Send text messages with"
-msgstr "短信发送方式"
-
-#: ../developer/configuration.md:1
-msgid "`none`"
-msgstr ""
-
-#: ../developer/configuration.md:1
-msgid "`none`, `tencent`"
-msgstr ""
-
-#: ../developer/configuration.md:1
 msgid "`AGENT_LOCAL_TERMS_TEXT`"
 msgstr "`AGENT_LOCAL_TERMS_TEXT`"
 
@@ -545,10 +589,6 @@ msgid "Terms address"
 msgstr "条款地址"
 
 #: ../developer/configuration.md:1
-msgid "URL"
-msgstr "URL"
-
-#: ../developer/configuration.md:1
 msgid "`AGENT_LOCAL_UNRESOLVED_SIGNUP_RATE_LIMIT_PER_DAY`"
 msgstr ""
 
@@ -563,6 +603,70 @@ msgstr ""
 #: ../developer/configuration.md:1
 msgid "Sign-ups without an address"
 msgstr "没有地址的注册次数"
+
+#: ../developer/configuration.md:1
+msgid "`AGENT_SESSION_COOKIE_SECURE`"
+msgstr ""
+
+#: ../developer/configuration.md:1
+msgid "HTTPS only"
+msgstr "仅限 HTTPS"
+
+#: ../developer/configuration.md:1
+msgid "`AGENT_TURNSTILE_SECRET_KEY`"
+msgstr ""
+
+#: ../developer/configuration.md:1
+msgid "Turnstile secret key"
+msgstr "Turnstile 密钥"
+
+#: ../developer/configuration.md:1
+msgid "Secret, encrypted"
+msgstr "secret，加密保存"
+
+#: ../developer/configuration.md:1
+msgid "`AGENT_TURNSTILE_SITE_KEY`"
+msgstr ""
+
+#: ../developer/configuration.md:1
+msgid "Turnstile site key"
+msgstr "Turnstile 站点密钥"
+
+#: ../developer/configuration.md:1
+msgid "`AGENT_LOCAL_EMAIL_PROVIDER`"
+msgstr "`AGENT_LOCAL_EMAIL_PROVIDER`"
+
+#: ../developer/configuration.md:1
+msgid "Email and SMS"
+msgstr "邮件和短信"
+
+#: ../developer/configuration.md:1
+msgid "Send email with"
+msgstr "邮件发送方式"
+
+#: ../developer/configuration.md:1
+msgid "`smtp`"
+msgstr ""
+
+#: ../developer/configuration.md:1
+msgid "`smtp`, `tencent_ses`"
+msgstr ""
+
+#: ../developer/configuration.md:1
+msgid "`AGENT_LOCAL_SMS_PROVIDER`"
+msgstr ""
+
+#: ../developer/configuration.md:1
+msgid "Send text messages with"
+msgstr "短信发送方式"
+
+#: ../developer/configuration.md:1
+msgid "`none`"
+msgstr ""
+
+#: ../developer/configuration.md:1
+msgid "`none`, `tencent`"
+msgstr ""
 
 #: ../developer/configuration.md:1
 msgid "`AGENT_SMTP_FROM`"
@@ -587,10 +691,6 @@ msgstr ""
 #: ../developer/configuration.md:1
 msgid "SMTP password"
 msgstr "SMTP 密码"
-
-#: ../developer/configuration.md:1
-msgid "Secret, encrypted"
-msgstr "secret，加密保存"
 
 #: ../developer/configuration.md:1
 msgid "`AGENT_SMTP_PORT`"
@@ -773,260 +873,12 @@ msgid "Template ID"
 msgstr "模板 ID"
 
 #: ../developer/configuration.md:1
-msgid "`AGENT_TURNSTILE_SECRET_KEY`"
-msgstr ""
-
-#: ../developer/configuration.md:1
-msgid "Turnstile secret key"
-msgstr "Turnstile 密钥"
-
-#: ../developer/configuration.md:1
-msgid "`AGENT_TURNSTILE_SITE_KEY`"
-msgstr ""
-
-#: ../developer/configuration.md:1
-msgid "Turnstile site key"
-msgstr "Turnstile 站点密钥"
-
-#: ../developer/configuration.md:1
-msgid "`AGENT_RUNTIME_REGISTRY_URL`"
-msgstr ""
-
-#: ../developer/configuration.md:1
-msgid "Agent versions"
-msgstr "Agent 版本"
-
-#: ../developer/configuration.md:1
-msgid "Package registry"
-msgstr "软件包仓库"
-
-#: ../developer/configuration.md:1
-msgid "`AGENT_WEB_APP_NAME`"
-msgstr ""
-
-#: ../developer/configuration.md:1
-msgid "Appearance"
-msgstr "外观"
-
-#: ../developer/configuration.md:1
-msgid "Service name"
-msgstr "服务名称"
-
-#: ../developer/configuration.md:1
-msgid "`Cloud Agent`"
-msgstr ""
-
-#: ../developer/configuration.md:1
-msgid "`AGENT_WEB_CONTACT_URL`"
-msgstr ""
-
-#: ../developer/configuration.md:1
-msgid "Contact"
-msgstr "联系方式"
-
-#: ../developer/configuration.md:1
-msgid "`AGENT_WEB_DOCS_URL`"
-msgstr ""
-
-#: ../developer/configuration.md:1
-msgid "Documentation"
-msgstr "文档"
-
-#: ../developer/configuration.md:1
-msgid "`AGENT_WEB_ORG_NAME`"
-msgstr ""
-
-#: ../developer/configuration.md:1
-msgid "Organization name"
-msgstr "组织名称"
-
-#: ../developer/configuration.md:1
-msgid "`AGENT_WEB_ORG_URL`"
-msgstr ""
-
-#: ../developer/configuration.md:1
-msgid "Organization address"
-msgstr "组织网址"
-
-#: ../developer/configuration.md:1
-msgid "`AGENT_WEB_STATUS_URL`"
-msgstr ""
-
-#: ../developer/configuration.md:1
-msgid "Status page"
-msgstr "状态页"
-
-#: ../developer/configuration.md:1
-msgid "`AGENT_CLOUDLAB_API_URL`"
-msgstr ""
-
-#: ../developer/configuration.md:1
-msgid "Compute"
-msgstr "计算资源"
-
-#: ../developer/configuration.md:1
-msgid "API address"
-msgstr "API 地址"
-
-#: ../developer/configuration.md:1
-msgid "HTTPS URL"
-msgstr "HTTPS URL"
-
-#: ../developer/configuration.md:1
-msgid "`AGENT_COMPUTE_REGISTRATION_URL`"
-msgstr ""
-
-#: ../developer/configuration.md:1
-msgid "Registration address"
-msgstr "注册地址"
-
-#: ../developer/configuration.md:1
-msgid "`AGENT_PGADMIN_PUBLIC_URL`"
-msgstr ""
-
-#: ../developer/configuration.md:1
-msgid "Database tools"
-msgstr "数据库工具"
-
-#: ../developer/configuration.md:1
-msgid "pgAdmin, public address"
-msgstr "pgAdmin 公开地址"
-
-#: ../developer/configuration.md:1
-msgid "`AGENT_PGADMIN_URL`"
-msgstr ""
-
-#: ../developer/configuration.md:1
-msgid "pgAdmin, private address"
-msgstr "pgAdmin 私有地址"
-
-#: ../developer/configuration.md:1
-msgid "`AGENT_DEFAULT_EXECUTION_PROFILE`"
-msgstr ""
-
-#: ../developer/configuration.md:1
-msgid "Execution"
-msgstr "执行"
-
-#: ../developer/configuration.md:1
-msgid "Isolation"
-msgstr "隔离"
-
-#: ../developer/configuration.md:1
-msgid "`trusted-v1`"
-msgstr ""
-
-#: ../developer/configuration.md:1
-msgid "`trusted-v1`, `untrusted-kata-v1`"
-msgstr ""
-
-#: ../developer/configuration.md:1
-msgid "`AGENT_SANDBOX_MANAGER_URL_ALLOWED_HOSTS`"
-msgstr ""
-
-#: ../developer/configuration.md:1
-msgid "Allowed sandbox manager addresses"
-msgstr "允许的沙箱管理器地址"
-
-#: ../developer/configuration.md:1
-msgid "`AGENT_MCP_ALLOW_PLAIN_HTTP`"
-msgstr ""
-
-#: ../../ENVIRONMENT.md:442 ../developer/configuration.md:1
-msgid "MCP"
-msgstr "MCP"
-
-#: ../developer/configuration.md:1
-msgid "Plain HTTP"
-msgstr "明文 HTTP"
-
-#: ../developer/configuration.md:1
-msgid "`AGENT_MCP_ALLOW_PRIVATE_TARGETS`"
-msgstr ""
-
-#: ../developer/configuration.md:1
-msgid "Private addresses"
-msgstr "私有地址"
-
-#: ../developer/configuration.md:1
-msgid "`AGENT_MCP_GITHUB_CLIENT_ID`"
-msgstr ""
-
-#: ../developer/configuration.md:1
-msgid "GitHub client ID"
-msgstr "GitHub 客户端 ID"
-
-#: ../developer/configuration.md:1
-msgid "`AGENT_MCP_GITHUB_CLIENT_SECRET`"
-msgstr ""
-
-#: ../developer/configuration.md:1
-msgid "GitHub client secret"
-msgstr "GitHub 客户端密钥"
-
-#: ../developer/configuration.md:1
-msgid "`AGENT_MCP_PUBLIC_BASE_URL`"
-msgstr ""
-
-#: ../developer/configuration.md:1
-msgid "OAuth callback address"
-msgstr "OAuth 回调地址"
-
-#: ../developer/configuration.md:1
-msgid "`AGENT_ALERT_WEBHOOK_URL`"
-msgstr ""
-
-#: ../developer/configuration.md:1
-msgid "Operations"
-msgstr "运维"
-
-#: ../developer/configuration.md:1
-msgid "Webhook"
-msgstr ""
-
-#: ../developer/configuration.md:1
-msgid "`AGENT_API_DOCS`"
-msgstr ""
-
-#: ../developer/configuration.md:1
-msgid "Public API documentation"
-msgstr "公开的 API 文档"
-
-#: ../developer/configuration.md:1
-msgid "`AGENT_LOG_FORMAT`"
-msgstr ""
-
-#: ../developer/configuration.md:1
-msgid "Format"
-msgstr "格式"
-
-#: ../developer/configuration.md:1
-msgid "`text`"
-msgstr ""
-
-#: ../developer/configuration.md:1
-msgid "`text`, `json`"
-msgstr ""
-
-#: ../developer/configuration.md:1
-msgid "`AGENT_LOG_LEVEL`"
-msgstr ""
-
-#: ../developer/configuration.md:1
-msgid "Level"
-msgstr "级别"
-
-#: ../developer/configuration.md:1
-msgid "`INFO`"
-msgstr ""
-
-#: ../developer/configuration.md:1
-msgid "`CRITICAL`, `ERROR`, `WARNING`, `INFO`, `DEBUG`, `NOTSET`"
-msgstr ""
-
-#: ../developer/configuration.md:1
 msgid "`AGENT_MAX_STREAMS_PER_USER`"
 msgstr ""
+
+#: ../developer/configuration.md:1
+msgid "Tasks"
+msgstr "任务"
 
 #: ../developer/configuration.md:1
 msgid "Open live views"
@@ -1057,76 +909,12 @@ msgid "120 to 86,400 seconds"
 msgstr "120 至 86,400 秒"
 
 #: ../developer/configuration.md:1
-msgid "`AGENT_COMPUTE_SECRET_KEY`"
-msgstr ""
-
-#: ../developer/configuration.md:1
-msgid "Security"
-msgstr "安全"
-
-#: ../developer/configuration.md:1
-msgid "Server credential key"
-msgstr "服务器凭据密钥"
-
-#: ../developer/configuration.md:1
-msgid "Generated on first start"
-msgstr "首次启动时生成"
-
-#: ../developer/configuration.md:1
-msgid "`AGENT_CONTROL_TOKEN_SECRET`"
-msgstr ""
-
-#: ../developer/configuration.md:1
-msgid "Server signing key"
-msgstr "服务器签名密钥"
-
-#: ../developer/configuration.md:1
-msgid "`AGENT_SESSION_COOKIE_SECURE`"
-msgstr ""
-
-#: ../developer/configuration.md:1
-msgid "HTTPS only"
-msgstr "仅限 HTTPS"
-
-#: ../developer/configuration.md:1
-msgid "`AGENT_SOURCE_CONTROL_ENCRYPTION_KEY`"
-msgstr ""
-
-#: ../developer/configuration.md:1
-msgid "User credential key"
-msgstr "用户凭据密钥"
-
-#: ../developer/configuration.md:1
-msgid "`AGENT_TRUST_PROXY_HEADERS`"
-msgstr ""
-
-#: ../developer/configuration.md:1
-msgid "Trust client addresses from the proxy"
-msgstr "信任代理给出的客户端地址"
-
-#: ../developer/configuration.md:1
-msgid "`AGENT_PUBLIC_API_URL`"
-msgstr "`AGENT_PUBLIC_API_URL`"
-
-#: ../developer/configuration.md:1
-msgid "Sign-in"
-msgstr "登录"
-
-#: ../developer/configuration.md:1
-msgid "`AGENT_WEB_BASE_URL`"
-msgstr ""
-
-#: ../developer/configuration.md:1
-msgid "Web address"
-msgstr "Web 地址"
-
-#: ../developer/configuration.md:1
 msgid "`AGENT_GITHUB_API`"
 msgstr ""
 
-#: ../../ENVIRONMENT.md:420 ../developer/configuration.md:1
-msgid "Source control"
-msgstr "代码托管"
+#: ../developer/configuration.md:1
+msgid "Integrations"
+msgstr "集成"
 
 #: ../developer/configuration.md:1
 msgid "GitHub API address"
@@ -1135,6 +923,10 @@ msgstr "GitHub API 地址"
 #: ../developer/configuration.md:1
 msgid "`https://api.github.com`"
 msgstr ""
+
+#: ../developer/configuration.md:1
+msgid "HTTPS URL"
+msgstr "HTTPS URL"
 
 #: ../developer/configuration.md:1
 msgid "`AGENT_GITHUB_APP_CLIENT_ID`"
@@ -1201,6 +993,46 @@ msgid "Callback address"
 msgstr "回调地址"
 
 #: ../developer/configuration.md:1
+msgid "`AGENT_MCP_ALLOW_PLAIN_HTTP`"
+msgstr ""
+
+#: ../developer/configuration.md:1
+msgid "Plain HTTP"
+msgstr "明文 HTTP"
+
+#: ../developer/configuration.md:1
+msgid "`AGENT_MCP_ALLOW_PRIVATE_TARGETS`"
+msgstr ""
+
+#: ../developer/configuration.md:1
+msgid "Private addresses"
+msgstr "私有地址"
+
+#: ../developer/configuration.md:1
+msgid "`AGENT_MCP_GITHUB_CLIENT_ID`"
+msgstr ""
+
+#: ../developer/configuration.md:1
+msgid "GitHub client ID"
+msgstr "GitHub 客户端 ID"
+
+#: ../developer/configuration.md:1
+msgid "`AGENT_MCP_GITHUB_CLIENT_SECRET`"
+msgstr ""
+
+#: ../developer/configuration.md:1
+msgid "GitHub client secret"
+msgstr "GitHub 客户端密钥"
+
+#: ../developer/configuration.md:1
+msgid "`AGENT_MCP_PUBLIC_BASE_URL`"
+msgstr ""
+
+#: ../developer/configuration.md:1
+msgid "OAuth callback address"
+msgstr "OAuth 回调地址"
+
+#: ../developer/configuration.md:1
 msgid "`AGENT_REPO_ALLOWLIST`"
 msgstr ""
 
@@ -1211,10 +1043,6 @@ msgstr "允许的仓库"
 #: ../developer/configuration.md:1
 msgid "`BRAVE_SEARCH_API_KEY`"
 msgstr ""
-
-#: ../../ENVIRONMENT.md:471 ../developer/configuration.md:1
-msgid "Web search"
-msgstr "网页搜索"
 
 #: ../developer/configuration.md:1
 msgid "Brave Search API key"
@@ -1250,6 +1078,166 @@ msgstr ""
 
 #: ../developer/configuration.md:1
 msgid "`auto`, `serper`, `brave`, `parallel`"
+msgstr ""
+
+#: ../developer/configuration.md:1
+msgid "`AGENT_DEFAULT_EXECUTION_PROFILE`"
+msgstr ""
+
+#: ../developer/configuration.md:1
+msgid "Sandboxes"
+msgstr "沙箱"
+
+#: ../developer/configuration.md:1
+msgid "Isolation"
+msgstr "隔离"
+
+#: ../developer/configuration.md:1
+msgid "`trusted-v1`"
+msgstr ""
+
+#: ../developer/configuration.md:1
+msgid "`trusted-v1`, `untrusted-kata-v1`"
+msgstr ""
+
+#: ../developer/configuration.md:1
+msgid "`AGENT_CLOUDLAB_API_URL`"
+msgstr ""
+
+#: ../developer/configuration.md:1
+msgid "Servers"
+msgstr "服务器"
+
+#: ../developer/configuration.md:1
+msgid "`AGENT_COMPUTE_REGISTRATION_URL`"
+msgstr ""
+
+#: ../developer/configuration.md:1
+msgid "Registration address"
+msgstr "注册地址"
+
+#: ../developer/configuration.md:1
+msgid "`AGENT_RUNTIME_REGISTRY_URL`"
+msgstr ""
+
+#: ../developer/configuration.md:1
+msgid "Package registry"
+msgstr "软件包仓库"
+
+#: ../developer/configuration.md:1
+msgid "`AGENT_SANDBOX_MANAGER_URL_ALLOWED_HOSTS`"
+msgstr ""
+
+#: ../developer/configuration.md:1
+msgid "Allowed sandbox manager addresses"
+msgstr "允许的沙箱管理器地址"
+
+#: ../developer/configuration.md:1
+msgid "`AGENT_API_DOCS`"
+msgstr ""
+
+#: ../developer/configuration.md:1
+msgid "Security"
+msgstr "安全"
+
+#: ../developer/configuration.md:1
+msgid "Public API documentation"
+msgstr "公开的 API 文档"
+
+#: ../developer/configuration.md:1
+msgid "`AGENT_COMPUTE_SECRET_KEY`"
+msgstr ""
+
+#: ../developer/configuration.md:1
+msgid "Server credential key"
+msgstr "服务器凭据密钥"
+
+#: ../developer/configuration.md:1
+msgid "Generated on first start"
+msgstr "首次启动时生成"
+
+#: ../developer/configuration.md:1
+msgid "`AGENT_CONTROL_TOKEN_SECRET`"
+msgstr ""
+
+#: ../developer/configuration.md:1
+msgid "Server signing key"
+msgstr "服务器签名密钥"
+
+#: ../developer/configuration.md:1
+msgid "`AGENT_PGADMIN_PUBLIC_URL`"
+msgstr ""
+
+#: ../developer/configuration.md:1
+msgid "pgAdmin, public address"
+msgstr "pgAdmin 公开地址"
+
+#: ../developer/configuration.md:1
+msgid "`AGENT_PGADMIN_URL`"
+msgstr ""
+
+#: ../developer/configuration.md:1
+msgid "pgAdmin, private address"
+msgstr "pgAdmin 私有地址"
+
+#: ../developer/configuration.md:1
+msgid "`AGENT_SOURCE_CONTROL_ENCRYPTION_KEY`"
+msgstr ""
+
+#: ../developer/configuration.md:1
+msgid "User credential key"
+msgstr "用户凭据密钥"
+
+#: ../developer/configuration.md:1
+msgid "`AGENT_TRUST_PROXY_HEADERS`"
+msgstr ""
+
+#: ../developer/configuration.md:1
+msgid "Trust client addresses from the proxy"
+msgstr "信任代理给出的客户端地址"
+
+#: ../developer/configuration.md:1
+msgid "`AGENT_ALERT_WEBHOOK_URL`"
+msgstr ""
+
+#: ../developer/configuration.md:1
+msgid "Alerts and logs"
+msgstr "告警和日志"
+
+#: ../developer/configuration.md:1
+msgid "Webhook"
+msgstr ""
+
+#: ../developer/configuration.md:1
+msgid "`AGENT_LOG_FORMAT`"
+msgstr ""
+
+#: ../developer/configuration.md:1
+msgid "Format"
+msgstr "格式"
+
+#: ../developer/configuration.md:1
+msgid "`text`"
+msgstr ""
+
+#: ../developer/configuration.md:1
+msgid "`text`, `json`"
+msgstr ""
+
+#: ../developer/configuration.md:1
+msgid "`AGENT_LOG_LEVEL`"
+msgstr ""
+
+#: ../developer/configuration.md:1
+msgid "Level"
+msgstr "级别"
+
+#: ../developer/configuration.md:1
+msgid "`INFO`"
+msgstr ""
+
+#: ../developer/configuration.md:1
+msgid "`CRITICAL`, `ERROR`, `WARNING`, `INFO`, `DEBUG`, `NOTSET`"
 msgstr ""
 
 #: ../../ENVIRONMENT.md:212
@@ -1791,17 +1779,21 @@ msgstr ""
 "`AGENT_ALERT_WEBHOOK_URL` 时发送到那里。自动化程序请改用具名管理令牌（[管理令牌](docs/developer"
 "/local-accounts.md#admin-tokens)）。"
 
+#: ../../ENVIRONMENT.md:339 ../developer/configuration.md:1
+msgid "Accounts"
+msgstr "账号"
+
 #: ../../ENVIRONMENT.md:341
 msgid ""
 "Every control-plane listener reads `AGENT_LOCAL_SESSION_SECRET` from the "
 "process environment only. Every other variable here is the initial value "
-"of a setting in Admin → Settings → Accounts, imported once and edited "
-"there afterwards; the [Saved settings](#saved-settings) table gives each "
-"one's default and range. Saved secrets are encrypted and never shown "
-"again. See [accounts](docs/developer/local-accounts.md)."
+"of a setting in Admin → Settings, imported once and edited there "
+"afterwards; the [Saved settings](#saved-settings) table gives each one's "
+"default and range. Saved secrets are encrypted and never shown again. See"
+" [accounts](docs/developer/local-accounts.md)."
 msgstr ""
 "每个控制平面监听进程都只从进程环境变量读取 `AGENT_LOCAL_SESSION_SECRET`。这里的其他变量都是 Admin → "
-"Settings → Accounts 中某项设置的初始值：只导入一次，之后在那里修改；每一项的默认值和取值范围见[已保存的设置](#saved-"
+"Settings 中某项设置的初始值：只导入一次，之后在那里修改；每一项的默认值和取值范围见[已保存的设置](#saved-"
 "settings)表。已保存的 secret 会加密，且不再显示。见[账号](docs/developer/local-accounts.md)。"
 
 #: ../developer/configuration.md:1
@@ -1813,12 +1805,12 @@ msgid ""
 "Required: at least 32 random bytes; the `keys` service generates it on a "
 "new installation. Keys the hashes of session cookies, emailed tokens, "
 "named admin tokens and abuse counters. Rotating it ends every session, "
-"outstanding link and named admin token; **Admin → Settings → Admin "
-"tokens** then shows each token as ended."
+"outstanding link and named admin token; **Admin → Security** then shows "
+"each token as ended."
 msgstr ""
 "必需：至少 32 个随机字节；新安装时由 `keys` 服务生成。会话 "
 "Cookie、邮件中的令牌、具名管理令牌和防滥用计数器的哈希都以它为密钥。轮换它会让所有会话、尚未使用的链接和具名管理令牌失效；之后 "
-"**Admin → Settings → Admin tokens** 会把每个这样的令牌显示为已结束。"
+"**Admin → Security** 会把每个这样的令牌显示为已结束。"
 
 #: ../developer/configuration.md:1
 msgid ""
@@ -2086,9 +2078,9 @@ msgstr "沙箱归档"
 
 #: ../../ENVIRONMENT.md:378
 msgid ""
-"Automatic lifecycle archives and **Archive and delete** share one "
-"policy, set only in **Admin → Settings → Sandbox**; no environment "
-"variable sets it or its destination. Archives go to `s3://<bucket>/cloud-"
+"Automatic lifecycle archives and **Archive and delete** share one policy,"
+" set only in **Admin → Settings → Sandboxes**; no environment variable "
+"sets it or its destination. Archives go to `s3://<bucket>/cloud-"
 "agent/sandbox`, and the bucket defaults to `freeinference`. The policy "
 "holds the bucket, region, upload size limits, and either an AWS access "
 "key, whose secret is encrypted with the settings key and never returned "
@@ -2102,7 +2094,7 @@ msgid ""
 "versioning and rollout."
 msgstr ""
 "自动生命周期归档和 **Archive and delete** 共用一份策略，只能在 **Admin → Settings → "
-"Sandbox** 中设置；没有任何环境变量能设置它或它的目标位置。归档写到 `s3://<bucket>/cloud-"
+"Sandboxes** 中设置；没有任何环境变量能设置它或它的目标位置。归档写到 `s3://<bucket>/cloud-"
 "agent/sandbox`，存储桶默认为 `freeinference`。策略包括存储桶、区域、上传大小限制，以及 AWS 访问密钥（其 "
 "secret 用设置密钥加密，管理 API 永远不会返回）或工作负载身份字段（客户管理的 KMS 密钥 ARN "
 "和预期的存储桶所有者）二者之一。主机不持有任何 S3 凭据：Sandbox Manager "
@@ -2293,28 +2285,29 @@ msgstr ""
 #: ../developer/configuration.md:1
 msgid ""
 "*Initial import.* Saved as **Public API documentation** in Admin → "
-"Settings → Operations, under Advanced; default off, checked on every "
-"request. On, the main API serves `/docs`, `/redoc` and `/openapi.json`; "
-"turn it on only on a development stack, because the schema is "
-"unauthenticated and the two pages load scripts from a CDN at a floating "
-"version. The MCP-only listener never serves them."
+"Settings → Security; default off, checked on every request. On, the main "
+"API serves `/docs`, `/redoc` and `/openapi.json`; turn it on only on a "
+"development stack, because the schema is unauthenticated and the two "
+"pages load scripts from a CDN at a floating version. The MCP-only "
+"listener never serves them."
 msgstr ""
-"*首次导入*。保存为 Admin → Settings → Operations 中 Advanced 下的 **Public API "
+"*首次导入*。保存为 Admin → Settings → Security 中的 **Public API "
 "documentation**；默认关闭，每次请求时检查。开启后，主 API 提供 `/docs`、`/redoc` 和 "
 "`/openapi.json`；只在开发环境开启，因为这份 schema 不需要认证，而且两个页面会从 CDN 加载不固定版本的脚本。仅 MCP "
 "监听进程永远不提供它们。"
 
 #: ../developer/configuration.md:1
 msgid ""
-"*Initial import.* Saved as **Open live views** in Admin → "
-"Settings → Operations, under Advanced (default and range: [Saved settings"
-"](#saved-settings)), checked when a stream opens: how many live-update "
-"streams (the change stream and the streams of running turns) one account "
-"may hold open on one control-plane process. One more answers 429 with "
-"`Retry-After`, which the web app backs off on. A browser tab holds one "
-"change stream plus one per conversation it watches."
+"*Initial import.* Saved as **Open live views** in Admin → Settings → "
+"Tasks (default and range: [Saved settings](#saved-settings)), checked "
+"when a stream opens: how many live-update streams (the change stream and "
+"the streams of running turns) one account may hold open on one control-plane "
+"process. One more answers 429 with `Retry-After`, which the web app backs"
+" off on. A browser tab holds one change stream plus one per conversation "
+"it watches."
 msgstr ""
-"*首次导入*。保存为 Admin → Settings → Operations 中 Advanced 下的 **Open live views**（默认值和取值范围见[已保存的设置](#saved-"
+"*首次导入*。保存为 Admin → Settings → Tasks 中的 **Open live "
+"views**（默认值和取值范围见[已保存的设置](#saved-"
 "settings)），在打开流时检查：一个账号在一个控制平面进程上最多能同时保持多少条实时更新流（变更流和正在运行的轮次的流）。超出的那一条返回 429 "
 "并带 `Retry-After`，Web 应用会据此退避。一个浏览器标签页占用一条变更流，外加它正在查看的每个对话各一条。"
 
@@ -2360,18 +2353,18 @@ msgstr ""
 #: ../developer/configuration.md:1
 msgid ""
 "*Initial import.* Saved as **Package registry** in Admin → Settings → "
-"Compute; empty is `https://registry.npmjs.org`. Version lists come "
-"from it, and each heartbeat answer tells hosts to download from it. Until"
-" every online host that downloads agent versions reports the saved "
-"registry, the Agents page names the hosts still missing it and updates "
-"are refused. On a host, this variable is only the registry before its "
-"first heartbeat answer. An unreachable registry blocks updating and "
+"Servers; empty is `https://registry.npmjs.org`. Version lists come from "
+"it, and each heartbeat answer tells hosts to download from it. Until "
+"every online host that downloads agent versions reports the saved "
+"registry, **Agent versions** there names the hosts still missing it and "
+"updates are refused. On a host, this variable is only the registry before"
+" its first heartbeat answer. An unreachable registry blocks updating and "
 "nothing else."
 msgstr ""
-"*首次导入*。保存为 Admin → Settings → Compute 中的 **Package registry**；留空即 "
+"*首次导入*。保存为 Admin → Settings → Servers 中的 **Package registry**；留空即 "
 "`https://registry.npmjs.org`。版本列表来自这里，每次心跳应答也会让主机从这里下载。在所有下载 Agent "
-"版本的在线主机都上报使用已保存的 registry 之前，Agents "
-"页面会列出还没切换的主机，并拒绝更新。在主机上，这个变量只决定它收到第一次心跳应答之前使用的 registry。registry "
+"版本的在线主机都上报使用已保存的 registry 之前，该页的 **Agent versions** "
+"会列出还没切换的主机，并拒绝更新。在主机上，这个变量只决定它收到第一次心跳应答之前使用的 registry。registry "
 "不可达只会阻止更新，不影响其他功能。"
 
 #: ../developer/configuration.md:1
@@ -2390,6 +2383,10 @@ msgstr ""
 "本 API 提供服务的确切 commit。生产 Compose 栈要求设置它，由 `deploy/control-plane/deploy.sh`"
 " 导出；上线过程中不要手动修改。主机副本只有在报告了这个 commit "
 "的完成标记后，才会认领新的保留沙箱组，所以尚未完成或失败的主机部署无法通过刚启动的 API 认领工作。本地环境会生成自己的标记。"
+
+#: ../../ENVIRONMENT.md:420 ../developer/configuration.md:1
+msgid "Source control"
+msgstr "代码托管"
 
 #: ../../ENVIRONMENT.md:422
 msgid ""
@@ -2544,6 +2541,10 @@ msgstr ""
 "GitHub，所以只列出所有这些用户都可以处理的仓库。它不授予推送权限：agent 只能通过 GitHub 中继、用所有者自己的 GitHub "
 "连接推送和创建拉取请求。留空则不通过允许列表授予任何访问。"
 
+#: ../../ENVIRONMENT.md:442 ../developer/configuration.md:1
+msgid "MCP"
+msgstr "MCP"
+
 #: ../../ENVIRONMENT.md:444
 msgid ""
 "Cloud Agent owns MCP discovery, per-user credentials, authorization and "
@@ -2679,6 +2680,10 @@ msgstr ""
 "`no`，否则开启。连接是唯一的推理来源，所以关闭后所有新轮次都不会开始；已准入的轮次照常运行或失败。维护期间可以设为 `false` "
 "暂停新轮次，之后再取消设置。"
 
+#: ../../ENVIRONMENT.md:471 ../developer/configuration.md:1
+msgid "Web search"
+msgstr "网页搜索"
+
 #: ../developer/configuration.md:1
 msgid ""
 "*Optional initial import.* Provider behind the built-in `web_search` "
@@ -2713,17 +2718,17 @@ msgstr ""
 msgid "Sandbox settings from the admin pages"
 msgstr "在管理页面上设置的沙箱参数"
 
-#: ../../ENVIRONMENT.md:480
+#: ../../ENVIRONMENT.md:481
 msgid ""
 "The host settings in the table below are set from the admin pages, not in"
-" each host's `.env`. **Admin → Settings → Sandbox** sets a value for "
+" each host's `.env`. **Admin → Settings → Sandboxes** sets a value for "
 "every server (`PUT /admin/agent/host-settings`), with the terminal, "
 "workspace and storage limits and **Move a turn after silence of** under "
 "Advanced, and a server's settings under **Servers** set one for that "
 "server alone (`PUT /admin/agent/runner-hosts/<host>/settings`). A host "
 "uses, highest first:"
 msgstr ""
-"下表中的主机设置在管理页面中设置，而不是写在每台主机的 `.env` 里。**Admin → Settings → Sandbox** "
+"下表中的主机设置在管理页面中设置，而不是写在每台主机的 `.env` 里。**Admin → Settings → Sandboxes** "
 "为所有服务器设置一个值（`PUT /admin/agent/host-settings`），其中终端、工作区和存储限制以及 **Move a "
 "turn after silence of** 在 Advanced 下；**Servers** 中某台服务器的设置只对这台服务器生效（`PUT "
 "/admin/agent/runner-hosts/<host>/settings`）。主机按以下优先级取值，从高到低："
@@ -5185,28 +5190,3 @@ msgstr ""
 "`cloud_agent_shared/host_settings.py` 中的主机设置在[来自管理页面的沙箱设置](#sandbox-"
 "settings-from-the-admin-pages)中的行，都由设置的声明生成：运行 `uv run python "
 "scripts/render_environment_settings.py`，不要手写。已保存的设置仍需要在它所属的小节里有一行，说明它的作用。"
-
-#~ msgid "Sandbox manager credential"
-#~ msgstr "沙箱管理器凭据"
-
-#~ msgid ""
-#~ "The pool-wide sandbox manager "
-#~ "credential: the control plane and every"
-#~ " host hold the same value. The "
-#~ "control plane generates it into its "
-#~ "first settings row (or imports it), "
-#~ "and server setup writes it into "
-#~ "each host. Host records hold URLs, "
-#~ "not separate credentials, so a "
-#~ "compromised host's token authenticates to "
-#~ "every other sandbox manager. When "
-#~ "provisioning by hand, compare SHA-256 "
-#~ "fingerprints rather than display the "
-#~ "secret; a mismatch shows as 401 "
-#~ "answers."
-#~ msgstr ""
-#~ "整个主机池共用的 sandbox manager "
-#~ "凭据：控制平面和每台主机持有同一个值。控制平面把它生成到第一行设置中（或从环境变量导入），服务器设置再把它写入每台主机。主机记录里只有"
-#~ " URL，没有单独的凭据，所以一台被攻破的主机上的令牌可以通过其他所有 sandbox manager "
-#~ "的认证。手动配置时，比对 SHA-256 指纹，而不是显示 secret；不一致时会表现为 "
-#~ "401 应答。"

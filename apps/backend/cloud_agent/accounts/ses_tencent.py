@@ -117,8 +117,8 @@ def template_refusal(mail: AccountMail) -> str | None:
         return (
             f"Tencent SES sends this message through its {template} template, whose variables "
             f"are limited to {TEMPLATE_DATA_LIMIT_BYTES} bytes; this one needs {size}. Shorten "
-            "it, or deliver account mail by SMTP (Admin → Settings → Accounts → Email "
-            "transport)."
+            "it, or deliver account mail by SMTP (Admin → Settings → Email "
+            "and SMS)."
         )
     return None
 

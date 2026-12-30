@@ -29,7 +29,7 @@ import TurnPage from './runs/[jobId]/page';
 import SandboxPage from './sandboxes/[sandboxId]/page';
 import SandboxesPage from './sandboxes/page';
 import GitHubAppPage from './settings/github-app/page';
-import SettingsPage from './settings/page';
+import { SettingsPages } from './settings/SettingsPages';
 import UsagePage from './usage/page';
 import PeoplePage from './users/page';
 import TeamPage from './users/teams/[teamId]/page';
@@ -131,7 +131,7 @@ describe("the admin console's language", () => {
     ['Measurements', MeasurementsPage],
     ['Database', DatabasePage],
     ['Audit log', AuditPage],
-    ['Settings', SettingsPage],
+    ['Settings', SettingsPages],
     ['GitHub App setup', GitHubAppPage],
   ])('marks %s English', async (_name, Page) => {
     vi.stubGlobal(

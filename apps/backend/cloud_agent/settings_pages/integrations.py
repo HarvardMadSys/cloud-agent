@@ -62,7 +62,7 @@ PAGE = SettingsPage(
                     # What it signs is sent there, and is as good as the App's own sign-in.
                     sent_to=("github_api_url",),
                     description=(
-                        "PEM private key. When empty, the deployment's mounted key file is used."
+                        "PEM private key. It is used before the deployment's mounted key file."
                     ),
                 ),
                 Setting(

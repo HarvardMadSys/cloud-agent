@@ -71,11 +71,11 @@ msgid ""
 "administrator with the one-time code from `./deploy/local/dev.sh logs "
 "control-plane`. It signs in with a login name and needs no mail server. "
 "Email sign-up stays closed until you set an email transport, or turn off "
-"email verification, under Admin → Settings → Accounts."
+"email verification, under Admin → Settings → Email and SMS or Sign-in."
 msgstr ""
 "打开 <http://127.0.0.1:13002/setup/administrator>，用 `./deploy/local/dev.sh "
 "logs control-plane` 中的一次性设置码创建第一个管理员。它用登录名登录，不需要邮件服务器。在 Admin → Settings "
-"→ Accounts 中配置邮件发送方式或关闭邮箱验证之前，邮箱注册保持关闭。"
+"→ Email and SMS 或 Sign-in 中配置邮件发送方式或关闭邮箱验证之前，邮箱注册保持关闭。"
 
 #: ../../deploy/local/README.md:37
 msgid ""
@@ -275,4 +275,3 @@ msgstr ""
 "默认同时运行两个轮次（`LOCAL_HOST_SLOTS`，并发 fork 至少需要 2；Servers 页面可以在运行时修改）。本地空闲超时为 "
 "60 秒，而生产环境为 1800 秒，并且它从不停止正在运行的轮次。`LOCAL_CHAT_IDLE_TIMEOUT_S` "
 "只在主机首次注册时读取；之后请在 Servers 页面修改。"
-

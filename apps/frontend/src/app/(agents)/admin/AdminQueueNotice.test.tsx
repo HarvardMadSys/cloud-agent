@@ -38,7 +38,7 @@ describe('admin queue outage notice', () => {
     expect(notice).toHaveTextContent('AGENT_CONTROL_TOKEN_SECRET');
     expect(screen.getByRole('link', { name: 'Open Settings' })).toHaveAttribute(
       'href',
-      '/admin/settings',
+      '/admin/settings/security',
     );
   });
 
@@ -53,7 +53,7 @@ describe('admin queue outage notice', () => {
     const notice = queueNoticeText(status('execution_unconfigured', queue));
     expect(notice?.text).toContain(text);
     expect(notice?.text.includes('AGENT_CONTROL_TOKEN_SECRET')).toBe(inEnvironment);
-    expect(notice?.href).toBe('/admin/settings');
+    expect(notice?.href).toBe('/admin/settings/security');
   });
 
   it('shows nothing while turns start or when the read fails', async () => {
