@@ -322,8 +322,6 @@ export default function ServerSetupPage() {
     [releases],
   );
 
-  // Most often they were, so the button has that width while it waits.
-  const again = !data || data.setups.some(({ automatic, ready }) => automatic && ready);
   return (
     <ServerSettingsPage
       title="Server setup"
@@ -333,9 +331,17 @@ export default function ServerSetupPage() {
       read={read}
       state={<SetupState setup={data} unfinished={left !== null} />}
       actions={
-        <Button disabled={!canPrepare} onClick={() => setOpen('prepare')}>
-          {left === 'resumed' ? 'Try again' : again ? 'Prepare again' : 'Prepare'}
-        </Button>
+        <>
+          {/* Neither waits for the read, and the button keeps one word, so that the answer moves
+              nothing. The state under the title and the dialog say whether this is another run. */}
+          <Link href={NEW_SETUP} className={buttonClass('ghost', 'sm')}>
+            <PlusIcon size={14} />
+            Add by hand
+          </Link>
+          <Button disabled={!canPrepare} onClick={() => setOpen('prepare')}>
+            Prepare
+          </Button>
+        </>
       }
     >
       {/* The reasons above take lines of their own, so what stands under them waits for them. */}
@@ -348,15 +354,7 @@ export default function ServerSetupPage() {
       >
         {data && <MissingParts setup={data} keyless={keyless} onChanged={retry} />}
         {data && <SetupFacts setup={data} />}
-        <Section
-          title="Setups"
-          actions={
-            <Link href={NEW_SETUP} className={buttonClass('ghost', 'sm')}>
-              <PlusIcon size={14} />
-              Add by hand
-            </Link>
-          }
-        >
+        <Section title="Setups">
           <div className={LIST_AREA}>
             <ListTable
               name="admin:server-setups"
@@ -376,7 +374,7 @@ export default function ServerSetupPage() {
       {data && open === 'prepare' && (
         <PrepareDialog
           setup={data}
-          again={again}
+          again={data.setups.some(({ automatic, ready }) => automatic && ready)}
           field={addressed}
           onDone={(prepared) => {
             close();

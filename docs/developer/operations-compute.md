@@ -329,8 +329,8 @@ until the next boot or `sudo systemctl restart cloud-agent-tunnels-firewall`.
 packets it dropped.
 
 Keys and configuration are encrypted in Postgres before remote authorization starts. A setup becomes
-selectable once all its slots finish. If a request fails or the browser closes, reopen Server setup
-and choose **Try again**; it reuses its credentials and routes. **Start over** keeps the
+selectable once all its slots finish. If a request fails or the browser closes, choose **Prepare** in
+Server setup and then **Try again**, which reuses its credentials and routes. **Start over** keeps the
 infrastructure inputs and creates a new request, leaving an unfinished setup unavailable. When the
 settings changed since a request that never reached the control plane, the form starts from the saved
 settings, and **Use that run's values** takes the values of that request instead. When somebody
@@ -385,7 +385,7 @@ release pulls that release's image. A pulled image is recorded by its digest, so
 restore the node's chats from their checkpoints ([Restoring a removed host's
 sandboxes](operations.md#restoring-a-removed-hosts-sandboxes)); a built image keeps chats on their
 Host. The profile's `automatic_setup.sandbox_image` says which (`published` or `built`). Stored
-setups keep the environment they were created with: choose **Prepare again** to get setups that use
+setups keep the environment they were created with: choose **Prepare** to get new setups that use
 the published image. A setup that pulls fails on a later release whose image was never published or
 attested.
 
@@ -519,7 +519,7 @@ policy names it, even when paused: remove the server, or choose another account
 for autoscaling, first. It is also refused (`setup_connection_in_use`) while
 Server setup's saved request names it as the control-plane machine's key. That
 request stays after a setup finishes: a setup still being prepared resumes from
-it, and the next run starts from it. Choose another key and **Prepare again**
+it, and the next run starts from it. Choose another key and **Prepare**
 first. It is refused (`defaults_connection_in_use`) as well while it is [the SSH
 key every machine signs in with](#the-ssh-key-every-machine-signs-in-with):
 choose another under **SSH key** first. Both removals are audited by ID.

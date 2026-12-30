@@ -58,6 +58,7 @@ import {
 } from './subjects';
 import { useTests } from './TestButtons';
 import { useConfiguration, type ConfigurationState } from './useConfiguration';
+import { provideValuesOnScreen } from './valuesOnScreen';
 import { useFindShortcut, useSearch } from './useSearch';
 import { useServerChoices } from './useServerChoices';
 
@@ -678,6 +679,7 @@ function SettingsView({ onDenied }: { onDenied: (unsaved: string[]) => void }) {
   const { configuration, catalogue, editor, failed } = settings;
   unsaved.current = [...editor.unsaved, ...editor.leftOut].map(({ field }) => field.label);
   useSettingsRevision(configuration?.documents.application?.revision);
+  useEffect(() => provideValuesOnScreen(editor.valueOf), [editor.valueOf]);
 
   const left = setupLeft(configuration?.setup);
   const subjects = configuration ? catalogue.subjects : EXPECTED_SUBJECTS;
