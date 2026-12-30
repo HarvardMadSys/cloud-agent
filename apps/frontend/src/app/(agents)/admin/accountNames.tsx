@@ -245,8 +245,8 @@ function stateOf(
 }
 
 /** Where the two do not fit, the second gives way first, and goes once only a few letters fit. */
-function Words({ shown, label }: { shown: Shown; label?: string }) {
-  const secondary = label ? null : shown.secondary;
+function Words({ shown, label, alone }: { shown: Shown; label?: string; alone: boolean }) {
+  const secondary = label || alone ? null : shown.secondary;
   const idAlone = !label && shown.idOnly && !shown.secondary;
   return (
     <>
@@ -282,6 +282,7 @@ export function AccountName({
   label,
   localized = false,
   withState = true,
+  withContact = true,
   reach,
   className = '',
 }: {
@@ -296,6 +297,8 @@ export function AccountName({
   localized?: boolean;
   /** Off where the page shows the account's status itself. */
   withState?: boolean;
+  /** Off in a line that goes on after the name: an email without room there leaves a gap. */
+  withContact?: boolean;
   /** Classes that make the name and its initial larger to press, where the place has the room. */
   reach?: string;
   className?: string;
@@ -317,7 +320,7 @@ export function AccountName({
       same={account ? sameNameAs(account) : null}
       t={t}
       lang={lang}
-      name={<Words shown={shown} label={label} />}
+      name={<Words shown={shown} label={label} alone={!withContact} />}
       nameClassName={account ? 'hover:[&>:first-child]:underline' : ''}
       reach={reach}
       className={className}

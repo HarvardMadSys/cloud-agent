@@ -44,6 +44,7 @@ import { GitHubAppRow } from './GitHubAppRow';
 import { IssuerConsequence } from './IssuerChangeImpact';
 import { ListChips } from './ListChips';
 import { LastSaved } from './RecentChanges';
+import { SettingHistoryProvider } from './SettingHistoryProvider';
 import { found, foundInWords, SettingResults } from './SettingResults';
 import type { Found } from './searchSettings';
 import { setupLeft, type SetupLeft } from './setupLeft';
@@ -619,29 +620,31 @@ function SettingsView({ onDenied }: { onDenied: () => void }) {
             unsaved={unsavedIn(settings)}
           />
           <div className="min-w-0">
-            {searching || !current ? (
-              <Overview
-                search={search}
-                hits={hits}
-                subjects={subjects}
+            <SettingHistoryProvider settings={settings} onDenied={onDenied}>
+              {searching || !current ? (
+                <Overview
+                  search={search}
+                  hits={hits}
+                  subjects={subjects}
+                  settings={settings}
+                  servers={servers}
+                  setupRead={setupRead}
+                  left={left}
+                  onShowAll={showAll}
+                />
+              ) : null}
+              {current && !searching && !configuration ? <Unread {...settings} /> : null}
+              <SubjectContent
+                current={searching ? null : current}
+                listed={searching ? undefined : subjects.find(({ key }) => key === current)}
                 settings={settings}
                 servers={servers}
-                setupRead={setupRead}
-                left={left}
-                onShowAll={showAll}
+                followed={visits > 0}
+                onDenied={onDenied}
               />
-            ) : null}
-            {current && !searching && !configuration ? <Unread {...settings} /> : null}
-            <SubjectContent
-              current={searching ? null : current}
-              listed={searching ? undefined : subjects.find(({ key }) => key === current)}
-              settings={settings}
-              servers={servers}
-              followed={visits > 0}
-              onDenied={onDenied}
-            />
-            {configuration && failed ? <StaleNotice {...settings} /> : null}
-            <ValueEditing editor={editor} counts={COUNTS} takesNote inside={isSettings} />
+              {configuration && failed ? <StaleNotice {...settings} /> : null}
+              <ValueEditing editor={editor} counts={COUNTS} takesNote inside={isSettings} />
+            </SettingHistoryProvider>
           </div>
         </div>
       </div>

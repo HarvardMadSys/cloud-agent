@@ -168,21 +168,52 @@ describe('All settings', () => {
     expect(screen.getByRole('link', { name: 'Audit log' })).toHaveAttribute('href', '/admin/audit');
   });
 
-  it('tells a person from access that belongs to nobody, and one save of two settings as two', async () => {
+  /** The newest saves, once they are read. */
+  const recentSaves = async (count: number) => {
+    const recent = within(await screen.findByRole('region', { name: 'Recently changed' }));
+    await waitFor(() => expect(recent.getAllByRole('listitem')).toHaveLength(count));
+    return recent.getAllByRole('listitem');
+  };
+
+  it('has one row for a save, and tells a person from access that belongs to nobody', async () => {
     const server = settingsServer();
     const saveAs = (changes: Record<string, unknown>, by?: typeof ADA) =>
       server.save({ documents: [{ document: 'application', reviewed_revision: 0, changes }] }, by);
-    saveAs({ 'site.app_name': 'Lab', 'turns.max_running_per_user': 9 });
+    const two = { 'site.app_name': 'Lab', 'turns.max_running_per_user': 9 };
+    saveAs(two);
+    saveAs({ ...two, 'site.app_name': 'Ours', 'site.org_name': 'Us', max_attempts: 5 });
+    saveAs({ 'site.app_name': 'A', 'site.org_name': 'B', max_attempts: 6, github_app_id: '7' });
     const nobody = { actor_type: 'break_glass', actor_id: 'admin-token', actor_label: null };
     saveAs({ 'site.app_name': 'Our agent' }, { ...ADA, ...nobody } as typeof ADA);
     await open('/admin/settings', server);
-    const recent = within(await screen.findByRole('region', { name: 'Recently changed' }));
-    await waitFor(() => expect(recent.getAllByRole('listitem')).toHaveLength(3));
-    const [newest, ...before] = recent.getAllByRole('listitem');
-    expect(newest).toHaveTextContent('Lab→ to Our agent');
-    expect(newest).toHaveTextContent('Shared recovery token');
-    for (const one of before) expect(one).toHaveTextContent('Ada Marsh');
-    expect(before.at(-1)).toHaveTextContent('Running turns Tasks');
+    const [newest, four, three, first] = await recentSaves(4);
+    expect(newest).toHaveTextContent('Service name GeneralShared recovery tokenA→ to Our agent');
+    expect(four).toHaveTextContent('4 settings');
+    expect(four).toHaveTextContent('Service name, Organization name and 2 more');
+    expect(three).toHaveTextContent('Service name, Organization name and Tries per turn');
+    expect(first).toHaveTextContent(/2 settings.*Ada Marsh.*Service name and Running turns/);
+    expect(within(first).getByRole('link')).toHaveAttribute('href', '/admin/audit?entry=1');
+  });
+
+  it("names the server of a server's own value, and leads to it", async () => {
+    const server = settingsServer();
+    const change = { document: 'servers', reviewed_revision: 0 } as const;
+    server.save({ documents: [{ ...change, changes: { sandbox_cpu_millicores: 4000 } }] });
+    const [saved] = server.history('servers').changes;
+    const own = { ...saved, document: 'server', host: 'runner-a', value: null } as const;
+    // Not one that this release knows.
+    const gone = { ...own, id: 9, key: 'no_such_setting', previous: null, value: 3 };
+    await open('/admin/settings', server);
+    cleanup();
+    appQueryClient.clear();
+    vi.mocked(api.getRecentSaves).mockResolvedValue({ changes: [gone, own], next_before: null });
+    render(<SettingsPages />);
+    const [unknown, cpu] = await recentSaves(2);
+    expect(unknown).toHaveTextContent('no_such_setting runner-a');
+    expect(unknown).toHaveTextContent('Not set→ to 3');
+    expect(cpu).toHaveTextContent('CPU Sandboxes, runner-a');
+    expect(cpu).toHaveTextContent('2 cores→ to As every server');
+    expect(within(cpu).getByRole('link')).toHaveAttribute('href', '/admin/servers/runner-a');
   });
 
   it('tells a change of a setting that has a form of its own, and does not find it twice', async () => {

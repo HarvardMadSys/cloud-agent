@@ -1,6 +1,6 @@
 import { agentApiBase } from '@/config/env';
 
-import type { AdminAuditActor } from './admin';
+import type { AdminAuditActor, SettingPlace } from './admin';
 import { fetchWithAuth, jsonOrThrow, safeFetch } from './client';
 import type { ApiSchemas } from './generated';
 import { getJson, jsonOrThrowKeeping, jsonRequest, requestJson, withQuery } from './request';
@@ -72,9 +72,29 @@ export async function saveConfiguration(
   );
 }
 
+async function readHistory(
+  query: Partial<SettingPlace> & { before?: number; limit: number },
+  signal?: AbortSignal,
+): Promise<ConfigurationHistory> {
+  const answer = await getJson<Partial<ConfigurationHistory>>(
+    withQuery(`${CONFIGURATION}/history`, { ...query }),
+    signal,
+  );
+  // As for the settings: the control plane before this one answers something else.
+  if (!Array.isArray(answer.changes)) throw new Error('The control plane sent no changes.');
+  return answer as ConfigurationHistory;
+}
+
 /** What the newest `limit` saves of `document`, or of every document, have changed. */
 export const getRecentSaves = (limit: number, document?: string, signal?: AbortSignal) =>
-  getJson<ConfigurationHistory>(withQuery(`${CONFIGURATION}/history`, { document, limit }), signal);
+  readHistory({ document, limit }, signal);
+
+/** The values that one setting has had, newest first, from `before` on. */
+export const getSettingHistory = (
+  { document, key, host, allocation_id }: SettingPlace,
+  page: { before?: number; limit: number },
+  signal?: AbortSignal,
+) => readHistory({ document, key, host, allocation_id, ...page }, signal);
 
 export const sendTestAlert = () =>
   requestJson<ApiSchemas['AlertTestResult']>('/admin/agent/settings/test-alert', {
