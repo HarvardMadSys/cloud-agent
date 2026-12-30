@@ -1,7 +1,7 @@
 'use client';
 
 import dynamic from 'next/dynamic';
-import { useLayoutEffect, useTransition, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useTransition, type ReactNode } from 'react';
 import { usePathname, useRouter, useSelectedLayoutSegments } from 'next/navigation';
 import { useDocumentTitle } from '@/components/ui/DocumentTitle';
 import { useTaskPageAddress } from '@/components/features/agents/conversation/turnAddress';
@@ -14,6 +14,8 @@ import {
 import { isTaskRoute } from '@/components/features/agents/taskAddress';
 import { useTaskAhead, type TaskOpening } from '@/components/features/agents/taskOpening';
 import { TASK_SKELETON_DELAY_MS, useSkeleton } from '@/lib/useSkeleton';
+import { whenIdle } from '@/lib/whenIdle';
+import { DeferredArchiveOutline } from './DeferredArchiveOutline';
 import { SectionOutline } from './SectionOutline';
 
 // It draws messages, whose code only a task's page needs otherwise.
@@ -43,6 +45,7 @@ export function SectionStage({ children }: { children: ReactNode }) {
   const opened = useTaskSinceSection();
   const atTask = isTaskRoute(useSelectedLayoutSegments());
   useTaskPageAddress(atTask);
+  useEffect(() => whenIdle(() => void DeferredArchiveOutline.load().catch(() => undefined)), []);
   // The task page moves to a task by itself. One it shows at once needs no outline until then.
   const task = atTask && opened?.shown ? null : opened;
   useLayoutEffect(
