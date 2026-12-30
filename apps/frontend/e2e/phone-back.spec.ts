@@ -276,8 +276,7 @@ test('spends one press on all that was closed in a new tab, which has no page be
     .tap();
   await tab.getByRole('menuitem', { name: 'Appearance' }).tap();
   await expect(tab.getByRole('menu', { name: 'Appearance' })).toBeVisible();
-  // Both menus, and then the list. The menus reach the same distance to the right, so the tap is
-  // below them.
+  // Beside the list and below the menus: both menus, and then the list.
   await tab.touchscreen.tap(385, 600);
   await expect(tab.getByRole('menu')).toHaveCount(0);
   if (await list(tab).isVisible()) await tab.touchscreen.tap(385, 600);
