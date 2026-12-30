@@ -353,6 +353,22 @@ describe('a server of several machines', () => {
       ['runner-b', { slots: 6 }],
     ]);
   });
+
+  it('leaves out what was entered for one that is gone, and says so', async () => {
+    await openSecond();
+    type('Turns at once', '6');
+    answerSettings({
+      hosts: [settledHost()],
+      allocations: [managed({ name: 'cedar' })],
+    });
+    fireEvent(document, new Event('visibilitychange'));
+    expect(
+      await screen.findByText(
+        'Turns at once will not be saved. runner-b is not part of this server any more.',
+      ),
+    ).toBeVisible();
+    expect(control('Turns at once')).toHaveValue('');
+  });
 });
 
 describe('the address of a setting', () => {

@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
 import toast from 'react-hot-toast';
 
 import { BackLink } from '@/components/ui/BackLink';
@@ -81,6 +81,7 @@ export default function ServerPage({ id, tab }: { id: string; tab: ServerTab }) 
   const drawn = useDrawn(
     answered && (!server?.allocation || inventory.operationsRead !== 'waiting'),
   );
+  const unsaved = useRef<string[]>([]);
   if (pool.denied || inventory.denied)
     return <AdminRequired message="Your access to the servers was revoked." />;
 
@@ -96,9 +97,16 @@ export default function ServerPage({ id, tab }: { id: string; tab: ServerTab }) 
           pool={pool}
           inventory={inventory}
           actions={actions}
+          unsaved={unsaved}
         />
       ) : (
-        <NoServerYet id={id} missing={missing} pool={pool} inventory={inventory} />
+        <NoServerYet
+          id={id}
+          missing={missing}
+          lost={unsaved.current}
+          pool={pool}
+          inventory={inventory}
+        />
       )}
     </AdminPage>
   );
@@ -129,11 +137,14 @@ function Unread({ pool, inventory }: { pool: RunnerPool; inventory: ServerInvent
 function NoServerYet({
   id,
   missing,
+  lost,
   pool,
   inventory,
 }: {
   id: string;
   missing: boolean;
+  /** What was entered on the page of the server and not saved. */
+  lost: string[];
   pool: RunnerPool;
   inventory: ServerInventory;
 }) {
@@ -152,6 +163,9 @@ function NoServerYet({
             Look for it in the audit log
           </Link>
         </EmptyState>
+      )}
+      {gone && lost.length > 0 && (
+        <p className="text-sm">Your unsaved changes were lost: {lost.join(', ')}.</p>
       )}
       <Outlined
         name="admin:server"
@@ -186,6 +200,7 @@ function FoundServer({
   pool,
   inventory,
   actions,
+  unsaved,
 }: {
   id: string;
   tab: ServerTab;
@@ -193,6 +208,7 @@ function FoundServer({
   pool: RunnerPool;
   inventory: ServerInventory;
   actions: HostActions;
+  unsaved: MutableRefObject<string[]>;
 }) {
   const router = useRouter();
   const [dialog, setDialog] = useState<ServerDialog>(null);
@@ -285,6 +301,7 @@ function FoundServer({
           address={address}
           pool={pool}
           inventory={inventory}
+          unsaved={unsaved}
           onOperation={follow}
           onShowOperation={(operation) => setDialog({ operation })}
         />

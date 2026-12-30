@@ -14,9 +14,10 @@ import { renewalPolicy } from '@/test/compute';
 import { ADA, configurationOf } from '@/test/settings';
 
 import { operation } from '../../hosts/computeTestFixtures';
+import { SERVERS_REFRESH_MS } from '../../hosts/useServerInventory';
 import { managed, resetCalls } from '../poolTestFixtures';
 import { openServer, serverShown } from './serverPageTestFixtures';
-import { answerSettings, savesSent } from './serverSettingsTestFixtures';
+import { answerSettings, savesSent, settledHost } from './serverSettingsTestFixtures';
 
 const router = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn() }));
 vi.mock('next/navigation', () => ({ useRouter: () => router }));
@@ -58,9 +59,9 @@ const type = (label: string, value: string) =>
 const turn = (label: string) => fireEvent.click(screen.getByRole('switch', { name: label }));
 const section = (name: string) => within(screen.getByRole('region', { name }));
 
-async function openLease(allocation = lease()) {
+async function openLease(allocation = lease(), id = 'resource-a') {
   const servers = answerSettings({ allocations: [allocation] });
-  const page = openServer('resource-a', 'lease');
+  const page = openServer(id, 'lease');
   await screen.findByRole('region', { name: 'Renewal' });
   return { ...page, servers };
 }
@@ -486,5 +487,67 @@ describe('leaving with changes that are not saved', () => {
     fireEvent.click(within(question).getByRole('button', { name: /Stay|Keep editing/ }));
     expect(control('Reason given')).toHaveValue('Mine');
     window.history.replaceState(null, '', '/');
+  });
+});
+
+describe('changes that are not saved when their lease is gone', () => {
+  beforeEach(() => vi.useFakeTimers({ shouldAdvanceTime: true }));
+  afterEach(() => vi.useRealTimers());
+
+  /** What the page finds when it reads the servers the next time. */
+  async function readNext(allocations: ComputeAllocation[], hosts = [settledHost()]) {
+    answerSettings({ allocations, hosts });
+    await act(() => vi.advanceTimersByTimeAsync(SERVERS_REFRESH_MS));
+  }
+  /** Whether a reload asks before it takes them. */
+  const asksFirst = () => !fireEvent(window, new Event('beforeunload', { cancelable: true }));
+
+  it('stay in the bar where the server has another lease, and are not sent for that', async () => {
+    const { showTab } = await openLease(lease(), 'runner-a');
+    type('Reason given', 'Mine');
+    showTab('settings');
+    type('Turns at once', '6');
+    await readNext([lease({ id: 'resource-b' }, { reason: 'Of the new lease' })]);
+    const left = 'Reason given will not be saved. The server has another lease now.';
+    expect(await screen.findByText(left)).toBeVisible();
+    expect(within(saveBar()).getByText('1 unsaved change')).toBeVisible();
+    showTab('lease');
+    expect(control('Reason given')).toHaveValue('Of the new lease');
+    expect((await saved()).map(({ document }) => document)).toEqual(['server']);
+    expect(await screen.findByText(left)).toBeVisible();
+    expect(asksFirst()).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Discard Reason given' }));
+    expect(asksFirst()).toBe(false);
+  });
+
+  it('stay in the bar where the server has no lease any more', async () => {
+    await openLease(lease(), 'runner-a');
+    type('Reason given', 'Mine');
+    await readNext([]);
+    expect(
+      await screen.findByText('Reason given will not be saved. The server has no lease any more.'),
+    ).toBeVisible();
+  });
+
+  it('are named as lost where the server is not found any more', async () => {
+    const { showTab } = await openLease(lease(), 'runner-a');
+    type('Reason given', 'Mine');
+    await readNext([lease({ id: 'resource-b' })]);
+    showTab('settings');
+    type('Turns at once', '6');
+    await readNext([], []);
+    expect(await screen.findByRole('heading', { name: 'Server not found' })).toBeVisible();
+    expect(
+      screen.getByText('Your unsaved changes were lost: Turns at once, Reason given.'),
+    ).toBeVisible();
+  });
+
+  it('are not spoken of where there were none', async () => {
+    await openLease();
+    type('Reason given', 'Mine');
+    type('Reason given', '');
+    await readNext([], []);
+    expect(await screen.findByRole('heading', { name: 'Server not found' })).toBeVisible();
+    expect(screen.queryByText(/unsaved changes/)).not.toBeInTheDocument();
   });
 });

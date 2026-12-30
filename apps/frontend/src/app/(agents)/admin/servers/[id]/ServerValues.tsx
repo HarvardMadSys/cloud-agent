@@ -9,6 +9,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type MutableRefObject,
   type ReactNode,
 } from 'react';
 import { flushSync } from 'react-dom';
@@ -48,6 +49,8 @@ export interface ServerValuesProps {
   tab: ServerTab;
   pool: RunnerPool;
   inventory: ServerInventory;
+  /** Keeps the names of what is not saved, for when the server is gone and this with it. */
+  unsaved: MutableRefObject<string[]>;
 }
 
 /** Saves, and reads what this page shows of it again before it answers. */
@@ -101,6 +104,16 @@ function useServerSave(
     [account, readAgain, mounted],
   );
   return { save, readAgain };
+}
+
+/** Why a setting that was changed is not one of the server's any more. */
+function whyGone({ host, allocation: lease }: SettingField, { server, nodes }: ServerValuesProps) {
+  if (host && !nodes.some((node) => node.host.host === host))
+    return `${host} is not part of this server any more.`;
+  if (!lease || lease === server.allocation?.id) return undefined;
+  return server.allocation
+    ? 'The server has another lease now.'
+    : 'The server has no lease any more.';
 }
 
 /** Every setting of the server and its lease in one editor, whichever tab is on screen. */
@@ -166,6 +179,7 @@ function useServerValuesState(props: ServerValuesProps) {
     },
     applies: (field, valueOf) => appliesIn(catalogue, field, valueOf),
     governor: (field, valueOf) => governorOf(catalogue, field, valueOf),
+    whyGone: (field) => whyGone(field, props),
     check: (changes) => refusedTogether(settings, changes),
     onShow: show,
   });
@@ -243,13 +257,17 @@ export function useServerValues(): ServerValuesState {
  */
 export function ServerValues({ children, ...props }: ServerValuesProps & { children: ReactNode }) {
   const values = useServerValuesState(props);
-  const { address } = props;
+  const { address, unsaved } = props;
+  const { editor } = values;
+  useEffect(() => {
+    unsaved.current = [...editor.unsaved, ...editor.leftOut].map(({ field }) => field.label);
+  });
   return (
     <Values.Provider value={values}>
       {children}
       <div className="max-w-[46rem]">
         <ValueEditing
-          editor={values.editor}
+          editor={editor}
           takesNote
           inside={(pathname) => SERVER_TABS.some((tab) => serverHref(address, tab) === pathname)}
         />
