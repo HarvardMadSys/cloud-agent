@@ -48571,6 +48571,7 @@
     },
     "/admin/agent/settings": {
       "get": {
+        "deprecated": true,
         "description": "Return editable setting definitions and values without exposing secrets.",
         "operationId": "read_settings_admin_agent_settings_get",
         "parameters": [
@@ -48618,6 +48619,7 @@
         "summary": "Read Settings"
       },
       "put": {
+        "deprecated": true,
         "description": "Validate the submitted settings, then persist and record them in one transaction.",
         "operationId": "update_settings_admin_agent_settings_put",
         "parameters": [
