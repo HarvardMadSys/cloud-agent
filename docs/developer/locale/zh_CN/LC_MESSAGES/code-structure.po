@@ -828,8 +828,8 @@ msgid "It can be removed when"
 msgstr "何时可以移除"
 
 #: ../developer/code-structure.md
-msgid "`settings`, `compute_resources`"
-msgstr "`settings`、`compute_resources`"
+msgid "`compute_resources`, `local_accounts`"
+msgstr "`compute_resources`、`local_accounts`"
 
 #: ../developer/code-structure.md
 msgid "The administrator settings move into one saved configuration"
@@ -838,30 +838,6 @@ msgstr "管理员设置改为保存在同一份配置中"
 #: ../developer/code-structure.md
 msgid "Every administrator setting is saved there"
 msgstr "所有管理员设置都保存在那里"
-
-#: ../developer/code-structure.md
-msgid "`host_pool`"
-msgstr "`host_pool`"
-
-#: ../developer/code-structure.md
-msgid "Administrators are told why a turn waits"
-msgstr "告诉管理员一个轮次为何在等待"
-
-#: ../developer/code-structure.md
-msgid "The reason is shown"
-msgstr "原因已经显示"
-
-#: ../developer/code-structure.md
-msgid "`local_accounts`"
-msgstr "`local_accounts`"
-
-#: ../developer/code-structure.md
-msgid "The administrator pages show more about an account and how it signs in"
-msgstr "管理员页面显示账号的更多信息及其登录方式"
-
-#: ../developer/code-structure.md
-msgid "The pages show both"
-msgstr "两者都已在页面上显示"
 
 #: ../developer/code-structure.md
 msgid "`subscription_logins`"
@@ -876,8 +852,8 @@ msgid "The quota is shown"
 msgstr "额度已经显示"
 
 #: ../developer/code-structure.md
-msgid "`attempt_commands`, `conversation_queries`, `goal_wakeups`, `pending_messages`"
-msgstr "`attempt_commands`、`conversation_queries`、`goal_wakeups`、`pending_messages`"
+msgid "`conversation_queries`, `goal_wakeups`, `pending_messages`"
+msgstr "`conversation_queries`、`goal_wakeups`、`pending_messages`"
 
 #: ../developer/code-structure.md
 msgid "The rules for starting a chat's next turn move to one place"
@@ -900,16 +876,16 @@ msgid "The queue figures are reported"
 msgstr "队列数据已经上报"
 
 #: ../developer/code-structure.md
-msgid "`admin_runs`, `admin_usage`, `attempt_summaries`, `command_executions`, `context_queries`, `execution_queries`, `file_activity_queries`"
-msgstr "`admin_runs`、`admin_usage`、`attempt_summaries`、`command_executions`、`context_queries`、`execution_queries`、`file_activity_queries`"
+msgid "`attempt_commands`, `attempt_summaries`, `command_executions`, `context_queries`, `execution_queries`, `file_activity_queries`"
+msgstr "`attempt_commands`、`attempt_summaries`、`command_executions`、`context_queries`、`execution_queries`、`file_activity_queries`"
 
 #: ../developer/code-structure.md
-msgid "The readers of a run's events move to its spans"
-msgstr "读取运行事件的代码改为读取 span"
+msgid "A run's events give way to its spans"
+msgstr "运行的事件由 span 取代"
 
 #: ../developer/code-structure.md
-msgid "Nothing reads the events any more"
-msgstr "不再有代码读取这些事件"
+msgid "Nothing writes or reads the events any more"
+msgstr "不再有代码写入或读取这些事件"
 
 #: ../developer/code-structure.md:109
 msgid ""
