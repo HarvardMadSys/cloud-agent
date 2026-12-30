@@ -81,7 +81,7 @@ async function readHistory(
     signal,
   );
   // As for the settings: the control plane before this one answers something else.
-  if (!Array.isArray(answer.changes)) throw new Error('The control plane sent no changes.');
+  if (!Array.isArray(answer.changes)) throw new Error('The server is being updated.');
   return answer as ConfigurationHistory;
 }
 

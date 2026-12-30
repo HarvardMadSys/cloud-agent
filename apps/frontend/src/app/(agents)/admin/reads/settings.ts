@@ -7,6 +7,8 @@ import { adminKept } from '../adminKept';
 export const configuration = adminKept('configuration', (signal) => getConfiguration(signal));
 /** How many saves All settings opens with. */
 export const RECENT_SAVES = 6;
+/** The records to read for them: a save has one for each document that it changed, at most 3. */
+export const RECENT_RECORDS = 3 * RECENT_SAVES;
 /** The newest saves of one of their documents, or of all. */
 export const recentSaves = adminKept(
   'recent-saves',

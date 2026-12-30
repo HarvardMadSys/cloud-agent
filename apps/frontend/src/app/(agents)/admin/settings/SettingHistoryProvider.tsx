@@ -49,11 +49,11 @@ const READING = (
 
 /** Gives the rows in it their history, which opens over the page. */
 export function SettingHistoryProvider({
-  settings: { catalogue, editor, savedOf },
+  settings: { catalogue, editor, savedOf, failed, readAgain },
   onDenied,
   children,
 }: {
-  settings: Pick<ConfigurationState, 'catalogue' | 'editor' | 'savedOf'>;
+  settings: Pick<ConfigurationState, 'catalogue' | 'editor' | 'savedOf' | 'failed' | 'readAgain'>;
   onDenied: () => void;
   children: ReactNode;
 }) {
@@ -87,6 +87,7 @@ export function SettingHistoryProvider({
           key={idOf(field)}
           field={field}
           saved={savedOf(field)}
+          page={{ failed, readAgain }}
           onUse={(value) => {
             editor.edit(field, value);
             setShown(null);

@@ -195,14 +195,35 @@ describe('All settings', () => {
     expect(within(first).getByRole('link')).toHaveAttribute('href', '/admin/audit?entry=1');
   });
 
+  it('has one row for a save of settings that are stored apart', async () => {
+    const server = settingsServer();
+    const part = (document: 'application' | 'servers', changes: Record<string, unknown>) => ({
+      document,
+      reviewed_revision: 0,
+      changes,
+    });
+    const cpu = part('servers', { sandbox_cpu_millicores: 4000 });
+    server.save({ documents: [part('application', { max_attempts: 5 }), cpu] });
+    server.save({ documents: [part('servers', { sandbox_cpu_millicores: null })] });
+    await open('/admin/settings', server);
+    const [reset, both] = await recentSaves(2);
+    expect(reset).toHaveTextContent('CPU Sandboxes');
+    expect(reset).toHaveTextContent('4 cores→ to Default');
+    expect(both).toHaveTextContent('2 settings');
+    expect(both).toHaveTextContent('CPU and Tries per turn');
+    expect(within(both).getByRole('link')).toHaveAttribute('href', '/admin/audit?entry=2');
+  });
+
   it("names the server of a server's own value, and leads to it", async () => {
     const server = settingsServer();
     const change = { document: 'servers', reviewed_revision: 0 } as const;
     server.save({ documents: [{ ...change, changes: { sandbox_cpu_millicores: 4000 } }] });
     const [saved] = server.history('servers').changes;
-    const own = { ...saved, document: 'server', host: 'runner-a', value: null } as const;
+    const given = { previous: 4000, value: null };
+    const own = { ...saved, document: 'server', host: 'runner-a', ...given } as const;
     // Not one that this release knows.
-    const gone = { ...own, id: 9, key: 'no_such_setting', previous: null, value: 3 };
+    const unknownKey = { id: 9, at: '2026-12-29T11:00:00Z', key: 'no_such_setting' };
+    const gone = { ...own, ...unknownKey, previous: null, value: 3 };
     await open('/admin/settings', server);
     cleanup();
     appQueryClient.clear();
@@ -212,7 +233,7 @@ describe('All settings', () => {
     expect(unknown).toHaveTextContent('no_such_setting runner-a');
     expect(unknown).toHaveTextContent('Not set→ to 3');
     expect(cpu).toHaveTextContent('CPU Sandboxes, runner-a');
-    expect(cpu).toHaveTextContent('2 cores→ to As every server');
+    expect(cpu).toHaveTextContent('4 cores→ to As every server');
     expect(within(cpu).getByRole('link')).toHaveAttribute('href', '/admin/servers/runner-a');
   });
 

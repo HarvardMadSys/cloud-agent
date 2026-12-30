@@ -116,3 +116,63 @@ test('nothing in the drawer moves when the values arrive', async ({ page }) => {
   expect(bones!.y).toBeGreaterThan(row.y);
   expect(bones!.y).toBeLessThan(row.y + row.height);
 });
+
+test('it and the page follow what somebody else saves meanwhile', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/admin/settings/general');
+  await expect(nameField(page)).toHaveValue('Lab Agent');
+  server.changeElsewhere({ 'site.app_name': 'Their Agent' });
+  await about(page).click();
+  await page
+    .getByRole('dialog', { name: 'About Service name' })
+    .getByRole('button', { name: 'History' })
+    .click();
+  const values = drawer(page).getByRole('listitem');
+  await expect(values.first()).toContainText('Their AgentIn use');
+  // What the page had is an earlier value now, and comes back as a change of the new one.
+  await expect(nameField(page)).toHaveValue('Their Agent');
+  await values.nth(1).getByRole('button', { name: 'Use again' }).click();
+  await expect(drawer(page)).toBeHidden();
+  await expect(nameField(page)).toHaveValue('Lab Agent');
+  await expect(bar(page)).toContainText('1 unsaved change');
+});
+
+test.describe('under a finger', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  test('every control of the drawer has 44px, and none lies over another', async ({ page }) => {
+    const terms = 'Be kind to the people you share the service with. '.repeat(12);
+    for (const text of [terms, `${terms}Ask first.`, 'Be kind.'])
+      server.changeElsewhere({ 'accounts.terms_text': text });
+    await page.goto('/admin/settings/sign-in');
+    await page.getByRole('button', { name: 'About Terms text' }).click();
+    await page
+      .getByRole('dialog', { name: 'About Terms text' })
+      .getByRole('button', { name: 'History' })
+      .click();
+    const history = page.getByRole('dialog', { name: 'Terms text', exact: true });
+    await expect(history.getByRole('listitem')).toHaveCount(4);
+    await expect(history.getByRole('button', { name: 'Show all' })).toHaveCount(2);
+    await settled(history);
+    const controls = history.locator('li :is(a, button), li ~ a, ul ~ a');
+    const boxes = await controls.evaluateAll((all) =>
+      all.map((one) => {
+        const { left, right, top, bottom } = one.getBoundingClientRect();
+        const name = one.getAttribute('aria-label') ?? one.textContent;
+        return { name, left, right, top, bottom };
+      }),
+    );
+    expect(boxes.filter(({ name }) => name === 'Ada Marsh')).toHaveLength(3);
+    for (const [at, box] of boxes.entries()) {
+      expect(box.bottom - box.top, box.name!).toBeGreaterThanOrEqual(43.9);
+      const over = boxes
+        .slice(at + 1)
+        .filter(
+          (other) =>
+            Math.min(box.right, other.right) - Math.max(box.left, other.left) > 0.5 &&
+            Math.min(box.bottom, other.bottom) - Math.max(box.top, other.top) > 0.5,
+        );
+      expect(over, box.name!).toEqual([]);
+    }
+  });
+});

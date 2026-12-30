@@ -16,10 +16,9 @@ const field = (over: Partial<SettingField>): SettingField => ({
 
 describe('a recorded value in words', () => {
   it('says what no value means, which is not the same for each document', () => {
-    expect(recordedInWords(field({}), null)).toBe('4');
-    expect(recordedInWords(field({ document: 'lease', unit: 'hours', default: 24 }), null)).toBe(
-      '1 day',
-    );
+    // Not which value that was: the default may have been another one then.
+    expect(recordedInWords(field({}), null)).toBe('Default');
+    expect(recordedInWords(field({}), 4)).toBe('4');
     const own = field({ document: 'server', host: 'runner-a' });
     expect(recordedInWords(own, null)).toBe('As every server');
     const unset = 'The number from its installation';

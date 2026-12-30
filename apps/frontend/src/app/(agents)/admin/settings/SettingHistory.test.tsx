@@ -48,12 +48,17 @@ const readHistory = vi.mocked(api.getSettingHistory);
 type Server = ReturnType<typeof settingsServer>;
 
 /** What somebody saved before the page was opened. */
-const save = (server: Server, changes: Record<string, unknown>, note?: string, by = ADA) =>
+const save = (
+  server: Server,
+  changes: Record<string, unknown>,
+  {
+    note,
+    by = ADA,
+    document = 'application',
+  }: { note?: string; by?: typeof ADA; document?: string } = {},
+) =>
   server.save(
-    {
-      note,
-      documents: [{ document: 'application', reviewed_revision: 0, changes }],
-    } as api.ConfigurationChange,
+    { note, documents: [{ document, reviewed_revision: 0, changes }] } as api.ConfigurationChange,
     by,
   );
 
@@ -93,9 +98,9 @@ describe('the history of a setting', () => {
   it('lists every value with who saved it, when and why, down to the default', async () => {
     const server = settingsServer();
     save(server, { [TURNS]: 9 });
-    save(server, { [TURNS]: 12 }, 'More for the course');
+    save(server, { [TURNS]: 12 }, { note: 'More for the course' });
     const me = { ...ADA, actor_id: 'admin:acc-me', actor_account_id: 'acc-me' };
-    save(server, { [TURNS]: null }, undefined, me);
+    save(server, { [TURNS]: null }, { by: me });
     await open('/admin/settings/tasks', server);
     const drawer = await openHistory('Running turns');
 
@@ -110,6 +115,20 @@ describe('the history of a setting', () => {
       'href',
       `/admin/audit?document=application&setting=${TURNS}&actors=all`,
     );
+  });
+
+  it('says Default of a setting that was reset, and the value of one that was saved', async () => {
+    const server = settingsServer();
+    for (const agent_timeout_s of [10_800, 7200, 10_800, null])
+      save(server, { agent_timeout_s }, { document: 'servers' });
+    await open('/admin/settings/sandboxes', server);
+    expect(values(await openHistory('Longest turn'))).toEqual([
+      `DefaultIn use${BY_ADA}`,
+      `3 hours${BY_ADA}Use again`,
+      `2 hours${BY_ADA}`,
+      `3 hours${BY_ADA}Use again`,
+      'DefaultBefore the first change',
+    ]);
   });
 
   it('takes an earlier value into the row, where it is a change like any other', async () => {
@@ -190,6 +209,29 @@ describe('the history of a setting', () => {
     expect(usable[0]).toHaveTextContent(/^Brave/);
   });
 
+  it('offers no value outside the limits of today, and none where nothing can be changed', async () => {
+    const server = settingsServer({
+      [`application/${TURNS}`]: { value: 20_000 },
+      'application/accounts.terms_text': { read_only: 'From the site files.' },
+    });
+    save(server, { [TURNS]: 9 });
+    save(server, { [TURNS]: 12, 'accounts.terms_text': 'Be kind.' });
+    save(server, { 'accounts.terms_text': 'Be good.' });
+    await open('/admin/settings/tasks', server);
+    expect(values(await openHistory('Running turns'))).toEqual([
+      `12In use${BY_ADA}`,
+      `9${BY_ADA}Use again`,
+      '20,000Before changes were recorded',
+    ]);
+    cleanup();
+    await open('/admin/settings/sign-in', server);
+    expect(values(await openHistory('Terms text'))).toEqual([
+      `Be good.In use${BY_ADA}`,
+      `Be kind.${BY_ADA}`,
+      'Not setDefault',
+    ]);
+  });
+
   it('reads on from the fiftieth', async () => {
     const server = settingsServer();
     for (let turns = 5; turns < 57; turns += 1) save(server, { [TURNS]: turns });
@@ -214,6 +256,117 @@ describe('the history of a setting', () => {
     readHistory.mockImplementation(async (place, page) => server.historyOf(place, page));
     fireEvent.click(within(drawer).getByRole('button', { name: 'Try again' }));
     expect(await within(drawer).findByText('Never changed.')).toBeVisible();
+  });
+});
+
+describe('the history of a setting that somebody else changes', () => {
+  const useAgain = (drawer: HTMLElement, value: string) =>
+    within(drawer).getByRole('button', { name: 'Use again', description: value });
+
+  /** As its poll does, behind the drawer. */
+  const refreshPage = () =>
+    fireEvent.click(screen.getAllByRole('button', { name: 'Refresh settings', hidden: true })[0]);
+
+  it('has the values of now over a page from before, and lets the page read them too', async () => {
+    const server = settingsServer();
+    save(server, { [TURNS]: 9 });
+    await open('/admin/settings/tasks', server);
+    save(server, { [TURNS]: 12 });
+    const drawer = await openHistory('Running turns');
+    expect(values(drawer)).toEqual([
+      `12In use${BY_ADA}`,
+      `9${BY_ADA}Use again`,
+      '4DefaultUse again',
+    ]);
+    const control = document.getElementById(`setting-${TURNS}`);
+    await waitFor(() => expect(control).toHaveValue('12'));
+    expect(api.getConfiguration).toHaveBeenCalledTimes(2);
+
+    fireEvent.click(useAgain(drawer, '9'));
+    await waitFor(() => expect(control).toHaveValue('9'));
+    saveIn(await openReview());
+    await waitFor(() => expect(server.savesOf('application')).toBe(3));
+  });
+
+  it('holds a value until the page has read what it changes, and says why it could not', async () => {
+    const server = settingsServer();
+    save(server, { [TURNS]: 9 });
+    await open('/admin/settings/tasks', server);
+    save(server, { [TURNS]: 12 });
+    vi.mocked(api.getConfiguration).mockRejectedValue(new Error('No answer'));
+    const drawer = await openHistory('Running turns');
+    expect(await within(drawer).findByText('Could not read the settings: No answer')).toBeVisible();
+    fireEvent.click(useAgain(drawer, '9'));
+    expect(drawer).toBeInTheDocument();
+
+    vi.mocked(api.getConfiguration).mockImplementation(async () => server.read());
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(useAgain(drawer, '9')).toHaveAttribute('aria-disabled', 'false'));
+    expect(within(drawer).queryByText(/Could not read/)).toBeNull();
+    fireEvent.click(useAgain(drawer, '9'));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(document.getElementById(`setting-${TURNS}`)).toHaveValue('9');
+    expect(document.getElementById(`setting-${TURNS}`)).toHaveFocus();
+    await openReview();
+  });
+
+  it('reads its values again once the page has newer ones, and keeps those on screen', async () => {
+    const server = settingsServer();
+    for (let turns = 5; turns < 57; turns += 1) save(server, { [TURNS]: turns });
+    await open('/admin/settings/tasks', server);
+    const drawer = await openHistory('Running turns');
+    fireEvent.click(within(drawer).getByRole('button', { name: /more/i }));
+    await waitFor(() => expect(values(drawer)).toHaveLength(53));
+    const asked = readHistory.mock.calls.length;
+
+    save(server, { [TURNS]: 99 });
+    let answer = () => {};
+    readHistory.mockImplementationOnce(async (place, page) => {
+      await new Promise<void>((resolve) => (answer = resolve));
+      return server.historyOf(place, page);
+    });
+    refreshPage();
+    await waitFor(() => expect(readHistory).toHaveBeenCalledTimes(asked + 1));
+    expect(values(drawer)).toHaveLength(53);
+    expect(values(drawer)[0]).toBe(`56In use${BY_ADA}`);
+    await act(async () => answer());
+    await waitFor(() => expect(values(drawer)[0]).toBe(`99In use${BY_ADA}`));
+    expect(values(drawer)).toHaveLength(54);
+    expect(useAgain(drawer, '56')).toBeVisible();
+
+    // Both pages of it, and nothing more once the page has nothing newer.
+    refreshPage();
+    await act(async () => {});
+    expect(readHistory).toHaveBeenCalledTimes(asked + 2);
+  });
+
+  it('does not wait for a revision that the page does not get', async () => {
+    const server = settingsServer();
+    save(server, { [TURNS]: 9 });
+    save(server, { [TURNS]: 12 });
+    await open('/admin/settings/tasks', server);
+    readHistory.mockImplementation(async (place, page) => {
+      const history = server.historyOf(place, page);
+      return { ...history, changes: history.changes.map((one) => ({ ...one, revision: 99 })) };
+    });
+    const drawer = await openHistory('Running turns');
+    await waitFor(() => expect(useAgain(drawer, '9')).toHaveAttribute('aria-disabled', 'false'));
+    expect(api.getConfiguration).toHaveBeenCalledTimes(2);
+  });
+
+  it('takes no answer of a read that was sent before the save', async () => {
+    const server = settingsServer();
+    save(server, { [TURNS]: 9 });
+    await open('/admin/settings/tasks', server);
+    readHistory.mockImplementation(async () => new Promise(() => {}));
+    fireEvent.click(within(openAbout('Running turns')).getByRole('button', { name: 'History' }));
+    const drawer = await screen.findByRole('dialog', { name: 'Running turns' });
+    await waitFor(() => expect(readHistory).toHaveBeenCalledTimes(2));
+
+    save(server, { [TURNS]: 12 });
+    readHistory.mockImplementation(async (place, page) => server.historyOf(place, page));
+    refreshPage();
+    await waitFor(() => expect(values(drawer)[0]).toBe(`12In use${BY_ADA}`));
   });
 });
 

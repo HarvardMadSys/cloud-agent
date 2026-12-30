@@ -45,8 +45,12 @@ export function recordedInWords(
   document = field?.document,
 ): string {
   if (!field) return value === null ? 'Not set' : String(value);
-  if (value === null && document === 'server' && !field.unset) return 'As every server';
-  return valueInWords(field, recordedValue(field, value) ?? field.default);
+  const given = recordedValue(field, value);
+  if (given !== null) return valueInWords(field, given);
+  // Having none has words of its own, such as "Any server".
+  if (field.default === '') return valueInWords(field, '');
+  // The record does not say which value that was, and the default may have been another one then.
+  return document === 'server' ? 'As every server' : 'Default';
 }
 
 /** A secret is not recorded, only whether there was one before and after. */

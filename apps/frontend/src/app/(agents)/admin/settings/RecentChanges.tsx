@@ -14,7 +14,7 @@ import { describeActorByName } from '../audit/actors';
 import { HEAD_LINK } from '../console';
 import { Outlined } from '../outlines';
 import { ReadNotice } from '../ReadNotice';
-import { RECENT_SAVES, recentSaves } from '../reads/settings';
+import { RECENT_RECORDS, RECENT_SAVES, recentSaves } from '../reads/settings';
 import { serverHref } from '../serverName';
 import { Time } from '../shared';
 import { useAdminRead } from '../useAdminRead';
@@ -44,7 +44,8 @@ function Save({
   changes: SettingChange[];
 }) {
   const [change] = changes;
-  const { host, by, at, id } = change;
+  const { by, at, id } = change;
+  const host = changes.every((one) => one.host === change.host) ? change.host : null;
   const field = recordedField(catalogue, change);
   const several = changes.length > 1;
   const names = changes.map((one) => recordedField(catalogue, one)?.label ?? one.key);
@@ -105,11 +106,17 @@ function Changed({ words: [before, after] }: { words: [string, string] }) {
 const theFirst = (names: string[]) =>
   listed(names.length > 3 ? [...names.slice(0, 2), `${names.length - 2} more`] : names);
 
-/** The changes by the save that made them, in the order they came. */
+/**
+ * The changes by the save that made them, in the order they came. Each document of a save has its
+ * own record; what they share is who saved it, and the time to the microsecond.
+ */
 function savesOf(changes: SettingChange[]): SettingChange[][] {
-  const saves = new Map<SettingChange['id'], SettingChange[]>();
-  for (const change of changes) saves.set(change.id, [...(saves.get(change.id) ?? []), change]);
-  return [...saves.values()];
+  const saves = new Map<string, SettingChange[]>();
+  for (const change of changes) {
+    const save = `${change.at} ${change.by?.actor_id}`;
+    saves.set(save, [...(saves.get(save) ?? []), change]);
+  }
+  return [...saves.values()].slice(0, RECENT_SAVES);
 }
 
 const OUTLINE = Array.from({ length: RECENT_SAVES }, (_, index) => (
@@ -133,7 +140,7 @@ export function RecentChanges({
   /** Differs once something was saved. */
   revision: number;
 }) {
-  const view = useAdminView(recentSaves, RECENT_SAVES, null);
+  const view = useAdminView(recentSaves, RECENT_RECORDS, null);
   /** The settings may be read after the changes, which are then not read again for them. */
   const first = useRef<number | null>(null);
   if (catalogue) first.current ??= revision;

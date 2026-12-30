@@ -52,6 +52,8 @@ export const ADA: NonNullable<SettingChange['by']> = {
   actor_token: null,
 };
 
+/** Their records have the value of a default. Those of the other documents have none for it. */
+const DEFAULTS_RECORDED = ['application', 'sandbox-archive'];
 /** How much of a text the record holds. */
 const RECORDED = 4096;
 /** A value as the record has it: of a long text, the start alone. */
@@ -131,7 +133,12 @@ export function settingsServer(states: States = {}, documents: Record<string, ob
       }),
     );
   /** Saves whatever the revision that was reviewed: also what another administrator does. */
-  const save = (change: ConfigurationChange, by = ADA): SavedConfiguration => ({
+  const save = (
+    change: ConfigurationChange,
+    by = ADA,
+    // Each save at a time of its own, which the records of its documents share.
+    at = new Date(Date.UTC(2026, 11, 29, 10) + saves).toISOString(),
+  ): SavedConfiguration => ({
     documents: change.documents.map(({ document, host, changes }) => {
       const before = read().documents[document]?.settings ?? {};
       const now = revisions.get(document) ?? 1;
@@ -141,13 +148,16 @@ export function settingsServer(states: States = {}, documents: Record<string, ob
       revisions.set(document, revision);
       const changed = made.map(([key, value]) => {
         const definition = definitionOf(document, key);
-        const { value: previous, configured } = before[key];
-        saved[`${document}/${key}`] = definition.secret
+        const { value: previous, configured, read_only } = before[key];
+        const state = definition.secret
           ? { configured: value !== null }
           : { value: (value ?? definition.default) as SettingState['value'] };
-        const [old, given] = definition.secret
-          ? [recorded(configured ?? false), recorded(value !== null)]
-          : [recorded(previous ?? null), recorded(value)];
+        saved[`${document}/${key}`] = { ...state, ...(read_only && { read_only }) };
+        const usual = DEFAULTS_RECORDED.includes(document) ? definition.default : null;
+        const values = definition.secret
+          ? [configured ?? false, value !== null]
+          : [previous === definition.default ? usual : previous, value ?? usual];
+        const [old, given] = values.map(recorded);
         return {
           key,
           secret: definition.secret ?? false,
@@ -161,7 +171,7 @@ export function settingsServer(states: States = {}, documents: Record<string, ob
         id: (saves += 1),
         revision,
         by,
-        at: '2026-12-29T10:00:00Z',
+        at,
         note: change.note ?? null,
         origin: 'save',
         in_use: null,

@@ -87,7 +87,7 @@ describe('saving settings', () => {
           value: 'theirs.example.org',
           revision: 2,
           by: 'Ada Marsh',
-          at: '2026-12-29T10:00:00Z',
+          at: '2026-12-29T10:00:00.000Z',
         },
       ],
     });
@@ -196,7 +196,7 @@ describe('saving settings', () => {
               key: HOST,
               value: 'theirs.example.org',
               by: 'Ada Marsh',
-              at: '2026-12-29T10:00:00Z',
+              at: '2026-12-29T10:00:00.000Z',
             },
           ],
         },

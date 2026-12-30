@@ -1,11 +1,24 @@
 'use client';
 
 import Link from 'next/link';
-import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 
 import { listTime } from '@/components/features/admin/list/listTime';
-import type { Saved, SettingField, SettingValue } from '@/components/features/admin/values/types';
-import { isChange } from '@/components/features/admin/values/words';
+import type {
+  Saved,
+  SavedAt,
+  SettingField,
+  SettingValue,
+} from '@/components/features/admin/values/types';
+import { isChange, refusalOf, valueWithout } from '@/components/features/admin/values/words';
 import { useSignedInAccount } from '@/components/providers/AuthProvider';
 import { Badge } from '@/components/ui/Badge';
 import { Bone } from '@/components/ui/Bone';
@@ -91,13 +104,21 @@ function Value({ id, children }: { id: string; children: string }) {
         {children}
       </span>
       {cut || open ? (
-        <ShowMore open={open} onClick={() => setOpen(!open)} className="basis-full">
+        <ShowMore
+          open={open}
+          onClick={() => setOpen(!open)}
+          className="basis-full [@media(pointer:coarse)]:mb-1"
+        >
           {open ? 'Show less' : 'Show all'}
         </ShowMore>
       ) : null}
     </>
   );
 }
+
+/** An account's name, 44px high under a finger, out of the room between two entries. */
+const REACH =
+  '[@media(pointer:coarse)]:-mb-6 [@media(pointer:coarse)]:-mt-1 [@media(pointer:coarse)]:pb-6 [@media(pointer:coarse)]:pt-1';
 
 /** One value that the setting had. */
 function Entry({
@@ -106,6 +127,7 @@ function Entry({
   inUse = false,
   from,
   note,
+  held,
   onUse,
 }: {
   value: string;
@@ -115,6 +137,8 @@ function Entry({
   /** Who saved it and when, or what else there is to say of where it came from. */
   from: ReactNode;
   note?: string | null;
+  /** Whether `onUse` has to wait. */
+  held: boolean;
   onUse?: () => void;
 }) {
   const id = useId();
@@ -123,7 +147,7 @@ function Entry({
       <div className="min-w-0 text-xs leading-4 text-muted">
         <div className="flex flex-wrap items-center gap-x-2 text-sm leading-5 text-foreground">
           <Value id={id}>{value}</Value>
-          {inUse ? <Badge>In use</Badge> : null}
+          {inUse ? <Badge tone="accent">In use</Badge> : null}
         </div>
         {tooLong ? <p>Too long to keep</p> : null}
         <p className="flex min-w-0 items-baseline gap-x-1">{from}</p>
@@ -135,7 +159,7 @@ function Entry({
         ) : null}
       </div>
       {onUse ? (
-        <Button size="compact" aria-describedby={id} onClick={onUse}>
+        <Button size="compact" aria-describedby={id} held={held} onClick={onUse}>
           Use again
         </Button>
       ) : null}
@@ -152,6 +176,71 @@ const OUTLINE = Array.from({ length: 3 }, (_, index) => (
   </div>
 ));
 
+/** What is saved as the values on screen have it, so that these and their buttons agree. */
+function savedAmong(changes: SettingChange[], field: SettingField, saved: Saved): Saved {
+  const now = changes.find((change) => change.in_use);
+  // Of a text that was cut, the page has the whole.
+  if (!now || now.secret || now.value_final !== null) return saved;
+  const value = recordedValue(field, now.value);
+  return { ...saved, value: value ?? valueWithout(field, saved), own: value !== null };
+}
+
+/** Whether the setting takes `value` today, and it would be a change. */
+function canUse(field: SettingField, saved: Saved, value: SettingValue | null): boolean {
+  const gone =
+    value !== null && field.choices && !field.choices.some((choice) => choice.value === value);
+  if (gone || field.readOnly !== undefined || refusalOf(field, value) !== null) return false;
+  return isChange(field, saved, value);
+}
+
+/** What the page has read of the settings. */
+export interface PageRead {
+  failed: string | null;
+  readAgain: () => Promise<unknown>;
+}
+
+/**
+ * The page and the drawer are read apart. Once one of them has a save that the other does not, the
+ * other is read again. `behind` says that the page still has to be: until then the editor may take
+ * an earlier value for the one that is saved.
+ */
+function useBothUpToDate(
+  { changes, retry }: { changes: SettingChange[]; retry?: () => void },
+  {
+    revision,
+    place,
+    readAgain,
+  }: { place: SettingPlace } & Pick<SavedAt, 'revision'> & Pick<PageRead, 'readAgain'>,
+) {
+  const account = useSignedInAccount();
+  const recorded = changes.find((change) => change.revision !== null)?.revision ?? 0;
+  /** The record since which the page has been read, whichever revision it then had. */
+  const [readSince, setReadSince] = useState(0);
+  const behind = recorded > Math.max(revision, readSince);
+  // Where it fails, the page says why.
+  const readPage = useCallback(
+    () =>
+      void readAgain().then(
+        () => setReadSince(recorded),
+        () => undefined,
+      ),
+    [readAgain, recorded],
+  );
+  useEffect(() => {
+    if (behind) readPage();
+  }, [behind, readPage]);
+  /** What the values on screen are not older than. */
+  const known = useRef(revision);
+  useEffect(() => {
+    if (revision <= Math.max(known.current, recorded)) return;
+    known.current = revision;
+    // A read under way may have been sent before that save.
+    settingHistory.forget(account, place, PAGE, null);
+    retry?.();
+  }, [revision, recorded, account, place, retry]);
+  return { behind, readPage };
+}
+
 /**
  * Every value that one setting has had, newest first. `onUse` takes an earlier one into the editor,
  * where it is a change like any other.
@@ -159,12 +248,14 @@ const OUTLINE = Array.from({ length: 3 }, (_, index) => (
 export function SettingHistory({
   field,
   saved,
+  page: { failed, readAgain },
   onUse,
   onDenied,
   onClose,
 }: {
   field: SettingField;
-  saved: Saved;
+  saved: SavedAt;
+  page: PageRead;
   /** Null for the default. */
   onUse: (value: SettingValue | null) => void;
   onDenied: () => void;
@@ -179,14 +270,13 @@ export function SettingHistory({
     onDenied,
   });
   const changes = list.page?.changes ?? [];
-
-  /** The button of a value that would be a change, and that the setting still takes. */
-  const takeBack = (value: SettingValue | null) => {
-    const gone =
-      value !== null && field.choices && !field.choices.some((choice) => choice.value === value);
-    if (gone || field.readOnly !== undefined || !isChange(field, saved, value)) return undefined;
-    return () => onUse(value);
-  };
+  const { behind, readPage } = useBothUpToDate(
+    { changes, retry: list.retry },
+    { revision: saved.revision, place, readAgain },
+  );
+  const now = savedAmong(changes, field, saved);
+  const takeBack = (value: SettingValue | null) =>
+    canUse(field, now, value) ? () => onUse(value) : undefined;
   const entryOf = (change: SettingChange) => {
     const { id, by, at, origin, secret, value, value_cut: cut } = change;
     const again = !change.in_use && !secret && change.value_final === null;
@@ -199,7 +289,7 @@ export function SettingHistory({
         from={
           by && at ? (
             <>
-              <AuditActor actor={by} currentUserId={account} withContact={false} />
+              <AuditActor actor={by} currentUserId={account} withContact={false} reach={REACH} />
               <span aria-hidden="true">·</span>
               <Time value={at} className="shrink-0">
                 {listTime(at)}
@@ -210,6 +300,7 @@ export function SettingHistory({
           )
         }
         note={change.note}
+        held={behind}
         onUse={again ? takeBack(recordedValue(field, value)) : undefined}
       />
     );
@@ -239,13 +330,20 @@ export function SettingHistory({
           onRetry={list.retry}
           className="pb-3"
         />
+        <ReadNotice
+          error={behind && failed ? `Could not read the settings: ${failed}` : null}
+          label="Try again"
+          onRetry={readPage}
+          className="pb-3"
+        />
         {list.page && !changes.length ? <EmptyState>Never changed.</EmptyState> : null}
         <ul aria-label="Values">
           {changes.map(entryOf)}
           {wasDefault ? (
             <Entry
-              value={recordedInWords(field, null)}
-              from={field.document === 'server' ? 'Before the first change' : 'Default'}
+              value={recordedInWords(field, first.previous)}
+              from={first.previous === null ? 'Before the first change' : 'Default'}
+              held={behind}
               onUse={takeBack(null)}
             />
           ) : null}
