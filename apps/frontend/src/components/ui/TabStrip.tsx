@@ -32,7 +32,6 @@ type TabStripProps<T extends string> = {
   /** The hairline under the strip. Without it, the strip lies over its parent's own. */
   divider?: boolean;
   className?: string;
-  lang?: string;
   title?: string;
 } & (
   | { kind: 'link'; items: readonly TabLink[] }
@@ -55,7 +54,7 @@ type TabStripProps<T extends string> = {
  * for its tabs scrolls sideways and keeps the current one in view.
  */
 export function TabStrip<T extends string>(props: TabStripProps<T>) {
-  const { label, current, size = 'md', divider = true, className = '', lang, title } = props;
+  const { label, current, size = 'md', divider = true, className = '', title } = props;
   const rule = useSlidingIndicator<HTMLElement>(
     current,
     props.items.map((item) => item.label).join('\n'),
@@ -103,7 +102,6 @@ export function TabStrip<T extends string>(props: TabStripProps<T>) {
       ref={rule.strip as RefObject<HTMLDivElement>}
       role={roles[props.kind]}
       aria-label={label}
-      lang={lang}
       title={title}
       onKeyDown={props.kind === 'tab' ? moveBetweenTabs : undefined}
       className={`-mb-px flex min-w-0 max-w-full overflow-x-auto ${SIZES[size].strip} ${SLIDING_STRIP} ${divider ? '' : className}`}
