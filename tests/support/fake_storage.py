@@ -418,7 +418,9 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
         self, *, connection_id: int, user_id: str | None = None
     ) -> dict[str, Any] | None:
         row = self.mcp_connections.get(int(connection_id))
-        if row is None or (user_id is not None and row["user_id"] != user_id):
+        if row is None:
+            return None
+        if user_id is not None and (row["user_id"] != user_id or row["deleted_at"] is not None):
             return None
         return row
 
@@ -431,7 +433,7 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
     async def disconnect_mcp_connection(self, *, connection_id: int, user_id: str) -> bool:
         """Tombstone one connection and clear its secret, as the store does."""
         row = await self.get_mcp_connection(connection_id=connection_id, user_id=user_id)
-        if row is None or row["deleted_at"] is not None:
+        if row is None:
             return False
         launch = row["launch_spec"]
         row.update(
