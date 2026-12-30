@@ -11,6 +11,7 @@ from typing import Any
 import pytest
 from tests.support.audit import BY_ADMIN
 from tests.support.db import wait_for_lock_wait
+from tests.support.storage import partial_storage
 
 from cloud_agent.application.compute_setup import AutomaticComputeSetup
 from cloud_agent.application.configuration import checked_edits
@@ -40,7 +41,7 @@ _SETUP = {
 
 def _setup(compute) -> AutomaticComputeSetup:
     return AutomaticComputeSetup(
-        repository=compute.repo,
+        store=partial_storage(compute_resources=compute.repo),
         secrets=SimpleNamespace(configured=False),
         resolver=None,
         tunnels=None,

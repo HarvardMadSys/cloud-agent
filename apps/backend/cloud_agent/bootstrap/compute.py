@@ -19,30 +19,28 @@ from cloud_agent.workers.compute_resources import ComputeResourceWorker
 if TYPE_CHECKING:
     import httpx
 
-    from cloud_agent.ports.compute_resources import ComputeResourceRepository
     from cloud_agent.storage.assembly import Storage
 
 
 def build_compute_runtime(
     *,
-    repository: ComputeResourceRepository,
     store: Storage,
     http: httpx.AsyncClient,
 ) -> tuple[ComputeCommands, ComputeResourceWorker]:
     """Compose adapters outside the Host and HTTP layers."""
-    secrets = ComputeSecretStore(repository)
+    secrets = ComputeSecretStore(store.compute_resources)
     resolver = ComputeSecretResolver(secrets)
     transport = OpenSshTransport(resolver)
     registry = build_registry(resolver=resolver, transport=transport, client=http)
     automatic_setup = AutomaticComputeSetup(
-        repository=repository,
+        store=store,
         secrets=secrets,
         resolver=resolver,
         tunnels=SshTunnelSetup(transport=transport),
     )
     bootstrap = SshHostBootstrap(transport=transport, resolver=resolver)
     commands = ComputeCommands(
-        repository=repository,
+        store=store,
         registry=registry,
         secrets=secrets,
         automatic_setup=automatic_setup,
@@ -50,5 +48,5 @@ def build_compute_runtime(
         bootstrap=bootstrap,
     )
     reconciler = ComputeReconciler(commands=commands, store=store, bootstrap=bootstrap)
-    autoscaler = CloudLabAutoscaler(repository=repository, store=store)
+    autoscaler = CloudLabAutoscaler(store=store)
     return commands, ComputeResourceWorker(reconciler, autoscaler=autoscaler)
