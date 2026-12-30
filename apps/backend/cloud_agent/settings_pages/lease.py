@@ -88,20 +88,21 @@ LEASE_GROUPS = (
             LEASE.setting(
                 "max_node_age_seconds", "Replace a node after", applies_to=None, unit="seconds"
             ),
+        ),
+        when=({"rotation_enabled": True},),
+    ),
+    # Replacing the server by hand uses these too, so they show whether it is replaced by itself.
+    SettingGroup(
+        "Replacement",
+        (
             LEASE.setting(
                 "node_types",
                 "Node types, in order",
                 applies_to=None,
                 description="Order matters: the first type with a free node is taken.",
             ),
+            LEASE.setting("node_type_binding", "Node type parameter", applies_to=None),
         ),
-        when=({"rotation_enabled": True},),
-    ),
-    SettingGroup(
-        "Replacement",
-        (LEASE.setting("node_type_binding", "Node type parameter", applies_to=None),),
-        advanced=True,
-        when=({"rotation_enabled": True},),
     ),
 )
 

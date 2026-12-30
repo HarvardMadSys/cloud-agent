@@ -19,7 +19,7 @@ from tests.support.storage import partial_storage
 from cloud_agent import settings
 from cloud_agent.app import create_app
 from cloud_agent.domain.configuration import CurrentDocument
-from cloud_agent.schemas.configuration import settings_pages
+from cloud_agent.schemas.configuration import lease_groups, server_groups, settings_pages
 from cloud_agent.setting_definition import Setting, SettingGroup
 from cloud_agent.settings import SettingsEncryptionError
 from cloud_agent.settings_pages import SETTINGS_PAGES
@@ -95,6 +95,8 @@ WEB_MODULES_NAMING_SETTINGS = {
 
 #: The published pages, which the web app's tests draw every setting from.
 WEB_PAGES = WEB / "test/settingsPages.json"
+#: The same for what the page of one server shows.
+WEB_SERVER_SETTINGS = WEB / "test/serverSettings.json"
 
 
 @cache
@@ -110,6 +112,16 @@ def test_the_web_app_tests_the_published_pages() -> None:
     published = [page.model_dump(mode="json", exclude_none=True) for page in settings_pages()]
     assert json.loads(WEB_PAGES.read_text(encoding="utf-8")) == published, (
         f"Write settings_pages() to {WEB_PAGES.relative_to(REPO)} again"
+    )
+
+
+def test_the_web_app_tests_the_published_settings_of_a_server() -> None:
+    published = {
+        document: [group.model_dump(mode="json", exclude_none=True) for group in groups]
+        for document, groups in (("server", server_groups()), ("lease", lease_groups()))
+    }
+    assert json.loads(WEB_SERVER_SETTINGS.read_text(encoding="utf-8")) == published, (
+        f"Write server_groups() and lease_groups() to {WEB_SERVER_SETTINGS.relative_to(REPO)} again"
     )
 
 
