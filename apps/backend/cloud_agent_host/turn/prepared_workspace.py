@@ -101,7 +101,8 @@ def _keep(attempt: _SharedLiveAttempt, base_sha: str) -> None:
 def _take_unrecorded(attempt: _SharedLiveAttempt) -> bool:
     """As :func:`take_for`, for a finished workspace whose marker could not be written.
 
-    A failure to find out ends the turn: emptying the workspace could remove the owner's work.
+    A failure to find out ends the turn: emptying the workspace could remove the owner's work. Where
+    a damaged repository is why, the owner reads what to repair.
     """
     base_sha = finished_workspace_commit(attempt.job, attempt.retained)
     if base_sha is None:

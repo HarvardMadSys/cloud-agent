@@ -14,7 +14,7 @@ from tests.unit.test_runner_host_settings import _JOB
 from cloud_agent_host.container.chat_sandbox_models import CHAT_STATE_DIR, CHAT_WORKDIR
 from cloud_agent_host.container.sandbox_files import SHARED_WORKSPACE_PERMISSIONS_SCRIPT
 from cloud_agent_host.source_preparation import (
-    WorktreeError,
+    WorkspaceDamaged,
     _retained_head,
     finished_workspace_commit,
     prepare_temporary_worktree,
@@ -96,13 +96,107 @@ def test_a_workspace_without_the_commit_the_chat_is_pinned_to_is_another_one(sin
     assert finished_workspace_commit(replace(_UNPINNED, base_sha="d" * 40), backend) is None
 
 
-def test_a_finished_workspace_whose_commit_cannot_be_read_is_an_error(single, tmp_path):
-    workspace, backend, _commit = single
+def _unparseable(config: Path) -> None:
+    config.write_text("[core\n")
+
+
+def _not_to_be_read(config: Path) -> None:
+    config.chmod(0)
+
+
+_DAMAGES = pytest.mark.parametrize("damage", [_unparseable, _not_to_be_read])
+
+
+@_DAMAGES
+@pytest.mark.parametrize("pinned", [True, False], ids=["pinned", "unpinned"])
+def test_a_config_git_cannot_read_is_named_to_the_owner(single, tmp_path, damage, pinned):
+    workspace, backend, commit = single
     _finish(workspace, tmp_path / "state")
+    config = workspace / ".git" / "config"
+    text = config.read_text()
+    damage(config)
+    job = replace(_UNPINNED, repo="o/n", base_sha=commit if pinned else None)
+
+    with pytest.raises(WorkspaceDamaged) as raised:
+        finished_workspace_commit(job, backend)
+
+    assert "the repository o/n: it cannot read /workspace/.git/config." in str(raised.value)
+    assert '"sharedRepository = group" under [core]' in str(raised.value)
+    config.chmod(0o644)
+    config.write_text(text)
+    assert finished_workspace_commit(job, backend) == commit, "and the repair is enough"
+
+
+def _no_head(workspace: Path) -> None:
+    (workspace / ".git" / "HEAD").unlink()
+
+
+def _bad_head(workspace: Path) -> None:
     (workspace / ".git" / "HEAD").write_text("damaged\n")
 
-    with pytest.raises(WorktreeError):
+
+@pytest.mark.parametrize("damage", [_no_head, _bad_head])
+@pytest.mark.parametrize("pinned", [True, False], ids=["pinned", "unpinned"])
+def test_a_repository_git_cannot_open_is_named_to_the_owner(single, tmp_path, damage, pinned):
+    workspace, backend, commit = single
+    _finish(workspace, tmp_path / "state")
+    damage(workspace)
+    job = replace(_UNPINNED, base_sha=commit if pinned else None)
+
+    with pytest.raises(WorkspaceDamaged) as raised:
+        finished_workspace_commit(job, backend)
+
+    assert "this task's workspace: it cannot open /workspace/.git, where the file HEAD" in str(
+        raised.value
+    )
+
+
+def test_a_branch_without_a_commit_is_named_to_the_owner(single, tmp_path):
+    workspace, backend, commit = single
+    _finish(workspace, tmp_path / "state")
+    git("checkout", "-q", "--orphan", "x", cwd=workspace)
+
+    assert finished_workspace_commit(replace(_UNPINNED, base_sha=commit), backend) == commit
+    with pytest.raises(WorkspaceDamaged, match="HEAD in /workspace names no commit"):
         finished_workspace_commit(_UNPINNED, backend)
+
+    git("commit", "-q", "--allow-empty", "-m", "mine", cwd=workspace)
+    assert finished_workspace_commit(_UNPINNED, backend) == commit, "and the repair is enough"
+
+
+@_DAMAGES
+def test_one_finished_repository_answers_for_a_project_with_a_damaged_one(
+    project, tmp_path, damage
+):
+    job = _project_job(project)
+    _finish(project.workspace, tmp_path / "state")
+    whole = finished_workspace_commit(job, project.backend)
+
+    damage(project.workspace / "api" / ".git" / "config")
+
+    assert finished_workspace_commit(job, project.backend) == whole
+
+
+def test_one_finished_repository_answers_for_a_project_with_one_made_anew(project, tmp_path):
+    job = _project_job(project)
+    _finish(project.workspace, tmp_path / "state")
+    whole = finished_workspace_commit(job, project.backend)
+    shutil.rmtree(project.workspace / "web" / ".git")
+    git("init", "-q", cwd=project.workspace / "web")
+
+    assert finished_workspace_commit(job, project.backend) == whole
+
+
+def test_a_project_without_a_finished_repository_names_the_damaged_one(project, tmp_path):
+    job = _project_job(project)
+    _finish(project.workspace, tmp_path / "state")
+    _unparseable(project.workspace / "api" / ".git" / "config")
+    shutil.rmtree(project.workspace / "web")
+
+    with pytest.raises(WorkspaceDamaged) as raised:
+        finished_workspace_commit(job, project.backend)
+
+    assert "the repository org/api: it cannot read /workspace/api/.git/config." in str(raised.value)
 
 
 def test_a_finished_project_is_known_by_the_repositories_that_are_left(project, tmp_path):

@@ -11,7 +11,7 @@ from tests.unit.test_runner_source_prefetch import _ARCHIVE, _BASE, Source, _run
 
 from cloud_agent_host.container.chat_sandbox import CHAT_WORKDIR
 from cloud_agent_host.sandbox_manager_client import SandboxManagerError
-from cloud_agent_host.source_preparation import SandboxGitError
+from cloud_agent_host.source_preparation import SandboxGitError, WorkspaceDamaged
 from cloud_agent_host.turn import prepared_workspace, shared_live_attempt
 from cloud_agent_host.turn.prepared_workspace import prepared_workspace_payload
 from cloud_agent_shared.environment import BoundEnvironment
@@ -349,6 +349,30 @@ def test_a_tree_that_cannot_be_asked_about_is_not_emptied(monkeypatch):
     assert turn.result == 2
     assert not turn.manager.files.reset_unsettled_state.called
     assert turn.imported == []
+
+
+def test_the_owner_of_a_damaged_workspace_reads_what_to_repair_and_gets_the_terminals(monkeypatch):
+    damaged = WorkspaceDamaged("o/n", "it cannot read /workspace/.git/config", "Repair that file.")
+
+    def unusable(*_args: Any) -> str | None:
+        raise damaged
+
+    def configure(_manager: Any, _supervisor: Any) -> None:
+        monkeypatch.setattr(prepared_workspace, "finished_workspace_commit", unusable)
+
+    turn = _run_turn(
+        monkeypatch,
+        Source(),
+        container_action="start",
+        job_changes=_PINNED,
+        configure=configure,
+    )
+
+    assert turn.result == 2
+    assert turn.finish.call_args.args[:2] == ("failed", str(damaged))
+    assert not turn.manager.files.reset_unsettled_state.called
+    assert turn.control.abandon_chat_sandbox.call_args.kwargs["lost"] is False
+    assert turn.control.suspend_terminals.called and turn.control.resume_terminals.called
 
 
 _ORDER = pytest.mark.parametrize(

@@ -22,6 +22,7 @@ from cloud_agent_host.source_preparation import (
     CheckoutTooLarge,
     RepositoryNotFetched,
     SandboxGitError,
+    WorkspaceDamaged,
 )
 from cloud_agent_shared.errors import SourceRefused
 
@@ -52,6 +53,7 @@ _OWNER_READABLE = (
     SessionBusy,
     SessionLeaseLost,
     SourceRefused,
+    WorkspaceDamaged,
 )
 #: Errors a command in the sandbox can end in. A checkout on the host's own disk raises others.
 _FROM_SANDBOX = (DriverError, SandboxError, SandboxGitError, SandboxManagerError)
