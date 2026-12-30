@@ -73,6 +73,8 @@ test('a group, its startups and one of them are read by keyboard alone', async (
   await expect(stages.getByRole('button', { name: 'Clear filters' })).toBeFocused();
   await page.keyboard.press('Enter');
   await expect.poll(() => query(page)).toBe('');
+  // The button is gone, and the focus is where it stood.
+  await expect(stages.getByRole('heading', { name: 'Stages' })).toBeFocused();
   await expect(names(page)).toHaveCount(16);
 
   const second = names(page).nth(1);

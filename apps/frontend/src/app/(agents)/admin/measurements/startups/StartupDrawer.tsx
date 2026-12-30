@@ -25,7 +25,8 @@ import { agentLine, turnLine } from './presentStartups';
 import { ACTIONS, pathWords } from './startupNames';
 import { STARTUPS } from './StartupList';
 import { StartupDuration, StartupResult } from './startupParts';
-import { startupTimeline } from './startupTimeline';
+import { isStarting, useStartupPoll } from './startupPoll';
+import { isUnderWay, startupTimeline } from './startupTimeline';
 
 const TIMELINE_ABOUT = (
   <>
@@ -42,7 +43,7 @@ const format = (us: number | null) => milliseconds(us === null ? null : us / 1_0
 
 interface OpenStartup {
   attemptId: number;
-  /** The same startup, where the list has it. What it says is shown at once. */
+  /** The same startup, where the list has it. It is shown at once, and read again if it is open. */
   listed: AdminStartup | undefined;
   /** The list may still bring it, so it is not asked for by itself. */
   listing: boolean;
@@ -52,30 +53,41 @@ interface OpenStartup {
   refreshKey: number;
 }
 
-/** The startup, from the list or by itself, and its stages. */
-function useStartup({ attemptId, listed, listing, turn, onDenied, refreshKey }: OpenStartup) {
-  const alone = !listed && !listing;
-  const own = useAdminRead(useAdminView(startup, attemptId), refreshKey, onDenied, alone);
-  const found = listed ?? own.data?.startup ?? null;
-  const job = found?.job_id ?? turn;
-  const stages = useAdminRead(
-    useAdminView(startupStages, job ?? '', attemptId),
-    refreshKey,
-    onDenied,
-    job !== null,
-  );
-  const none = alone && own.data !== null && own.data.startup === null;
+/**
+ * The startup. The list has it as it was when that was read, so one that was open then is read by
+ * itself, as one is that is not listed.
+ */
+function useOwn({ attemptId, listed, listing, onDenied, refreshKey }: OpenStartup) {
+  const alone = listed ? listed.state === 'open' : !listing;
+  const view = useAdminView(startup, attemptId);
+  const own = useAdminRead(view, refreshKey, onDenied, alone);
+  const found = (alone ? own.data?.startup : null) ?? listed ?? null;
   return {
+    alone,
+    view,
     own,
-    stages,
     found,
     /** No startup was recorded for the run. */
-    none,
-    loading:
-      !none &&
-      (found === null || stages.data === null) &&
-      [listing, own.loading, stages.loading].includes(true),
+    none: alone && own.data !== null && found === null,
   };
+}
+
+/** The startup and its stages, both read again while it is under way. */
+function useStartup(open: OpenStartup) {
+  const { attemptId, listing, turn, onDenied, refreshKey } = open;
+  const { alone, view, own, found, none } = useOwn(open);
+  const job = found?.job_id ?? turn;
+  const stagesView = useAdminView(startupStages, job ?? '', attemptId);
+  const stages = useAdminRead(stagesView, refreshKey, onDenied, job !== null);
+  const run = stages.data;
+  const goesOn = isStarting(found, run) || isUnderWay(run);
+  useStartupPoll(view, own, goesOn && alone);
+  useStartupPoll(stagesView, stages, goesOn && job !== null);
+  // They are of now, and an open row is of when the list was read: its own answer comes first.
+  const told = !none && (!alone || own.answered);
+  const missing = found === null || !told || run === null;
+  const reading = listing || own.loading || stages.loading;
+  return { own, stages: told ? stages : null, found, none, loading: !none && missing && reading };
 }
 
 /** The startup of one run of a turn: what it did, and where its time went. */
@@ -103,8 +115,10 @@ export function StartupDrawer({ onClose, ...open }: OpenStartup & { onClose: () 
           <p className="text-sm text-secondary">No startup was recorded for this run.</p>
         ) : null}
         {found ? <StartupFacts of={found} /> : null}
-        <ReadNotice error={stages.error} stale={stages.stale} onRetry={stages.retry} />
-        {stages.data && !none ? <Breakdown of={stages.data} found={found} /> : null}
+        {stages ? (
+          <ReadNotice error={stages.error} stale={stages.stale} onRetry={stages.retry} />
+        ) : null}
+        {stages?.data ? <Breakdown of={stages.data} found={found} /> : null}
         {loading ? <DrawerOutline rows={found ? 6 : 10} label="Loading the startup…" /> : null}
       </div>
     </Drawer>

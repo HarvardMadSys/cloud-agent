@@ -3,11 +3,12 @@
 import { useMemo, useState, type Ref } from 'react';
 
 import { PHONE_LINE } from '@/components/features/admin/list/listFolds';
-import { ListArea } from '@/components/features/admin/list/ListHead';
+import { ListArea, ListStale } from '@/components/features/admin/list/ListHead';
 import { ListTable, RowLine, type ListColumn } from '@/components/features/admin/list/ListTable';
 import { Button } from '@/components/ui/Button';
 import { Section } from '@/components/ui/Section';
 import { ShowMore } from '@/components/ui/ShowMore';
+import type { AdminStartupSummary } from '@/lib/api/adminStartups';
 
 import { number } from '../../shared';
 import { producerLabel, type FormattedDuration } from '../present';
@@ -101,6 +102,42 @@ const ABOUT = (
   </>
 );
 
+/** Which startups the stages are of, where they are not of all of the period's. */
+function Which({
+  oneIn,
+  heldTo,
+  onAll,
+}: {
+  oneIn: number;
+  heldTo: string | null;
+  onAll: () => void;
+}) {
+  return (
+    <>
+      {oneIn > 1 ? (
+        <span className="text-[13px] text-muted" title={MANY}>
+          From one in {number(oneIn)} startups
+        </span>
+      ) : null}
+      {heldTo ? (
+        <>
+          <span className="min-w-0 text-[13px] text-secondary">{heldTo}</span>
+          <Button look="ghost" size="sm" onClick={onAll}>
+            Clear filters
+          </Button>
+        </>
+      ) : null}
+    </>
+  );
+}
+
+/** While others are read, the rows from before stay, and so does what is said of them. */
+function useShown(summary: AdminStartupSummary | null) {
+  const [shown, setShown] = useState(summary);
+  if (summary && summary !== shown) setShown(summary);
+  return { count: shown?.stages.length ?? 0, oneIn: shown?.stages_one_in ?? 1 };
+}
+
 /** How long each stage took, in the order they run. */
 export function StartupStages({
   titleRef,
@@ -113,17 +150,13 @@ export function StartupStages({
   read: ReturnType<typeof usePeriod>['held'];
   /** What they are narrowed to, in words. */
   heldTo: string | null;
-  /** Ends that. */
+  /** Ends that, and takes the focus of the button that does. */
   onAll: () => void;
 }) {
   const [all, setAll] = useState(false);
   const summary = data?.summary ?? null;
   const stages = summary?.stages ?? null;
-  // While others are read, the rows from before stay, and so does what is said of them.
-  const [shown, setShown] = useState(summary);
-  if (summary && summary !== shown) setShown(summary);
-  const { length: count } = shown?.stages ?? [];
-  const oneIn = shown?.stages_one_in ?? 1;
+  const { count, oneIn } = useShown(summary);
   const folds = count > FIRST + 2;
   const rows = useMemo(
     () => (stages ? stageRows(stages, all || !folds ? Infinity : FIRST) : null),
@@ -136,27 +169,13 @@ export function StartupStages({
       titleRef={titleRef}
       about={ABOUT}
       ruled={false}
-      actions={
-        oneIn > 1 || heldTo ? (
-          <>
-            {oneIn > 1 ? (
-              <span className="text-[13px] text-muted" title={MANY}>
-                From one in {number(oneIn)} startups
-              </span>
-            ) : null}
-            {heldTo ? (
-              <>
-                <span className="min-w-0 text-[13px] text-secondary">{heldTo}</span>
-                <Button look="ghost" size="sm" onClick={onAll}>
-                  Clear filters
-                </Button>
-              </>
-            ) : null}
-          </>
-        ) : null
-      }
+      actions={oneIn > 1 || heldTo ? <Which {...{ oneIn, heldTo, onAll }} /> : null}
     >
       <ListArea>
+        {/* Those of the whole period are above, where their own notice is. */}
+        {heldTo !== null && data && error !== null ? (
+          <ListStale readAt={data.read_at} reason={error} busy={loading} onRetry={retry} />
+        ) : null}
         <ListTable
           name="admin:measurements:startup-stages"
           label="Stages"

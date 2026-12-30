@@ -58,6 +58,7 @@ const columnsOf = (onOpen: (id: string) => void): ListColumn<AdminStartup>[] => 
             pathName(row.path),
             agentLine(row.runtime, row.runtime_version),
             turnLine(row),
+            listTime(row.started_at),
           ].join(', ')}
           onOpen={() => onOpen(startupKey(row))}
         >

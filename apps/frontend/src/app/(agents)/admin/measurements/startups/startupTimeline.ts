@@ -20,6 +20,14 @@ export function isCutOff(state: Span['state'], runStatus: string): boolean {
   return state === 'open' && runStatus !== 'running';
 }
 
+type Stages = Pick<AdminAttemptTrajectory, 'spans' | 'status'>;
+
+const isStartup = ({ kind, name }: Span) => kind === 'stage' && name === 'startup';
+
+/** Whether the startup had not ended when the stages of its run were read. */
+export const isUnderWay = (run: Stages | null) =>
+  run?.status === 'running' && run.spans.some((span) => isStartup(span) && span.state === 'open');
+
 /** One that failed or never ended is a problem; one that is under way or was stopped is not. */
 function standingOf(
   state: Span['state'],
@@ -73,15 +81,12 @@ function gapRow(from: number, to: number): TimelineRow {
  * An interval of the startup that no stage covers is a row too. One of unknown beginning has no
  * place and comes last. Null without a startup.
  */
-export function startupTimeline({
-  spans,
-  status,
-}: Pick<AdminAttemptTrajectory, 'spans' | 'status'>): {
+export function startupTimeline({ spans, status }: Stages): {
   rows: TimelineRow[];
   totalUs: number;
 } | null {
   const stages = spans.filter(({ kind }) => kind === 'stage');
-  const startup = stages.find(({ name }) => name === 'startup');
+  const startup = stages.find(isStartup);
   if (!startup) return null;
 
   const begins = stages.flatMap(({ started_at }) => (started_at ? [Date.parse(started_at)] : []));

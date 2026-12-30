@@ -3,7 +3,7 @@ import {
   linkFilter,
   type ListFilter,
 } from '@/components/features/admin/list/listFilters';
-import type { AdminStartupGroup } from '@/lib/api/adminStartups';
+import type { AdminStartup } from '@/lib/api/adminStartups';
 
 import { agentName, compareAgents } from '../../agents/agentNames';
 import { isolationName } from '../../isolation';
@@ -13,9 +13,12 @@ import type { StartupSelection } from './startupSelection';
 
 const ANY = '';
 
-/** What the list can be held to besides its views: what the startups of the period have. */
+/** Startups, or groups of them, by what the filters go by. */
+type Known = Pick<AdminStartup, 'path' | 'runtime' | 'runtime_version' | 'execution_profile'>;
+
+/** What the list can be held to besides its views: what `known` has. */
 export function startupListFilters(
-  groups: AdminStartupGroup[],
+  known: Known[],
   selection: StartupSelection,
   change: (patch: Partial<StartupSelection>) => void,
 ): ListFilter[] {
@@ -42,7 +45,7 @@ export function startupListFilters(
       onChange: (next) => change({ [key]: next || null, ...and }),
     });
   };
-  const versions = groups
+  const versions = known
     .filter(({ runtime }) => agent === null || runtime === agent)
     .map(({ runtime_version }) => runtime_version ?? NOT_RECORDED)
     .sort((a, b) => b.localeCompare(a, 'en', { numeric: true }));
@@ -50,13 +53,13 @@ export function startupListFilters(
     one(
       'path',
       ['Path', 'Any path'],
-      groups.map(({ path }) => path ?? NOT_RECORDED),
+      known.map(({ path }) => path ?? NOT_RECORDED),
       (path) => pathName(path === NOT_RECORDED ? null : path),
     ),
     one(
       'agent',
       ['Agent', 'Any agent'],
-      groups.map(({ runtime }) => runtime).sort(compareAgents),
+      known.map(({ runtime }) => runtime).sort(compareAgents),
       agentName,
       // A version is one of the agent's own.
       { version: null },
@@ -67,7 +70,7 @@ export function startupListFilters(
     one(
       'profile',
       ['Isolation', 'Any isolation'],
-      groups.map(({ execution_profile }) => execution_profile),
+      known.map(({ execution_profile }) => execution_profile),
       isolationName,
     ),
   ];

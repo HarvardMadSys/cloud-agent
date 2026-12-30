@@ -302,24 +302,71 @@ describe('admin run observation', () => {
     );
   });
 
-  it('reads the startup of a turn that is starting again until it is there', async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    try {
-      vi.mocked(getAdminRun).mockResolvedValue(detail({ run: run({ state: 'running' }) }));
-      render(<AdminRunPage />);
-      await screen.findByText('Not recorded yet');
-      const own = { attempt_id: 10, job_id: 'job-1' };
-      vi.mocked(getAdminStartups).mockResolvedValue(
-        startupPage({ startups: [startupOf(10, { ...own, duration_ms: 3_731 })] }),
+  describe('of a turn that is not over', () => {
+    const own = { attempt_id: 10, job_id: 'job-1' };
+    const ended = () => startupPage({ startups: [startupOf(10, { ...own, duration_ms: 3_731 })] });
+    const underWay = () =>
+      startupPage({ startups: [startupOf(10, { ...own, state: 'open', duration_ms: null })] });
+    const seconds = (count: number) => act(async () => vi.advanceTimersByTimeAsync(count * 1_000));
+    /** Shows a turn whose latest run began so many seconds ago. */
+    async function show(ago: number, status = 'running') {
+      const started_at = new Date(Date.now() - ago * 1_000).toISOString();
+      const attempts = [{ ...detail().attempts[0], status, started_at, finished_at: null }];
+      vi.mocked(getAdminRun).mockResolvedValue(
+        detail({ run: run({ state: 'running' }), attempts }),
       );
-      await act(async () => vi.advanceTimersByTimeAsync(5_000));
+      render(<AdminRunPage />);
+      await waitFor(() => expect(startupFact()).toHaveTextContent(/./));
+    }
+    beforeEach(() => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('reads the startup again until it is there', async () => {
+      await show(5);
+      expect(startupFact()).toHaveTextContent(/^Not recorded yet$/);
+      vi.mocked(getAdminStartups).mockResolvedValue(underWay());
+      await seconds(5);
+      expect(startupFact()).toHaveTextContent('Under way');
+      vi.mocked(getAdminStartups).mockResolvedValue(ended());
+      await seconds(5);
       expect(startupFact()).toHaveTextContent('3.73 s');
       const asked = vi.mocked(getAdminStartups).mock.calls.length;
-      await act(async () => vi.advanceTimersByTimeAsync(20_000));
+      await seconds(20);
       expect(getAdminStartups).toHaveBeenCalledTimes(asked);
-    } finally {
-      vi.useRealTimers();
-    }
+    });
+
+    it('waits a few minutes for a startup that never comes, and no longer', async () => {
+      await show(270);
+      vi.mocked(getAdminStartups).mockRejectedValue(new APIError('INTERNAL', 'Away', 500));
+      await seconds(20);
+      expect(startupFact()).toHaveTextContent(/^Not recorded yet$/);
+      await seconds(20);
+      expect(startupFact()).toHaveTextContent(/^Not recorded$/);
+      const asked = vi.mocked(getAdminStartups).mock.calls.length;
+      expect(asked).toBeGreaterThan(4);
+      await seconds(60);
+      expect(getAdminStartups).toHaveBeenCalledTimes(asked);
+    });
+
+    it('waits for none of a run that is over', async () => {
+      await show(5, 'superseded');
+      expect(startupFact()).toHaveTextContent(/^Not recorded$/);
+      await seconds(20);
+      expect(getAdminStartups).toHaveBeenCalledTimes(1);
+    });
+
+    it('goes on reading one that takes longer than that', async () => {
+      vi.mocked(getAdminStartups).mockResolvedValue(underWay());
+      await show(1_800);
+      expect(startupFact()).toHaveTextContent('Under way');
+      vi.mocked(getAdminStartups).mockResolvedValue(ended());
+      await seconds(5);
+      expect(startupFact()).toHaveTextContent('3.73 s');
+    });
   });
 
   it('shows where and when a single-run turn ran, its resource summary and tool-call evidence, and that no startup was recorded', async () => {

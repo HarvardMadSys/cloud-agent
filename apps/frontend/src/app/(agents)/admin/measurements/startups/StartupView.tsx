@@ -83,6 +83,8 @@ export function StartupView({
   const [refreshKey, setRefreshKey] = useState(0);
   const { state, whole, held } = usePeriod(selection, refreshKey, onDenied);
   const list = useStartups(selection, refreshKey, onDenied);
+  // Each takes the focus from a button that goes with what it changes.
+  const title = useRef<HTMLHeadingElement>(null);
   const stages = useRef<HTMLHeadingElement>(null);
   const onGroup = useCallback(
     (group: GroupSelection) => {
@@ -95,10 +97,13 @@ export function StartupView({
   const onOpen = useCallback((id: string) => change({ startup: Number(id) }), [change]);
   const open = selection.startup;
   const counted = state.is !== 'not counted';
+  /** What the filters offer: what the whole period has, or else what is listed. */
+  const known = (counted ? whole.data?.summary?.groups : null) ?? list.page?.startups ?? [];
   return (
     <>
       <ListHead
         title={TITLE}
+        titleRef={title}
         about={ABOUT}
         tabs={tabs}
         actions={
@@ -112,7 +117,7 @@ export function StartupView({
           </>
         }
       />
-      <PeriodFigures {...{ state, whole, selection, change, onGroup }} />
+      <PeriodFigures {...{ state, whole, selection, change, onGroup, title }} />
       {state.is === 'empty' ? null : (
         // What stands above can have any number of rows.
         <Below ready={!counted || whole.answered} className={PAGE_STACK}>
@@ -121,7 +126,10 @@ export function StartupView({
               titleRef={stages}
               read={held}
               heldTo={heldTo(selection)}
-              onAll={() => change(NOT_NARROWED)}
+              onAll={() => {
+                change(NOT_NARROWED);
+                stages.current?.focus({ preventScroll: true });
+              }}
             />
           ) : null}
           <StartupList
@@ -130,7 +138,7 @@ export function StartupView({
             fromAnyTime={!counted}
             state={selection.state}
             open={open === null ? null : String(open)}
-            filters={startupListFilters(whole.data?.summary?.groups ?? [], selection, change)}
+            filters={startupListFilters(known, selection, change)}
             onState={(next) => change({ state: next })}
             onOpen={onOpen}
             onClear={() => change({ ...NOT_NARROWED, state: null, turn: null, task: null })}

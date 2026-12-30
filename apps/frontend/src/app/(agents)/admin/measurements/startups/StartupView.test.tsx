@@ -272,8 +272,12 @@ describe('the view Startup', () => {
     await waitFor(() => expect(cells(within(stages).getByRole('table'))).toHaveLength(1));
     // The groups are still those of the period, with the pressed one marked.
     expect(cells(groups)).toHaveLength(5);
-    fireEvent.click(within(stages).getByRole('button', { name: 'Clear filters' }));
+    const clear = within(stages).getByRole('button', { name: 'Clear filters' });
+    clear.focus();
+    fireEvent.click(clear);
     await waitFor(() => expect(query()).toBe(''));
+    expect(clear).not.toBeInTheDocument();
+    expect(within(stages).getByRole('heading', { name: 'Stages' })).toHaveFocus();
   });
 
   it('selects by name what was not recorded', async () => {
@@ -323,6 +327,18 @@ describe('the view Startup', () => {
     expect(rows[7][0]).toContain('a_newer_pathClaude Code version not recorded');
   });
 
+  it('names no two rows alike', async () => {
+    await open();
+    const list = await table('Startups');
+    const names = within(list)
+      .getAllByRole('button')
+      .map((row) => row.getAttribute('aria-label')!);
+    expect(new Set(names).size).toBe(names.length);
+    // By its time, as the row shows it.
+    const [second] = cells(list).slice(1);
+    expect(names[1]).toBe(`New sandbox, Claude Code 2.1.0, Turn 3, ${second.at(-1)}`);
+  });
+
   it('goes on past a page that found none, and says that it looked', async () => {
     listed.mockResolvedValue(startupPage({ startups: [], next_cursor: 'cursor-1' }));
     await open('state=lost');
@@ -354,9 +370,12 @@ describe('the view Startup', () => {
     // The list reads page by page, so it has them all the same.
     expect(await table('Startups')).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Last year' })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Last 30 days' }));
+    const shorter = screen.getByRole('button', { name: 'Last 30 days' });
+    shorter.focus();
+    fireEvent.click(shorter);
     await waitFor(() => expect(query()).toBe('?days=30'));
     expect(await table('Stages')).toBeVisible();
+    expect(screen.getByRole('heading', { name: 'Measurements' })).toHaveFocus();
   });
 
   it('says that the figures could not be read, and shows the list all the same', async () => {
@@ -365,8 +384,11 @@ describe('the view Startup', () => {
     expect(await screen.findByText('How turns started could not be read.')).toBeVisible();
     expect(await table('Startups')).toBeVisible();
     counted.mockResolvedValue(startupSummary());
-    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    const again = screen.getByRole('button', { name: 'Try again' });
+    again.focus();
+    fireEvent.click(again);
     expect(await table('Stages')).toBeVisible();
+    expect(screen.getByRole('heading', { name: 'Measurements' })).toHaveFocus();
   });
 
   it('keeps what it showed when Refresh fails, and says so', async () => {
@@ -378,6 +400,26 @@ describe('the view Startup', () => {
     expect(await screen.findAllByText(/^Could not refresh\. Showing \d\d:\d\d\.$/)).toHaveLength(2);
     expect(figure('Startups')).toHaveTextContent('1,644');
     expect(await table('Startups')).toBeVisible();
+  });
+
+  it('says so where the stages of a group are the ones that could not be read again', async () => {
+    await open('path=new_group');
+    const rows = cells(await table('Stages'));
+    counted.mockImplementation(async ({ path }) => {
+      if (path) throw new APIError('SERVER_ERROR', 'boom', 500);
+      return startupSummary();
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    const stages = await section('Stages');
+    expect(await within(stages).findByText(/^Could not refresh\./)).toBeVisible();
+    expect(screen.getAllByText(/^Could not refresh\./)).toHaveLength(1);
+    expect(cells(within(stages).getByRole('table'))).toEqual(rows);
+    counted.mockResolvedValue(
+      startupSummary({ stages: [startupStage('clone', [86, 1_910, 9_420])] }),
+    );
+    fireEvent.click(within(stages).getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(cells(within(stages).getByRole('table'))).toHaveLength(1));
+    expect(within(stages).queryByText(/^Could not refresh\./)).toBeNull();
   });
 
   it('says that administrator access is needed once it is gone', async () => {
@@ -404,7 +446,9 @@ describe('one startup', () => {
     await open();
     const list = await table('Startups');
     fireEvent.click(
-      within(list).getAllByRole('button', { name: 'New sandbox, Claude Code 2.1.0, Turn 3' })[0],
+      within(list).getAllByRole('button', {
+        name: /^New sandbox, Claude Code 2\.1\.0, Turn 3, /,
+      })[0],
     );
     const drawer = screen.getByRole('dialog', { name: 'Startup · new sandbox' });
     expect(drawer).toHaveTextContent('Duration6.93 s');
@@ -431,6 +475,74 @@ describe('one startup', () => {
     expect(within(timeline).queryByText('Total')).toBeNull();
     expect(timeline).toHaveTextContent('Whole startup');
     expect(timeline).not.toHaveTextContent('%');
+  });
+
+  it('shows how one stands now that was under way when the list was read', async () => {
+    const now = deferred<ReturnType<typeof startupPage>>();
+    listed.mockImplementation(({ attempt_id }) =>
+      attempt_id === undefined ? Promise.resolve(startupPage()) : now.promise,
+    );
+    await open('startup=1');
+    const drawer = await screen.findByRole('dialog', { name: 'Startup' });
+    await waitFor(() => expect(getAdminAttemptStages).toHaveBeenCalled());
+    await act(async () => {});
+    // Its stages are of now, and what is above them is not yet.
+    expect(drawer).toHaveTextContent('ResultUnder way');
+    expect(within(drawer).queryByRole('table')).toBeNull();
+    await act(async () => now.resolve(startupPage({ startups: [startupOf(1)] })));
+    expect(drawer).toHaveAccessibleName('Startup · new sandbox');
+    expect(drawer).toHaveTextContent('Duration6.93 s');
+    expect(drawer).toHaveTextContent('ResultDone');
+    expect(await within(drawer).findByRole('table')).toHaveTextContent('Whole startup6.93 s');
+  });
+
+  describe('that is under way', () => {
+    const seconds = (count: number) => act(async () => vi.advanceTimersByTimeAsync(count * 1_000));
+    /** What a read of the one startup and one of its stages are answered. */
+    function answer(state: 'open' | 'done', stages = state) {
+      const isOpen = state === 'open';
+      const row = startupOf(1, isOpen ? { state, duration_ms: null, path: null } : {});
+      listed.mockImplementation(async ({ attempt_id }) =>
+        attempt_id === undefined ? startupPage() : startupPage({ startups: [row] }),
+      );
+      const startup = stageSpan(1, 'startup', [0, null], { parent: 0, state: 'open' });
+      vi.mocked(getAdminAttemptStages).mockResolvedValue(
+        stages === 'done' ? startupTrajectory(1) : startupTrajectory(1, [startup], 'running'),
+      );
+    }
+    const reads = () =>
+      listed.mock.calls.length + vi.mocked(getAdminAttemptStages).mock.calls.length;
+    beforeEach(() => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      answer('open');
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('is read again with its stages until it has ended', async () => {
+      await open('startup=1');
+      const drawer = await screen.findByRole('dialog', { name: 'Startup' });
+      expect(await within(drawer).findByRole('table')).toHaveTextContent('Under way');
+      answer('done');
+      await seconds(5);
+      expect(drawer).toHaveTextContent('ResultDone');
+      expect(within(drawer).getByRole('table')).toHaveTextContent('Whole startup6.93 s');
+      const asked = reads();
+      await seconds(20);
+      expect(reads()).toBe(asked);
+    });
+
+    it('is read again where its stages were read just before its end', async () => {
+      await open('startup=1');
+      const drawer = await screen.findByRole('dialog', { name: 'Startup' });
+      answer('done', 'open');
+      await seconds(5);
+      expect(drawer).toHaveTextContent('ResultDone');
+      answer('done');
+      await seconds(5);
+      expect(within(drawer).getByRole('table')).toHaveTextContent('Whole startup6.93 s');
+    });
   });
 
   it('is found by itself where a link names one that the list does not have', async () => {
@@ -460,6 +572,26 @@ describe('one startup', () => {
     const drawer = await screen.findByRole('dialog', { name: 'Startup' });
     expect(await within(drawer).findByText('No startup was recorded for this run.')).toBeVisible();
     expect(within(drawer).queryByText('Loading the startup…')).toBeNull();
+  });
+
+  it('says only that for a run that there is not', async () => {
+    listed.mockResolvedValue(startupPage({ startups: [] }));
+    const own = deferred<ReturnType<typeof startupPage>>();
+    listed.mockImplementation(({ attempt_id }) =>
+      attempt_id === undefined ? Promise.resolve(startupPage({ startups: [] })) : own.promise,
+    );
+    vi.mocked(getAdminAttemptStages).mockRejectedValue(
+      new APIError('NOT_FOUND', 'Run execution not found.', 404),
+    );
+    await open('turn=ajob_1&startup=9');
+    const drawer = await screen.findByRole('dialog', { name: 'Startup' });
+    await waitFor(() => expect(getAdminAttemptStages).toHaveBeenCalled());
+    await act(async () => {});
+    expect(drawer).not.toHaveTextContent('Run execution not found.');
+    await act(async () => own.resolve(startupPage({ startups: [] })));
+    expect(within(drawer).getByText('No startup was recorded for this run.')).toBeVisible();
+    expect(drawer).not.toHaveTextContent('Run execution not found.');
+    expect(within(drawer).queryByRole('button', { name: /Retry|Try again/ })).toBeNull();
   });
 
   it('says that its stages could not be read, and reads them again', async () => {
@@ -516,6 +648,23 @@ describe('a link to the startups of a turn', () => {
     fireEvent.click(within(list).getByRole('button', { name: 'Remove the filter Turn' }));
     await waitFor(() => expect(query()).toBe(''));
     expect(await table('Stages')).toBeVisible();
+  });
+
+  it('has filters for what those have, and not for what the last days had', async () => {
+    listed.mockResolvedValue(
+      startupPage({
+        startups: [
+          startupOf(1, { runtime: 'codex', runtime_version: '0.98.0', path: 'reuse_live' }),
+          startupOf(2, { path: null }),
+        ],
+      }),
+    );
+    await open('task=thread_1');
+    await table('Startups');
+    fireEvent.click(screen.getByRole('button', { name: /^Filters?/ }));
+    const offered = (name: string) => optionNames(screen.getByRole('combobox', { name }));
+    expect(offered('Path')).toEqual(['Any path', 'Live sandbox reused', 'Path not recorded']);
+    expect(offered('Agent version')).toEqual(['Any version', '2.1.0', '0.98.0']);
   });
 });
 

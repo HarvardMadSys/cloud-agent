@@ -1,3 +1,5 @@
+import type { RefObject } from 'react';
+
 import { ListStale } from '@/components/features/admin/list/ListHead';
 import { Button } from '@/components/ui/Button';
 import { EmptyState } from '@/components/ui/EmptyState';
@@ -19,6 +21,7 @@ export function PeriodFigures({
   selection,
   change,
   onGroup,
+  title,
 }: {
   state: PeriodState;
   whole: ReturnType<typeof usePeriod>['whole'];
@@ -26,6 +29,8 @@ export function PeriodFigures({
   change: (patch: Partial<StartupSelection>) => void;
   /** Pass a stable function. */
   onGroup: (group: GroupSelection) => void;
+  /** The page's title. It takes the focus from a button that is gone once it is pressed. */
+  title: RefObject<HTMLHeadingElement | null>;
 }) {
   if (state.is === 'not counted') return null;
   if (state.is === 'unread')
@@ -36,10 +41,22 @@ export function PeriodFigures({
         message="How turns started could not be read."
         detail={state.error}
         label="Try again"
-        onRetry={retry}
+        onRetry={() => {
+          retry();
+          title.current?.focus();
+        }}
       />
     );
-  if (state.is === 'too long') return <TooLong selection={selection} change={change} />;
+  if (state.is === 'too long')
+    return (
+      <TooLong
+        selection={selection}
+        onDays={(days) => {
+          change({ days, since: null, until: null });
+          title.current?.focus();
+        }}
+      />
+    );
   return (
     <>
       {data && error !== null ? (
@@ -65,10 +82,10 @@ export function PeriodFigures({
 /** The period has more startups than are added up at once. */
 function TooLong({
   selection: { days, since, until },
-  change,
+  onDays,
 }: {
   selection: StartupSelection;
-  change: (patch: Partial<StartupSelection>) => void;
+  onDays: (days: number) => void;
 }) {
   const length = days ?? (Date.parse(until ?? '') - Date.parse(since ?? '')) / DAY_MS;
   const shorter = PERIODS.filter(({ value }) => Number(value) < length);
@@ -80,10 +97,7 @@ function TooLong({
       </p>
       <div className="flex flex-wrap justify-center gap-2">
         {shorter.map(({ value, label }) => (
-          <Button
-            key={value}
-            onClick={() => change({ days: Number(value), since: null, until: null })}
-          >
+          <Button key={value} onClick={() => onDays(Number(value))}>
             {label}
           </Button>
         ))}

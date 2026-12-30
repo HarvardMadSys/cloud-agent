@@ -3,17 +3,14 @@ import Link from 'next/link';
 import { Bone } from '@/components/ui/Bone';
 import type { AdminAttempt } from '@/lib/api/adminRuns';
 import type { AdminStartup } from '@/lib/api/adminStartups';
-import { usePoll } from '@/lib/usePoll';
 
 import { useAdminView } from '../adminKept';
 import { DETAIL_LINK, EMPTY_VALUE } from '../console';
 import { startupHref } from '../measurements/measurementLink';
 import { StartupDuration, StartupResult } from '../measurements/startups/startupParts';
+import { isStarting, useStartupPoll } from '../measurements/startups/startupPoll';
 import { turnStartups } from '../reads/startups';
 import { useAdminRead } from '../useAdminRead';
-
-/** How often they are read again until the latest run has started. */
-const STARTING_MS = 5_000;
 
 /** One run's startup, linked to its stages. */
 function Startup({ of }: { of: AdminStartup }) {
@@ -42,38 +39,29 @@ function Startup({ of }: { of: AdminStartup }) {
 export function TurnStartup({
   jobId,
   attempts,
-  live,
   refreshKey,
   onDenied,
 }: {
   jobId: string;
   /** The turn's runs, the latest first. */
   attempts: AdminAttempt[];
-  /** Whether the turn is not over. */
-  live: boolean;
   refreshKey: number;
   onDenied: () => void;
 }) {
   const view = useAdminView(turnStartups, jobId);
-  const { data, error, replace } = useAdminRead(view, refreshKey, onDenied);
+  const read = useAdminRead(view, refreshKey, onDenied);
+  const { data, error } = read;
   const byRun = new Map(data?.startups.map((startup) => [startup.attempt_id, startup]));
-  const latest = byRun.get(attempts[0]?.attempt_id);
-  const starting = live && data !== null && (!latest || latest.state === 'open');
-  usePoll(
-    async (signal) => {
-      // One that fails leaves what is shown, and the next one is not far.
-      const now = await view.read().catch(() => null);
-      if (now && !signal.aborted) replace(now);
-    },
-    starting ? STARTING_MS : null,
-  );
+  const latest = attempts[0];
+  const starting = data !== null && isStarting(byRun.get(latest?.attempt_id), latest ?? null);
+  useStartupPoll(view, read, starting);
   const startupOf = ({ attempt_id }: AdminAttempt) => {
     const startup = byRun.get(attempt_id);
     if (startup) return <Startup of={startup} />;
     if (data)
       return (
         <span className={EMPTY_VALUE}>
-          {live && attempt_id === attempts[0]?.attempt_id ? 'Not recorded yet' : 'Not recorded'}
+          {starting && attempt_id === latest.attempt_id ? 'Not recorded yet' : 'Not recorded'}
         </span>
       );
     if (error === null) return <Bone className="inline-block h-2.5 w-14" />;

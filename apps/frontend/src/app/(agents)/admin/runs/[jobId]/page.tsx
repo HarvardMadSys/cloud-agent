@@ -204,13 +204,7 @@ function TurnBody({
         first={first}
         startup={
           latest ? (
-            <TurnStartup
-              jobId={id}
-              attempts={attempts}
-              live={!TERMINAL.has(state)}
-              refreshKey={revision}
-              onDenied={onDenied}
-            />
+            <TurnStartup jobId={id} attempts={attempts} refreshKey={revision} onDenied={onDenied} />
           ) : null
         }
         taskHref={taskHref}
