@@ -7,13 +7,13 @@ two cannot differ in a path, a type or a status. Each side keeps its own HTTP co
 from __future__ import annotations
 
 from dataclasses import KW_ONLY, dataclass
-from typing import TYPE_CHECKING, Any, Final, Literal, Self
+from typing import TYPE_CHECKING, Annotated, Any, Final, Literal, Self
 from urllib.parse import quote
 
-from pydantic import BaseModel, ConfigDict, ValidationError
+from pydantic import BaseModel, ConfigDict, Strict, ValidationError, WrapValidator
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Callable, Mapping
 
 #: On an answer that declines a call: the code of the :class:`Refusal` it is.
 REFUSAL_HEADER: Final = "X-Refusal"
@@ -29,6 +29,38 @@ class Done(BaseModel):
     ok: bool
 
 
+class Unread(BaseModel):
+    """What a caller reads of an answer that it uses nothing of: that it is a JSON object."""
+
+
+def readable_or[Default](default: Callable[[], Default]) -> WrapValidator:
+    """Has a field hold ``default`` where its value breaks its type.
+
+    For one that nobody acts on, or whose reader takes ``default`` for no proof. It must not decide
+    what becomes of the rest of the answer.
+    """
+
+    def read(value: Any, valid: Callable[[Any], Any]) -> Any:
+        try:
+            return valid(value)
+        except ValidationError:
+            return default()
+
+    return WrapValidator(read)
+
+
+#: What the receiver measured of a call. A caller records it and does nothing else with it.
+MeasuredText = Annotated[str | None, readable_or(lambda: None)]
+MeasuredFlag = Annotated[bool, readable_or(lambda: False)]
+MeasuredStages = Annotated[list[dict[str, Any]], readable_or(list)]
+
+#: What a caller compares before it removes something. A value that is absent or breaks its type is
+#: none, and proves nothing. Strict, since Pydantic would read ``false`` as a zero, and 1 as true.
+ProvedText = Annotated[str | None, Strict(), readable_or(lambda: None)]
+ProvedCount = Annotated[int | None, Strict(), readable_or(lambda: None)]
+ProvedFlag = Annotated[bool | None, Strict(), readable_or(lambda: None)]
+
+
 class Lines(BaseModel):
     """The answer of a call that its receiver writes line by line while it works.
 
@@ -38,7 +70,10 @@ class Lines(BaseModel):
 
 
 class Bytes(BaseModel):
-    """The answer of a call that is a file, which its caller passes on as it arrives."""
+    """The answer of a call that its caller passes on as it arrives: a file, or a terminal's events.
+
+    The contract does not say what the bytes hold, because neither caller reads them.
+    """
 
 
 class Facts(BaseModel):
@@ -155,3 +190,9 @@ class Call[Request: BaseModel, Answer: BaseModel]:
         return next(
             (known for known in self.refusals if (known.status, known.code) == (status, code)), None
         )
+
+
+def wrong_fields(broken: ValidationError) -> list[str]:
+    """Which fields of an answer broke its type, and how, for a log: never what they held."""
+    wrong = broken.errors(include_input=False, include_url=False, include_context=False)
+    return [f"{'.'.join(map(str, e['loc']))}:{e['type']}" for e in wrong[:5]]

@@ -277,14 +277,14 @@ export interface RowActions {
   activeKey: string | null;
   isUnread: (row: SidebarConversation) => boolean;
   onRead: (row: SidebarConversation, pressed?: boolean) => void;
-  archiving: string | null;
-  pinning: string | null;
+  /** The rows with an archive or a pin that is not answered yet. */
+  busyRows: readonly string[];
   /** The row whose permanent deletion is being confirmed or sent. */
   deleting: string | null;
   /** Pin and Archive buttons are off: rows move under the pointer (`useRowGuard`). */
   held?: boolean;
   onArchive: (key: string, jobId: string, title: string) => void;
-  onSetPinned: (key: string, jobId: string, pinned: boolean) => void;
+  onSetPinned: (key: string, jobId: string, pinned: boolean, title: string) => void;
   onDelete: (row: SidebarConversation) => void;
 }
 function rowAriaLabel(
@@ -333,8 +333,8 @@ function RowTime({ activity, className }: { activity: string | null; className: 
 }
 
 /** Which of a row's actions are off, because one of them is in flight. */
-function rowActionsOff(row: SidebarConversation, { archiving, pinning, deleting }: RowActions) {
-  const busy = archiving === row.key || pinning === row.key;
+function rowActionsOff(row: SidebarConversation, { busyRows, deleting }: RowActions) {
+  const busy = busyRows.includes(row.key);
   const pin = busy || deleting === row.key;
   return { busy, pin, archive: row.archived || pin };
 }
@@ -392,7 +392,7 @@ export function TaskRow({
   // In a flat list the row says its project, and that it is archived.
   const place = row.archived ? `${project} · ${t('sidebar.archived')}` : project;
   const layout = parentLayout(tree, forks, activity, FADE_UNDER_ACTIONS);
-  const pin = () => onSetPinned(key, job.id, !job.pinnedAt);
+  const pin = () => onSetPinned(key, job.id, !job.pinnedAt, job.title);
   const archive = () => onArchive(key, job.id, job.title);
   return (
     <div

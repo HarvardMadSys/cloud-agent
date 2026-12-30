@@ -7,39 +7,10 @@ import { isOver } from '@/lib/trajectory/trajectory';
 import { readableValue } from '../adapt/events';
 import { isBeingWritten, spanIdOf } from '../adapt/turnRows';
 import { toolKind } from '../conversation/toolSummary';
-import type { AgentEvent, ToolUseEvent } from '../types';
-
-/** The notes this module infers; `LiveAgentStatus` says each in the reader's language. */
-export type LiveNote =
-  | 'Starting agent'
-  | 'Waiting for first response'
-  | 'Running tool call'
-  | 'Waiting for LLM response'
-  | 'Receiving LLM response'
-  | 'Summarizing the conversation';
+import type { AgentEvent, LiveNote, LiveStage, LiveTool, ToolUseEvent } from '../types';
 
 /** How much of a running call's output is kept. */
 const OUTPUT_TAIL_CHARS = 2000;
-
-export interface LiveTool {
-  /** The call's row; `at` is when it started. */
-  call: ToolUseEvent;
-  /**
-   * The end of what the call has printed so far, from a runtime that reports a command's output
-   * while it runs (`REPORTS_OUTPUT`).
-   */
-  output?: string;
-  /** The command has printed more than its records hold, so the newest output is not known. */
-  outputCut?: boolean;
-}
-
-/** The runtimes that tell a command's output before it ends. */
-export const REPORTS_OUTPUT: ReadonlySet<string> = new Set(['codex', 'opencode', 'kilo']);
-
-/**
- * `settled`: the agent's turn is over (`SETTLING`) while the platform has yet to end the attempt.
- */
-export type LiveStage = 'setup' | 'agent' | 'settled';
 
 interface Doing {
   note: LiveNote;

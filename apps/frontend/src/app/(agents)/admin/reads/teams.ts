@@ -7,6 +7,7 @@ import {
   type AdminTeamStateFilter,
 } from '@/lib/api/adminTeams';
 
+import { namesRead } from '../accountNames';
 import { adminKept } from '../adminKept';
 import { orNone } from './orNone';
 
@@ -34,6 +35,7 @@ export const team = adminKept('team', async (signal, id: string): Promise<TeamRe
       next_before: null,
     }),
   ]);
+  await namesRead([detail?.team.owner.user_id]);
   return {
     detail,
     events: audit.events,

@@ -50,7 +50,15 @@ from cloud_agent_host.session_lifecycle import (
 from cloud_agent_host.subscription_sign_in import SubscriptionSignInRequired
 from cloud_agent_host.supervisor.group_archive_policy import ControllerArchivePolicy
 from cloud_agent_host.supervisor.workspace_copy import FilesNotCopied
-from cloud_agent_shared.contract import manager_files, manager_host, manager_members, manager_start
+from cloud_agent_shared.contract import (
+    manager_deletion,
+    manager_environment,
+    manager_files,
+    manager_host,
+    manager_members,
+    manager_start,
+    manager_terminals,
+)
 from cloud_agent_shared.contract.call import REFUSAL_HEADER, Call
 from cloud_agent_shared.contract.manager_start import SharedResidentLaunchConfig
 from cloud_agent_shared.contract.manager_workspaces import TOO_LARGE, WORKSPACE_REFUSALS
@@ -384,7 +392,15 @@ _ROUTES_OF_EACH_KIND = (
 #: The routes that answer a call of the shared contract.
 _CALLS = {
     (value.method, value.path): value
-    for module in (manager_files, manager_members, manager_start, manager_host)
+    for module in (
+        manager_deletion,
+        manager_environment,
+        manager_files,
+        manager_host,
+        manager_members,
+        manager_start,
+        manager_terminals,
+    )
     for value in vars(module).values()
     if isinstance(value, Call)
 }
@@ -435,7 +451,8 @@ def _headers_of(route: Route, failure: Failure) -> dict[str, str]:
 
     A call has it in place of the older header.
     """
-    call = _CALLS.get((route.method, route.path.partition("?")[0]))
+    path = route.path.partition("?")[0].replace("term_1", "{terminal_id}")
+    call = _CALLS.get((route.method, path))
     refusals = call.refusals if call else ()
     if route.path.startswith(_WORKSPACE):
         refusals = WORKSPACE_REFUSALS

@@ -2,7 +2,7 @@
 
 ``apps/backend/architecture.toml`` lists the control plane's modules that open their own, with the
 reason of each. The list only gets shorter: a new module fails, and so do one that no longer opens a
-connection and a list longer than its limit.
+connection and a limit that is not the list's length.
 """
 
 from __future__ import annotations
@@ -124,6 +124,11 @@ def problems(opened: dict[str, set[str]], listed: list[str], limit: int) -> list
             f"own_connections in {MAP} lists {len(listed)} modules and may list {limit}: "
             "do not raise the limit."
         )
+    elif len(listed) < limit:
+        wrong.append(
+            f"own_connections in {MAP} lists {len(listed)} modules: "
+            f"lower max_exceptions from {limit} to {len(listed)}."
+        )
     return wrong
 
 
@@ -189,6 +194,13 @@ def test_each_way_to_open_a_connection_is_seen(source: str, found: set[str]) -> 
 def test_each_break_is_reported(
     opened: dict[str, set[str]], listed: list[str], expected: list[str]
 ) -> None:
-    wrong = problems(opened, listed, limit=1)
+    wrong = problems(opened, listed, limit=min(1, len(listed)))
     assert len(wrong) == len(expected)
     assert all(part in sentence for part, sentence in zip(expected, wrong, strict=True))
+
+
+def test_a_free_place_is_reported() -> None:
+    """A limit above the list's length would let a new module in unnoticed."""
+    wrong = problems({}, [], limit=1)
+    assert len(wrong) == 1
+    assert "lower max_exceptions from 1 to 0" in wrong[0]

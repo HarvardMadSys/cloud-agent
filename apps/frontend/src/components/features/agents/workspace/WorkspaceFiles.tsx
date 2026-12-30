@@ -9,13 +9,13 @@ import type { TranslationKey } from '@/lib/i18n/translate';
 import { usePhone } from '@/lib/phoneScreen';
 import { useSettledValue } from '@/lib/useSettledValue';
 
+import { changedFileCount } from '../conversationJob';
 import type { AgentJob } from '../types';
 import { useRestoredVersion } from '../restore/FileRestoresProvider';
 import { useWorkspaceFiles, type WorkspaceDirectory } from './useWorkspaceFiles';
 import { PANE_RESIZE_EVENT } from '../useResizablePane';
 import { FileView, NotCopied, PaneMessage, type FileViewMode } from './WorkspaceFileView';
 import { basename, ChangedList, dirname } from './WorkspaceChangedList';
-import { changedFileCount } from './workspaceGitMetadata';
 import { useRefreshFromEmpty, WorkspaceFilesEmpty, workspaceIsEmpty } from './WorkspaceFilesEmpty';
 import { VsCodeLink } from '../vscode/VsCodeLink';
 import { FileTreeToggle } from './FileTreeToggle';

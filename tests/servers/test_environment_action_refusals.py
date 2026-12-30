@@ -10,6 +10,7 @@ from unittest.mock import AsyncMock
 import httpx
 import pytest
 from fastapi import HTTPException
+from tests.support.host_calls import UNREADABLE, HostOf, terminal
 from tests.support.owners import account_record
 
 from cloud_agent.api import _owner_auth, environments
@@ -22,6 +23,10 @@ from cloud_agent.sandbox_manager.sandbox_manager_client import (
     SandboxManagerError,
 )
 from cloud_agent.source_control.entitlement import RepoAccessUnavailable
+from cloud_agent_shared.contract.manager_terminals import (
+    OPEN_TERMINAL,
+    READ_TERMINAL_OUTPUT,
+)
 from cloud_agent_shared.environment import BoundEnvironment, EnvironmentVariable
 from cloud_agent_shared.shared_protocol import SANDBOX_MANAGER_REFUSAL
 
@@ -84,10 +89,13 @@ async def _start(monkeypatch, runs: _Runs, *, broker: Any = None, refused: Any =
     )
 
 
-def _host(refusal: SandboxManagerError, output: Any) -> SimpleNamespace:
-    return SimpleNamespace(
-        create_terminal=AsyncMock(side_effect=refusal),
-        terminal_output=AsyncMock(side_effect=[output]),
+def _host(refusal: SandboxManagerError, output: Any) -> HostOf:
+    said = output if isinstance(output, Exception) else terminal(**output)
+    return HostOf(
+        {
+            OPEN_TERMINAL: AsyncMock(side_effect=refusal),
+            READ_TERMINAL_OUTPUT: AsyncMock(side_effect=[said]),
+        }
     )
 
 
@@ -116,10 +124,17 @@ async def test_a_refused_run_that_the_host_knows_has_the_hosts_result(monkeypatc
 @pytest.mark.parametrize(
     "broker",
     [
+        _host(UNREADABLE, _GONE),
+        _host(UNREADABLE, {"state": "unknown", "exit_code": None}),
         _host(SandboxManagerError(503, "no answer", answered=False), _GONE),
         _host(_LIMIT, SandboxManagerError(503, "no answer", answered=False)),
     ],
-    ids=["the start", "the look at what started"],
+    ids=[
+        "a start that is not known",
+        "a start not seen yet",
+        "the start",
+        "the look at what started",
+    ],
 )
 async def test_a_run_nobody_can_tell_about_is_still_starting(monkeypatch, broker):
     runs = _Runs()
@@ -244,8 +259,8 @@ async def test_a_run_left_starting_is_settled_by_a_later_read(monkeypatch):
         get_environment_action_run=AsyncMock(return_value=run),
         update_environment_action_run=AsyncMock(side_effect=lambda _u, _r, change: run | change),
     )
-    exited = {"state": "exited", "exit_code": 0, "output": "done"}
-    broker = SimpleNamespace(terminal_output=AsyncMock(side_effect=[_GONE, exited, _GONE]))
+    exited = terminal(state="exited", exit_code=0, output="done")
+    broker = HostOf({READ_TERMINAL_OUTPUT: AsyncMock(side_effect=[_GONE, exited, _GONE])})
     monkeypatch.setattr(environments, "_action_context", AsyncMock(return_value=(_JOB, broker)))
     states = []
     for age in (0, 0, 1201):

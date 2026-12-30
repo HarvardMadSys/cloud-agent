@@ -132,7 +132,7 @@ async def get_agent_job(
 ) -> AgentJobResponse:
     """Fetch one of the caller's agent jobs, with what it has spent so far."""
     job_store = require_store(store)
-    job = await _owned_job(job_store.conversation_queries, job_id, user)
+    job = await _owned_job(job_store, job_id, user)
     # The round count is derived, so only this read, which the goal band renders from, pays for
     # it.
     if job.get("goal") is not None:
@@ -155,7 +155,7 @@ async def cancel_agent_job(
     App or the host can be reached.
     """
     job_store = require_store(store)
-    owned = await _owned_job(job_store.conversation_queries, job_id, user)
+    owned = await _owned_job(job_store, job_id, user)
     state = await job_store.attempt_commands.request_cancel(job_id=job_id, user_id=user["user_id"])
     if state == RUNNING:
         stopping = await job_store.conversation_queries.get_job(job_id)

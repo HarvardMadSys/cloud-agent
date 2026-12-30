@@ -852,32 +852,8 @@ msgid "The quota is shown"
 msgstr "额度已经显示"
 
 #: ../developer/code-structure.md
-msgid "`conversation_queries`, `goal_wakeups`, `pending_messages`"
-msgstr "`conversation_queries`、`goal_wakeups`、`pending_messages`"
-
-#: ../developer/code-structure.md
-msgid "The rules for starting a chat's next turn move to one place"
-msgstr "开始对话下一轮次的规则集中到一处"
-
-#: ../developer/code-structure.md
-msgid "They are in one place"
-msgstr "这些规则已集中到一处"
-
-#: ../developer/code-structure.md
-msgid "`metrics`"
-msgstr "`metrics`"
-
-#: ../developer/code-structure.md
-msgid "Every background queue reports how it stands"
-msgstr "每个后台队列都报告自身状况"
-
-#: ../developer/code-structure.md
-msgid "The queue figures are reported"
-msgstr "队列数据已经上报"
-
-#: ../developer/code-structure.md
-msgid "`attempt_commands`, `attempt_summaries`, `command_executions`, `context_queries`, `execution_queries`, `file_activity_queries`"
-msgstr "`attempt_commands`、`attempt_summaries`、`command_executions`、`context_queries`、`execution_queries`、`file_activity_queries`"
+msgid "`attempt_commands`"
+msgstr "`attempt_commands`"
 
 #: ../developer/code-structure.md
 msgid "A run's events give way to its spans"
@@ -1431,29 +1407,34 @@ msgid ""
 "route's handler names that `Call` with `serves`, and the client of the "
 "runner or of the control plane sends it, so the two sides cannot differ in "
 "any of them. A turn is answered with a stream: its `Call` answers with "
-"`Lines`, and its handler names it with `streams`. So does the download of "
-"a workspace, with `Bytes`. The runner's routes for installation snapshots, "
-"for a member's start, its steps and its turn, and for the host's settings, "
-"policies and inventory are declared this way, and the control plane's for "
-"files and Git. The others still name their path on each side, with "
-"`route`. The runner calls six of those: the initial archive and its "
-"status, the preparation of an environment and its cancellation, SSH "
-"access, and the health check. The routes about a chat's workspace already "
-"have their refusals there. The control plane asks an error which one it is "
-"with `refused_with`, which also knows what a host says that is not updated "
-"yet. It sends a chat's requests through `ChatWorkspace.ask`, which counts "
-"a start of the container for exactly the calls that may start it."
+"`Lines`, and its handler names it with `streams`. So do the download of a "
+"workspace and a terminal's output, with `Bytes`. The runner's routes for "
+"installation snapshots, for a member's start, its steps and its turn, and "
+"for the host's settings and policies are declared this way. So are the "
+"control plane's for files, Git, terminals, sign-ins and the deletion of a "
+"sandbox, and those that both use, for the preparation of an environment, "
+"SSH access and the inventory. The others still name their path on each "
+"side, with `route`. The runner calls three of those: the initial archive, "
+"its status, and the health check. The control plane asks an error which "
+"refusal it is with `refused_with`, which also knows what a host says that "
+"is not updated yet. It sends a chat's requests about files and Git through "
+"`ChatWorkspace.ask`. What takes more than one request, such as the start "
+"of a terminal whose environment is prepared first, is in "
+"`sandbox_manager/sandbox_commands.py`. The client counts a start of the "
+"container for exactly the calls that may start it."
 msgstr ""
 "Sandbox Manager 的路由只声明一次，即 `cloud_agent_shared/contract/` 中的"
 "一个 `Call`：它的方法和路径、请求和应答的类型、可能的拒绝及每种拒绝告知调用方的内容、调用方等待多久、该请求能否重"
 "发、它是否可能启动对话沙箱的容器，以及它要等待哪一组名额。路由的处理函数用 `serves` 指明这个 `Call`，r"
 "unner 或控制面的客户端则发送它，因此两侧在这些内容上不会不一致。一轮的应答是流：它的 `Call` 以 `Line"
-"s` 应答，处理函数用 `streams` 指明它。工作区的下载也是如此，用的是 `Bytes`。runner 所用的路"
-"由中，安装快照的路由、成员的启动、各步骤和轮次的路由，以及主机设置、策略和清单的路由已经这样声明；控制面所用的路由中，文"
-"件和 Git 的路由已经这样声明。其他路由仍在每一侧各自写明路径，用的是 `route`。其中 runner 会调用六个"
-"：初始归档及其状态、环境的准备及其取消、SSH 访问，以及健康检查。关于聊天工作区的路由，其拒绝已经在那里声明。控制面用"
-" `refused_with` 询问一个错误是哪一种拒绝，它也能识别尚未更新的主机所用的说法。控制面经由 `ChatWo"
-"rkspace.ask` 发送关于一个对话的请求，它只为可能启动容器的调用记一次启动。"
+"s` 应答，处理函数用 `streams` 指明它。工作区的下载和终端的输出也是如此，用的是 `Bytes`。runne"
+"r 所用的路由中，安装快照的路由、成员的启动、各步骤和轮次的路由，以及主机设置和策略的路由已经这样声明；控制面所用的路由"
+"中，文件、Git、终端、登录和删除沙箱的路由已经这样声明；两者都使用的环境准备、SSH 访问和清单的路由也是如此。其他路"
+"由仍在每一侧各自写明路径，用的是 `route`。其中 runner 会调用三个：初始归档、它的状态，以及健康检查。控制"
+"面用 `refused_with` 询问一个错误是哪一种拒绝，它也能识别尚未更新的主机所用的说法。控制面经由 `Chat"
+"Workspace.ask` 发送关于一个对话的文件和 Git 的请求。需要不止一个请求的操作位于 `sandbox_m"
+"anager/sandbox_commands.py`，例如打开一个须先准备环境的终端。客户端只为可能启动容器的调用记一"
+"次启动。"
 
 #: ../developer/code-structure.md:165
 msgid ""

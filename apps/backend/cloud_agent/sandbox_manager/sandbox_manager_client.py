@@ -6,7 +6,7 @@ import copy
 import json
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, NamedTuple
+from typing import TYPE_CHECKING, Any, NamedTuple, overload
 from urllib.parse import quote, urlsplit
 
 import httpx
@@ -20,10 +20,10 @@ from cloud_agent.outbound.http_body import (
 from cloud_agent.outbound.tls import shared_tls_context
 from cloud_agent.sandbox_manager.manager_address import manager_transport
 from cloud_agent_shared import log_context
-from cloud_agent_shared.contract.call import REFUSAL_HEADER
+from cloud_agent_shared.contract.call import REFUSAL_HEADER, wrong_fields
+from cloud_agent_shared.contract.manager_host import READ_INVENTORY
 from cloud_agent_shared.contract.manager_members import WORKSPACE_MISSING
 from cloud_agent_shared.contract.manager_workspaces import RUNS_NOT_ENDED
-from cloud_agent_shared.environment import environment_payload
 from cloud_agent_shared.operation_profiling import (
     MAX_CONTEXT_CHARS,
     PROFILING_CONTEXT_HEADER,
@@ -36,7 +36,6 @@ from cloud_agent_shared.shared_protocol import (
     FORK_FILES_S,
     SANDBOX_MANAGER_REFUSAL,
 )
-from cloud_agent_shared.storable_text import storable_json
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
@@ -57,8 +56,6 @@ SHARED_PLUGIN_SESSION_FORK_TIMEOUT_S = 960.0
 SHARED_SANDBOX_TIMEOUT_S = 60.0
 #: How long a host has to end a Fork that failed.
 SHARED_FORK_END_TIMEOUT_S = 20.0
-#: How long a request waits for a host to run an environment's scripts.
-ENVIRONMENT_PREPARATION_TIMEOUT_S = 1050.0
 
 #: The most this process buffers from a reply, unless its call allows more. Native questions are
 #: the largest of these, at most 8 MiB.
@@ -77,6 +74,8 @@ class _Words(NamedTuple):
     unavailable: str
     oversized: str
     invalid: str
+    #: In place of what the host says when it refuses, and of its status, which is 503 then.
+    refused: str | None = None
 
 
 _WORKSPACE = _Words(
@@ -89,6 +88,21 @@ _CHAT_SANDBOX = _Words(
     "The chat's sandbox returned more data than the control plane accepts.",
     "The chat's sandbox gave an answer that could not be read. Try again.",
 )
+
+
+#: Of the list of a host's sandboxes, which administrators read.
+_INVENTORY = _Words(
+    "The sandbox manager inventory is unavailable.",
+    "The sandbox manager inventory exceeds the size limit.",
+    "The sandbox manager inventory is invalid.",
+    refused="The sandbox manager refused the inventory request.",
+)
+
+
+def _words(path: str) -> _Words:
+    if path.startswith("/shared-sandboxes/"):
+        return _CHAT_SANDBOX
+    return _INVENTORY if path == READ_INVENTORY.path else _WORKSPACE
 
 
 #: What an owner reads while a host still refuses the control plane's credential.
@@ -182,6 +196,9 @@ class SandboxManagerError(RuntimeError):
     explained: bool = field(default=True, compare=False, repr=False)
     #: The code of the refusal that the manager named (:data:`REFUSAL_HEADER`), if it did.
     code: str | None = field(default=None, compare=False, repr=False)
+    #: The manager did what it was asked and said so, in an answer of which a field that the caller
+    #: uses is missing or of another type. It is up, and would answer the same again.
+    unreadable: bool = field(default=False, compare=False, repr=False)
 
     def __str__(self) -> str:
         return self.message
@@ -398,64 +415,102 @@ class SandboxManagerClient:
                     response.headers.get(REFUSAL_HEADER),
                 )
 
+    @overload
     async def send[Request: BaseModel, Answer: BaseModel](
         self,
         call: Call[Request, Answer],
         request: Request,
         *,
+        reading: None = None,
         in_query: BaseModel | None = None,
         profiling: Mapping[str, Any] | None = None,
+        timeout: float | None = None,
         **path_values: str,
-    ) -> Answer:
+    ) -> Answer: ...
+
+    @overload
+    async def send[Request: BaseModel, Part: BaseModel](
+        self,
+        call: Call[Request, Any],
+        request: Request,
+        *,
+        reading: type[Part],
+        in_query: BaseModel | None = None,
+        profiling: Mapping[str, Any] | None = None,
+        timeout: float | None = None,
+        **path_values: str,
+    ) -> Part: ...
+
+    async def send(
+        self,
+        call: Call[Any, Any],
+        request: BaseModel,
+        *,
+        reading: type[BaseModel] | None = None,
+        in_query: BaseModel | None = None,
+        profiling: Mapping[str, Any] | None = None,
+        timeout: float | None = None,
+        **path_values: str,
+    ) -> Any:
         """Send ``request`` as ``call`` says and read the answer as its type.
 
-        ``profiling`` is the measurement that the request belongs to.
+        A caller that uses a part of the answer gives the type of that part as ``reading``
+        (:class:`~cloud_agent_shared.contract.call.Unread` for none of it). The rest is then not
+        looked at, so that a fault in it does not stop the caller. ``profiling`` is the measurement that the request belongs to. ``timeout`` is the caller's
+        own, for one that has less time than the call allows.
 
         Raises:
             SandboxManagerError: A failure in words that the chat's owner may read.
         """
         path = call.url_path(**path_values)
-        words = _CHAT_SANDBOX if path.startswith("/shared-sandboxes/") else _WORKSPACE
+        words = _words(path)
         body = await self._answer(
             call.method,
             path,
             words=words,
             params=call.query(request, in_query),
-            json=call.body(request),
-            timeout=call.timeout_s,
+            # Without a body where the call has nothing to say in one.
+            json=call.body(request) or None,
+            timeout=call.timeout_s if timeout is None else timeout,
             limit=call.largest_answer,
             headers=self._profiling_headers(profiling),
             places=call.places and call.places.format(**path_values),
             may_start=call.may_start,
         )
         try:
-            return call.answer.model_validate_json(body)
+            return (reading or call.answer).model_validate_json(body)
         except ValidationError as exc:
             self._log_invalid_answer(call, exc)
+            # What is no object may be the answer of something between. Such an error has no place.
+            unreadable = any(error["loc"] for error in exc.errors(include_input=False))
             # Its text quotes the answer, which can hold a credential or a file of the owner's.
-            raise SandboxManagerError(502, words.invalid) from None
+            raise SandboxManagerError(502, words.invalid, unreadable=unreadable) from None
 
     def _log_invalid_answer(self, call: Call[Any, Any], exc: ValidationError) -> None:
         """Say which fields of an answer broke its type, and never what they held."""
-        wrong = exc.errors(include_input=False, include_url=False, include_context=False)
         logger.error(
             "agent_sandbox_manager_answer_invalid",
             extra={
                 "event": "agent_sandbox_manager_answer_invalid",
                 "call": f"{call.method} {call.path}",
                 "address": self._address,
-                "wrong": [f"{'.'.join(map(str, e['loc']))}:{e['type']}" for e in wrong[:5]],
+                "wrong": wrong_fields(exc),
             },
         )
 
     async def open_stream[Request: BaseModel](
-        self, call: Call[Request, Bytes], request: Request, **path_values: str
+        self,
+        call: Call[Request, Bytes],
+        request: Request,
+        *,
+        profiling: Mapping[str, Any] | None = None,
+        **path_values: str,
     ) -> SandboxManagerStream:
         """Send ``request`` as ``call`` says. The caller passes the answer on and closes it.
 
         A refusal is raised here, before anything of the answer is passed on.
         """
-        headers = self._headers
+        headers = self._profiling_headers(profiling)
         if call.may_start:
             await self._take_start_fence()
             headers = {**headers, **self._fence}
@@ -464,7 +519,10 @@ class SandboxManagerClient:
         )
         stated = response.headers.get("content-length", "")
         return SandboxManagerStream(
-            client, response, content_length=int(stated) if stated.isdigit() else None
+            client,
+            response,
+            profiling_answer=answer_from_headers(response.headers),
+            content_length=int(stated) if stated.isdigit() else None,
         )
 
     async def _call(
@@ -483,40 +541,12 @@ class SandboxManagerClient:
         except httpx.HTTPError as exc:
             raise self._unanswered(words.unavailable, exc) from exc
         if reply.status_code >= 400:
+            if words.refused is not None:
+                raise SandboxManagerError(503, words.refused)
             raise self._response_error(*reply)
         if reply.body is None:
             raise SandboxManagerError(502, words.oversized)
         return reply.body
-
-    async def _request(
-        self,
-        method: str,
-        workspace_id: str,
-        suffix: str,
-        *,
-        may_start: bool,
-        params: dict[str, str] | None = None,
-        json: dict[str, Any] | None = None,
-        timeout: float = 30,
-        headers: Mapping[str, str] | None = None,
-        places: str | None = None,
-    ) -> dict[str, Any]:
-        """Send one request about a chat's workspace.
-
-        ``may_start`` is true for exactly the routes that take the start fence on the host: each
-        makes sure first that the chat's container runs.
-        """
-        return await self._call(
-            method,
-            f"/workspaces/{workspace_id}/{suffix}",
-            words=_WORKSPACE,
-            params=params,
-            json=json,
-            timeout=timeout,
-            headers=headers,
-            places=places,
-            may_start=may_start,
-        )
 
     async def _shared_sandbox_request(
         self,
@@ -553,49 +583,6 @@ class SandboxManagerClient:
         if body is None or status_code >= 400 or _json_object(body) is None:
             raise SandboxManagerError(503, "Sandbox manager is unavailable")
 
-    async def prepare_environment(self, workspace_id: str, environment: Any) -> dict[str, Any]:
-        """Require a reachable broker before sending value-bearing configuration.
-
-        The steps' output is stored, so what Postgres cannot store is replaced.
-        """
-        await self.require_reachable()
-        return storable_json(
-            await self._request(
-                "POST",
-                workspace_id,
-                "environment/prepare",
-                json={"environment": environment_payload(environment)},
-                timeout=ENVIRONMENT_PREPARATION_TIMEOUT_S,
-                may_start=True,
-            )
-        )
-
-    async def sync_ssh_access(self, workspace_id: str, access: Any) -> dict[str, Any]:
-        """Push a running group's whole SSH state.
-
-        A push only ever takes access away from a running member: keys reach a member with
-        its next turn, whose runner masks them.
-        """
-        return await self._request(
-            "PUT",
-            quote(workspace_id, safe=""),
-            "ssh-access",
-            json={"access": access.model_dump(mode="json")},
-            timeout=120,
-            may_start=False,
-        )
-
-    async def environment_status(self, workspace_id: str, binding_id: str) -> dict[str, Any]:
-        """Read only masked steps from an already materialized workspace."""
-        return await self._request(
-            "GET",
-            workspace_id,
-            "environment/status",
-            params={"binding_id": binding_id},
-            timeout=5,
-            may_start=False,
-        )
-
     async def health(self) -> None:
         """Reach the sandbox manager and be recognised by it, or raise.
 
@@ -608,44 +595,6 @@ class SandboxManagerClient:
             raise self._unanswered(f"unreachable: {exc}", exc) from exc
         if reply.status_code >= 400:
             raise self._response_error(*reply)
-
-    async def list_sandboxes(
-        self, *, timeout: float = 10, thread_id: str | None = None
-    ) -> list[dict[str, Any]]:
-        """Read retained-container inventory, optionally scoped to one shared group.
-
-        Raises while the host holds a container Docker cannot read: the rows are then not all of
-        what it holds, and releasing a server asks for them to learn that it holds nothing.
-        A container whose files a move could only set aside counts as a stopped one: deleting it
-        deletes those files.
-        """
-        try:
-            status_code, raw, _ = await self._exchange(
-                "GET",
-                "/sandboxes",
-                timeout=timeout,
-                params={"thread_id": thread_id} if thread_id is not None else None,
-            )
-        except httpx.HTTPError as exc:
-            raise self._unanswered("The sandbox manager inventory is unavailable.", exc) from None
-        if status_code >= 400:
-            raise SandboxManagerError(503, "The sandbox manager refused the inventory request.")
-        if raw is None:
-            raise SandboxManagerError(502, "The sandbox manager inventory exceeds the size limit.")
-        try:
-            body = json.loads(raw)
-        except ValueError:
-            raise SandboxManagerError(502, "The sandbox manager inventory is invalid.") from None
-        if not isinstance(body, dict) or not isinstance(body.get("sandboxes"), list):
-            raise SandboxManagerError(502, "The sandbox manager inventory is incomplete.")
-        if body.get("unreadable"):
-            raise SandboxManagerError(
-                503, "The server holds a sandbox container that Docker cannot read."
-            )
-        rows = body["sandboxes"] + (body.get("aside") or [])
-        if not all(isinstance(row, dict) and row.get("sandbox_id") for row in rows):
-            raise SandboxManagerError(502, "The sandbox manager inventory is invalid.")
-        return rows
 
     def _profiling_headers(self, context: Mapping[str, Any] | None) -> dict[str, str]:
         """This request's headers, carrying the inherited measurement selection.
@@ -662,193 +611,6 @@ class SandboxManagerClient:
         if len(encoded) > MAX_CONTEXT_CHARS:
             return self._headers
         return {**self._headers, PROFILING_CONTEXT_HEADER: encoded}
-
-    async def create_terminal(
-        self,
-        workspace_id: str,
-        *,
-        rows: int,
-        cols: int,
-        profiling: Mapping[str, Any] | None = None,
-        environment: Any = None,
-        action_id: str | None = None,
-        run_id: str | None = None,
-        sign_in: Mapping[str, Any] | None = None,
-    ) -> dict[str, Any]:
-        """Open one interactive terminal in a durable workspace.
-
-        ``sign_in`` names a member whose own agent CLI runs its login there, not a shell.
-        """
-        if environment is not None and environment.required:
-            try:
-                await self.require_reachable()
-            except SandboxManagerError as exc:
-                # That check failed. The request that opens the terminal was not sent.
-                exc.sent = False
-                raise
-        else:
-            environment = None
-        return await self._request(
-            "POST",
-            workspace_id,
-            "terminals",
-            json={
-                "rows": rows,
-                "cols": cols,
-                **(
-                    {"environment": environment_payload(environment)}
-                    if environment is not None
-                    else {}
-                ),
-                **({"action_id": action_id, "run_id": run_id} if action_id else {}),
-                **({"sign_in": dict(sign_in)} if sign_in is not None else {}),
-            },
-            headers=self._profiling_headers(profiling),
-            # The host first runs what is left of the environment's scripts.
-            timeout=ENVIRONMENT_PREPARATION_TIMEOUT_S if environment is not None else 30,
-            places=workspace_id,
-            may_start=True,
-        )
-
-    async def new_sign_in(self, thread_id: str, *, runtime_id: str, slot_id: int) -> dict[str, Any]:
-        """Take the sign-in the owner just made in a chat's Terminal.
-
-        The answer is the owner's credential: never log it.
-        """
-        return await self._shared_sandbox_request(
-            "POST",
-            thread_id,
-            "new-sign-in",
-            json={"runtime_id": runtime_id, "slot_id": slot_id},
-            timeout=60,
-            places=thread_id,
-        )
-
-    async def list_terminals(
-        self, workspace_id: str, *, profiling: Mapping[str, Any] | None = None
-    ) -> dict[str, Any]:
-        """List the interactive terminals retained by a workspace."""
-        return await self._request(
-            "GET",
-            workspace_id,
-            "terminals",
-            headers=self._profiling_headers(profiling),
-            may_start=False,
-        )
-
-    async def suspend_terminals(self, workspace_id: str, *, job_id: str) -> dict[str, Any]:
-        """Freeze every interactive terminal process tree in a workspace."""
-        return await self._request(
-            "POST",
-            workspace_id,
-            "terminals/suspend",
-            json={"job_id": job_id},
-            timeout=60,
-            may_start=False,
-        )
-
-    async def resume_terminals(self, workspace_id: str, *, job_id: str) -> dict[str, Any]:
-        """Resume retained interactive terminals after a protected phase."""
-        return await self._request(
-            "POST",
-            workspace_id,
-            "terminals/resume",
-            json={"job_id": job_id},
-            timeout=60,
-            may_start=False,
-        )
-
-    async def resume_settled_terminals(self, workspace_id: str, *, job_id: str) -> dict[str, Any]:
-        """Authoritatively resume terminals after the job can no longer retry."""
-        return await self._request(
-            "POST",
-            workspace_id,
-            "terminals/resume",
-            json={"job_id": job_id},
-            timeout=60,
-            may_start=False,
-        )
-
-    async def stream_terminal(
-        self,
-        workspace_id: str,
-        terminal_id: str,
-        *,
-        after: int,
-        profiling: Mapping[str, Any] | None = None,
-    ) -> SandboxManagerStream:
-        """Open and validate a terminal SSE stream before public headers are sent."""
-        client, response = await self._open_stream(
-            f"/workspaces/{workspace_id}/terminals/{quote(terminal_id, safe='')}/stream",
-            headers=self._profiling_headers(profiling),
-            params={"after": str(after)},
-        )
-        return SandboxManagerStream(
-            client, response, profiling_answer=answer_from_headers(response.headers)
-        )
-
-    async def create_ephemeral_sign_in(
-        self,
-        *,
-        runtime_id: str,
-        runtime_version: str | None = None,
-        rows: int = 24,
-        cols: int = 80,
-    ) -> dict[str, Any]:
-        """Start one disposable pre-task CLI sign-in container on this host."""
-        return await self._call(
-            "POST",
-            "/subscription-sign-ins",
-            words=_WORKSPACE,
-            json={
-                "runtime_id": runtime_id,
-                "runtime_version": runtime_version,
-                "rows": rows,
-                "cols": cols,
-            },
-            timeout=60,
-        )
-
-    async def stream_ephemeral_sign_in(
-        self, session_id: str, *, after: int = 0
-    ) -> SandboxManagerStream:
-        """Open the SSE stream of one disposable pre-task CLI sign-in container."""
-        client, response = await self._open_stream(
-            f"/subscription-sign-ins/{quote(session_id, safe='')}/stream",
-            headers=self._headers,
-            params={"after": str(after)},
-        )
-        return SandboxManagerStream(client, response)
-
-    async def send_ephemeral_sign_in_input(
-        self, session_id: str, *, data_b64: str
-    ) -> dict[str, Any]:
-        """Write one base64-encoded keystroke chunk to a disposable sign-in PTY."""
-        return await self._call(
-            "POST",
-            f"/subscription-sign-ins/{quote(session_id, safe='')}/input",
-            words=_WORKSPACE,
-            json={"data": data_b64},
-            timeout=15,
-        )
-
-    async def harvest_ephemeral_sign_in(self, session_id: str) -> dict[str, Any]:
-        """Read the completed login file from a disposable sign-in container, which keeps it."""
-        return await self._call(
-            "POST",
-            f"/subscription-sign-ins/{quote(session_id, safe='')}/harvest",
-            words=_WORKSPACE,
-            timeout=60,
-        )
-
-    async def delete_ephemeral_sign_in(self, session_id: str) -> dict[str, Any]:
-        """Cancel and remove a disposable pre-task CLI sign-in container."""
-        return await self._call(
-            "DELETE",
-            f"/subscription-sign-ins/{quote(session_id, safe='')}",
-            words=_WORKSPACE,
-            timeout=60,
-        )
 
     async def _open_stream(
         self, path: str, *, headers: dict[str, str], params: dict[str, Any] | None = None
@@ -883,116 +645,6 @@ class SandboxManagerClient:
                         await response.aclose()
                 finally:
                     await client.aclose()
-
-    async def terminal_input(
-        self, workspace_id: str, terminal_id: str, *, data: str
-    ) -> dict[str, Any]:
-        """Write base64-encoded bytes to an interactive terminal."""
-        suffix = f"terminals/{quote(terminal_id, safe='')}/input"
-        # A program may take a minute to read a large paste, and the manager then says how it ended.
-        return await self._request(
-            "POST",
-            workspace_id,
-            suffix,
-            json={"data": data},
-            timeout=75,
-            places=workspace_id,
-            may_start=False,
-        )
-
-    async def resize_terminal(
-        self, workspace_id: str, terminal_id: str, *, rows: int, cols: int
-    ) -> dict[str, Any]:
-        """Resize an interactive terminal."""
-        suffix = f"terminals/{quote(terminal_id, safe='')}/resize"
-        return await self._request(
-            "POST",
-            workspace_id,
-            suffix,
-            json={"rows": rows, "cols": cols},
-            places=workspace_id,
-            may_start=False,
-        )
-
-    async def terminal_output(self, workspace_id: str, terminal_id: str) -> dict[str, Any]:
-        """Read bounded private terminal output for a stored, redacted operation summary."""
-        return storable_json(
-            await self._request(
-                "GET",
-                workspace_id,
-                f"terminals/{quote(terminal_id, safe='')}/output",
-                places=workspace_id,
-                may_start=False,
-            )
-        )
-
-    async def delete_terminal(self, workspace_id: str, terminal_id: str) -> dict[str, Any]:
-        """Kill an interactive terminal; the private operation is idempotent."""
-        suffix = f"terminals/{quote(terminal_id, safe='')}"
-        # Places of its own, as on the Sandbox Manager: a terminal closes while other requests wait.
-        return await self._request(
-            "DELETE", workspace_id, suffix, places=f"close {workspace_id}", may_start=False
-        )
-
-    async def shared_chat_sandbox_status(
-        self, thread_id: str, *, timeout: float = 60
-    ) -> dict[str, Any]:
-        """Inspect one membership in its shared retained container."""
-        return await self._shared_sandbox_request("GET", thread_id, timeout=timeout)
-
-    async def prepare_sandbox_deletion(
-        self, thread_id: str, payload: dict[str, Any]
-    ) -> dict[str, Any]:
-        """Export the exact stopped container behind a durable host barrier.
-
-        The host allows the export an hour, then reads it again for its checksums.
-        """
-        return await self._shared_sandbox_request(
-            "POST", thread_id, "admin-delete/prepare", json=payload, timeout=7200
-        )
-
-    async def upload_sandbox_deletion_archive(
-        self, thread_id: str, payload: dict[str, Any]
-    ) -> dict[str, Any]:
-        """Send some parts of a prepared archive using only their checksum-bound S3 URLs."""
-        return await self._shared_sandbox_request(
-            "POST", thread_id, "admin-delete/upload", json=payload, timeout=1800
-        )
-
-    async def commit_sandbox_deletion(
-        self, thread_id: str, payload: dict[str, Any]
-    ) -> dict[str, Any]:
-        """Remove a stopped container after its verified receipt is durable."""
-        return await self._shared_sandbox_request(
-            "POST", thread_id, "admin-delete/commit", json=payload, timeout=120
-        )
-
-    async def abort_sandbox_deletion(
-        self, thread_id: str, payload: dict[str, Any]
-    ) -> dict[str, Any]:
-        """Release an uncommitted host archive barrier after a failed upload."""
-        return await self._shared_sandbox_request(
-            "POST", thread_id, "admin-delete/abort", json=payload, timeout=120
-        )
-
-    async def discard_sandbox_deletion(
-        self, thread_id: str, payload: dict[str, Any]
-    ) -> dict[str, Any]:
-        """Remove a stopped container without exporting or uploading an archive."""
-        return await self._shared_sandbox_request(
-            "POST", thread_id, "admin-delete/discard", json=payload, timeout=120
-        )
-
-    async def discard_absent_sandbox(
-        self, thread_id: str, payload: dict[str, Any]
-    ) -> dict[str, Any]:
-        """Have the host prove it holds no container of a sandbox and never create one.
-
-        A host too old for this answers 404: it could not refuse a late creation.
-        """
-        return await self._shared_sandbox_request(
-            "POST", thread_id, "admin-delete/discard-absent", json=payload, timeout=120
-        )
 
     async def register_shared_sandbox(self, sandbox: dict[str, Any]) -> dict[str, Any]:
         """Rehydrate durable member aliases after a sandbox manager process restart.

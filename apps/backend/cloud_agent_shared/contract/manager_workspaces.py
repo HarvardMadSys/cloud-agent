@@ -32,6 +32,10 @@ TOO_MANY: Final = Refusal("too_many", 429)
 FAILED: Final = Refusal("failed", 502)
 NO_ROOM: Final = Refusal("no_room", 507)
 
+#: The places that the requests of a chat's owner share. A command, such as Git's, takes none: the
+#: host refuses it when too many run.
+OWNER_PLACES: Final = "{workspace_id}"
+
 #: Of every request that works in the chat's container, and so may have to wait for it or start it.
 WORKSPACE_REFUSALS: Final = (WORKSPACE_MISSING, *CONFLICTS, GONE, INVALID, UNAVAILABLE)
 FILE_REFUSALS: Final = (

@@ -1,5 +1,6 @@
 // A tool step read as the call it describes, for its row, its search text and its inspector.
 
+import { withoutErrorTag } from '@/lib/payload';
 import {
   lastLines,
   readToolCall,
@@ -7,7 +8,6 @@ import {
   type ToolCallReading,
 } from '../conversation/toolCallReading';
 import { preview } from './stepLine';
-import { withoutErrorTag } from './taskStepText';
 import type { TrajectoryStep } from './trajectorySteps';
 
 // A step's call, kept per step: `readToolCall` keeps a reading by its call, and text arguments have

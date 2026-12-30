@@ -36,14 +36,35 @@ from cloud_agent.sandbox_manager.sandbox_manager_routing import (
     sandbox_manager_for_host,
 )
 from cloud_agent.schemas.capacity_protocol import FRESH_AFTER_SECONDS
+from cloud_agent_shared.contract.call import NoFields
+from cloud_agent_shared.contract.manager_deletion import (
+    ABORT_DELETION,
+    DELETE_ARCHIVED,
+    DISCARD_ABSENT,
+    DISCARD_SANDBOX,
+    PREPARE_ARCHIVE,
+    READ_SANDBOX,
+    SEND_ARCHIVE,
+    ProvedState,
+    SandboxAbsentDiscardRequest,
+    SandboxArchiveCommitRequest,
+    SandboxArchiveDiscardRequest,
+    SandboxArchivePartRequest,
+    SandboxArchivePrepareRequest,
+    SandboxArchiveUploadRequest,
+)
 from cloud_agent_shared.log_context import bind
 from cloud_agent_shared.sandbox_archive_settings import GIB, MAX_DELETION_ARCHIVE_BYTES
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable, Coroutine
+    from collections.abc import Awaitable, Callable, Coroutine, Iterable
+
+    from pydantic import BaseModel
 
     from cloud_agent.domain.sandbox_deletion import DeletionFailureDecision
     from cloud_agent.storage.assembly import Storage
+    from cloud_agent_shared.contract.call import Call
+    from cloud_agent_shared.contract.manager_deletion import SentParts
 
 logger = get_logger(__name__)
 #: Outlasts every step but the archive's packing and upload, which renew the claim. A request
@@ -84,9 +105,9 @@ class _ContainerFence(_RequestFence):
     container_id: str
 
 
-def _validate_receipt(receipt: dict[str, Any], expected: dict[str, Any]) -> None:
+def _validate_receipt(receipt: BaseModel, expected: dict[str, Any]) -> None:
     """Refuse a host answer belonging to any other request or container."""
-    if any(receipt.get(key) != value for key, value in expected.items()):
+    if any(getattr(receipt, key) != value for key, value in expected.items()):
         raise ValueError("Sandbox archive receipt did not match the reviewed container.")
 
 
@@ -199,7 +220,7 @@ def _deletion_failure_details(stage: str, cause: BaseException) -> tuple[str, in
 
 
 def _verify_stopped_status(
-    status: dict[str, Any], expected: dict[str, Any], *, request_id: str
+    status: ProvedState, expected: dict[str, Any], *, request_id: str
 ) -> None:
     """Require live host proof that this exact container is stopped or dead, and idle.
 
@@ -212,27 +233,16 @@ def _verify_stopped_status(
         "generation": expected["generation"],
         "container_id": expected["container_id"],
     }
-    if any(status.get(key) != value for key, value in identity.items()):
+    if any(getattr(status, key) != value for key, value in identity.items()):
         raise ValueError("The owning host reported a different sandbox identity.")
-    if status.get("running") is not False or status.get("docker_status") not in {"stopped", "dead"}:
+    if status.running is not False or status.docker_status not in {"stopped", "dead"}:
         raise ValueError("The owning host did not prove that the sandbox is stopped.")
-    terminal_count = status.get("terminal_count")
-    operation_count = status.get("operation_count")
-    counts_valid = (
-        isinstance(terminal_count, int)
-        and not isinstance(terminal_count, bool)
-        and isinstance(operation_count, int)
-        and not isinstance(operation_count, bool)
-    )
     if (
-        not counts_valid
-        or terminal_count != 0
-        or operation_count != 0
-        or status.get("busy") is not False
-        or (
-            status.get("group_busy") is not False and status.get("archive_request_id") != request_id
-        )
-        or status.get("snapshotting") is not False
+        status.terminal_count != 0
+        or status.operation_count != 0
+        or status.busy is not False
+        or (status.group_busy is not False and status.archive_request_id != request_id)
+        or status.snapshotting is not False
     ):
         raise ValueError("The owning host reports active sandbox work.")
 
@@ -250,8 +260,8 @@ class _Attempt:
     stage: str = "sandbox_manager_resolution"
     request_phase: str = "resolve_sandbox_manager"
     cleanup_outcome: str = "not_required"
-    sandbox_manager: Any = None
-    payload: dict[str, Any] | None = None
+    sandbox_manager: SandboxManagerClient | None = None
+    payload: SandboxArchivePrepareRequest | None = None
     host: dict[str, Any] | None = None
     configuration_error: str | None = None
     archives: S3SandboxArchiveStore | None = None
@@ -320,14 +330,14 @@ class _Attempt:
             now=datetime.now(UTC),
         )
 
-    def archive_payload(self, archive_key: str) -> dict[str, Any]:
+    def archive_payload(self, archive_key: str) -> SandboxArchivePrepareRequest:
         """What names the request and its archive to the host, in every phase."""
-        return {
-            "request_id": self.fence["request_id"],
-            "generation": self.fence["generation"],
-            "expected_container_id": self.fence["container_id"],
-            "archive_key": archive_key,
-        }
+        return SandboxArchivePrepareRequest.model_construct(
+            request_id=self.fence["request_id"],
+            generation=self.fence["generation"],
+            expected_container_id=self.fence["container_id"],
+            archive_key=archive_key,
+        )
 
     async def reach(self, stage: str) -> None:
         """Note the stage this attempt has reached, in its telemetry too."""
@@ -432,16 +442,16 @@ async def _discard(attempt: _Attempt) -> None:
     if attempt.uncontained:
         await _discard_absent(attempt, sandbox_manager)
         return
-    payload = attempt.payload = {
-        "request_id": fence["request_id"],
-        "generation": fence["generation"],
-        "expected_container_id": fence["container_id"],
-        "sandbox_id": fence["sandbox_id"],
-    }
+    discard = SandboxArchiveDiscardRequest.model_construct(
+        request_id=fence["request_id"],
+        generation=fence["generation"],
+        expected_container_id=fence["container_id"],
+        sandbox_id=fence["sandbox_id"],
+    )
     attempt.request_phase = "discard"
     await attempt.reach("discard_container_removal")
-    deleted = await sandbox_manager.discard_sandbox_deletion(
-        str(claim["origin_thread_id"]), payload
+    deleted = await _read(
+        sandbox_manager, DISCARD_SANDBOX, discard, thread_id=str(claim["origin_thread_id"])
     )
     attempt.request_phase = "validate_discard_receipt"
     await attempt.reach("discard_receipt_validation")
@@ -452,14 +462,14 @@ async def _discard(attempt: _Attempt) -> None:
             "container_id": fence["container_id"],
         },
     )
-    if deleted.get("deleted") is not True:
+    if not deleted.deleted:
         raise ValueError("The host did not confirm container deletion.")
-    if deleted.get("upload_ids"):
+    if deleted.upload_ids:
         # The request began as one for an archive.
         archives = await S3SandboxArchiveStore.for_deployment(store.host_pool)
         if archives.available:
             key = archives.key_for(fence["sandbox_id"], fence["request_id"])
-            await _abort_uploads(archives, key, deleted)
+            await _abort_uploads(archives, key, deleted.upload_ids)
     attempt.request_phase = "complete_discard"
     await attempt.reach("database_finalization")
     completed = await store.sandbox.complete_admin_sandbox_discard(
@@ -475,16 +485,23 @@ async def _discard_absent(attempt: _Attempt, sandbox_manager: SandboxManagerClie
     The host also records that it must not create one later. Only then is the request complete.
     """
     fence = attempt.fence
-    named = {key: fence[key] for key in ("request_id", "sandbox_id", "generation")}
+    named = SandboxAbsentDiscardRequest.model_construct(
+        request_id=fence["request_id"],
+        sandbox_id=fence["sandbox_id"],
+        generation=fence["generation"],
+    )
     attempt.request_phase = "discard_absent"
     await attempt.reach("discard_container_removal")
-    receipt = await sandbox_manager.discard_absent_sandbox(
-        str(attempt.claim["origin_thread_id"]), named
+    receipt = await _read(
+        sandbox_manager,
+        DISCARD_ABSENT,
+        named,
+        thread_id=str(attempt.claim["origin_thread_id"]),
     )
     attempt.request_phase = "validate_discard_receipt"
     await attempt.reach("discard_receipt_validation")
-    _validate_receipt(receipt, named)
-    if receipt.get("absent") is not True:
+    _validate_receipt(receipt, named.model_dump())
+    if not receipt.absent:
         raise ValueError("The host did not prove that it holds no container.")
     attempt.request_phase = "complete_discard"
     await attempt.reach("database_finalization")
@@ -570,11 +587,16 @@ async def _archive_and_delete(attempt: _Attempt) -> None:
         if not recorded:
             raise ValueError("The sandbox archive lost its durable request fence.")
     await attempt.reach("container_removal")
-    deleted = await sandbox_manager.commit_sandbox_deletion(
-        thread_id, {**payload, "sha256": sha256, "size_bytes": size_bytes}
+    deleted = await _read(
+        sandbox_manager,
+        DELETE_ARCHIVED,
+        SandboxArchiveCommitRequest.model_construct(
+            **payload.model_dump(), sha256=sha256, size_bytes=size_bytes
+        ),
+        thread_id=thread_id,
     )
     _validate_receipt(deleted, {**expected, "sha256": sha256, "size_bytes": size_bytes})
-    if deleted.get("deleted") is not True:
+    if not deleted.deleted:
         raise ValueError("The host did not confirm container deletion.")
     await attempt.reach("database_finalization")
     completed = await store.sandbox.complete_admin_sandbox_deletion(
@@ -622,7 +644,28 @@ async def _while_claimed(
     return task.result()
 
 
-async def _answered(call: Callable[[], Awaitable[dict[str, Any]]]) -> dict[str, Any]:
+async def _read[Answer: BaseModel](
+    sandbox_manager: SandboxManagerClient,
+    call: Call[Any, Answer],
+    request: BaseModel,
+    *,
+    thread_id: str,
+) -> Answer:
+    """Send a step of a deletion, and read the host's answer.
+
+    Raises:
+        ValueError: The host answered, and not what the step declares. The same request would be
+            answered the same way, so this is no host that is away.
+    """
+    try:
+        return await sandbox_manager.send(call, request, thread_id=thread_id)
+    except SandboxManagerError as exc:
+        if exc.unreadable:
+            raise ValueError("The owning host's answer could not be read.") from None
+        raise
+
+
+async def _answered[Answer](call: Callable[[], Awaitable[Answer]]) -> Answer:
     """Make a host call, again when the connection broke before its answer.
 
     The host keeps each phase it finished and joins one it still runs, so asking again is safe.
@@ -644,13 +687,15 @@ async def _upload_archive(
     *,
     thread_id: str,
     key: str,
-    payload: dict[str, Any],
+    payload: SandboxArchivePrepareRequest,
     expected: dict[str, Any],
 ) -> ArchiveParts:
     """Have the host pack the stopped container and upload it; answer what it packed."""
     fence = attempt.fence
     await attempt.reach("stop_verification")
-    status = await sandbox_manager.shared_chat_sandbox_status(thread_id, timeout=10)
+    status = await sandbox_manager.send(
+        READ_SANDBOX, NoFields(), reading=ProvedState, thread_id=thread_id
+    )
     _verify_stopped_status(
         status,
         {
@@ -663,11 +708,13 @@ async def _upload_archive(
     )
     attempt.prepare_started = True
     await attempt.reach("archive_prepare")
-    prepared = await _answered(lambda: sandbox_manager.prepare_sandbox_deletion(thread_id, payload))
+    prepared = await _answered(
+        lambda: _read(sandbox_manager, PREPARE_ARCHIVE, payload, thread_id=thread_id)
+    )
     _validate_receipt(prepared, expected)
-    archive = ArchiveParts.from_receipt(prepared)
+    archive = ArchiveParts.from_receipt(prepared.model_dump())
     await attempt.reach("upload_authorization")
-    await _abort_uploads(archives, key, prepared)
+    await _abort_uploads(archives, key, prepared.upload_ids)
     with contextlib.suppress(SandboxArchiveMissing):
         # An earlier attempt may have stored it, and ended before that was recorded.
         await archives.verify_archive(
@@ -693,13 +740,21 @@ async def _upload_archive(
     return archive
 
 
-async def _abort_uploads(archives: S3SandboxArchiveStore, key: str, answer: dict[str, Any]) -> None:
+async def _abort_uploads(
+    archives: S3SandboxArchiveStore, key: str, upload_ids: Iterable[str | None]
+) -> None:
     """Drop the S3 uploads a host answered it sent parts to, of which it now sends none.
 
     Whoever began one dropped it when it failed, but perhaps before the host's last parts arrived.
     """
-    for upload_id in answer.get("upload_ids") or ():
-        await archives.abort_upload(key, str(upload_id))
+    for upload_id in upload_ids:
+        if upload_id is None:
+            logger.warning(
+                "agent_sandbox_upload_unreadable",
+                extra={"event": "agent_sandbox_upload_unreadable", "archive_key": key},
+            )
+            continue
+        await archives.abort_upload(key, upload_id)
 
 
 async def _send_parts(
@@ -709,7 +764,7 @@ async def _send_parts(
     *,
     thread_id: str,
     upload_id: str,
-    payload: dict[str, Any],
+    payload: SandboxArchivePrepareRequest,
     expected: dict[str, Any],
 ) -> dict[int, str]:
     """Have the host send every part, some in each call; answer S3's ETag of each.
@@ -719,11 +774,16 @@ async def _send_parts(
     receipt = {"sha256": archive.sha256, "size_bytes": archive.size_bytes}
     etags: dict[int, str] = {}
 
-    async def send(numbers: list[int]) -> dict[str, Any]:
-        parts = await archives.sign_parts(payload["archive_key"], upload_id, archive, numbers)
-        return await sandbox_manager.upload_sandbox_deletion_archive(
-            thread_id, {**payload, **receipt, "upload_id": upload_id, "parts": parts}
+    async def send(numbers: list[int]) -> SentParts:
+        parts = await archives.sign_parts(payload.archive_key, upload_id, archive, numbers)
+        signed = SandboxArchiveUploadRequest.model_construct(
+            **payload.model_dump(),
+            sha256=archive.sha256,
+            size_bytes=archive.size_bytes,
+            upload_id=upload_id,
+            parts=[SandboxArchivePartRequest.model_construct(**part) for part in parts],
         )
+        return await _read(sandbox_manager, SEND_ARCHIVE, signed, thread_id=thread_id)
 
     pauses = iter(RETRY_PAUSES_SECONDS)
     while missing := [
@@ -732,11 +792,7 @@ async def _send_parts(
         numbers = missing[:PARTS_PER_CALL]
         answer = await _answered(partial(send, numbers))
         _validate_receipt(answer, {**expected, **receipt})
-        accepted = {
-            part["number"]: str(part["etag"])
-            for part in answer.get("parts") or []
-            if part["number"] in numbers
-        }
+        accepted = {part.number: part.etag for part in answer.parts if part.number in numbers}
         etags |= accepted
         if accepted:
             pauses = iter(RETRY_PAUSES_SECONDS)
@@ -748,7 +804,10 @@ async def _send_parts(
 
 
 async def _abort_host(
-    attempt: _Attempt, payload: dict[str, Any], sandbox_manager_status: int | None
+    attempt: _Attempt,
+    sandbox_manager: SandboxManagerClient,
+    payload: SandboxArchivePrepareRequest,
+    sandbox_manager_status: int | None,
 ) -> bool:
     """Have the host drop what it holds for the request; answer whether it confirmed that.
 
@@ -760,25 +819,25 @@ async def _abort_host(
         **fence,
         ttl_seconds=300,
         for_cleanup=True,
-        cleanup_archive_key=payload["archive_key"],
+        cleanup_archive_key=payload.archive_key,
         cleanup_status=sandbox_manager_status,
     ):
         return False
-    aborted = await attempt.sandbox_manager.abort_sandbox_deletion(
-        str(attempt.claim["origin_thread_id"]), payload
+    aborted = await sandbox_manager.send(
+        ABORT_DELETION, payload, thread_id=str(attempt.claim["origin_thread_id"])
     )
     _validate_receipt(
         aborted,
         {
             "request_id": fence["request_id"],
             "container_id": fence["container_id"],
-            "archive_key": payload["archive_key"],
+            "archive_key": payload.archive_key,
         },
     )
-    if aborted.get("aborted") is not True:
+    if not aborted.aborted:
         return False
     if attempt.archives is not None and attempt.archives.available:
-        await _abort_uploads(attempt.archives, payload["archive_key"], aborted)
+        await _abort_uploads(attempt.archives, payload.archive_key, aborted.upload_ids)
     return True
 
 
@@ -823,7 +882,9 @@ async def _released(
     await attempt.record(sandbox_manager_status)
     acknowledged = False
     with contextlib.suppress(Exception):
-        acknowledged = await _abort_host(attempt, attempt.payload, sandbox_manager_status)
+        acknowledged = await _abort_host(
+            attempt, attempt.sandbox_manager, attempt.payload, sandbox_manager_status
+        )
     attempt.cleanup_outcome = "acknowledged" if acknowledged else "unconfirmed"
     await attempt.record(sandbox_manager_status)
     return acknowledged

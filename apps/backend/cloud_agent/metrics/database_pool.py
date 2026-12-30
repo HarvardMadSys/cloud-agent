@@ -15,7 +15,8 @@ if TYPE_CHECKING:
 
     from prometheus_client.core import Metric
 
-    from cloud_agent.ports.metrics import MetricsQueries
+    from cloud_agent.storage.assembly import Storage
+
 
 POOL_WAIT = Histogram(
     "cloud_agent_db_pool_acquire_wait_seconds",
@@ -69,9 +70,9 @@ def time_acquires(pool: asyncpg.Pool) -> None:
 class PoolGauges:
     """How much of the connection pool is taken now, read at each scrape."""
 
-    def __init__(self, source: MetricsQueries) -> None:
-        """Report the pool behind ``source``."""
-        self._source = source
+    def __init__(self, store: Storage) -> None:
+        """Report the pool behind ``store``."""
+        self._store = store
 
     def describe(self) -> list[Metric]:
         """Nothing up front, so registering does not collect."""
@@ -79,7 +80,7 @@ class PoolGauges:
 
     def collect(self) -> Iterator[Metric]:
         """The two gauges. Asks the database nothing."""
-        pool = self._source.pool_usage()
+        pool = self._store.metrics.pool_usage()
         yield GaugeMetricFamily(
             "cloud_agent_db_pool_connections_in_use",
             "Pooled database connections taken now.",

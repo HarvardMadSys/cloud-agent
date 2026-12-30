@@ -227,7 +227,8 @@ async def test_a_repeated_request_does_not_end_a_fork_another_one_works_on(
 async def test_a_repeated_fork_names_a_start_of_its_own(api: Api, host: _Host) -> None:
     """Its run may start the container, and only a checkpoint naming the group's count covers it."""
     job = await _settled_chat(api, environment=True)
-    host.answers["prepare"] = httpx.Response(200, json={"steps": []})
+    prepared = {"binding_id": "binding", "container_id": "box", "boot_id": "boot", "steps": []}
+    host.answers["prepare"] = httpx.Response(200, json=prepared)
     await _fork(api, job, "one")
     first = (await _group(api, job["thread_id"]))["start_seq"]
     assert host.requests == [("prepare", str(first)), ("fork", str(first))]

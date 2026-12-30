@@ -6,8 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { attemptLog, call } from '@/test/trajectories';
 import { turnRows } from '../../adapt/turnRows';
-import type { LiveTool } from '../../trajectory/liveStatus';
-import type { AgentEvent, ToolUseEvent } from '../../types';
+import type { AgentEvent, LiveTool, ToolUseEvent } from '../../types';
 import { subagentLaunches } from '../activityOverview';
 import { eventBlockKey } from '../conversationTurnNavigation';
 import { SubagentLinks } from '../SubagentSwitch';

@@ -28,7 +28,6 @@ from cloud_agent_host.manager_api.models import (  # noqa: TC001 — FastAPI res
     SharedForkEndRequest,
     SharedForkRequest,
     SharedInputRequest,
-    SharedNewSignInRequest,
     SharedQuestionAnswerRequest,
     SharedStopTurnRequest,
 )
@@ -44,6 +43,7 @@ from cloud_agent_host.session_lifecycle import (
 )
 from cloud_agent_host.supervisor.workspace_copy import CopyRequest
 from cloud_agent_shared.contract.call import Done
+from cloud_agent_shared.contract.manager_deletion import READ_SANDBOX
 from cloud_agent_shared.contract.manager_host import (
     READ_INVENTORY,
     AsideContainer,
@@ -93,6 +93,11 @@ from cloud_agent_shared.contract.manager_start import (
     SharedResidentLaunchRequest,
     SharedSandboxAcquireRequest,
     SharedSandboxIdentityRequest,
+)
+from cloud_agent_shared.contract.manager_terminals import (
+    TAKE_NEW_SIGN_IN,
+    SharedNewSignInRequest,
+    TakenSignIn,
 )
 from cloud_agent_shared.fork_prompt import ForkPrompt
 from cloud_agent_shared.host_loops import SANDBOX_MANAGER_LOOPS
@@ -422,10 +427,8 @@ class SharedSessionRoutes:
             marker=copy.marker,
         )
 
-    @route("POST", "/shared-sandboxes/{thread_id}/new-sign-in")
-    async def shared_new_sign_in(
-        self, thread_id: str, body: SharedNewSignInRequest
-    ) -> dict[str, Any]:
+    @serves(TAKE_NEW_SIGN_IN)
+    async def shared_new_sign_in(self, thread_id: str, body: SharedNewSignInRequest) -> TakenSignIn:
         """Take the sign-in the owner just made in a member's Terminal.
 
         The answer carries the owner's credential, for the control plane alone.
@@ -440,12 +443,10 @@ class SharedSessionRoutes:
                 slot_id=body.slot_id,
             )
         if copy is None:
-            return {"changed": False}
-        return {
-            "changed": True,
-            "content": encode_login(copy.data),
-            "signed_in_at": copy.signed_in_at,
-        }
+            return TakenSignIn.model_construct(changed=False)
+        return TakenSignIn.model_construct(
+            changed=True, content=encode_login(copy.data), signed_in_at=copy.signed_in_at
+        )
 
     @serves(NATIVE_MEMORIES)
     async def shared_native_memories(
@@ -519,15 +520,15 @@ class SharedSessionRoutes:
             self._context.turn_suspensions.turn_done(thread_id, token)
             await self._context.resume_left_terminals(thread_id)
 
-    @route("GET", "/shared-sandboxes/{thread_id}")
-    async def shared_chat_sandbox_status(self, thread_id: str) -> dict[str, Any]:
+    @serves(READ_SANDBOX)
+    async def shared_chat_sandbox_status(self, thread_id: str) -> MemberState:
         """Describe one member and its group."""
         owner = self._context.require_shared_supervisor()
         with supervised(SandboxError):
             descriptor = await self._context.joined_reads.read(
                 f"status {thread_id}", self._context.container_pool, owner.status, thread_id
             )
-        return asdict(descriptor)
+        return MemberState.model_construct(**asdict(descriptor))
 
     @serves(STOP_IDLE)
     async def stop_idle_shared_chat_sandbox(

@@ -46,6 +46,7 @@ from tests.integration.servers.test_pending_message_queue import (
 )
 from tests.servers.test_file_restores_api import _DONE, POINT
 from tests.support.due_chats import advance_due
+from tests.support.host_calls import TERMINAL_LIMITS
 from tests.support.jobs import _terminal_session_descriptor
 from tests.support.local_accounts import LOCAL_SECRET, act, make_account
 from tests.support.model_connections import use_test_cipher, verified_connection
@@ -142,11 +143,15 @@ class _ChatHost(_Host):
 
     def __init__(self) -> None:
         super().__init__()
+        # A list, and what opening one answers.
+        self._terminals = {
+            **_terminal_session_descriptor(),
+            **TERMINAL_LIMITS,
+            "terminals": [_terminal_session_descriptor()],
+        }
         self.answers |= {
-            "terminals": httpx.Response(
-                200, json={**_terminal_session_descriptor(), "terminals": [{"id": "term_1"}]}
-            ),
-            "term_1": httpx.Response(200, json={"ok": True}),
+            "terminals": httpx.Response(200, json=self._terminals),
+            "term_1": httpx.Response(200, json=_terminal_session_descriptor(state="closed")),
             "input": httpx.Response(200, json=_terminal_session_descriptor()),
             "files": httpx.Response(
                 200, json={"path": "", "kind": "directory", "entries": [], "writable": True}
@@ -665,9 +670,10 @@ async def _request(world: _World, method: str, path: str, **sent: Any) -> _Ask:
     await world.pool.execute("UPDATE agent_jobs SET files_point = $1", POINT)
     binding = await world.pool.fetchval("SELECT id FROM agent_environment_bindings")
     failed = {"phase": "start", "state": "failed"}
-    receipt = {"binding_id": binding, "setup_done": True, "steps": [failed]}
+    receipt = {"binding_id": binding, "setup_done": True, "steps": [failed], "ready": False}
+    prepared = {"binding_id": binding, "container_id": "box", "boot_id": "boot", "steps": []}
     world.host.answers |= {
-        "prepare": httpx.Response(200, json={"binding_id": binding, "steps": []}),
+        "prepare": httpx.Response(200, json=prepared),
         "status": httpx.Response(200, json=receipt),
     }
 
