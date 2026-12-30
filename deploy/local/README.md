@@ -31,7 +31,7 @@ Open <http://127.0.0.1:13002/setup/administrator> and create the first
 administrator with the one-time code from `./deploy/local/dev.sh logs
 control-plane`. It signs in with a login name and needs no mail server. Email
 sign-up stays closed until you set an email transport, or turn off email
-verification, under Admin → Settings → Accounts.
+verification, under Admin → Settings → Email and SMS or Sign-in.
 
 `dev.sh` generates local credentials in the git-ignored
 `deploy/local/.env.local` (mode `0600`). Keep it with the Postgres volume: if

@@ -19,7 +19,7 @@ it('opens Operations with their number, and leads to the settings and to Add ser
   expect(onActivity).toHaveBeenCalledOnce();
   expect(group.getByRole('link', { name: 'Settings' })).toHaveAttribute(
     'href',
-    '/admin/settings?tab=compute',
+    '/admin/settings/servers',
   );
   expect(group.getByRole('link', { name: 'Add server' })).toHaveAttribute(
     'href',

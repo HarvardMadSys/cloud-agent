@@ -7,7 +7,6 @@ import {
   listAdminAuditLog,
   removeAgentRunnerHost,
   setActiveAgentRunnerHost,
-  setAgentHostSettings,
   setAgentRunnerHostSettings,
   setAgentRunnerHostSlots,
   setAgentRuntimeVersion,
@@ -40,7 +39,6 @@ describe('admin runner host API client', () => {
     await undrainAgentRunnerHost('host/a');
     await setAgentRunnerHostSlots('host/a', 8);
     await setAgentRunnerHostSlots('host/a', null);
-    await setAgentHostSettings({ idle_timeout_seconds: 600, terminal_limit: null });
     await setAgentRunnerHostSettings('host/a', { idle_timeout_seconds: null });
     await removeAgentRunnerHost('host/a');
     await removeAgentRunnerHost('host/a', 'gone', true);
@@ -102,9 +100,9 @@ describe('admin runner host API client', () => {
       path: '/admin/agent/runner-hosts/active',
       body: { host: null },
     });
-    await setAgentHostSettings({ idle_timeout_seconds: null });
+    await setAgentRunnerHostSettings('host/a', { idle_timeout_seconds: null });
     expect(lastCall()).toMatchObject({
-      path: '/admin/agent/host-settings',
+      path: '/admin/agent/runner-hosts/host%2Fa/settings',
       body: { settings: { idle_timeout_seconds: null } },
     });
   });

@@ -17,10 +17,11 @@ import { useAdminView } from '../adminKept';
 import { auditEntry } from '../reads/audit';
 import { Time, TimeWithUtc } from '../shared';
 import { useAdminRead } from '../useAdminRead';
+import { describeActor } from './actors';
 import { AuditActor } from './AuditActor';
 import { AuditResult } from './AuditResult';
 import type { NamedSetting } from './changes';
-import { describeActor, describeRow, recordedChanges } from './describe';
+import { describeRow, recordedChanges } from './describe';
 import { auditHref, type AuditFilters } from './filters';
 import type { RecordNames } from './recordNames';
 

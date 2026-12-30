@@ -1,6 +1,7 @@
 import { type Locator, type Page } from '@playwright/test';
 import { CHECK_TITLES } from '../src/app/(agents)/admin/overview/security';
-import { captchaSettings, overviewAnswers } from './adminOverviewFixtures';
+import { configurationOf } from '../src/test/settings';
+import { overviewAnswers } from './adminOverviewFixtures';
 import { heldAdministrator, readsOf, type Read } from './adminPages';
 import { expect, test } from './network-change';
 
@@ -129,7 +130,9 @@ test('with only the site key of the captcha empty, its check opens that field, f
 }) => {
   const checks = overviewAnswers()['/admin/agent/overview/security-checks'];
   const reads = await heldAdministrator(page, 'none', {
-    settings: captchaSettings(true),
+    configuration: configurationOf({
+      'application/accounts.turnstile_secret_key': { configured: true },
+    }),
     security: {
       ...checks,
       checks: checks.checks.map((check) =>
@@ -141,9 +144,11 @@ test('with only the site key of the captcha empty, its check opens that field, f
     await reads.answer(read);
   await page.goto('/admin/security');
   await page.getByRole('link', { name: 'Captcha settings' }).click();
-  const field = 'application-setting-accounts.turnstile_site_key';
-  await expect(page).toHaveURL((url) => url.hash === `#${field}`);
-  await expect(page.locator(`[id="${field}"]`)).toBeFocused();
+  const field = 'accounts.turnstile_site_key';
+  await expect(page).toHaveURL(
+    (url) => url.pathname === '/admin/settings/sign-in' && url.hash === `#${field}`,
+  );
+  await expect(page.locator(`[id="setting-${field}"]`)).toBeFocused();
 });
 
 test.describe('under a finger', () => {

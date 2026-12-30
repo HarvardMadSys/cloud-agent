@@ -27,6 +27,8 @@ const READ_AHEAD = new Set([
   '/admin/agent/compute-connections',
   '/admin/agent/compute-operations',
   '/admin/agent/compute-providers',
+  '/admin/agent/configuration',
+  '/admin/agent/configuration/history',
   '/admin/agent/conversations',
   '/admin/agent/database-backup',
   '/admin/agent/database/tables',

@@ -1,12 +1,8 @@
 import { type Page } from '@playwright/test';
-import {
-  captchaSettings,
-  overviewAnswers,
-  overviewUser,
-  routeOverview,
-} from './adminOverviewFixtures';
+import { overviewAnswers, overviewUser, routeOverview } from './adminOverviewFixtures';
 import { noUnknownCalls } from './fixture';
 import { expect, test } from './network-change';
+import { SettingsServer } from './settingsServer';
 
 const CHECKS = '/admin/agent/overview/security-checks';
 
@@ -322,15 +318,17 @@ test.describe('beside the task list at 1,100px', () => {
             : check,
         ),
       },
-      '/admin/agent/settings': captchaSettings(false),
     });
+    await new SettingsServer().route(page);
     await page.goto('/admin');
     await part(page, 'Needs attention')
       .getByRole('link', { name: 'Set up: Security check failed: Captcha' })
       .click();
-    const field = 'application-setting-accounts.turnstile_secret_key';
-    await expect(page).toHaveURL((url) => url.hash === `#${field}`);
-    await expect(page.locator(`[id="${field}"]`)).toBeFocused();
+    const field = 'accounts.turnstile_secret_key';
+    await expect(page).toHaveURL(
+      (url) => url.pathname === '/admin/settings/sign-in' && url.hash === `#${field}`,
+    );
+    await expect(page.locator(`[id="setting-${field}"]`)).toBeFocused();
   });
 });
 

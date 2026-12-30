@@ -12,9 +12,7 @@ const row = (check: SecurityCheck) => checkRow(check, GENERATED, NOW);
 
 describe('the security checks', () => {
   it('opens a setting on its own field in Settings', () => {
-    expect(settingHref('accounts.signup_enabled')).toBe(
-      '/admin/settings#application-setting-accounts.signup_enabled',
-    );
+    expect(settingHref('accounts.signup_enabled')).toBe('/admin/settings#accounts.signup_enabled');
   });
 
   describe('public sign-up', () => {

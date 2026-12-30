@@ -126,7 +126,7 @@ describe('what needs attention', () => {
         `/admin/activity?level=turns&since=${encodeURIComponent(iso(NOW - DAY))}&until=${encodeURIComponent(iso(NOW))}&state=failed`,
       ],
       ['Lease of elm ends in 2 days', 'Open', '/admin/servers/elm/lease'],
-      ['No alert webhook', 'Set up', '/admin/settings#application-setting-alert_webhook_url'],
+      ['No alert webhook', 'Set up', '/admin/settings#alert_webhook_url'],
       ['1 action is missing from the audit log', 'Open', '/admin/audit'],
     ]);
     expect(items[1].detail).toBe('Cleo Ferris · has waited 3 days');
@@ -409,7 +409,7 @@ describe('settings, checks and the audit log', () => {
         [
           'Security check failed: Captcha',
           'Set up',
-          '/admin/settings#application-setting-accounts.turnstile_secret_key',
+          '/admin/settings#accounts.turnstile_secret_key',
           undefined,
         ],
         [

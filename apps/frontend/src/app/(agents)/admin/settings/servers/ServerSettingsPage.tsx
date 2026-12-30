@@ -11,8 +11,9 @@ import { ReadNotice } from '../../ReadNotice';
 import { useBackToAddServer } from '../../servers/add/fromAddServer';
 import { AdminRequired } from '../../shared';
 import type { useAdminRead } from '../../useAdminRead';
+import { subjectHref } from '../subjects';
 
-const COMPUTE_SETTINGS = { href: '/admin/settings?tab=compute', label: 'Compute settings' };
+const SERVERS = { href: subjectHref('servers'), label: 'Servers settings' };
 
 /** A page behind the settings of the servers. */
 export function ServerSettingsPage({
@@ -21,7 +22,7 @@ export function ServerSettingsPage({
   about,
   actions,
   state,
-  back = COMPUTE_SETTINGS,
+  back = SERVERS,
   denied,
   read,
   children,

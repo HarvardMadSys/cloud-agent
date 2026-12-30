@@ -16,6 +16,7 @@ const RULES: { name: string; use: string; pattern: RegExp; allowed: Record<strin
     allowed: {
       'lib/fade.ts': 'the fades',
       'lib/slide.ts': 'the slide',
+      'app/(agents)/admin/settings/SubjectGroups.tsx': 'a tint that leaves the row it marks',
       'app/(agents)/pageEntrance.ts': 'a page starts half opaque and moves with its fade',
     },
   },

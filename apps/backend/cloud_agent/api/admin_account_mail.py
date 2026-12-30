@@ -62,7 +62,7 @@ def _render(body: BroadcastPreviewRequest) -> RenderedBroadcast:
 #: What a preview says when sending would answer 503 (:func:`_require_mail`).
 NO_TRANSPORT = (
     "Account mail is not configured, so this message cannot be sent, scheduled or tested. "
-    "Set up account email under Admin → Settings → Accounts."
+    "Set up account email under Admin → Settings → Email and SMS."
 )
 
 

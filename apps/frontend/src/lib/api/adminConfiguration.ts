@@ -1,0 +1,82 @@
+import { agentApiBase } from '@/config/env';
+
+import type { AdminAuditActor } from './admin';
+import { fetchWithAuth, jsonOrThrow, safeFetch } from './client';
+import type { ApiSchemas } from './generated';
+import { getJson, jsonOrThrowKeeping, jsonRequest, requestJson, withQuery } from './request';
+
+const CONFIGURATION = '/admin/agent/configuration';
+
+// Fields without a value are left out of the answer, so these are not `Sent`.
+export type SettingDefinition = ApiSchemas['SettingDefinition'];
+export type SettingState = ApiSchemas['SettingState'];
+export type SettingsPageView = ApiSchemas['SettingsPageView'];
+/** The settings pages, and what each setting is now. */
+export type Configuration = ApiSchemas['ConfigurationResponse'];
+export type ConfigurationChange = ApiSchemas['SaveConfigurationRequest'];
+export type SavedConfiguration = ApiSchemas['SaveConfigurationResponse'];
+/** A value that a setting got. Every field is sent, null where there is nothing to say. */
+export type SettingChange = Omit<Required<ApiSchemas['SettingChange']>, 'by'> & {
+  by: AdminAuditActor | null;
+};
+export interface ConfigurationHistory {
+  changes: SettingChange[];
+  next_before: number | null;
+}
+export type RefusedSetting = ApiSchemas['RefusedSetting'];
+export type ChangedSetting = ApiSchemas['ChangedSetting'];
+
+/** The `error.type` of a save that was refused, with the settings it is about in `details`. */
+export const SETTINGS_REFUSED = 'settings_refused';
+export const CONFIGURATION_CHANGED = 'configuration_changed';
+/** Of a save that was made, though the server cannot load the secrets it has now. */
+export const SAVED_NOT_LOADED = 'settings_saved_not_loaded';
+
+/** `recoveryToken` is for administrator setup, which has no session. */
+function send(path: string, init: RequestInit, recoveryToken?: string): Promise<Response> {
+  if (!recoveryToken) return fetchWithAuth(path, init);
+  return safeFetch(`${agentApiBase}${path}`, {
+    ...init,
+    headers: { ...init.headers, Authorization: `Bearer ${recoveryToken}` },
+    credentials: 'omit',
+    cache: 'no-store',
+  });
+}
+
+export async function getConfiguration(
+  signal?: AbortSignal,
+  recoveryToken?: string,
+): Promise<Configuration> {
+  const answer = await jsonOrThrow<Partial<Configuration>>(
+    await send(CONFIGURATION, { signal, cache: 'no-store' }, recoveryToken),
+  );
+  // A control plane from before this page answers something else for a while during a deployment.
+  if (!Array.isArray(answer.pages) || !answer.documents) {
+    throw new Error('The control plane sent no settings.');
+  }
+  return answer as Configuration;
+}
+
+/** Saves all of `change` or none of it. */
+export async function saveConfiguration(
+  change: ConfigurationChange,
+  recoveryToken?: string,
+): Promise<SavedConfiguration> {
+  const response = await send(CONFIGURATION, jsonRequest('PUT', change), recoveryToken);
+  return jsonOrThrowKeeping<SavedConfiguration, { detail?: { error?: { settings?: unknown } } }>(
+    response,
+    (body) => {
+      const settings = body?.detail?.error?.settings;
+      return Array.isArray(settings) ? { settings } : undefined;
+    },
+  );
+}
+
+/** What the newest `limit` saves of `document`, or of every document, have changed. */
+export const getRecentSaves = (limit: number, document?: string, signal?: AbortSignal) =>
+  getJson<ConfigurationHistory>(withQuery(`${CONFIGURATION}/history`, { document, limit }), signal);
+
+export const sendTestAlert = () =>
+  requestJson<ApiSchemas['AlertTestResult']>('/admin/agent/settings/test-alert', {
+    method: 'POST',
+  });

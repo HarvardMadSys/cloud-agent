@@ -281,7 +281,7 @@ export const accountAdminEn = english({
   'adminAccounts.policy.domainsEmpty':
     'This list is empty, so every verified account is approved automatically.',
   'adminAccounts.policy.manual':
-    'Not in use: the approval policy is “manual” (Admin → Settings → Accounts), so every account waits for review.',
+    'Not in use: the approval policy is “manual” (Admin → Settings → Sign-in), so every account waits for review.',
   'adminAccounts.policy.domainToAdd': 'Domain to add',
   'adminAccounts.policy.domainExample': 'example.edu or *.example.edu',
   'adminAccounts.policy.addDomain': 'Add domain',

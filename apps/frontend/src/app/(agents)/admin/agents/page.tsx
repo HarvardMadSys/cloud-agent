@@ -14,6 +14,7 @@ import { useRefocus } from '@/lib/useRefocus';
 import { AdminPage } from '../AdminPage';
 import type { NamedHost } from '../hosts/HostSettings';
 import { Outlined } from '../outlines';
+import { settingHref } from '../overview/security';
 import { ReadNotice } from '../ReadNotice';
 import { accessDenied, AdminRequired } from '../shared';
 import { agentName } from './agentNames';
@@ -32,7 +33,7 @@ import {
   type VersionChange,
 } from './versions';
 
-const REGISTRY_SETTING = '/admin/settings?tab=compute#application-setting-runtime_registry_url';
+const REGISTRY_SETTING = settingHref('runtime_registry_url');
 
 export default function AdminAgentsPage() {
   const [denied, setDenied] = useState(false);

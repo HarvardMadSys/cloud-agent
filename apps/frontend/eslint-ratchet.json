@@ -80,10 +80,6 @@
       "rules": { "complexity": ["error", 27] }
     },
     {
-      "files": ["src/app/(agents)/admin/settings/page.tsx"],
-      "rules": { "complexity": ["error", 25] }
-    },
-    {
       "files": [
         "src/components/features/agents/mcp/McpCatalogBrowser.tsx",
         "src/lib/codeHighlight.ts"

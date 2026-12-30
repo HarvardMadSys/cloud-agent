@@ -41,7 +41,7 @@ export function queueNoticeText(
       : '';
     return {
       text: `No turn can start: the server signing key is empty, so every server is refused work.${fix}`,
-      href: '/admin/settings',
+      href: '/admin/settings/security',
       action: 'Open Settings',
     };
   }

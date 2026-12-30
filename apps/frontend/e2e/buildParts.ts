@@ -17,8 +17,10 @@ const inApp = (page: string) => page.startsWith('/(agents)/');
 /** The scripts of a page and of the layouts around it. */
 function scripts(page: string): string[] {
   const { pages } = manifest<{ pages: Record<string, string[]> }>('app-build-manifest.json');
-  const layouts = inApp(page) ? ['/layout', '/(agents)/layout'] : ['/layout'];
-  const files = [...layouts, page].flatMap((entry) => pages[entry]);
+  const around = Object.keys(pages).filter(
+    (entry) => entry.endsWith('/layout') && page.startsWith(entry.slice(0, -'layout'.length)),
+  );
+  const files = [...around, page].flatMap((entry) => pages[entry]);
   return [...new Set(files)].filter((file) => file.endsWith('.js'));
 }
 

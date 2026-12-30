@@ -6,10 +6,8 @@ import {
   amountIn,
   factNote,
   formatSettingValue,
-  globalRollout,
   inputUnits,
   parseSettingInput,
-  rolloutText,
   settingFact,
   shorteningEffect,
   unitFor,
@@ -130,42 +128,6 @@ describe('settingFact', () => {
     expect(
       settingFact(TIMEOUT, { agent_timeout_s: 7200 }, host({ settings_applied: null })).state,
     ).toBe('unreported');
-  });
-});
-
-describe('globalRollout', () => {
-  it('counts servers applying the global value apart from those overriding it', () => {
-    const hosts = [
-      host({ host: 'a', settings_applied: { agent_timeout_s: 7200 } }),
-      host({ host: 'b' }),
-      host({ host: 'c', settings_desired: { agent_timeout_s: 900 } }),
-    ];
-    expect(globalRollout(TIMEOUT, { agent_timeout_s: 7200 }, hosts)).toEqual({
-      applied: 1,
-      waiting: 1,
-      overridden: 1,
-    });
-    expect(rolloutText(TIMEOUT, { agent_timeout_s: 7200 }, hosts)).toBe(
-      'Applied on 1 of 2 servers · c sets its own (15 min)',
-    );
-  });
-
-  it('names the servers that differ by the name the page gives them, and counts many', () => {
-    const own = (name: string) => host({ host: name, settings_desired: { agent_timeout_s: 900 } });
-    const names: Record<string, string> = { a: 'rtx6000b' };
-    expect(rolloutText(TIMEOUT, {}, [own('a')], (h) => names[h.host] ?? h.host)).toBe(
-      'Deployment default: 1 h · rtx6000b sets its own (15 min)',
-    );
-    expect(rolloutText(TIMEOUT, {}, [own('a'), own('b'), own('c')])).toBe(
-      'Deployment default: 1 h · 3 servers set their own',
-    );
-  });
-
-  it('says each server uses its own when nothing is set globally', () => {
-    expect(rolloutText(TIMEOUT, {}, [host()])).toBe('Deployment default: 1 h');
-    expect(rolloutText(TIMEOUT, { agent_timeout_s: 3600 }, [host(), host({ host: 'b' })])).toBe(
-      'In use on 2 servers',
-    );
   });
 });
 

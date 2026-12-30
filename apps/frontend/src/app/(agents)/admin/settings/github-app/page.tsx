@@ -26,10 +26,11 @@ import { readAdminSettings, settingsChanged } from '../../adminReads';
 import { AdminPage } from '../../AdminPage';
 import { DETAIL_COLUMN } from '../../console';
 import { FieldRow, SETTING_LABEL, SETTING_ROW } from '../settingRows';
-import { INTEGRATIONS_SETTINGS } from '../githubAppLinks';
+import { subjectHref } from '../subjects';
 
 /** GitHub refuses a longer App name. */
 const MAX_NAME = 34;
+const INTEGRATIONS_SETTINGS = subjectHref('integrations');
 
 interface Current {
   appId: string;

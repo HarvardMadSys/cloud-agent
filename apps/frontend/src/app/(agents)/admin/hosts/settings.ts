@@ -10,8 +10,6 @@
 import { amountInWords } from '@/lib/amounts';
 import type { AgentRunnerHost, HostSettingDefinition, HostSettingValues } from '@/lib/api/admin';
 
-import { countOf } from '../shared';
-
 /** Where the value a server should use comes from. */
 type SettingSource = 'server' | 'global' | 'default';
 
@@ -53,31 +51,6 @@ export function settingFact(
     state = inUse === target ? 'applied' : 'applying';
   }
   return { definition, admin, source, inUse, state };
-}
-
-interface GlobalRollout {
-  /** Servers taking this setting from the global value, and applying it. */
-  applied: number;
-  /** Servers taking it from the global value that have not applied it yet. */
-  waiting: number;
-  /** Servers with a value of their own, which wins over the global one. */
-  overridden: number;
-}
-
-/** How far the global value of one setting has reached across the servers. */
-export function globalRollout(
-  definition: HostSettingDefinition,
-  globalValues: HostSettingValues,
-  hosts: AgentRunnerHost[],
-): GlobalRollout {
-  const rollout: GlobalRollout = { applied: 0, waiting: 0, overridden: 0 };
-  for (const host of hosts) {
-    const fact = settingFact(definition, globalValues, host);
-    if (fact.source === 'server') rollout.overridden += 1;
-    else if (fact.state === 'applied') rollout.applied += 1;
-    else rollout.waiting += 1;
-  }
-  return rollout;
 }
 
 /** A value in its setting's unit, in the largest whole unit that fits. */
@@ -195,46 +168,6 @@ export function shorteningEffect(definition: HostSettingDefinition, value: numbe
     return `Open terminals older than ${shown} will close.`;
   }
   return null;
-}
-
-/** Name up to two servers, or count more, so the line stays one line. */
-const NAMED_SERVERS = 2;
-
-/**
- * A one-line account of a global value's reach, for under its control.
- *
- * A server that sets its own value is named with it — "rtx6000b sets its own
- * (128)" — because a count alone sent the admin through every server's details
- * to find which one differs.
- */
-export function rolloutText(
-  definition: HostSettingDefinition,
-  globalValues: HostSettingValues,
-  hosts: AgentRunnerHost[],
-  nameOf: (host: AgentRunnerHost) => string = (host) => host.host,
-): string {
-  const rollout = globalRollout(definition, globalValues, hosts);
-  const parts: string[] = [];
-  if (valueOf(globalValues, definition.key) === null) {
-    parts.push(`Deployment default: ${formatSettingValue(definition, definition.default)}`);
-  } else {
-    const following = rollout.applied + rollout.waiting;
-    parts.push(
-      rollout.waiting === 0
-        ? `In use on ${countOf(following, 'server', 'servers')}`
-        : `Applied on ${rollout.applied} of ${countOf(following, 'server', 'servers')}`,
-    );
-  }
-  const own = hosts.filter((host) => valueOf(host.settings_desired, definition.key) !== null);
-  if (own.length > NAMED_SERVERS) {
-    parts.push(countOf(own.length, 'server sets its own', 'servers set their own'));
-  } else {
-    for (const host of own) {
-      const value = valueOf(host.settings_desired, definition.key) as number;
-      parts.push(`${nameOf(host)} sets its own (${formatSettingValue(definition, value)})`);
-    }
-  }
-  return parts.join(' · ');
 }
 
 /** What a server-level row says about where its value comes from and whether it is in force. */
