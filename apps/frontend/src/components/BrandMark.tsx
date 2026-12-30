@@ -1,8 +1,7 @@
 /**
  * The app's mark: a terminal prompt on a rounded tile, in the accent colour.
  *
- * The same drawing as `app/icon.svg`, the tab's icon. The tile's corners and
- * the weight of its lines are those of FreeInference's icon.
+ * The same drawing as `app/icon.svg`, the tab's icon.
  */
 export function BrandMark({ className = 'h-[22px] w-[22px]' }: { className?: string }) {
   return (
