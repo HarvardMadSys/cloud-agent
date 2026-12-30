@@ -52,9 +52,10 @@ _STORED_SQL = """
 """
 #: It has none or no totals, one that an earlier release made, or one older than the newest of its
 #: events or of its windows, each of which leaves a record in its own transaction. Nothing dates a
-#: report, but it leaves facts of the attempt.
+#: report, but it leaves facts of the attempt. A log that a host wrote is the only copy.
 _LACKS_SQL = f"""
     a.status <> 'running'
+    AND a.uploads IS NULL
     AND (a.log_version < {LOG_VERSION}
          OR record.stored_at IS NULL
          OR NOT EXISTS (SELECT FROM agent_attempt_totals WHERE attempt_id = a.id)
@@ -67,7 +68,7 @@ _LACKS_SQL = f"""
 _UNCONVERTED_SQL = f"""
     /* trajectory_conversion_unsettled */
     WITH recent AS (
-        SELECT a.id, a.status, a.log_version
+        SELECT a.id, a.status, a.log_version, a.uploads
         FROM agent_attempts a
         WHERE $1::bigint IS NULL OR a.id < $1
         ORDER BY a.id DESC

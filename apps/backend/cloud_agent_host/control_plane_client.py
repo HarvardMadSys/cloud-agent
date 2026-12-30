@@ -319,7 +319,7 @@ class ControlPlane:
         lost: they are often the ending turn's error, delivered by the finish that follows.
         """
         with self._appending:
-            masked = self._redactor.payload(dict(news)) if news else None
+            masked = storable_json(self._redactor.payload(dict(news))) if news else None
             self._sender.put(self._records_of(event), masked)
 
     def append_quietly(self, event: NormalizedEvent) -> None:
@@ -364,10 +364,10 @@ class ControlPlane:
         """Store one batch of encoded records, or raise why it was not stored.
 
         Retried with backoff for as long as the lease holds while nothing answers: the control
-        plane stores each upload once, by its number. Once a renewal
-        is answered, the control plane is there, and an upload that still fails gets
-        ``_UPLOAD_RETRY_BUDGET_S`` more. The uploads after one that was given up on, and any
-        before the first renewal, have that time from their start.
+        plane stores each upload once, by its number. Once a renewal is answered, the control
+        plane is there, and an upload that still fails gets ``_UPLOAD_RETRY_BUDGET_S`` more. The
+        uploads after one that was given up on, and any before the first renewal, have that time
+        from their start.
 
         Raises:
             LeaseLost: The lease was refused, or ran out without an answer.
@@ -461,8 +461,8 @@ class ControlPlane:
         payload: dict[str, Any],
         *,
         timeout: float | None = None,
-    ) -> Exception | None:
-        """Post an observability write that may not fail the turn; its failure is returned.
+    ) -> None:
+        """Post an observability write that may not fail the turn; its failure is logged.
 
         A lost lease is still raised: every later write would be refused too.
         """
@@ -471,8 +471,7 @@ class ControlPlane:
         except LeaseLost:
             raise
         except Exception as exc:
-            return exc
-        return None
+            _log_control_failure(path, self.job_id, exc)
 
     def report_continuity(self, mode: str | None, context_status: str) -> None:
         """Record this attempt's continuity rung, ``None`` for a new context. Best-effort."""
@@ -784,13 +783,13 @@ class ControlPlane:
     def suspend_terminals(self, phase: str) -> None:
         """Freeze owner PTYs before workspace preparation.
 
-        The endpoint writes its own lifecycle event, so earlier events are stored first.
+        The endpoint adds to the turn's log itself, so what is queued is stored first.
         """
         self.flush()
         self._post("terminals/suspend", {"phase": phase})
 
     def resume_terminals(self) -> None:
-        """Resume retained PTYs and publish readiness, after the events queued before it."""
+        """Resume retained PTYs and publish readiness, after what was queued before it."""
         self.flush()
         self._post("terminals/resume")
 
@@ -802,7 +801,7 @@ class ControlPlane:
         *,
         repository_bases: dict[str, str] | None = None,
     ) -> None:
-        """Drive the fenced terminal transition, after the attempt's events.
+        """Drive the fenced terminal transition, after the attempt's records.
 
         ``base_sha`` is the commit the agent worked from, which follow-up turns start at.
         """

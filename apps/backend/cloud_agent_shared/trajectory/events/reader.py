@@ -49,7 +49,7 @@ if TYPE_CHECKING:
 
 #: The version of what a log and its sums are made with. Raise it when either says more or other
 #: things of the same events: the worker then makes those of earlier turns again.
-LOG_VERSION: Final = 1
+LOG_VERSION: Final = 2
 
 logger = logging.getLogger(__name__)
 

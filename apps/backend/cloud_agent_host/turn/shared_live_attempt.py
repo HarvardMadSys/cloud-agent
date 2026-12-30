@@ -1143,10 +1143,9 @@ class _SharedLiveAttempt:
         self.saved_session_id = session_id.strip() or None
 
     def _report_turn_resources(self, result_frame: dict[str, Any] | None) -> None:
-        # Posted before the terminal transition: both reports are fenced on this
-        # attempt's live lease. Container totals include concurrent siblings, so a
-        # stream that died before a terminal frame reports an explicit
-        # zero-coverage row, and no turn summary at all.
+        # Before the terminal transition, which sends them. Container totals include
+        # concurrent siblings, so a stream that died before a terminal frame reports
+        # explicitly that nothing was observed, and no turn summary at all.
         observed = result_frame.get("resources") if isinstance(result_frame, dict) else None
         if not isinstance(observed, dict):
             observed = None

@@ -1644,7 +1644,7 @@ class _StubControl:
         self.events: list[tuple[str, dict[str, Any]]] = []
         self.closed = False
 
-    def append_event(self, event: Any) -> None:
+    def append_event(self, event: Any, **_news: Any) -> None:
         """Record execution milestones separately from measurement delivery."""
         self.events.append((event.event_type, event.payload))
 

@@ -39,6 +39,7 @@ if TYPE_CHECKING:
     from collections.abc import Collection, Sequence
 
     from cloud_agent.domain.execution import ReportedEvent
+    from cloud_agent.domain.record_uploads import RecordUpload
     from cloud_agent.domain.trajectory import Attempt, AttemptTrajectory
     from cloud_agent_shared.trajectory.facts import Kind
 
@@ -351,6 +352,8 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
     def __init__(self) -> None:
         self.jobs: dict[str, dict[str, Any]] = {}
         self.events: list[dict[str, Any]] = []
+        #: What the hosts of turns that write records sent, each once.
+        self.uploads: list[RecordUpload] = []
         self.messages: list[dict[str, Any]] = []
         self.archived_threads: dict[str, datetime] = {}
         self.pinned_threads: dict[str, datetime] = {}
@@ -1717,6 +1720,7 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
         expected_deployment_sha: str | None = None,
         max_running_turns_per_user: int = 0,
         running_turn_exceptions: bool = False,
+        writes_records: bool = False,
     ) -> dict[str, Any] | None:
         queued = [
             job
@@ -1762,6 +1766,25 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
             "cancel_requested": job["cancel_requested"],
         }
 
+    async def set_workspace_ready(
+        self, *, attempt_id: int, lease_generation: int, ready: bool
+    ) -> bool:
+        if not self._fenced(attempt_id, lease_generation):
+            return False
+        self.terminal_readiness[attempt_id] = ready
+        return True
+
+    async def store_upload(
+        self, *, attempt_id: int, lease_generation: int, upload: RecordUpload
+    ) -> bool | None:
+        if not self._fenced(attempt_id, lease_generation):
+            return None
+        # Mirror the store: an upload sent again is answered and stored once.
+        if upload.number not in [stored.number for stored in self.uploads]:
+            self.uploads.append(upload)
+        cancel_requested: bool = self.jobs[self.attempt_jobs[attempt_id]]["cancel_requested"]
+        return cancel_requested
+
     async def append_event(
         self,
         *,
@@ -1798,11 +1821,6 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
         }
         self._next_event_id += 1
         self.events.append(event)
-        phase = (payload or {}).get("phase") if event_type == "lifecycle" else None
-        if phase == "workspace_ready":
-            self.terminal_readiness[attempt_id] = True
-        elif phase == "workspace_preparing":
-            self.terminal_readiness[attempt_id] = False
         if event_type == "message" and isinstance((payload or {}).get("text"), str):
             self.messages.append(
                 {

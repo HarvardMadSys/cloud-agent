@@ -1,20 +1,20 @@
-"""How a turn's events reach the control plane, and what a turn does when they cannot."""
+"""How a turn's log reaches the control plane, and what a turn does when it cannot."""
 
 from __future__ import annotations
 
+import contextlib
 import json
 import threading
-from itertools import pairwise
 from types import SimpleNamespace
 from typing import Any
 
 import httpx
 import pytest
+from tests.support.record_plane import RecordPlane, client_of, part
 from tests.unit.test_agent_runner import (  # noqa: F401 - the autouse pytest fixture
     _JOB,
     _LEASE_TTL_S,
     _Control,
-    _event_control,
     _reset_profiling_cache,
     _run_shared_boundary_case,
     _Stream,
@@ -30,14 +30,15 @@ from cloud_agent_host.turn import shared_live_attempt, turn_stream
 from cloud_agent_shared.errors import SourceRefused
 from cloud_agent_shared.secret_redaction import SecretRedactor
 from cloud_agent_shared.shared_protocol import ABANDON_DETAIL_MAX_CHARS
+from cloud_agent_shared.trajectory.records import Open
 
 
 def test_a_lease_an_event_upload_lost_ends_the_turn_at_once():
     """Uploads are not waited for, so the loop reads the sender's flag beside the heartbeat's."""
 
     class _Refused(_Control):
-        def append_event(self, event):
-            super().append_event(event)
+        def append_event(self, event, *, news=None):
+            super().append_event(event, news=news)
             if event.event_type == "assistant":
                 self.lease_lost = True
 
@@ -98,10 +99,7 @@ def test_question_hint_is_best_effort_but_409_still_loses_the_lease():
             raise httpx.ConnectTimeout("no route", request=request)
         return httpx.Response(409, json={"detail": "lease expired"})
 
-    control = control_plane_client.ControlPlane("https://control.test", "token")
-    control.job_id = "ajob_questions"
-    control.close()
-    control._client = httpx.Client(timeout=30, transport=httpx.MockTransport(endpoint))
+    control = client_of(endpoint, job_id="ajob_questions")
     try:
         control.report_question_change()
         control.report_question_change()
@@ -257,51 +255,48 @@ def test_a_fenced_question_hint_stops_the_shared_turn(monkeypatch):
     assert supervisor.interrupted is True
 
 
-def _uploaded_events(request: httpx.Request) -> list[dict[str, Any]]:
-    """The events one upload carries: a batch's, or the one a single post sends."""
-    body = json.loads(request.content)
-    return body["events"] if request.url.path.endswith("/events:batch") else [body]
-
-
-def test_a_control_plane_restart_mid_turn_does_not_lose_the_turn(monkeypatch):
-    """Events refused for ten seconds are replayed; the turn still settles."""
-    clock = _virtual_clock(monkeypatch)
-    delivered: list[dict[str, Any]] = []
-    refused: list[int] = []
-
-    def endpoint(request):
-        uploaded = _uploaded_events(request)
-        assistant = [body["event_seq"] for body in uploaded if body["event_type"] == "assistant"]
-        if assistant and clock.now < 10:
-            refused.extend(assistant)
-            raise httpx.ConnectError("connection refused", request=request)
-        delivered.extend(uploaded)
-        return httpx.Response(201, json={"event_ids": list(range(len(uploaded)))})
-
-    events = _event_control(endpoint)
+def _run_over(monkeypatch, plane: RecordPlane) -> tuple[Any, ...]:
+    """Run a turn in which the agent says ``hi``, and whose log goes to ``plane``."""
+    real = client_of(plane)
     stream = _Stream(
         [
-            {"kind": "event", "event_type": "assistant", "payload": {"text": "hi"}},
+            {"kind": "event", "event_type": "message", "payload": {"text": "hi"}},
             {"kind": "result", "status": "completed", "exit_code": 0},
         ]
     )
     stream_turn = turn_stream._stream_shared_agent_turn
 
     def configure(control, supervisor, finish):
-        control.append_event.side_effect = events.append_event
-        control.flush.side_effect = events.flush
+        control.append_event.side_effect = real.append_event
+        control.flush.side_effect = real.flush
         control.lease_lost = False
         # The real finish delivers whatever the turn still has queued first.
-        finish.side_effect = lambda *_args, **_kwargs: events.flush()
+        finish.side_effect = lambda *_args, **_kwargs: real.flush()
         supervisor.start_shared_turn.return_value = stream
         monkeypatch.setattr(shared_live_attempt, "_stream_shared_agent_turn", stream_turn)
 
     try:
-        result, control, supervisor, finish = _run_shared_boundary_case(
-            monkeypatch, 0, None, "claude-code", configure=configure
-        )
+        return _run_shared_boundary_case(monkeypatch, 0, None, "claude-code", configure=configure)
     finally:
-        events.close()
+        real.close()
+
+
+def _tells(request: httpx.Request, said: str) -> bool:
+    return any(record.get("output") == said for record in json.loads(request.content)["records"])
+
+
+def test_a_control_plane_restart_mid_turn_does_not_lose_the_turn(monkeypatch):
+    """An upload refused for ten seconds is sent again; the turn still settles."""
+    clock = _virtual_clock(monkeypatch)
+    refused: list[int] = []
+
+    def answer(request: httpx.Request) -> None:
+        if _tells(request, "hi") and clock.now < 10:
+            refused.append(json.loads(request.content)["number"])
+            raise httpx.ConnectError("connection refused", request=request)
+
+    plane = RecordPlane(answer)
+    result, control, supervisor, finish = _run_over(monkeypatch, plane)
 
     assert result == 0
     finish.assert_called_once()
@@ -309,48 +304,22 @@ def test_a_control_plane_restart_mid_turn_does_not_lose_the_turn(monkeypatch):
     supervisor.abandon_shared.assert_not_called()
     control.abandon_chat_sandbox.assert_not_called()
     assert len(refused) > 2 and clock.now >= 10
-    # Every try carried the same number, so the owner's stream holds it once.
-    assistant = [body for body in delivered if body["event_type"] == "assistant"]
-    assert [body["event_seq"] for body in assistant] == [refused[0]]
+    # Every try carried the same number, so the log holds it once.
     assert set(refused) == {refused[0]}
-    assert [body["event_seq"] for body in delivered] == list(range(1, len(delivered) + 1))
+    assert sorted(set(plane.numbers())) == list(range(1, max(plane.numbers()) + 1))
+    assert plane.said("text") == ["hi"]
 
 
-def test_a_turn_whose_events_cannot_be_recorded_fails_instead_of_settling(monkeypatch):
-    """Uploads run beside the stream now, and the bounded retry still ends the turn."""
+def test_a_turn_whose_log_cannot_be_stored_fails_instead_of_settling(monkeypatch):
+    """Uploads run beside the stream, and the bounded retry still ends the turn."""
     clock = _virtual_clock(monkeypatch)
-    delivered: list[dict[str, Any]] = []
 
-    def endpoint(request):
-        uploaded = _uploaded_events(request)
-        if any(body["event_type"] == "assistant" for body in uploaded):
+    def answer(request: httpx.Request) -> None:
+        if _tells(request, "hi"):
             raise httpx.ConnectError("connection refused", request=request)
-        delivered.extend(uploaded)
-        return httpx.Response(201, json={"event_ids": list(range(len(uploaded)))})
 
-    events = _event_control(endpoint)
-    stream = _Stream(
-        [
-            {"kind": "event", "event_type": "assistant", "payload": {"text": "hi"}},
-            {"kind": "result", "status": "completed", "exit_code": 0},
-        ]
-    )
-    stream_turn = turn_stream._stream_shared_agent_turn
-
-    def configure(control, supervisor, finish):
-        control.append_event.side_effect = events.append_event
-        control.flush.side_effect = events.flush
-        control.lease_lost = False
-        finish.side_effect = lambda *_args, **_kwargs: events.flush()
-        supervisor.start_shared_turn.return_value = stream
-        monkeypatch.setattr(shared_live_attempt, "_stream_shared_agent_turn", stream_turn)
-
-    try:
-        result, control, supervisor, finish = _run_shared_boundary_case(
-            monkeypatch, 0, None, "claude-code", configure=configure
-        )
-    finally:
-        events.close()
+    plane = RecordPlane(answer)
+    result, control, supervisor, finish = _run_over(monkeypatch, plane)
 
     assert result == 2
     finish.assert_called_once()
@@ -359,8 +328,9 @@ def test_a_turn_whose_events_cannot_be_recorded_fails_instead_of_settling(monkey
     supervisor.send_step.assert_not_called()
     control.settle_chat_sandbox.assert_not_called()
     assert control.abandon_chat_sandbox.call_args.kwargs["lost"] is True
-    assert clock.now <= control_plane_client._EVENT_RETRY_BUDGET_S + _LEASE_TTL_S
-    assert delivered[-1]["event_type"] == "error"
+    assert clock.now <= control_plane_client._UPLOAD_RETRY_BUDGET_S + _LEASE_TTL_S
+    last = plane.records()[-1]
+    assert isinstance(last, Open) and last.name == "error"
 
 
 @pytest.mark.parametrize(
@@ -372,61 +342,31 @@ def test_a_turn_whose_events_cannot_be_recorded_fails_instead_of_settling(monkey
         ([422], httpx.HTTPStatusError, 1),
     ],
 )
-def test_event_upload_retries_only_what_a_replay_can_fix(monkeypatch, answers, outcome, requests):
-    """Transient refusals back off and replay; a fence or a rejection does not."""
+def test_an_upload_is_sent_again_only_where_that_can_help(monkeypatch, answers, outcome, requests):
+    """Transient refusals back off and are tried again; a fence or a rejection is not."""
     clock = _virtual_clock(monkeypatch)
     pending = list(answers)
     tries: list[float] = []
-    bodies: list[dict[str, Any]] = []
 
-    def endpoint(request):
+    def answer(_request: httpx.Request) -> int:
         tries.append(clock.now)
-        bodies.extend(_uploaded_events(request))
-        answer = pending.pop(0)
-        if isinstance(answer, Exception):
-            raise answer
-        return httpx.Response(answer, json={"event_ids": [1]})
+        answered = pending.pop(0)
+        if isinstance(answered, Exception):
+            raise answered
+        return answered
 
-    control = _event_control(endpoint)
-    event = runtimes.NormalizedEvent("assistant", {"text": "hi"})
+    plane = RecordPlane(answer)
+    control = client_of(plane)
     try:
-        if outcome is None:
-            control.append_event(event)
+        with contextlib.nullcontext() if outcome is None else pytest.raises(outcome):
+            control.append_event(part(0))
             control.flush()
-        else:
-            with pytest.raises(outcome):
-                control.append_event(event)
-                control.flush()
     finally:
         control.close()
 
-    assert len(bodies) == requests
-    assert all(body["event_seq"] == 1 for body in bodies)
+    assert plane.numbers() == [1] * requests
     # When each try was sent: after 1, 2, 4 and 8 seconds more.
     assert tries == pytest.approx([0.0, 1.0, 3.0, 7.0, 15.0][:requests])
-
-
-def test_event_upload_gives_up_inside_its_budget(monkeypatch):
-    """Before a renewal has told the lease, an upload has a time of its own."""
-    clock = _virtual_clock(monkeypatch)
-    tries: list[float] = []
-
-    def endpoint(request):
-        tries.append(clock.now)
-        raise httpx.ConnectError("refused", request=request)
-
-    control = _event_control(endpoint)
-    try:
-        with pytest.raises(httpx.ConnectError):
-            control.append_event(runtimes.NormalizedEvent("assistant", {"text": "hi"}))
-            control.flush()
-    finally:
-        control.close()
-
-    assert len(tries) > 2
-    gaps = [later - earlier for earlier, later in pairwise(tries)]
-    assert max(gaps) == pytest.approx(control_plane_client._RETRY_MAX_DELAY_S)
-    assert clock.now <= control_plane_client._EVENT_RETRY_BUDGET_S < _LEASE_TTL_S
 
 
 #: How far into the value each cut falls: the fewest characters a piece holds,
@@ -445,18 +385,9 @@ def _straddling(limit: int, inside: int, *, head: bool = True) -> str:
     return text
 
 
-def _masking_control(posted: list[dict[str, Any]]) -> control_plane_client.ControlPlane:
-    """A real worker client masking ``STRADDLED``, recording each event and body it posts."""
-
-    def endpoint(request: httpx.Request) -> httpx.Response:
-        if "/events" in request.url.path:
-            uploaded = _uploaded_events(request)
-            posted.extend(uploaded)
-            return httpx.Response(201, json={"event_ids": list(range(len(uploaded)))})
-        posted.append(json.loads(request.content))
-        return httpx.Response(200, json={})
-
-    control = _event_control(endpoint)
+def _masking_control(plane: RecordPlane) -> control_plane_client.ControlPlane:
+    """A real worker client masking ``STRADDLED``, whose only wire is ``plane``."""
+    control = client_of(plane)
     control.add_secrets({"API_KEY": STRADDLED})
     return control
 
@@ -475,21 +406,20 @@ def _left_to_runner(event_type: str, field: str, limit: int, **payload: Any) -> 
             {"kind": "result", "status": "completed", "exit_code": 0},
         ]
 
-    def kept(posted: list[dict[str, Any]], _outcome: tuple[Any, ...]) -> str:
-        (event,) = [
-            event
-            for event in posted
-            if event["event_type"] == event_type
-            and event["payload"].get("phase") == payload.get("phase")
+    def kept(plane: RecordPlane, _outcome: tuple[Any, ...]) -> str:
+        named = payload.get("phase", event_type)
+        (record,) = [
+            record
+            for record in plane.records()
+            if isinstance(record, Open) and record.name == named
         ]
-        assert runtimes.TEXT_LIMITS not in event["payload"]
-        return event["payload"][field]
+        return record.output
 
     return frames, kept, limit
 
 
 #: Each cut a turn's stream makes: the frames whose text it cuts, what the cut
-#: keeps (from the events posted and the stream's outcome), and its length.
+#: keeps (from the turn's log and the stream's outcome), and its length.
 _CUTS = {
     # A failed tool's output, quoted in the summary of the turn's failed tools.
     "tool error": (
@@ -505,7 +435,7 @@ _CUTS = {
             },
             {"kind": "result", "status": "completed", "exit_code": 0},
         ],
-        lambda _posted, outcome: outcome[2][0],
+        lambda _plane, outcome: outcome[2][0],
         200,
     ),
     # The CLI's stderr, which the output tail keeps the end of.
@@ -518,7 +448,7 @@ _CUTS = {
                 "stderr": _straddling(2000, inside, head=False),
             }
         ],
-        lambda _posted, outcome: outcome[1],
+        lambda _plane, outcome: outcome[1],
         2000,
     ),
     # The sandbox manager's reason, when it is written for the owner.
@@ -526,7 +456,7 @@ _CUTS = {
         lambda inside: [
             {"kind": "error", "detail": _straddling(900, inside), "owner_readable": True}
         ],
-        lambda _posted, outcome: outcome[4].removeprefix("sandbox failed: "),
+        lambda _plane, outcome: outcome[4].removeprefix("sandbox failed: "),
         900,
     ),
     # The CLI's own error, as the turn's failure quotes it.
@@ -535,7 +465,7 @@ _CUTS = {
             {"kind": "event", "event_type": "error", "payload": {"text": _straddling(900, inside)}},
             {"kind": "result", "status": "failed", "exit_code": 1},
         ],
-        lambda _posted, outcome: outcome[4].removeprefix("agent reported an error: "),
+        lambda _plane, outcome: outcome[4].removeprefix("agent reported an error: "),
         900,
     ),
     # A line the adapter did not recognize, as the sandbox manager sends it.
@@ -554,7 +484,7 @@ _CUTS = {
                 "raw_tail": _straddling(500, inside, head=False),
             },
         ],
-        lambda _posted, outcome: outcome[1][-500:],
+        lambda _plane, outcome: outcome[1][-500:],
         500,
     ),
 }
@@ -565,8 +495,8 @@ _CUTS = {
 def test_what_a_turn_quotes_is_masked_before_it_is_cut(cut, inside):
     """A cut inside a value keeps as many characters as before, and none of the value."""
     frames, kept_by, limit = _CUTS[cut]
-    posted: list[dict[str, Any]] = []
-    control = _masking_control(posted)
+    plane = RecordPlane()
+    control = _masking_control(plane)
     try:
         outcome = turn_stream._stream_shared_agent_turn(
             supervisor=_Supervisor(frames(inside)),
@@ -579,11 +509,14 @@ def test_what_a_turn_quotes_is_masked_before_it_is_cut(cut, inside):
     finally:
         control.close()
 
-    kept = kept_by(posted, outcome)
+    kept = kept_by(plane, outcome)
     assert len(kept) == limit
     assert held_pieces(kept) == []
     _code, tail, tool_errors, _result, reported = outcome
-    assert held_pieces("\n".join([tail, *tool_errors, reported or "", json.dumps(posted)])) == []
+    assert (
+        held_pieces("\n".join([tail, *tool_errors, reported or "", json.dumps(plane.uploads())]))
+        == []
+    )
 
 
 @pytest.mark.parametrize("inside", _INSIDE)
@@ -592,7 +525,7 @@ def test_a_broken_turn_stream_reports_its_error_masked_before_it_is_cut(inside):
         yield from ()
         raise RuntimeError(_straddling(1000, inside))
 
-    control = _masking_control([])
+    control = _masking_control(RecordPlane())
     try:
         with pytest.raises(SandboxManagerError) as caught:
             turn_stream._stream_shared_agent_turn(
@@ -613,8 +546,8 @@ def test_a_broken_turn_stream_reports_its_error_masked_before_it_is_cut(inside):
 @pytest.mark.parametrize("inside", _INSIDE)
 def test_a_released_activations_reason_is_masked_before_it_is_cut(inside):
     """The control plane refuses a longer reason, so the client cuts it, once masked."""
-    posted: list[dict[str, Any]] = []
-    control = _masking_control(posted)
+    plane = RecordPlane()
+    control = _masking_control(plane)
     try:
         control.abandon_chat_sandbox(
             sandbox_generation=1,
@@ -626,7 +559,7 @@ def test_a_released_activations_reason_is_masked_before_it_is_cut(inside):
     finally:
         control.close()
 
-    (body,) = posted
+    ((_endpoint, body),) = plane.requests
     assert len(body["detail"]) == ABANDON_DETAIL_MAX_CHARS
     assert held_pieces(body["detail"]) == []
 

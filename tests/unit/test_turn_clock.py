@@ -11,7 +11,6 @@ from tests.support.turn_clock import MIDNIGHT
 
 from cloud_agent.schemas.events import WorkerBatchEvent
 from cloud_agent.schemas.resources import WorkerResourcesRequest
-from cloud_agent_host.control_plane_client import _event_json
 from cloud_agent_host.harness_event import HarnessEvent
 from cloud_agent_host.observe import turn_clock, turn_recorder
 from cloud_agent_host.observe.turn_clock import TurnClock
@@ -19,7 +18,9 @@ from cloud_agent_host.observe.turn_recorder import TurnRecorder
 from cloud_agent_host.runtimes import NormalizedEvent
 from cloud_agent_host.stream_redaction import StreamRedactors
 from cloud_agent_host.turn.turn_stream import _event_as_read
+from cloud_agent_host.turn_log import TurnLog
 from cloud_agent_shared.secret_redaction import SecretRedactor
+from cloud_agent_shared.trajectory.records import Open, read_record
 
 _START = datetime(2026, 1, 1, tzinfo=UTC)
 
@@ -71,25 +72,28 @@ def test_an_event_the_host_composes_is_stamped_now(monkeypatch):
     assert TurnRecorder("athr_1", clock=MIDNIGHT).now() == "2026-01-01T00:00:03.000000+00:00"
 
 
-def test_the_time_of_the_frame_is_the_time_uploaded():
-    event = _event_as_read("message", {"text": "hi"}, {"occurred_at": MIDNIGHT.utc(1.25)})
+def _logged(event: NormalizedEvent) -> datetime:
+    """The time that the turn's log has of ``event``."""
     (row,) = StreamRedactors().rows(event, SecretRedactor({}), {})
+    record = read_record(json.loads(TurnLog("claude-code").event(row)[0]))
+    assert isinstance(record, Open)
+    return record.at
 
-    stored = WorkerBatchEvent.model_validate(json.loads(_event_json(row, 7)))
 
-    assert stored.occurred_at == _START + timedelta(seconds=1.25)
+def test_the_time_of_the_frame_is_the_time_logged():
+    event = _event_as_read("message", {"text": "hi"}, {"occurred_at": MIDNIGHT.utc(1.25)})
+    assert _logged(event) == _START + timedelta(seconds=1.25)
 
 
 @pytest.mark.parametrize(
     "frame",
     [{}, {"occurred_at": None}, {"occurred_at": "soon"}, {"occurred_at": "2026-01-01T00:00:00"}],
 )
-def test_an_event_without_a_readable_time_is_still_an_event(frame):
+def test_an_event_without_a_readable_time_has_the_runners(frame):
     event = _event_as_read("message", {"text": "hi"}, frame)
     assert event == NormalizedEvent("message", {"text": "hi"})
-    (row,) = StreamRedactors().rows(event, SecretRedactor({}), {})
-    stored = WorkerBatchEvent.model_validate(json.loads(_event_json(row, 1)))
-    assert stored.occurred_at is None
+    before = datetime.now(UTC)
+    assert before <= _logged(event) <= datetime.now(UTC)
 
 
 @pytest.mark.parametrize("value", ["2026-01-01T00:00:00", "0001-01-01T00:00:00+14:00", "soon"])

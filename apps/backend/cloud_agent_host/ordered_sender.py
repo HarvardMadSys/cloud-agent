@@ -62,7 +62,7 @@ class OrderedSender:
         # They are counted as they come. ``_wanted`` is the last that is to go at once, and
         # ``_gone`` the last that was delivered or dropped.
         self._queued = self._wanted = self._gone = 0
-        #: When the oldest event that waits goes by itself.
+        #: When the oldest quiet record that waits goes by itself.
         self._quiet_until = 0.0
         self._thread: threading.Thread | None = None
         # Closing starts a new epoch, at which a thread of an older one stops.
@@ -169,7 +169,7 @@ class OrderedSender:
         if self._thread is not None or not self._pending:
             return
         thread = threading.Thread(
-            target=self._run, args=(self._epoch,), daemon=True, name="agent-event-sender"
+            target=self._run, args=(self._epoch,), daemon=True, name="agent-record-sender"
         )
         thread.start()
         self._thread = thread
