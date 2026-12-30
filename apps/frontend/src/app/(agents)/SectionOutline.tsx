@@ -5,7 +5,7 @@ import { useT } from '@/components/providers';
 import { SettingsGroup, SettingsRow, SettingsSection } from '@/components/ui/SettingsRows';
 import { SETTINGS_PATHS, USAGE_PATH } from '@/lib/appPaths';
 import { SettingsPage } from '@/components/ui/SettingsPage';
-import { Button } from '@/components/ui/Button';
+import { PageAction } from '@/components/ui/PageAction';
 import type { TranslationKey } from '@/lib/i18n/translate';
 import { DeferredAdminOutline } from './admin/DeferredAdminOutline';
 import { DeferredArchiveOutline } from './DeferredArchiveOutline';
@@ -63,7 +63,7 @@ function SettingsOutline({ name, head }: { name: string; head: SettingsHead }) {
   return (
     <SettingsPage
       title={t(head.title)}
-      action={head.action ? <Button disabled>{t(head.action)}</Button> : undefined}
+      action={head.action ? <PageAction disabled>{t(head.action)}</PageAction> : undefined}
     >
       <Waiting name={name}>
         <SettingsSection>

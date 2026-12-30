@@ -13,6 +13,7 @@ import { useRefocus } from '@/lib/useRefocus';
 import { ERROR_MESSAGES, getErrorMessage } from '@/lib/utils/errors';
 import { SshCheckDialog } from './SshCheckDialog';
 import { SshServerDialog } from './SshServerDialog';
+import { PageAction } from '@/components/ui/PageAction';
 import { SettingsPage } from '@/components/ui/SettingsPage';
 import { sshServers } from '@/components/features/agents/accountReads';
 import {
@@ -166,9 +167,13 @@ export function SshServersSection() {
       headingRef={heading}
       about={t('ssh.risk')}
       action={
-        <Button ref={addButton} disabled={!configured || loading} onClick={() => setEditing('new')}>
+        <PageAction
+          ref={addButton}
+          disabled={!configured || loading}
+          onClick={() => setEditing('new')}
+        >
           {t('ssh.add')}
-        </Button>
+        </PageAction>
       }
     >
       <div ref={section} role="region" aria-label={t('settings.ssh')}>

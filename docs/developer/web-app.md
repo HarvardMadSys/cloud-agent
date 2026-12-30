@@ -2801,7 +2801,7 @@ Between them come **Archived** and a context that is **High** or **Nearly full**
 The bar keeps its height and the places of its controls whatever the task
 records. `ShellHeader` in `shellChrome.tsx` draws it and hands out the place,
 which `PhoneBar` in
-[`phoneBar.tsx`](../../apps/frontend/src/components/features/agents/phoneBar.tsx)
+[`phoneBar.tsx`](../../apps/frontend/src/components/ui/phoneBar.tsx)
 fills, so the bar is there before the page knows the task.
 
 **...** at its end opens a sheet (`TaskSheet.tsx`) with what a wider window's
@@ -2858,6 +2858,18 @@ again, or after a run that failed, it is at its end as in a wider window
 
 In **Files** and **Changes** a row is 44px high under a finger. The strip with
 the open file's name shows once a file is open.
+
+The pages of **My settings**, **Usage** and **Archived** have their title in
+the middle of the bar (`BarTitle`), and what a page adds, such as a connection
+or an environment, is a plus at the bar's end
+([`PageAction.tsx`](../../apps/frontend/src/components/ui/PageAction.tsx)). In
+settings the task list's button is an arrow back to the list of sections. On
+settings and Usage each group of rows is a white card on a grey ground, and in
+the dark a card with a line around it (`settings.css`; `pageClasses` in
+`shellChrome.tsx` names the pages). A row's title is 16px, its button is 34px
+high with a target of 44px, and a field in it has no outline until it has the
+focus or an error. Figures stand two to a row, and an odd last one takes the
+whole row.
 
 A dialog with `sheet` rises from the foot of a window narrower than 900px and
 goes back there (`.ui-sheet-panel` in `motion.css`, `exitGhost.tsx`). Its lists
