@@ -210,7 +210,7 @@ function FixedValue({
 
 /** The mark down the left of a row that is not saved. */
 const UNSAVED =
-  "before:absolute before:-left-3.5 before:bottom-2.5 before:top-2.5 before:w-0.5 before:rounded-full before:bg-status-info before:content-[''] max-[899px]:before:-left-2.5";
+  "before:absolute before:-left-3.5 before:bottom-2.5 before:top-2.5 before:w-0.5 before:rounded-full before:bg-status-info-mark before:content-[''] max-[899px]:before:-left-2.5";
 
 /**
  * Where a found setting stands, which leads there, and the name it was found by. For a finger the

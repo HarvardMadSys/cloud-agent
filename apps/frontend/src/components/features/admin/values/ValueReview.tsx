@@ -211,7 +211,7 @@ function ConflictQuestion({
           ? `Where ${field.label} is sent was changed meanwhile`
           : `${field.label}${untold ? ': settings were' : ' was'} changed meanwhile`
       }
-      className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg bg-status-info/[0.07] py-2 pl-3 pr-2 text-[13px] leading-5"
+      className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg bg-status-warning-tint py-2 pl-3 pr-2 text-[13px] leading-5"
     >
       <div className="min-w-0 [overflow-wrap:anywhere]">
         {onlyMoved ? null : <p>{untold ? UNTOLD : changeInWords(unsaved, conflict)}</p>}
