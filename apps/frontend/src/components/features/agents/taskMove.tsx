@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCallback, type ComponentProps, type MouseEvent } from 'react';
+import { COMPACT_QUERY } from '@/lib/phoneQuery';
 import { useAgentReads } from './AgentReadProvider';
 import { onTaskPage, showTask, showTurnOnPage, taskPath } from './conversation/turnAddress';
 import { returnToPage } from './sectionOpening';
@@ -46,7 +47,9 @@ export function useTaskMove(): (to: TaskTarget) => boolean {
       if (window.location.pathname !== taskPath(jobId)) {
         if (threadId !== undefined) reads.shownTasks.addTurn(threadId, jobId);
         const shown = reads.shownTasks.get(jobId) !== undefined;
-        openTask({ jobId, title, repo, shown });
+        // In a narrow window the list has left a strip of the page, which comes back as the task.
+        const ahead = !onTaskPage() && window.matchMedia?.(COMPACT_QUERY).matches;
+        openTask({ jobId, title, repo, shown, ahead });
         // The page of one it has a copy of waits before it reads the task again.
         if (!shown || restLeft() === 0) reads.prefetch(jobId, { opening: true });
       }

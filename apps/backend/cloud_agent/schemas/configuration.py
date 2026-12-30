@@ -47,6 +47,9 @@ class SettingDefinition(BaseModel):
     former_label: str | None = Field(
         None, description="The name the admin pages showed before, a search word."
     )
+    search_words: str | None = Field(
+        None, description="Its environment variable and more words that a search finds it by."
+    )
     description: str | None = None
     guide: str | None = Field(
         None, description="The guide section that explains the setting, as page.md#section."
@@ -73,7 +76,7 @@ class SettingDefinition(BaseModel):
     sent_to: list[str] | None = Field(
         None,
         description="For a secret, the settings that say where it is sent; changing one needs the "
-        "secret entered again or cleared.",
+        "secret entered again, or cleared where the deployment mounts none.",
     )
     applies_to: AppliesTo | None = Field(
         None, description="What a change applies to, where it does not apply at once."
@@ -118,8 +121,9 @@ class ServersUsing(BaseModel):
     not_yet: list[str] = Field(
         default_factory=list, description="Those that should use it and have not said so."
     )
-    own: list[str] = Field(
-        default_factory=list, description="Those with a value of their own, which wins."
+    own: dict[str, int] = Field(
+        default_factory=dict,
+        description="Those with a value of their own, which wins, each with that value.",
     )
 
 
@@ -148,6 +152,36 @@ class DocumentState(BaseModel):
     )
 
 
+class MissingSetting(BaseModel):
+    """The name of a setting that has no usable value."""
+
+    key: str
+    label: str
+
+
+class SetupGroup(BaseModel):
+    """The settings one feature needs."""
+
+    key: str
+    label: str
+    required: bool = Field(..., description="Whether every deployment needs the feature.")
+    configured: bool
+    needs_setup: bool = Field(
+        ..., description="Incomplete, and either required or started by setting a part of it."
+    )
+    missing: list[MissingSetting] = Field(..., description="Of the document application.")
+
+
+class SetupState(BaseModel):
+    """What the deployment still needs before its features work. Names only, never a value."""
+
+    required: bool = Field(..., description="Whether something needs to be set up.")
+    groups: list[SetupGroup]
+    bootstrap_missing: list[MissingSetting] = Field(
+        ..., description="Environment variables of the control plane, which no page can set."
+    )
+
+
 class ConfigurationResponse(BaseModel):
     """What administrators can configure, in the order the admin pages show it, and its values."""
 
@@ -155,6 +189,14 @@ class ConfigurationResponse(BaseModel):
     documents: dict[DocumentName, DocumentState] = Field(
         ..., description="All but server: one server's values are in the answer of the pool."
     )
+    setup: SetupState
+
+
+class CutText(BaseModel):
+    """A text of which the record holds only the start."""
+
+    start: str
+    length: int = Field(..., description="Of the whole text, in characters.")
 
 
 class RecordedSetting(BaseModel):
@@ -173,7 +215,12 @@ class RecordedSetting(BaseModel):
     )
     value: SettingValue | None
     final: str | None = Field(
-        None, description="Why previous cannot be saved again. Absent when it can."
+        None, description="Why previous cannot be saved again. null when it can."
+    )
+    previous_cut: CutText | None = Field(
+        None,
+        description="Where only the start of previous was recorded: by this, whoever still has the "
+        "whole text can tell that it is that one.",
     )
 
 
@@ -183,6 +230,7 @@ class SettingChange(DocumentPlace, RecordedSetting):
     value_final: str | None = Field(
         None, description="Why value cannot be saved again. null when it can."
     )
+    value_cut: CutText | None = Field(None, description="Of value, as previous_cut of previous.")
     origin: Literal["save", "earlier", "unrecorded"] = Field(
         "save",
         description="save has a record, which says who and when. In the history of one setting, two "
@@ -283,6 +331,11 @@ class SavedDocumentView(DocumentPlace):
     """A document after a save."""
 
     revision: int
+    changes: list[RecordedSetting] = Field(
+        ...,
+        description="What the save changed. A setting that already was what the save makes it is not "
+        "among them: there is nothing to take back.",
+    )
 
 
 class SaveConfigurationResponse(BaseModel):
@@ -298,8 +351,20 @@ class RefusedSetting(DocumentPlace):
     message: str
 
 
+class ChangedDestination(BaseModel):
+    """A setting that says where a secret is sent, and that somebody else changed."""
+
+    key: str = Field(..., description="In the document of the secret.")
+    value: SettingValue = Field(..., description="What it is now: of a secret whether it is set.")
+    by: str
+    at: datetime
+
+
 class ChangedSetting(DocumentPlace):
-    """A setting of the save that somebody else changed since the review."""
+    """A setting of the save that somebody else changed since the review.
+
+    A secret is one as well when somebody changed where it is sent.
+    """
 
     key: str
     value: SettingValue | None = Field(
@@ -307,8 +372,22 @@ class ChangedSetting(DocumentPlace):
         description="What it is now, saved or default: of a secret whether it is set, and null on "
         "one server that has no value of its own.",
     )
-    by: str | None = Field(None, description="Who changed it. Absent when no record says so.")
+    revision: int = Field(
+        ...,
+        description="The revision of the document that has this value: a save that keeps its own "
+        "value names it for this setting under reviewed.",
+    )
+    by: str | None = Field(
+        None,
+        description="Who changed it. Absent when no record says so, and for a secret that nobody "
+        "changed itself.",
+    )
     at: datetime | None = None
+    destinations: list[ChangedDestination] | None = Field(
+        None,
+        description="Of a secret, the settings that say where it is sent and that were changed. "
+        "Those that the save sets itself are not among them.",
+    )
 
 
 class SettingsRefusedError(BaseModel):
@@ -320,10 +399,7 @@ class SettingsRefusedError(BaseModel):
 
 
 class ConfigurationChangedError(BaseModel):
-    """Nothing was saved: what somebody else changed since the review.
-
-    Of a secret it may be the setting that says where it is sent.
-    """
+    """Nothing was saved: what somebody else changed since the review."""
 
     type: Literal["configuration_changed"]
     message: str
@@ -380,12 +456,18 @@ def _application_rules(setting: Setting) -> dict[str, Any]:
     }
 
 
+def _search_words(setting: Setting | HostSetting) -> str | None:
+    more = setting.search_words if isinstance(setting, Setting) else ""
+    return " ".join(filter(None, (setting.env, more))) or None
+
+
 def _definition(setting: Setting | HostSetting) -> SettingDefinition:
     return SettingDefinition(
         document=setting.document,
         key=setting.key,
         label=setting.label,
         former_label=setting.former_label or None,
+        search_words=_search_words(setting),
         description=setting.description or None,
         guide=setting.guide or None,
         kind="integer" if isinstance(setting, HostSetting) else setting.kind,

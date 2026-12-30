@@ -48,7 +48,7 @@ afterEach(() => cleanup());
 
 describe("an account's limit on running turns", () => {
   it('names the default it would follow, and keeps it apart from no limit', () => {
-    render(<RunningTurnsCap account={byDefault} onSaved={vi.fn()} />);
+    render(<RunningTurnsCap tellUnsaved={vi.fn()} account={byDefault} onSaved={vi.fn()} />);
     expect(field()).toHaveTextContent('Use the default (3)');
     expect(optionNames(field())).toEqual([
       'Use the default (3)',
@@ -58,13 +58,15 @@ describe("an account's limit on running turns", () => {
     expect(save()).toBeDisabled();
     cleanup();
     const free = account({ mode: 'default', limit: null, default_limit: null });
-    render(<RunningTurnsCap account={free} onSaved={vi.fn()} />);
+    render(<RunningTurnsCap tellUnsaved={vi.fn()} account={free} onSaved={vi.fn()} />);
     expect(field()).toHaveTextContent('Use the default (no limit)');
   });
 
   it('saves no limit, a number, and the default again', async () => {
     const saved = vi.fn();
-    const view = render(<RunningTurnsCap account={byDefault} onSaved={saved} />);
+    const view = render(
+      <RunningTurnsCap tellUnsaved={vi.fn()} account={byDefault} onSaved={saved} />,
+    );
     chooseOption(field(), 'No limit for this account');
     fireEvent.click(save());
     await waitFor(() => expect(saved).toHaveBeenCalledTimes(1));
@@ -82,7 +84,7 @@ describe("an account's limit on running turns", () => {
 
     // Read again after the save, at the account's new version.
     const limited = account({ mode: 'limited', limit: 5, default_limit: 3 }, 8);
-    view.rerender(<RunningTurnsCap account={limited} onSaved={saved} />);
+    view.rerender(<RunningTurnsCap tellUnsaved={vi.fn()} account={limited} onSaved={saved} />);
     expect(number()).toHaveValue(5);
     expect(save()).toBeDisabled();
     chooseOption(field(), 'Use the default (3)');
@@ -91,8 +93,27 @@ describe("an account's limit on running turns", () => {
     expect(admin.saveRunningTurns).toHaveBeenLastCalledWith(limited, { mode: 'default' });
   });
 
+  it('keeps what is entered when something else of the account changes, and tells of it', () => {
+    const tell = vi.fn();
+    const draw = (entry: AccountEntry) => (
+      <RunningTurnsCap tellUnsaved={tell} account={entry} onSaved={vi.fn()} />
+    );
+    const { rerender } = render(draw(byDefault));
+    expect(tell).not.toHaveBeenCalled();
+    chooseOption(field(), 'A limit for this account');
+    fireEvent.change(number(), { target: { value: '7' } });
+    expect(tell).toHaveBeenLastCalledWith('adminAccounts.runningTurns.label', true);
+    rerender(draw(account({ mode: 'default', limit: null, default_limit: 3 }, 9)));
+    expect(number()).toHaveValue(7);
+
+    // Somebody else has saved another limit.
+    rerender(draw(account({ mode: 'limited', limit: 5, default_limit: 3 }, 10)));
+    expect(number()).toHaveValue(5);
+    expect(tell).toHaveBeenLastCalledWith('adminAccounts.runningTurns.label', false);
+  });
+
   it.each(['0', '-2', '1.5', '10001'])('refuses %s', (typed) => {
-    render(<RunningTurnsCap account={byDefault} onSaved={vi.fn()} />);
+    render(<RunningTurnsCap tellUnsaved={vi.fn()} account={byDefault} onSaved={vi.fn()} />);
     chooseOption(field(), 'A limit for this account');
     fireEvent.change(number(), { target: { value: typed } });
     expect(save()).toBeDisabled();
@@ -105,7 +126,7 @@ describe("an account's limit on running turns", () => {
       new APIError('version_conflict', 'The account changed since it was read.', 409),
     );
     const saved = vi.fn();
-    render(<RunningTurnsCap account={byDefault} onSaved={saved} />);
+    render(<RunningTurnsCap tellUnsaved={vi.fn()} account={byDefault} onSaved={saved} />);
     chooseOption(field(), 'No limit for this account');
     fireEvent.click(save());
     expect(await screen.findByText('The account changed since it was read.')).toBeInTheDocument();
@@ -114,7 +135,9 @@ describe("an account's limit on running turns", () => {
 
   it('is not offered for an erased account', () => {
     const erased = { ...byDefault, erased_at: '2026-12-01T12:00:00Z' };
-    const { container } = render(<RunningTurnsCap account={erased} onSaved={vi.fn()} />);
+    const { container } = render(
+      <RunningTurnsCap tellUnsaved={vi.fn()} account={erased} onSaved={vi.fn()} />,
+    );
     expect(container).toBeEmptyDOMElement();
   });
 
@@ -122,7 +145,7 @@ describe("an account's limit on running turns", () => {
     render(
       <LocaleProvider>
         <LanguageMenu />
-        <RunningTurnsCap account={byDefault} onSaved={vi.fn()} />
+        <RunningTurnsCap tellUnsaved={vi.fn()} account={byDefault} onSaved={vi.fn()} />
       </LocaleProvider>,
     );
     fireEvent.click(screen.getByRole('button', { name: '简体中文' }));

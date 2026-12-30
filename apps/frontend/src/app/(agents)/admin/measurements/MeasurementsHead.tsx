@@ -5,6 +5,7 @@ import { Fragment, useLayoutEffect, useRef, useState, type ReactNode, type RefOb
 import { ListHead } from '@/components/features/admin/list/ListHead';
 import { Bone } from '@/components/ui/Bone';
 import { Button } from '@/components/ui/Button';
+import type { ChoiceItem } from '@/components/ui/choiceItems';
 import { RefreshButton } from '@/components/ui/RefreshButton';
 import { RetryNotice } from '@/components/ui/RetryNotice';
 import { StatusText, type StatusTone } from '@/components/ui/StatusText';
@@ -14,12 +15,21 @@ import { useLiveClock } from '@/lib/liveClock';
 import { FINE_PRINT, Notice } from '../console';
 import type { ProfilingControlRead } from '../reads/measurements';
 import { dateTime, number, timeTitle } from '../shared';
+import type { MeasurementView } from './measurementLink';
 import { SERVER_SIDE_NOTE } from './present';
 import { TurnOnDialog } from './TurnOnDialog';
 import { useMeasurementControl } from './useMeasurementControl';
 import { WriterLoss } from './WriterLoss';
 
-const TITLE = 'Measurements';
+export const TITLE = 'Measurements';
+
+/** The tabs of the page's two views. */
+export interface ViewTabs {
+  label: string;
+  items: readonly ChoiceItem<MeasurementView>[];
+  current: MeasurementView;
+  onChange: (view: MeasurementView) => void;
+}
 
 /** A name not listed here is shown verbatim: hiding it would describe a different run. */
 const OPERATION_WORDS: Record<string, string> = {
@@ -74,29 +84,20 @@ function secondsUntilEnd({ control, readAtMs }: ProfilingControlRead, nowMs: num
 const activeRun = ({ configured, status, run_active, run }: ProfilingControlSnapshot) =>
   configured && status === 'on' && run_active ? run : null;
 
-interface HeadProps {
-  refreshing: boolean;
-  onRefresh: () => void;
-}
-
-/** The page's title for a link that it reads nothing for. */
-export function PlainHead({ refreshing, onRefresh }: HeadProps) {
-  return (
-    <ListHead
-      title={TITLE}
-      about={SERVER_SIDE_NOTE}
-      actions={<RefreshButton busy={refreshing} onClick={onRefresh} />}
-    />
-  );
-}
-
 /** The page's title with whether measurement is on, its switch, and what it collects. */
 export function MeasurementsHead({
+  tabs,
   refreshing,
   onRefresh,
   refreshKey,
   onDenied,
-}: HeadProps & { refreshKey: number; onDenied: () => void }) {
+}: {
+  tabs: ViewTabs;
+  refreshing: boolean;
+  onRefresh: () => void;
+  refreshKey: number;
+  onDenied: () => void;
+}) {
   const measurement = useMeasurementControl(onDenied, refreshKey);
   const { snapshot, clear } = measurement;
   const control = snapshot?.control ?? null;
@@ -112,6 +113,7 @@ export function MeasurementsHead({
         title={TITLE}
         titleRef={title}
         about={SERVER_SIDE_NOTE}
+        tabs={tabs}
         actions={
           <>
             <State control={control} loading={measurement.loading} />

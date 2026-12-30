@@ -272,7 +272,7 @@ def _main_process(
 
     storage = listener.storage
     compute_commands, compute_worker = build_compute_runtime(
-        repository=storage.compute_resources, host_pool=storage.host_pool, http=listener.http
+        repository=storage.compute_resources, store=storage, http=listener.http
     )
     services = MainServices(
         **vars(listener),

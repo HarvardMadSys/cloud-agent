@@ -22,7 +22,7 @@ from cloud_agent_host.control_plane_client import (
     worker_client,
 )
 from cloud_agent_host.measurement_delivery import classify_exception
-from cloud_agent_host.runtimes import NormalizedEvent
+from cloud_agent_host.normalized_event import NormalizedEvent
 from cloud_agent_host.service import attempt_lease, enrollment
 from cloud_agent_host.service.attempt_lease import Heartbeater, _retry_control_receipt
 

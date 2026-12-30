@@ -178,7 +178,7 @@ class ComputeAcquisition:
         self.steps = reconciler.steps
         self.commands = reconciler.commands
         self.repository = reconciler.repository
-        self.host_pool = reconciler.host_pool
+        self.store = reconciler.store
         self.bootstrap = reconciler.bootstrap
 
     def _diagnostics(
@@ -637,7 +637,7 @@ class ComputeAcquisition:
         intent: BootstrapIntent,
     ) -> tuple[str, ...] | None:
         """Deploy the Host unless an earlier run did; return what blocked it, or None."""
-        host = await self.host_pool.get_host(host=intent.host)
+        host = await self.store.host_pool.get_host(host=intent.host)
         if operation.get("result", {}).get("deployed"):
             return None
         await self.steps.checkpoint(operation, "deploying")
@@ -646,7 +646,7 @@ class ComputeAcquisition:
         # its registration can be lost after the control plane stored it. A node that
         # does have the credential uses that one and leaves the token unspent.
         if host is None or not host.get("enrolled") or host.get("last_heartbeat_at") is None:
-            token, _ = await HostCommands(self.host_pool).enroll_token(
+            token, _ = await HostCommands(self.store).enroll_token(
                 host=intent.host,
                 ttl_seconds=profile.deploy_seconds + 300,
                 actor=operation.get("requested_by"),
@@ -669,7 +669,7 @@ class ComputeAcquisition:
 
         Raises once it was waited for as long as ``HOST_LIMIT``.
         """
-        host = await self.host_pool.get_host(host=intent.host)
+        host = await self.store.host_pool.get_host(host=intent.host)
         refusal: ProviderError | None = None
         if host is not None and host.get("status") == "online" and host.get("enrolled"):
             try:

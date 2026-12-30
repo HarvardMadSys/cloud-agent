@@ -30,7 +30,7 @@ import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import { AccountName } from '../../../accountNames';
 import { AdminPage } from '../../../AdminPage';
 import { useAdminView } from '../../../adminKept';
-import { DETAIL_COLUMN, DETAIL_LINK, DetailLines, FINE_PRINT } from '../../../console';
+import { DETAIL_COLUMN, SECTION_LINK, DetailLines, FINE_PRINT } from '../../../console';
 import { LoadMore } from '../../../CursorList';
 import { GroupOutline, Outlined } from '../../../outlines';
 import { ReadNotice } from '../../../ReadNotice';
@@ -137,10 +137,7 @@ function Members({ detail }: { detail: AdminTeamDetail }) {
       actions={
         // A deleted team has none in People.
         team.state === 'active' && (
-          <Link
-            href={`/admin/users?team=${encodeURIComponent(team.id)}`}
-            className={`text-sm ${DETAIL_LINK}`}
-          >
+          <Link href={`/admin/users?team=${encodeURIComponent(team.id)}`} className={SECTION_LINK}>
             {t('adminTeams.showInPeople')}
           </Link>
         )

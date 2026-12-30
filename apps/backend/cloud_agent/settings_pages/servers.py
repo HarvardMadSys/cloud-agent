@@ -66,6 +66,7 @@ PAGE = SettingsPage(
                     "runtime_registry_url",
                     "Package registry",
                     former_label="Agent package registry",
+                    search_words="registry.npmjs.org",
                     default="",
                     check=_package_registry_url,
                     hint=(

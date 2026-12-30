@@ -18,7 +18,7 @@ from tests.support.sandbox_restores import (
 
 from cloud_agent.domain.cursors import decode_cursor
 from cloud_agent.domain.projects import resolve_project_repositories
-from cloud_agent.ports.admin_queries import UsageSelection
+from cloud_agent.domain.usage_sums import UsageSelection
 from cloud_agent.schemas.admin_observability import RunFilters
 from cloud_agent.schemas.admin_sandbox_inventory import SandboxInventoryCursor, inventory_scope
 

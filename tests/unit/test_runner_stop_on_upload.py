@@ -15,7 +15,7 @@ import httpx
 import pytest
 
 from cloud_agent_host.control_plane_client import ControlPlane
-from cloud_agent_host.runtimes import NormalizedEvent
+from cloud_agent_host.normalized_event import NormalizedEvent
 from cloud_agent_host.service import attempt_lease
 from cloud_agent_host.turn import turn_stream
 

@@ -10,6 +10,11 @@ import { expect, test } from './network-change';
 const AHEAD = ['/v1/admin/accounts/signup-domains', '/v1/admin/account-mail'];
 const POLLED = ADMIN_TABS.filter(({ name }) =>
   ['Servers', 'Sandboxes', 'Measurements', 'Settings'].includes(name),
+).map((tab) =>
+  // Of its two views, the one with the switch and the samples is read again.
+  tab.name === 'Measurements'
+    ? { ...tab, path: '/admin/measurements?view=samples', answered: '4,321' }
+    : tab,
 );
 
 const setHidden = (page: Page, hidden: boolean) =>

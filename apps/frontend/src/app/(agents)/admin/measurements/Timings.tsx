@@ -2,14 +2,8 @@
 
 import { useLayoutEffect, useMemo } from 'react';
 
-import { PHONE_LINE } from '@/components/features/admin/list/listFolds';
 import { ListArea, ListStale } from '@/components/features/admin/list/ListHead';
-import {
-  ListTable,
-  RowLine,
-  RowName,
-  type ListColumn,
-} from '@/components/features/admin/list/ListTable';
+import { ListTable } from '@/components/features/admin/list/ListTable';
 import { FormField } from '@/components/ui/FormField';
 import { Section } from '@/components/ui/Section';
 import { Select } from '@/components/ui/Select';
@@ -17,107 +11,18 @@ import type { ProfilingRun } from '@/lib/api/adminMeasurements';
 
 import { useAdminView } from '../adminKept';
 import { profilingSummary } from '../reads/measurements';
-import { number } from '../shared';
 import { useAdminRead } from '../useAdminRead';
-import { LISTED_OPERATIONS, timingRows, type FormattedDuration, type TimingRow } from './present';
+import { LISTED_OPERATIONS, timingRows, type TimingRow } from './present';
 import { runLabel } from './runLabel';
+import { timesWords, timingColumns } from './timingColumns';
 
-const NOTHING =
-  'No sample completed with collection closed, so there is nothing to compute this from.';
-
-function Figure({ of }: { of: FormattedDuration }) {
-  return (
-    <span className="whitespace-nowrap" title={of.exact ?? NOTHING}>
-      {of.display}
-    </span>
-  );
-}
-
-/** The samples that the timings leave out. */
-function Excluded({ of: { excluded } }: { of: TimingRow }) {
-  if (!excluded) return null;
-  return (
-    <span className="cursor-help text-xs text-status-warning" title={excluded.title}>
-      ({excluded.label})
-    </span>
-  );
-}
-
-const columnsOf = (onOpen: (row: TimingRow) => void): ListColumn<TimingRow>[] => [
-  {
-    key: 'operation',
-    label: 'Operation',
-    bones: ['w-32'],
-    cell: (row) => (
-      <>
-        <span title={row.title}>
-          {row.narrows ? (
-            <RowName
-              reach
-              name={row.detail ? `${row.label}, ${row.detail}` : undefined}
-              onOpen={() => onOpen(row)}
-            >
-              {row.label}
-            </RowName>
-          ) : (
-            <span className="font-medium">{row.label}</span>
-          )}
-        </span>
-        {row.detail ? <RowLine>{row.detail}</RowLine> : null}
-        <RowLine className={PHONE_LINE}>
-          {number(row.samples)} sample{row.samples === 1 ? '' : 's'} <Excluded of={row} />
-        </RowLine>
-        <RowLine className={PHONE_LINE}>
-          Shortest <Figure of={row.min} />, 95th percentile <Figure of={row.p95} />
-        </RowLine>
-      </>
-    ),
-  },
-  {
-    key: 'samples',
-    label: 'Samples',
-    folds: 'phone',
-    end: true,
-    width: 'w-[19%]',
-    cell: (row) => (
-      <>
-        {number(row.samples)} <Excluded of={row} />
-      </>
-    ),
-  },
-  {
-    key: 'shortest',
-    label: 'Shortest',
-    folds: 'phone',
-    end: true,
-    width: 'w-[11%]',
-    cell: (row) => <Figure of={row.min} />,
-  },
-  {
-    key: 'median',
-    label: 'Median',
-    hint: 'Half the samples were faster',
-    end: true,
-    width: 'w-[11%] list-phone:w-[24%]',
-    cell: (row) => <Figure of={row.p50} />,
-  },
-  {
-    key: 'p95',
-    label: '95th percentile',
-    hint: '95% of the samples were faster',
-    folds: 'phone',
-    end: true,
-    width: 'w-[14%] list-narrow:w-[17%]',
-    cell: (row) => <Figure of={row.p95} />,
-  },
-  {
-    key: 'longest',
-    label: 'Longest',
-    end: true,
-    width: 'w-[11%] list-phone:w-[24%]',
-    cell: (row) => <Figure of={row.max} />,
-  },
-];
+const WORDS = {
+  name: 'Operation',
+  one: 'sample',
+  many: 'samples',
+  nothing: 'No sample completed with collection closed, so there is nothing to compute this from.',
+};
+const columnsOf = (onOpen: (row: TimingRow) => void) => timingColumns(WORDS, onOpen);
 
 /** At the end of the heading, as wide and as tall whether it names the run or offers others. */
 const RUN = 'flex min-h-8 w-72 items-center [@media(pointer:coarse)]:min-h-11';
@@ -160,6 +65,7 @@ export function Timings({
     <Section
       id="timings-heading"
       title="Timings"
+      about={timesWords(WORDS.many)}
       ruled={false}
       actions={
         <div className={RUN}>

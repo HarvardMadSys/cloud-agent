@@ -22,6 +22,7 @@ import { createSidebarReadQueue, createSidebarReads } from './sidebarReadQueue';
 import { sidebarFolders } from './sidebarFolders';
 import { onAgentSessionsChanged } from '@/lib/api/agentSessionEvents';
 import { DeferredGettingStarted } from './DeferredGettingStarted';
+import { PhoneListHead } from './PhoneListHead';
 import { PaneResizer } from '../PaneResizer';
 import { useSectionPath } from '../sectionOpening';
 import { useStaleFade } from '../ReconnectingNotice';
@@ -74,14 +75,32 @@ function sidebarReplacement(settings?: { backHref: string }, admin?: { backHref:
   if (admin) return { Sidebar: DeferredAdminSidebar, backHref: admin.backHref };
   return null;
 }
+function ListHead({ phone, action }: { phone?: boolean; action: React.ReactNode }) {
+  return phone ? <PhoneListHead /> : <SidebarBrand action={action} />;
+}
+
+/** On a phone the list's head has the account menu. */
+function AccountFoot({ phone }: { phone?: boolean }) {
+  if (phone) return null;
+  return (
+    <>
+      <div aria-hidden="true" className="mx-2 my-2 h-px bg-border" />
+      <AccountMenu variant="sidebar" />
+    </>
+  );
+}
+
 export function AgentsSidebar({
   collapsed = false,
   headerAction,
+  phone,
   settingsNavigation,
   adminNavigation,
 }: {
   collapsed?: boolean;
   headerAction?: React.ReactNode;
+  /** The list lies under the page, whose bar holds the toggle: it has a head of its own. */
+  phone?: boolean;
   settingsNavigation?: { backHref: string };
   adminNavigation?: { backHref: string };
 }) {
@@ -378,14 +397,13 @@ export function AgentsSidebar({
         className={`${!shown ? 'hidden' : wasDrawn ? 'flex' : 'md:ui-enter flex'} min-h-0 shrink-0 flex-col bg-surface-muted pb-safe-b ${stale}`}
       >
         <ActiveRowSlide on={marked} list={sidebarRef} />
-        <SidebarBrand action={shown && headerAction} />
-        {/* Under a phone's header the list has no top row of its own, so it keeps a margin. */}
+        {shown && <ListHead phone={phone} action={headerAction} />}
         <div
           ref={scrollRef}
           {...ROW_VIEW}
           // Positioned, so a row's place in the list can be read from the layout
           // and a row that left can be drawn where it was (`useFlipRows`).
-          className={`relative min-h-0 flex-1 px-2 pb-2 ${SCROLL_AREA} ${headerAction ? '' : 'pt-2'}`}
+          className={`relative min-h-0 flex-1 px-2 pb-2 ${SCROLL_AREA}`}
         >
           <NewTaskLink current={sectionPath === '/'} />
 
@@ -610,8 +628,7 @@ export function AgentsSidebar({
 
         <div className="shrink-0 px-2 pb-2">
           <ArchivedTasksLink current={marked === ARCHIVED_ROW} />
-          <div aria-hidden="true" className="mx-2 my-2 h-px bg-border" />
-          {shown && <AccountMenu variant="sidebar" />}
+          {shown && <AccountFoot phone={phone} />}
         </div>
       </aside>
       {shown && <PaneResizer pane={pane} label={t('sidebar.resize')} controls="agents-sidebar" />}

@@ -15,14 +15,14 @@ from tests.support.claims import CLAIM_DEFAULTS
 from tests.support.owners import connection_access, residency_connection
 from tests.support.process_backend import ProcessBackend
 
-from cloud_agent_host import control_plane_client, github_relay_env
+from cloud_agent_host import control_plane_client, github_relay_env, local_settings
 from cloud_agent_host.claimed_job import ClaimedJob
 from cloud_agent_host.container import chat_sandbox
 from cloud_agent_host.container.chat_sandbox import ChatSandboxManager
 from cloud_agent_host.container.chat_sandbox_models import CHAT_UPLOADS_DIR
 from cloud_agent_host.container.sandbox import ContainerBackend
 from cloud_agent_host.runtimes import get_runtime
-from cloud_agent_host.service import host_capabilities, host_service, local_settings, turn_launch
+from cloud_agent_host.service import host_capabilities, host_service, turn_launch
 from cloud_agent_host.service.host_runtime import LAUNCH_STARTED, LaunchResult, encode_turn
 from cloud_agent_host.turn import group_reservation, shared_live_attempt, turn_child
 from cloud_agent_host.turn.run_failure import SANDBOX_NOT_PREPARED
@@ -372,7 +372,7 @@ def _run_new_chat(
 
 def test_recovered_initial_archive_imports_a_replacement_jobs_new_uploads(monkeypatch, tmp_path):
     monkeypatch.setattr(
-        "cloud_agent_host.upload_import.credential_path", lambda: tmp_path / "host.json"
+        "cloud_agent_host.upload_receipts.credential_path", lambda: tmp_path / "host.json"
     )
     recovered_base = "c" * 40
     replacement = replace(

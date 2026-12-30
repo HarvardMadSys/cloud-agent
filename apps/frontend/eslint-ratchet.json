@@ -112,7 +112,7 @@
     },
     {
       "files": ["src/components/features/agents/sidebar/AgentsSidebar.tsx"],
-      "rules": { "complexity": ["error", 41] }
+      "rules": { "complexity": ["error", 40] }
     }
   ]
 }

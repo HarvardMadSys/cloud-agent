@@ -61,6 +61,7 @@ PAGE = SettingsPage(
                     "streams.max_per_user",
                     "Open live views",
                     former_label="Live streams per account",
+                    search_words="Retry-After",
                     default=24,
                     minimum=1,
                     maximum=1_000_000,

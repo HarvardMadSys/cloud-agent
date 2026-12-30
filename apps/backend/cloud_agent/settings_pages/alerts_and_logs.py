@@ -16,6 +16,7 @@ PAGE = SettingsPage(
                     "alert_webhook_url",
                     "Webhook",
                     former_label="Alert webhook URL",
+                    search_words="AGENT_EGRESS_PROTECTED_CIDRS",
                     default="",
                     secret=True,
                     url=True,

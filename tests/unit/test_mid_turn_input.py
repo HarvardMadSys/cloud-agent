@@ -29,8 +29,8 @@ from cloud_agent_host.drivers import (
     PendingInput,
     TurnInput,
 )
+from cloud_agent_host.normalized_event import RAW
 from cloud_agent_host.runtimes import (
-    RAW,
     ClaudeCodeRuntime,
     CodexRuntime,
     KiloRuntime,

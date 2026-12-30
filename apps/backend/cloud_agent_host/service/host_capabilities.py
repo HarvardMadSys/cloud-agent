@@ -11,10 +11,10 @@ import secrets
 from typing import TYPE_CHECKING, Any
 
 from cloud_agent_host.container.sandbox import ContainerBackend, SandboxBackend
+from cloud_agent_host.local_settings import host_setting
 from cloud_agent_host.runtimes import get_runtime, registered_runtimes
 from cloud_agent_host.runtimes.live import driver_for
 from cloud_agent_host.service.host_runtime import default_slots
-from cloud_agent_host.service.local_settings import host_setting
 from cloud_agent_shared.model_connections import (
     MODEL_CONTEXT_CAPABILITY,
     MODEL_RELAY_CAPABILITY,

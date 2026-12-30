@@ -102,11 +102,23 @@ export function getAdminRun(jobId: string, signal?: AbortSignal): Promise<AdminR
   return getJson(runPath(jobId), signal);
 }
 
+const trajectoryPath = (jobId: string, attemptId: number) =>
+  `${runPath(jobId)}/attempts/${attemptId}/trajectory`;
+
 /** The spans of the attempt itself, its tool calls and its processes. */
 export function getAdminAttemptTrajectory(
   jobId: string,
   attemptId: number,
   signal?: AbortSignal,
 ): Promise<AdminAttemptTrajectory> {
-  return getJson(`${runPath(jobId)}/attempts/${attemptId}/trajectory`, signal);
+  return getJson(trajectoryPath(jobId, attemptId), signal);
+}
+
+/** The spans of the attempt itself and of the stages it started in. */
+export function getAdminAttemptStages(
+  jobId: string,
+  attemptId: number,
+  signal?: AbortSignal,
+): Promise<AdminAttemptTrajectory> {
+  return getJson(withQuery(trajectoryPath(jobId, attemptId), { kind: 'stage' }), signal);
 }

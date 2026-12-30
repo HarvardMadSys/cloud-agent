@@ -10,6 +10,7 @@ import type { AccountEntry, RunningTurns, RunningTurnsMode } from '@/lib/api/acc
 import { useAction } from '@/lib/useAction';
 import { Section } from '@/components/ui/Section';
 import { FORM_ACTIONS, Notice } from '../console';
+import { useTellUnsaved, type TellUnsaved } from './unsaved';
 
 /** As the control plane accepts. */
 const MAX_LIMIT = 10_000;
@@ -22,19 +23,22 @@ function wholeLimit(typed: string): number | null {
 
 export function RunningTurnsCap({
   account,
-  onSaved,
+  ...form
 }: {
   account: AccountEntry;
   onSaved: () => void;
+  tellUnsaved: TellUnsaved;
 }) {
-  if (!account.running_turns || account.erased_at) return null;
-  // Remounted at each version, so the form shows what was last saved.
+  const saved = account.running_turns;
+  if (!saved || account.erased_at) return null;
+  // Remounted at each limit, so the form shows what was last saved. Another change of the account,
+  // such as a decision, leaves what is entered.
   return (
     <CapForm
-      key={`${account.id}:${account.waitlist.version}`}
+      key={`${account.id}:${saved.mode}:${saved.limit}`}
       account={account}
-      saved={account.running_turns}
-      onSaved={onSaved}
+      saved={saved}
+      {...form}
     />
   );
 }
@@ -43,10 +47,12 @@ function CapForm({
   account,
   saved,
   onSaved,
+  tellUnsaved,
 }: {
   account: AccountEntry;
   saved: RunningTurns;
   onSaved: () => void;
+  tellUnsaved: TellUnsaved;
 }) {
   const t = useT();
   const id = useId();
@@ -55,6 +61,7 @@ function CapForm({
   const { busy, error, run } = useAction();
   const limit = wholeLimit(typed);
   const changed = mode !== saved.mode || (mode === 'limited' && limit !== saved.limit);
+  useTellUnsaved(tellUnsaved, 'adminAccounts.runningTurns.label', changed);
   const outOfRange = mode === 'limited' && typed !== '' && limit === null;
   const ready = changed && (mode !== 'limited' || limit !== null);
 

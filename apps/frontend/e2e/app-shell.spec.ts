@@ -229,11 +229,10 @@ test.describe('at a phone width', () => {
     await toggle(page).click();
     const drawer = page.locator('#agents-sidebar');
     await expect(drawer).toBeVisible();
-    const open = await shell(page);
-    expect(open.toggle).toEqual(tasks.toggle);
-    expect(open.brand).toEqual(tasks.brand);
-    expect(open.account.in).toBe('list');
-    expect((await drawer.boundingBox())!.y).toBe(52);
+    // The list's own head is where the page's bar was.
+    expect((await drawer.boundingBox())!.y).toBe(0);
+    await expect(drawer.getByRole('heading', { name: 'Tasks' })).toBeInViewport();
+    await expect(drawer.getByRole('button', { name: /^Account menu/ })).toBeInViewport();
     await expect(drawer.getByRole('link').first()).toHaveAccessibleName('New task');
   });
 });

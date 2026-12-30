@@ -9,9 +9,9 @@ import pytest
 from cloud_agent import settings
 from cloud_agent.domain.audited_changes import (
     audited_changes,
-    is_cut,
     recorded_changes,
     recorded_value,
+    start_and_length,
 )
 from cloud_agent.domain.configuration import Edit
 from cloud_agent.storage._sql.documents import ApplicationDocument
@@ -192,7 +192,8 @@ def test_a_field_that_is_named_twice_is_told_by_the_last() -> None:
 def test_a_text_is_cut_once_and_one_recorded_whole_is_not_cut() -> None:
     text = "a" * 5000
     cut = recorded_value(text)
-    assert (is_cut(text), is_cut(cut), recorded_value(cut)) == (False, True, cut)
+    assert (start_and_length(text), start_and_length(cut)) == (None, ("a" * 4096, 5000))
+    assert recorded_value(cut) == cut
 
 
 @pytest.mark.parametrize(

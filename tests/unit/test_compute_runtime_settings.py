@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock
 
 import httpx
 import pytest
+from tests.support.storage import partial_storage
 
 from cloud_agent import settings
 from cloud_agent.domain.compute import ComputeRefusal
@@ -210,7 +211,7 @@ def test_the_compute_runtime_lends_its_registry_the_shared_pool(monkeypatch):
     monkeypatch.setattr(bootstrap_compute, "build_registry", registry)
     shared = object()
     bootstrap_compute.build_compute_runtime(
-        repository=AsyncMock(), host_pool=AsyncMock(), http=shared
+        repository=AsyncMock(), store=partial_storage(host_pool=AsyncMock()), http=shared
     )
     assert lent["client"] is shared
 

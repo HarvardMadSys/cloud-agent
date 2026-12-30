@@ -24,7 +24,7 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     # Imported for types only, which is how every real caller takes a port.
     # The rejection below must not depend on the port existing at runtime.
-    from cloud_agent.ports import AttemptCommands, HostPoolRepository
+    from cloud_agent.ports import AttemptCommands, ComputeResourceRepository
 
 
 class NotAnAttemptStore:
@@ -122,8 +122,8 @@ def wire_attempts(store: AttemptCommands) -> None:
     """Takes the attempt surface."""
 
 
-def wire_host_pool(store: HostPoolRepository) -> None:
-    """Takes the host-pool surface."""
+def wire_compute_resources(store: ComputeResourceRepository) -> None:
+    """Takes the compute-resource surface."""
 
 
 def miswired_port() -> None:
@@ -139,4 +139,4 @@ def miswired_signature() -> None:
 def mismapped_boundary() -> None:
     """A decoded row offered where the capability that owns it was required."""
     row: dict[str, Any] = {"host": "runner-a"}
-    wire_host_pool(row)
+    wire_compute_resources(row)

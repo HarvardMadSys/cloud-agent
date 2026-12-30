@@ -20,8 +20,7 @@ from cloud_agent_host.drivers import (
     TurnInput,
 )
 from cloud_agent_host.harness_event import LINE, HarnessEvent
-from cloud_agent_host.runtimes.acp.session import CANCEL_READ, CLIENT_CAPABILITIES, AcpSession
-from cloud_agent_host.runtimes.events import (
+from cloud_agent_host.normalized_event import (
     ERROR,
     LIFECYCLE,
     MESSAGE,
@@ -32,6 +31,7 @@ from cloud_agent_host.runtimes.events import (
     TOOL_USE,
     cut_once_masked,
 )
+from cloud_agent_host.runtimes.acp.session import CANCEL_READ, CLIENT_CAPABILITIES, AcpSession
 from cloud_agent_host.runtimes.live import get_driver
 from cloud_agent_host.subscription_sign_in import SubscriptionSignInRequired
 from cloud_agent_shared.event_payloads import SESSION_TITLE

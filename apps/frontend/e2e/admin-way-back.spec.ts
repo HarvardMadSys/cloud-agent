@@ -1,4 +1,5 @@
 import { type Page } from '@playwright/test';
+import { account } from './adminPages';
 import { routeAdmin } from './adminTabFixtures';
 import { noUnknownCalls } from './fixture';
 import { expect, test } from './network-change';
@@ -15,10 +16,12 @@ const byServer = (time: number) =>
   iso(time).replace(/\.(\d{3})Z$/, (_, ms) => (ms === '000' ? 'Z' : `.${ms}000Z`));
 /** The row opened, whose page `routeAdmin` answers. */
 const OPENED = 170;
+/** The row whose menu is used. `routeAdmin` answers the page of its user. */
+const MENU = OPENED + 1;
 const tasks = Array.from({ length: 250 }, (_, at) => ({
   thread_id: at === OPENED ? 'thread_1' : `listed_${at}`,
   title: `Task ${at}`,
-  user_id: `user_${at % 7}`,
+  user_id: at === MENU ? account(0).id : `user_${at % 7}`,
   repo: 'example/cloud-agent',
   project_name: null,
   project_repositories: [],
@@ -166,6 +169,21 @@ test('Activity in the sidebar opens the list anew after the return', async ({ pa
   expect(await entry()).toBeNull();
 });
 
+test('Back returns to the row from a page that its menu led to', async ({ page }) => {
+  await answerTasks(page);
+  await openTask(page);
+  await wayBack(page).click();
+  await expect(opened(page)).toBeFocused();
+  const next = page.getByRole('row').filter({ hasText: `Task ${MENU}` });
+  const before = (await next.boundingBox())!.y;
+  await next.getByRole('button', { name: /^Actions for/ }).click();
+  await page.getByRole('menuitem', { name: 'Open user' }).click();
+  await expect(page.getByText('Connected credentials')).toBeVisible();
+  await page.goBack();
+  await expect(next.getByRole('link', { name: `Task ${MENU}` })).toBeFocused();
+  expect(Math.abs((await next.boundingBox())!.y - before)).toBeLessThan(2);
+});
+
 test('a double press on the link goes back once', async ({ page }) => {
   await answerTasks(page);
   await page.goto('/admin/activity');
@@ -206,7 +224,8 @@ test('another visit of the list between leaves the row and the pages to return t
   await expect(rows(page)).toHaveCount(50);
   expect(asked.slice(4)).toEqual([0]);
   await page.getByRole('link', { name: 'Task 3', exact: true }).focus();
-  await page.goto('/admin/agents');
+  // An empty page, since one of the console would be left with its reads on their way.
+  await page.goto('about:blank');
   await page.goBack();
   await expect(rows(page)).toHaveCount(50);
   await page.goBack();
