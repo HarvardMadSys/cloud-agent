@@ -38,7 +38,6 @@ from cloud_agent.schemas.admin_hosts import (
     ListAgentRunnerHostsResponse,
     ReleaseHostDrainFenceRequest,
     SetActiveAgentRunnerHostRequest,
-    SetHostSettingsRequest,
     SetHostSlotsRequest,
     SetRuntimeVersionRequest,
 )
@@ -138,19 +137,6 @@ async def set_agent_runtime_version(
             version=payload.version,
             actor_id=change.actor,
             admin_ip=change.admin_ip,
-        )
-    )
-    return await pool_snapshot(change.store)
-
-
-@router.put("/agent/runner-hosts/{host}/settings", response_model=ListAgentRunnerHostsResponse)
-async def set_agent_runner_host_settings(
-    host: str, payload: SetHostSettingsRequest, change: _PoolChange = Depends()
-) -> ListAgentRunnerHostsResponse:
-    """Set or clear runtime settings for one server, over the global values."""
-    await _apply(
-        change.commands.settings(
-            host=host, changes=payload.settings, actor_id=change.actor, admin_ip=change.admin_ip
         )
     )
     return await pool_snapshot(change.store)

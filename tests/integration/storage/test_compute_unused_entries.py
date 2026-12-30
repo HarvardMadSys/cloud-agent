@@ -8,8 +8,10 @@ from uuid import uuid4
 
 import pytest
 from tests.support.audit import BY_ADMIN
+from tests.support.configuration import save_pool, save_settings
 from tests.support.db import wait_for_lock_wait as _wait_for_lock_wait
 
+from cloud_agent.domain.configuration import SettingsRefused
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
 from cloud_agent.storage._sql.compute_admission import lock_compute_entry
 from cloud_agent.storage._sql.runner_policy import lock_runner_policy
@@ -46,6 +48,10 @@ async def _setup(repo, profile_id: str, *, ready: bool = True, request_id: str =
         source_sha256="b" * 64,
         secret_ciphertext="ciphertext",
     )
+
+
+async def _sign_in_with(store, key: str) -> None:
+    await save_settings(store, "compute", {"ssh_connection_id": key})
 
 
 def _snapshot(profile_id: str) -> dict:
@@ -199,15 +205,19 @@ async def test_the_key_every_server_signs_in_with_is_kept(host_pool_db, host_poo
     assert await repo.sign_in_key() is None
     # Only a saved SSH key can be named: not an unknown id, nor a cloud account.
     for named in ("missing", "account"):
-        assert (
-            await _refusal(repo.set_sign_in_key(named, **BY_ADMIN)) is ConflictCode.RECORD_NOT_FOUND
+        with pytest.raises(SettingsRefused) as refused:
+            await _sign_in_with(host_pool_store, named)
+        [refusal] = refused.value.refusals
+        assert (refusal.key, refusal.message) == (
+            "ssh_connection_id",
+            "There is no such SSH key.",
         )
-    await repo.set_sign_in_key("old", **BY_ADMIN)
+    await _sign_in_with(host_pool_store, "old")
     assert await repo.sign_in_key() == "old"
 
     assert await _refusal(_remove_account(repo, "old")) is ConflictCode.DEFAULTS_CONNECTION_IN_USE
     # Naming another lets it go.
-    await repo.set_sign_in_key("new", **BY_ADMIN)
+    await _sign_in_with(host_pool_store, "new")
     await _remove_account(repo, "old")
     assert await repo.get_connection("old") is None
     assert await repo.sign_in_key() == "new"
@@ -310,33 +320,19 @@ async def test_autoscaling_cannot_reserve_a_setup_removed_after_it_was_chosen(
     await _account(repo, "key", provider_id="existing_ssh")
     async with host_pool_db.acquire() as conn:
         await conn.execute("UPDATE agent_compute_connections SET status='verified'")
-    await repo.set_sign_in_key("key", **BY_ADMIN)
+    await _sign_in_with(host_pool_store, "key")
     await _setup(repo, "chosen")
     # Read by the policy save, then removed before it reserves the route.
     snapshot = _snapshot("chosen")
     await _remove_setup(repo, "chosen")
 
-    saved = repo.update_cloudlab_autoscaling(
-        expected_revision=0,
-        policy={
-            "enabled": False,
-            "min_hosts": 0,
-            "max_hosts": 1,
-            "connection_id": "cloud",
-            "configuration": {},
-            "deployment_profiles": ["chosen"],
-            "sandbox_storage_path": None,
-            "renewal_policy": {},
-            "scale_up_sustain_seconds": 120,
-            "scale_down_idle_seconds": 3600,
-            "cooldown_seconds": 600,
-            "scale_down_enabled": False,
-        },
-        profile_snapshots={"chosen": snapshot},
-        **BY_ADMIN,
-    )
+    changes = {"connection_id": "cloud", "deployment_profiles": "chosen"}
+    with pytest.raises(SettingsRefused) as refused:
+        await save_pool(host_pool_store, changes, setups={"chosen": snapshot})
 
-    assert await _refusal(saved) is ConflictCode.DEPLOYMENT_PROFILE_REMOVED
+    assert [(one.key, one.message) for one in refused.value.refusals] == [
+        ("deployment_profiles", "The setup chosen was removed.")
+    ]
     assert not await repo.list_reserved_deployment_profiles()
     assert (await repo.get_cloudlab_autoscaling())["policy"]["deployment_profiles"] == []
 

@@ -23,7 +23,6 @@ from cloud_agent.api import admin_compute
 from cloud_agent.application.compute import compute_resources
 from cloud_agent.application.compute.cloudlab_inventory import CloudLabInventoryUnavailable
 from cloud_agent.application.compute.compute_resources import ComputeCommands
-from cloud_agent.domain.cloudlab import DEFAULT_CLOUDLAB_NODE_TYPES
 from cloud_agent.domain.compute import ComputeRefusal
 from cloud_agent.domain.compute_values import (
     AutomaticDeploymentSetup,
@@ -89,9 +88,7 @@ class MemoryResources:
         #: The one SSH key every server signs in with.
         self.key: str | None = None
         self.audit_rows: list[dict[str, Any]] = []
-        #: The saved forms the store was asked to record itself: the form and its author. The
-        #: records are checked in ``tests/integration/storage/test_configuration_audit.py``.
-        self.recorded: list[tuple[str, str, str]] = []
+        self.defaults_revision = 0
 
     async def list_deployment_profiles(self):
         return [
@@ -137,30 +134,14 @@ class MemoryResources:
     async def provider_defaults(self, provider_id):
         return self.defaults.get(provider_id, {})
 
-    async def set_provider_defaults(self, provider_id, defaults, *, actor_id, admin_ip):
-        self.defaults[provider_id] = defaults
-        self.recorded.append((f"{provider_id} defaults", actor_id, admin_ip))
-        return len(self.recorded)
-
     async def compute_defaults_revision(self):
-        return len(self.recorded)
+        return self.defaults_revision
 
     async def save_setup_request(self, saved, *, reviewed_revision=None, actor_id, admin_ip):
         self.defaults["automatic_setup"] = saved
 
     async def sign_in_key(self):
         return self.key
-
-    async def set_sign_in_key(self, connection_id, *, actor_id, admin_ip):
-        # As the store does: only a saved SSH key is named.
-        key = self.connections.get(connection_id) or {}
-        if key.get("provider_id") != "existing_ssh":
-            raise StorageConflict(ConflictCode.RECORD_NOT_FOUND)
-        if key.get("status") != "verified" and self.autoscaling["policy"]["enabled"]:
-            raise StorageConflict(ConflictCode.AUTOSCALING_CONNECTION_UNVERIFIED)
-        self.key = connection_id
-        self.recorded.append(("SSH key", actor_id, admin_ip))
-        return len(self.recorded)
 
     async def list_connections(self):
         return list(self.connections.values())
@@ -183,31 +164,6 @@ class MemoryResources:
         return row
 
     async def get_cloudlab_autoscaling(self):
-        return self.autoscaling
-
-    async def update_cloudlab_autoscaling(
-        self, *, expected_revision, policy, profile_snapshots, actor_id, admin_ip
-    ):
-        if expected_revision != self.autoscaling["policy"]["revision"]:
-            raise StorageConflict(ConflictCode.REVISION_CONFLICT)
-        revision = expected_revision + 1
-        self.recorded.append(("autoscaling", actor_id, admin_ip))
-        self.reserved_profiles.update(policy["deployment_profiles"])
-        self.autoscaling["policy"] = {
-            **policy,
-            "revision": revision,
-            "created_at": self.autoscaling["policy"]["created_at"],
-            "updated_at": datetime.now(UTC),
-        }
-        self.autoscaling["profile_reservations"] = [
-            {
-                "deployment_profile": profile,
-                "allocation_id": None,
-                "created_at": datetime.now(UTC),
-                "updated_at": datetime.now(UTC),
-            }
-            for profile in sorted(self.reserved_profiles)
-        ]
         return self.autoscaling
 
     async def list_reserved_deployment_profiles(self):
@@ -570,157 +526,6 @@ async def test_cloudlab_preferred_nodes_fail_closed_with_safe_error(compute_api)
 
 
 @pytest.mark.asyncio
-async def test_cloudlab_autoscaling_v1_rejects_rotation_enabled(compute_api):
-    client, repo, _ = compute_api
-
-    response = await client.put(
-        "/admin/agent/compute-autoscaling/cloudlab",
-        headers=ADMIN,
-        json={
-            "expected_revision": 0,
-            "policy": {
-                "renewal_policy": {
-                    "enabled": True,
-                    "reason": "Keep autoscaled staging capacity available",
-                    "renew_before_seconds": 3 * 3600,
-                    "extend_to_horizon_seconds": 8 * 3600,
-                    "rotation_enabled": True,
-                    "node_types": ["m510"],
-                }
-            },
-        },
-    )
-
-    assert response.status_code == 422, response.text
-    assert response.json()["detail"]["code"] == "invalid_configuration"
-    assert repo.autoscaling["policy"]["revision"] == 0
-
-
-@pytest.mark.asyncio
-async def test_cloudlab_autoscaling_put_is_canonical_revisioned_audited_and_pausable(compute_api):
-    client, repo, app = compute_api
-    commands = app.state.services.compute_commands
-    cloudlab = commands.registry.get("cloudlab")
-    commands.registry = compute_registry.ComputeProviderRegistry(
-        [
-            compute_registry.ComputeProviderRegistration(
-                id=cloudlab.id,
-                label=cloudlab.label,
-                provider=cloudlab.provider,
-                ssh_credential_fields=("ssh_credential_ref", "ssh_known_hosts_ref"),
-                fields=(
-                    *cloudlab.fields,
-                    {
-                        "key": "host_key_source",
-                        "label": "Host-key source",
-                        "type": "select",
-                        "default": "registration",
-                    },
-                ),
-            )
-        ]
-    )
-    repo.connections.update(
-        {
-            "cloudlab-verified": {
-                "id": "cloudlab-verified",
-                "name": "CloudLab",
-                "provider_id": "cloudlab",
-                "configuration": {},
-                "secret_ciphertext": "cloudlab-private-canary",
-                "masked_summary": "configured",
-                "status": "verified",
-                "revision": 1,
-            },
-            "ssh-verified": {
-                "id": "ssh-verified",
-                "name": "SSH",
-                "provider_id": "existing_ssh",
-                "configuration": {},
-                "secret_ciphertext": "ssh-private-canary",
-                "masked_summary": "configured",
-                "status": "verified",
-                "revision": 1,
-            },
-        }
-    )
-    policy = {
-        "enabled": True,
-        "min_hosts": 1,
-        "max_hosts": 1,
-        "connection_id": "cloudlab-verified",
-        "configuration": {
-            "project": "research",
-            "profile_project": "templates",
-            "profile_name": "worker",
-            "duration": 8,
-            "ssh_username": "ubuntu",
-        },
-        "deployment_profiles": ["kata"],
-        "sandbox_storage_path": "/mnt/cloud-agent",
-        "scale_up_sustain_seconds": 30,
-        "scale_down_idle_seconds": 900,
-        "cooldown_seconds": 120,
-        "scale_down_enabled": True,
-    }
-
-    # No SSH key named in Settings: autoscaled servers would have none to sign in with.
-    keyless = await client.put(
-        "/admin/agent/compute-autoscaling/cloudlab",
-        headers=ADMIN,
-        json={"expected_revision": 0, "policy": policy},
-    )
-    assert keyless.status_code == 422
-    assert keyless.json()["detail"]["code"] == "ssh_connection_required"
-
-    repo.key = "ssh-verified"
-    response = await client.put(
-        "/admin/agent/compute-autoscaling/cloudlab",
-        headers=ADMIN,
-        json={"expected_revision": 0, "policy": policy},
-    )
-
-    assert response.status_code == 200, response.text
-    saved = response.json()["policy"]
-    assert saved["revision"] == 1
-    assert saved["configuration"] == {
-        **policy["configuration"],
-        "node_types": list(DEFAULT_CLOUDLAB_NODE_TYPES),
-        "node_type_binding": "phystype",
-    }
-    assert "credential_ref" not in response.text
-    assert "private-canary" not in response.text
-    assert repo.autoscaling["profile_reservations"][0]["deployment_profile"] == "kata"
-    assert repo.recorded == [("autoscaling", "admin-token", "127.0.0.1")]
-    # The store wrote the record with the change; a second one here would show it twice.
-    assert repo.audit_rows == []
-
-    conflict = await client.put(
-        "/admin/agent/compute-autoscaling/cloudlab",
-        headers=ADMIN,
-        json={"expected_revision": 0, "policy": policy},
-    )
-    assert conflict.status_code == 409
-    assert conflict.json()["detail"]["code"] == "revision_conflict"
-
-    repo.connections["cloudlab-verified"]["status"] = "unverified"
-    repo.connections["ssh-verified"]["status"] = "unverified"
-    paused_policy = {key: value for key, value in saved.items() if key != "revision"}
-    paused_policy["enabled"] = False
-    commands.deployment_profiles = AsyncMock(
-        side_effect=AssertionError("an exact pause must not load deployment profiles")
-    )
-    paused = await client.put(
-        "/admin/agent/compute-autoscaling/cloudlab",
-        headers=ADMIN,
-        json={"expected_revision": 1, "policy": paused_policy},
-    )
-    assert paused.status_code == 200, paused.text
-    assert paused.json()["policy"]["revision"] == 2
-    assert paused.json()["policy"]["enabled"] is False
-
-
-@pytest.mark.asyncio
 @pytest.mark.parametrize("explicit", [True, False])
 async def test_manual_server_cannot_take_autoscaling_reserved_profile(compute_api, explicit):
     client, repo, _ = compute_api
@@ -899,33 +704,15 @@ async def test_automatic_setup_refusal_returns_safe_503_without_input_or_audit(c
 
 
 @pytest.mark.asyncio
-async def test_cloudlab_defaults_are_saved_and_exposed_in_the_catalog(compute_api):
+async def test_the_saved_cloudlab_defaults_are_exposed_in_the_catalog(compute_api):
     client, repo, _ = compute_api
-    defaults = {
+    repo.defaults["cloudlab"] = defaults = {
         "project": "mad-cloudlab",
         "duration": 12,
         "profile_project": "cloud-agent",
         "profile_name": "kata-node",
         "ssh_username": "researcher",
     }
-
-    initial = await client.get("/admin/agent/compute-defaults/cloudlab", headers=ADMIN)
-    assert initial.status_code == 200
-    assert initial.json()["defaults"]["duration"] == 4
-    assert initial.json()["defaults"]["node_types"] == list(DEFAULT_CLOUDLAB_NODE_TYPES)
-    assert initial.json()["defaults"]["node_type_binding"] == "phystype"
-
-    saved = await client.put("/admin/agent/compute-defaults/cloudlab", headers=ADMIN, json=defaults)
-    assert saved.status_code == 200
-    effective = {
-        **defaults,
-        "node_types": list(DEFAULT_CLOUDLAB_NODE_TYPES),
-        "node_type_binding": "phystype",
-    }
-    assert (initial.json()["revision"], saved.json()) == (0, {"revision": 1, "defaults": effective})
-    assert repo.defaults == {"cloudlab": effective}
-    assert repo.recorded == [("cloudlab defaults", "admin-token", "127.0.0.1")]
-    assert repo.audit_rows == []
 
     catalog = (await client.get("/admin/agent/compute-providers", headers=ADMIN)).json()
     fields = {field["key"]: field for field in catalog["providers"][0]["fields"]}
@@ -973,10 +760,6 @@ async def test_every_server_signs_in_with_the_one_key_settings_name(compute_api)
     assert unset.json()["detail"]["code"] == "ssh_connection_required"
     assert "Settings → Servers" in unset.json()["detail"]["message"]
 
-    unknown = await client.put(
-        "/admin/agent/compute-ssh-key", headers=ADMIN, json={"ssh_connection_id": "no-such-key"}
-    )
-    assert unknown.status_code == 404, unknown.text
     repo.connections["node-key"] = {
         "id": "node-key",
         "name": "Node key",
@@ -984,26 +767,10 @@ async def test_every_server_signs_in_with_the_one_key_settings_name(compute_api)
         "configuration": {},
         "secret_ciphertext": "ssh-private-canary",
         "masked_summary": "configured",
-        "status": "unverified",
+        "status": "verified",
         "revision": 1,
     }
-    # While autoscaling is on, its next acquisition would refuse an unchecked key.
-    repo.autoscaling["policy"]["enabled"] = True
-    refused = await client.put(
-        "/admin/agent/compute-ssh-key", headers=ADMIN, json={"ssh_connection_id": "node-key"}
-    )
-    assert refused.status_code == 409, refused.text
-    assert refused.json()["detail"]["code"] == "ssh_connection_unverified"
-    assert "under SSH keys" in refused.json()["detail"]["message"]
-    repo.autoscaling["policy"]["enabled"] = False
-    repo.connections["node-key"]["status"] = "verified"
-    saved = await client.put(
-        "/admin/agent/compute-ssh-key", headers=ADMIN, json={"ssh_connection_id": "node-key"}
-    )
-    assert saved.status_code == 200, saved.text
-    assert saved.json() == {"revision": 1, "ssh_connection_id": "node-key"}
-    assert repo.recorded == [("SSH key", "admin-token", "127.0.0.1")]
-    assert [row["action"] for row in repo.audit_rows] == ["agent.compute.connection.create"]
+    repo.key, repo.defaults_revision = "node-key", 1
     catalog = (await client.get("/admin/agent/compute-providers", headers=ADMIN)).json()
     assert (catalog["revision"], catalog["ssh_connection_id"]) == (1, "node-key")
     assert all("ssh_connection_id" not in provider for provider in catalog["providers"])
@@ -1041,9 +808,7 @@ async def test_new_cloudlab_allocations_snapshot_ordered_defaults_and_allow_over
     compute_api, explicit_types
 ):
     client, repo, _ = compute_api
-    defaults = {"node_types": ["r6525", "r650"], "node_type_binding": "hardware"}
-    saved = await client.put("/admin/agent/compute-defaults/cloudlab", headers=ADMIN, json=defaults)
-    assert saved.status_code == 200, saved.text
+    repo.defaults["cloudlab"] = {"node_types": ["r6525", "r650"], "node_type_binding": "hardware"}
     configured = {"project": "research"}
     if explicit_types is not None:
         configured.update(node_types=explicit_types, node_type_binding="phystype")
@@ -1067,11 +832,7 @@ async def test_new_cloudlab_allocations_snapshot_ordered_defaults_and_allow_over
     assert allocation["configuration"]["node_type_binding"] == (
         "phystype" if explicit_types is not None else "hardware"
     )
-    await client.put(
-        "/admin/agent/compute-defaults/cloudlab",
-        headers=ADMIN,
-        json={"node_types": ["c6525-25g"]},
-    )
+    repo.defaults["cloudlab"] = {"node_types": ["c6525-25g"]}
     assert allocation["configuration"]["node_types"] == expected
 
 
@@ -1081,13 +842,11 @@ async def test_a_new_cloudlab_server_takes_its_account_settings_from_cloudlab_de
 ):
     """Add server sends no field Settings owns; the saved CloudLab defaults fill them."""
     client, repo, _ = compute_api
-    defaults = {
+    repo.defaults["cloudlab"] = defaults = {
         "project": "research",
         "profile_project": "templates",
         "profile_name": "worker",
     }
-    saved = await client.put("/admin/agent/compute-defaults/cloudlab", headers=ADMIN, json=defaults)
-    assert saved.status_code == 200, saved.text
 
     response = await client.post(
         "/admin/agent/servers",
@@ -1122,26 +881,6 @@ def test_every_field_settings_owns_is_a_saved_provider_default(monkeypatch, prov
     owned = {field["key"] for field in registry.get(provider_id).fields if field.get("setting")}
     # The sign-in SSH key is no configuration field: the catalog names it beside them.
     assert owned == set(defaults.model_fields) - {"duration"}
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "invalid",
-    [
-        {"node_types": ["r6615", "r6615"]},
-        {"node_type_binding": "invalid.parameter"},
-        # Longer than an SSH connection's user may be: the experiment would be
-        # created, then its node refused.
-        {"ssh_username": "u" * 65},
-    ],
-)
-async def test_cloudlab_defaults_reject_invalid_preferences_and_ssh_user(compute_api, invalid):
-    client, repo, _ = compute_api
-    response = await client.put(
-        "/admin/agent/compute-defaults/cloudlab", headers=ADMIN, json=invalid
-    )
-    assert response.status_code == 422, response.text
-    assert repo.defaults == {}
 
 
 @pytest.mark.asyncio
