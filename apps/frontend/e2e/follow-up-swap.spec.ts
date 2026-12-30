@@ -75,7 +75,6 @@ function storedReplies({ attempt_id, job_id, turn_no, spans }: ReturnType<typeof
         id: 1000 * attempt_id + no,
         role: 'assistant',
         content: words.slice(0, PREVIEW_CHARS),
-        content_length: words.length,
         content_truncated: cut,
         next_offset: cut ? PREVIEW_CHARS : null,
         job_id,

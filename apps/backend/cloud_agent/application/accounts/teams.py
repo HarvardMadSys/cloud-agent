@@ -181,10 +181,8 @@ def invitation_response(invitation: InvitationRecord) -> InvitationResponse:
     return InvitationResponse(
         id=invitation.id,
         status=invitation.status,
-        created_by_user_id=invitation.created_by_user_id,
         created_at=invitation.created_at,
         expires_at=invitation.expires_at,
-        claimed_by_user_id=invitation.claimed_by_user_id,
         request_state=invitation.request_state,
     )
 

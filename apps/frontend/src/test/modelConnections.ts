@@ -9,7 +9,6 @@ export function connectionList(
   return {
     configured: true,
     enabled: true,
-    checks_per_hour: 20,
     max_models: 16,
     connections,
     sign_in: null,

@@ -70,7 +70,7 @@
     },
     {
       "files": ["src/lib/api/agentChanges.ts"],
-      "rules": { "complexity": ["error", 25] }
+      "rules": { "complexity": ["error", 16] }
     },
     {
       "files": ["src/components/features/agents/sidebar/ArchivedTasksView.tsx"],

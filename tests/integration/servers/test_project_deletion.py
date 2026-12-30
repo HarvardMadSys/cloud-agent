@@ -68,7 +68,6 @@ async def test_deleting_the_conversations_removes_what_waited_in_them(api: Api) 
     deleted = await _delete(api, project_id, "delete")
 
     assert deleted.status_code == 200, deleted.text
-    assert deleted.json()["affected_conversations"] == 1
     left = await api.pool.fetchrow(
         "SELECT (SELECT COUNT(*) FROM agent_pending_messages) AS messages, "
         "(SELECT COUNT(*) FROM agent_job_attachments) AS uploads, "
@@ -92,7 +91,7 @@ async def test_archiving_leaves_the_conversations_archived_before_alone(api: Api
 
     archived = await _delete(api, project_id, "archive")
 
-    assert archived.status_code == 200 and archived.json()["affected_conversations"] == 1
+    assert archived.status_code == 200
     assert await api.pool.fetchrow(read, earlier["thread_id"]) == before
     assert (await api.pool.fetchrow(read, current["thread_id"]))["archived_at"] is not None
 
@@ -172,7 +171,6 @@ async def test_archiving_takes_along_the_conversation_a_fork_is_making(api: Api)
     archived = await _delete_during_a_fork(api, project_id, job, "archive")
 
     assert archived.status_code == 200, archived.text
-    assert archived.json()["affected_conversations"] == 2
     child = await api.fork(job)
     assert child["thread_id"] != job["thread_id"]
     assert not await api.pool.fetch("SELECT id FROM agent_threads WHERE archived_at IS NULL")

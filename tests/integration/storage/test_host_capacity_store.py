@@ -399,6 +399,35 @@ async def test_history_is_scoped_to_the_current_epoch(
     assert [row["cpu_percent"] for row in history["rows"]] == [pytest.approx(88.0)]
 
 
+async def test_history_can_leave_out_the_rows_a_reader_already_has(
+    db, store, capacity: PostgresHostCapacityRepository
+):
+    await _enrol(store)
+    now = datetime.now(UTC)
+    for ago in (4, 3, 2):
+        await _record_point(
+            db,
+            store,
+            "runner-a",
+            now=now,
+            minutes_ago=ago,
+            sample_id=f"00000000-0000-4000-8000-0000000000{ago:02d}",
+        )
+    second = bucket_for(now) - timedelta(minutes=3)
+
+    history = await capacity.host_capacity_history(
+        host="runner-a", range_seconds=3600, points_since=second + timedelta(seconds=20)
+    )
+
+    assert history is not None
+    assert history["points_from"] == second
+    assert [row["bucket_at"] for row in history["rows"]] == [
+        second,
+        second + timedelta(minutes=1),
+    ]
+    assert history["until"] - history["since"] == timedelta(hours=1)
+
+
 async def test_a_host_with_no_history_is_an_empty_window_not_a_missing_host(
     store, capacity: PostgresHostCapacityRepository
 ):

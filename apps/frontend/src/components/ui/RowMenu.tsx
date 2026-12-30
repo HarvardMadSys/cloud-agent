@@ -92,7 +92,6 @@ export function RowMenu({
   busy,
   vertical = false,
   focusName,
-  endsRow = true,
 }: {
   label: string;
   items: RowMenuItem[];
@@ -104,8 +103,6 @@ export function RowMenu({
   vertical?: boolean;
   /** The button's `data-focus`, for a page that returns focus to it by name. */
   focusName?: string;
-  /** The button is the last thing in its row, so its dots end where the column does. */
-  endsRow?: boolean;
 }) {
   const id = useId();
   const trigger = useRef<HTMLButtonElement>(null);
@@ -137,7 +134,8 @@ export function RowMenu({
         onKeyDown={(event) => {
           if (!busy) popup.triggerKeyDown(event);
         }}
-        className={endsRow ? 'ui-ghost-end' : ''}
+        // It is the last thing in its row, so its dots end where the column does.
+        className="ui-ghost-end"
       >
         {vertical ? <MoreVerticalIcon /> : <MoreIcon />}
       </IconButton>
