@@ -4,6 +4,9 @@ The tabs of the former Settings page went by it, which a browser may still have 
 from the setting's page and group, so a new setting needs nothing here.
 """
 
+# COMPAT(remove-after=2027-01-31): no page is open any more that was loaded before every subject of
+# the settings had a page (#3207). This module and ``category`` in the answer go then.
+
 from __future__ import annotations
 
 from cloud_agent.settings_pages import SETTINGS_PAGES

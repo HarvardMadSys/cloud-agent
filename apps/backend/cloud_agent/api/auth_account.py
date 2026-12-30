@@ -7,6 +7,7 @@ without Agent use manages itself too.
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Literal
 
@@ -16,12 +17,13 @@ from cloud_agent.accounts.session_cookie import expire_local_session_cookies
 from cloud_agent.api._local_auth import (
     LocalAuthRoute,
     account_identity,
+    enforce_rate_limits,
     mail_available,
     require_json,
     required_storage,
 )
 from cloud_agent.api._local_browser import current_browser
-from cloud_agent.api.auth import enforce_login_limits
+from cloud_agent.api.auth import enforce_login_limits, mail_rules
 from cloud_agent.api.auth_phone import enforce_code_checks, phone_flows
 from cloud_agent.api.deps import (
     app_storage,
@@ -33,7 +35,8 @@ from cloud_agent.api.errors import typed_error
 from cloud_agent.application.accounts import account_security
 from cloud_agent.application.accounts.owner_termination import terminate_or_defer
 from cloud_agent.application.accounts.phone_accounts import normalize_phone
-from cloud_agent.domain.accounts import keeps_a_way_in
+from cloud_agent.application.accounts.sign_in_provider import offered_provider
+from cloud_agent.domain.accounts import accepted_at_review, keeps_a_way_in
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.schemas.accounts import (
     AccountIdentity,
@@ -52,6 +55,7 @@ from cloud_agent.schemas.accounts import (
 if TYPE_CHECKING:
     from cloud_agent.application.accounts.phone_accounts import PhoneFlows
     from cloud_agent.domain.account_records import SessionOwner
+    from cloud_agent.domain.accounts import AccountRecord
 
 logger = get_logger(__name__)
 
@@ -101,14 +105,6 @@ async def _confirm_owner(
     )
 
 
-def _last_method(kept: str) -> HTTPException:
-    return typed_error(
-        409,
-        "last_sign_in_method",
-        f"Add {kept} first: without them this account could not sign in.",
-    )
-
-
 def _no_provider() -> HTTPException:
     return typed_error(404, "provider_not_linked", "This account is not linked to another service.")
 
@@ -117,10 +113,53 @@ def _no_phone() -> HTTPException:
     return typed_error(404, "phone_not_bound", "This account has no phone number.")
 
 
-_ADD_FIRST = {
-    "provider": "a phone number, or an email address and a password,",
-    "phone": "an email address and a password, or link another service,",
-}
+def _usable_now(request: Request, account: AccountRecord) -> AccountRecord:
+    """The account without the phone or provider link this deployment does not sign in with now.
+
+    Phone sign-in may be off, and the provider unset or changed to another issuer.
+    """
+    provider = offered_provider()
+    linked = provider is not None and (account.provider_key or "").startswith(
+        provider.identity_key("")
+    )
+    return replace(
+        account,
+        phone=account.phone if phone_flows(request).enabled else None,
+        provider_key=account.provider_key if linked else None,
+    )
+
+
+def _last_method(request: Request, way: Literal["phone", "provider"]) -> HTTPException:
+    """The refusal to remove the last way in, naming what this deployment lets the owner add."""
+    kept = "an email address and a password"
+    if way == "phone" and offered_provider() is not None:
+        kept += ", or link another service,"
+    elif way == "provider" and phone_flows(request).enabled:
+        kept = f"a phone number, or {kept},"
+    return typed_error(
+        409,
+        "last_sign_in_method",
+        f"Add {kept} first: without them this account could not sign in.",
+    )
+
+
+def _not_accepted() -> HTTPException:
+    return typed_error(
+        409,
+        "sign_in_method_kept",
+        "This account's access was turned down or withdrawn, so its phone number and its link to "
+        "another service stay with it. Ask an administrator.",
+    )
+
+
+def _require_removable(
+    request: Request, account: AccountRecord, way: Literal["phone", "provider"]
+) -> None:
+    """Refuse a removal before its owner is asked to confirm it; the store checks again."""
+    if not accepted_at_review(account):
+        raise _not_accepted()
+    if not keeps_a_way_in(_usable_now(request, account), without=way):
+        raise _last_method(request, way)
 
 
 async def _removed(
@@ -130,7 +169,9 @@ async def _removed(
     if result in ("not_linked", "not_bound"):
         raise _no_phone() if way == "phone" else _no_provider()
     if result == "last_method":
-        raise _last_method(_ADD_FIRST[way])
+        raise _last_method(request, way)
+    if result == "not_accepted":
+        raise _not_accepted()
     if result not in ("removed", "unlinked"):
         raise typed_error(403, "account_inactive", "This account is not active.")
     accounts = required_storage(request).local_accounts
@@ -207,6 +248,7 @@ async def bind_email(
     if not mail_available(request):
         raise typed_error(503, "email_unavailable", "Email verification is currently unavailable.")
     await count_owner_proof(request, owner)
+    await enforce_rate_limits(request, mail_rules(request, body.email))
     flows = phone_flows(request, background)
     result = await account_security.request_email_bind(
         flows.account_flows,
@@ -274,8 +316,7 @@ async def remove_phone(
     owner = await require_owner(request)
     if owner.account.phone is None:
         raise _no_phone()
-    if not keeps_a_way_in(owner.account, without="phone"):
-        raise _last_method(_ADD_FIRST["phone"])
+    _require_removable(request, owner.account, "phone")
     await _confirm_owner(
         request,
         phone_flows(request, background),
@@ -301,8 +342,7 @@ async def unlink_provider(
     owner = await require_owner(request)
     if owner.account.provider_key is None:
         raise _no_provider()
-    if not keeps_a_way_in(owner.account, without="provider"):
-        raise _last_method(_ADD_FIRST["provider"])
+    _require_removable(request, owner.account, "provider")
     await _confirm_owner(
         request,
         phone_flows(request, background),

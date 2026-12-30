@@ -34,7 +34,7 @@ from cloud_agent.api._held_answers import RelayedAnswer
 from cloud_agent.api.deps import get_agent_app_credentials, get_storage
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.outbound.clients import AddressPolicy
-from cloud_agent.relays.bodies import BodyLate, BodyTooLarge, whole_body
+from cloud_agent.relays.bodies import BodyLate, BodyTooLarge, arriving, whole_body
 from cloud_agent.relays.forwarding import (
     UPSTREAM_TIMEOUT,
     upstream_answer,
@@ -133,6 +133,13 @@ _MAX_JSON_BODY = 1 << 20
 _MAX_JSON_VALUES = 25_000
 #: How long such a body may take to arrive: carries the largest at 17 KB/s.
 _JSON_BODY_DEADLINE_S = 60.0
+#: How long a sandbox may read nothing of its answer before the answer is cut, so that it does not
+#: keep its place. Only here: this relay speaks TLS, whose close is bounded, while the server of a
+#: plain one waits for ever to send what is left. The kernel holds up to a few MiB for a reader and
+#: takes more only once a good part of that is read, so a shorter time would cut readers of a few
+#: KB/s.
+UNREAD_ANSWER_S = 300.0
+_BODY_LATE = "The request body did not arrive in time."
 #: The most of an answer about Git LFS objects held: ``git lfs`` asks for 100 at a time, at about
 #: 1 KB each.
 _MAX_LFS_ANSWER = 2 << 20
@@ -426,6 +433,7 @@ async def _relayed(
         return await _forward_as_sent(request, http, limits, None, host=host, authorization=own)
     if store is None:
         return refusal(host, 503, "GitHub is unavailable without a configured database.")
+    resolved_at = time.monotonic()
     try:
         caller = await running_turn(store.github_relay.resolve_github_caller, residency)
     except NoRunningTurn:
@@ -462,6 +470,7 @@ async def _relayed(
         decision,
         host,
         token,
+        since=resolved_at,
         limits=limits,
         residency=residency,
         records=records,
@@ -559,21 +568,25 @@ async def _forward_as_owner(
     host: str,
     token: LiveUserToken,
     *,
+    since: float,
     limits: GitHubLimits,
     residency: Residency,
     records: PullRequestRecords,
 ) -> Response:
+    """Forward the request with the owner's token, if ``caller``'s turn still runs.
+
+    ``caller`` was read at ``since``: renewing the token and reading a body can both take a while.
+    """
     # Taken before any of the body is read, so a body held while it arrives counts toward the
     # caller's share.
     try:
         slot = limits.admit(residency)
     except RelayBusy as past:
         return busy(host, past)
-    started = time.monotonic()
     try:
         content, refused = await _checked_body(request, caller, decision, host)
         if refused is None:
-            refused = await _turn_ended(store, caller, residency, host, since=started)
+            refused = await _turn_ended(store, caller, residency, host, since=since)
     except BaseException:
         slot.release()
         raise
@@ -708,7 +721,7 @@ async def _checked_body(
         if decision.inspect_lfs:
             check_lfs_request(document)
     except BodyLate:
-        return None, refusal(host, 408, "The request body did not arrive in time.")
+        return None, refusal(host, 408, _BODY_LATE)
     except PushRefused as exc:
         _log_refusal(caller, request.method, host)
         if decision.lfs:
@@ -793,7 +806,7 @@ async def _forward(
         slot.release()
         return refusal(host, 400, "This request's path is not one the relay forwards.")
     if content is None and request.method not in {"GET", "HEAD"}:
-        content = request.stream()
+        content = arriving(request.stream())
     try:
         upstream = upstream_request(
             http,
@@ -810,6 +823,8 @@ async def _forward(
         answer = await upstream_answer(http, upstream)
     except BaseException as exc:
         slot.release()
+        if isinstance(exc, BodyLate):
+            return refusal(host, 408, _BODY_LATE)
         if isinstance(exc, httpx.HTTPError):
             return refusal(host, 502, "GitHub could not be reached from the relay.")
         raise
@@ -844,4 +859,5 @@ async def _forward(
         status_code=answer.status_code,
         headers=_downstream_headers(answer),
         on_end=close,
+        unread_s=UNREAD_ANSWER_S,
     )

@@ -210,10 +210,15 @@ test('auto-scaling found by a search says what it needs before the code of its g
   await openInTurn(page, '/admin/settings/general', readsOf('/admin/settings/general'), 'few');
   await page.getByRole('searchbox', { name: 'Find a setting' }).fill('autoscaling.enabled');
   const row = page.locator('[data-setting="autoscaling//enabled"]');
-  await expect(row).toContainText('Needs');
+  const missing = 'Server setups: Up to 1 server needs 1 setup, and the list has none.';
+  await expect(row).toContainText(missing);
   await row.getByRole('switch').click();
-  await expect(row.getByRole('switch')).toHaveAttribute('aria-invalid', 'true');
-  await expect(row).toContainText('Server setups: ');
+  await expect(row.getByRole('switch')).toBeChecked();
+  await expect(row).toContainText(missing);
+  await page.getByRole('button', { name: 'Review', exact: true }).click();
+  const review = page.getByRole('dialog', { name: 'Review 1 change' });
+  await expect(review).toContainText(missing);
+  await expect(review.getByRole('button', { name: 'Save' })).toBeDisabled();
 });
 
 const usersViews = (page: Page) => page.getByRole('group', { name: 'Show' });

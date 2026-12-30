@@ -27,11 +27,13 @@ from cloud_agent.domain.errors import Refused, Unavailable
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.outbound.clients import AddressPolicy, outbound_client
 from cloud_agent.outbound.tls import shared_tls_context
+from cloud_agent.setting_definition import SettingsRevisionConflict
 from cloud_agent.source_control.github_app import GITHUB_API
 from cloud_agent.source_control.source_control import (
     OAuthStateError,
     consume_oauth_state,
     issue_oauth_state,
+    oauth_state_note,
 )
 
 if TYPE_CHECKING:
@@ -206,7 +208,13 @@ async def start_manifest(
     )
     if started >= STARTS_PER_HOUR:
         raise ManifestLimitReached
-    state = await issue_oauth_state(store.source_control, user_id=admin_id, provider=STATE_PROVIDER)
+    # The App that the administrator agreed to replace, or none; ``finish_manifest`` compares it.
+    state = await issue_oauth_state(
+        store.source_control,
+        user_id=admin_id,
+        provider=STATE_PROVIDER,
+        note=settings.text_setting("github_app_id").strip(),
+    )
     page = (
         f"{GITHUB_WEB}/organizations/{quote(owner, safe='')}/settings/apps/new"
         if owner
@@ -372,6 +380,26 @@ def _save_failed(created: _Conversion) -> Unavailable:
     )
 
 
+def _app_changed(what_to_do: str) -> Refused:
+    return Refused(
+        "conflict",
+        "github_app_changed",
+        "The GitHub App settings were changed after you started, so nothing was replaced. "
+        f"{what_to_do}",
+    )
+
+
+async def _reviewed_revision(store: Storage, state: str) -> int:
+    """The settings' revision, at which the App is still the one configured at the start.
+
+    Read from the database: this process may not have heard yet of what another one saved.
+    """
+    revision, values = await store.settings.read_settings()
+    if str(values.get("github_app_id") or "").strip() != oauth_state_note(state):
+        raise _app_changed("If GitHub shows the new App, delete it there and start again.")
+    return revision
+
+
 async def finish_manifest(
     store: Storage,
     *,
@@ -380,7 +408,10 @@ async def finish_manifest(
     code: str,
     state: str,
 ) -> CreatedApp:
-    """Consume the administrator's state, exchange the code and save the App."""
+    """Consume the administrator's state, exchange the code and save the App.
+
+    Refused when another App was configured since the start, which nobody agreed to replace.
+    """
     _github_ready()
     if not _CODE.fullmatch(code):
         raise Refused(
@@ -399,6 +430,7 @@ async def finish_manifest(
             "github_app_manifest_state_invalid",
             "This setup link expired or was already used. Start again from Admin Settings.",
         ) from None
+    reviewed = await _reviewed_revision(store, state)
     created = await convert_code(code)
     coauthor = await bot_coauthor(created)
     install_url = f"{GITHUB_WEB}/apps/{created.slug}/installations/new"
@@ -413,8 +445,16 @@ async def finish_manifest(
         values["github_coauthor"] = coauthor
     try:
         revision, encoded = await store.settings.update_settings(
-            settings.encode_changes(values), actor_id=admin_id, admin_ip=admin_ip
+            settings.encode_changes(values),
+            actor_id=admin_id,
+            admin_ip=admin_ip,
+            expected_revision=reviewed,
         )
+    except SettingsRevisionConflict:
+        raise _app_changed(
+            f"GitHub created the App {created.slug}: delete it at {created.html_url} and start "
+            "again."
+        ) from None
     except (ValueError, settings.SettingsEncryptionError):
         logger.exception(
             "github_app_manifest_save_failed",

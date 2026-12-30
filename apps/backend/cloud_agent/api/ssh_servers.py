@@ -386,14 +386,15 @@ async def _check_failed(
     check_id: int,
     step: str,
 ) -> HTTPException:
-    """Record a failed check and answer with its owner-facing reason."""
+    """Record a failed check and answer with its owner-facing reason.
+
+    The failure is of the server as ``row`` has it, so one edited meanwhile does not show it.
+    """
     await store.ssh_servers.finish_ssh_check(
         check_id=check_id,
         kind="check_failed",
         detail={"step": step, "error": failure.error},
     )
-    # Nothing is written if the server changed while it was checked: the failure is about the
-    # values before that.
     await store.ssh_servers.update_ssh_server(
         user_id=user_id,
         server_id=row["id"],

@@ -263,7 +263,7 @@ _SELF_REVIEW = f"self:{_account().id}"
             {"status": "active", "admission_status": "revoked", "reviewed_by": "admin:o"},
             False,
             False,
-            "in_use",
+            "not_accepted",
         ),
     ],
 )

@@ -16,6 +16,7 @@ from cloud_agent.domain.accounts import (
     AccountRecord,
     IdentifierTaken,
     ProviderLinkTaken,
+    accepted_at_review,
     keeps_a_way_in,
     keeps_provider_link,
 )
@@ -603,8 +604,9 @@ class CredentialsMixin:
     async def unlink_provider(self, *, account_id: str, keep_session_id: str | None) -> str:
         """Remove the account's identity provider link; what happened, as one word.
 
-        ``unlinked``; ``not_linked`` when it has none; ``last_method`` when it
-        would be left with no other way to sign in (a phone, or a password with
+        ``unlinked``; ``not_linked`` when it has none; ``not_accepted`` when
+        its last review turned it down or withdrew it, so that its owner
+        cannot start over with the link; ``last_method`` when it would be left with no other way to sign in (a phone, or a password with
         a login name or a verified email); ``unavailable`` when it is not
         active. Every other session ends, as with a password change: a session
         the provider opened cannot be told from the rest, and unlinking is
@@ -621,8 +623,8 @@ class CredentialsMixin:
     async def remove_phone(self, *, account_id: str, keep_session_id: str | None) -> str:
         """Remove the account's phone number; what happened, as one word.
 
-        ``removed``; ``not_bound`` when it has none; ``last_method`` when it
-        would be left with no other way to sign in (the provider link, or a
+        ``removed``; ``not_bound`` when it has none; ``not_accepted`` as for
+        unlinking; ``last_method`` when it would be left with no other way to sign in (the provider link, or a
         password with a login name or a verified email); ``unavailable`` when
         it is not active. Every other session ends, as when the provider is
         unlinked: a session the number's codes opened cannot be told from the
@@ -652,6 +654,8 @@ class CredentialsMixin:
                 return "unavailable"
             if (current.phone if kind == "phone" else current.provider_key) is None:
                 return "not_bound" if kind == "phone" else "not_linked"
+            if not accepted_at_review(current):
+                return "not_accepted"
             if not keeps_a_way_in(current, without=kind):
                 return "last_method"
             await conn.execute(
