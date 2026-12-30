@@ -656,6 +656,24 @@ describe('reordering after activity moved', () => {
     expect(result.current.rows).toHaveLength(100);
   });
 
+  it('still reads the page asked for once the server answers again', async () => {
+    pagedServer(Array.from({ length: 120 }, (_, index) => active(String(index), index)));
+    const { result, rerender } = renderHook(({ refresh }) => useConversationList({ refresh }), {
+      initialProps: { refresh: 0 },
+    });
+    await waitFor(() => expect(result.current.rows).toHaveLength(50));
+    api.list.mockImplementationOnce(() => new Promise(() => {}));
+    act(() => result.current.loadMore());
+    api.list.mockRejectedValueOnce(new APIError('NETWORK_ERROR', 'Failed to fetch'));
+    rerender({ refresh: 1 });
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.rows).toHaveLength(50);
+    expect(result.current.error).toBeNull();
+
+    act(() => readAnswered());
+    await waitFor(() => expect(result.current.rows).toHaveLength(100));
+  });
+
   it('forgets a page asked for in a list that another took the place of', async () => {
     pagedServer(Array.from({ length: 120 }, (_, index) => active(String(index), index)));
     const { result, rerender } = renderHook(({ repo }) => useConversationList({ repo }), {

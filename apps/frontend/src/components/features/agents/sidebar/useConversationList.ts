@@ -197,8 +197,8 @@ export function useConversationList({
   const activeRequest = useRef<AbortController | null>(null);
   // The read under way: one of the whole list, or of the page after its cursor.
   const busy = useRef<'all' | 'more' | null>(null);
-  // How many rows a "show more" without an answer yet is to add: a read that takes its place reads
-  // them too.
+  // How many rows a "show more" that the server has not answered yet is to add: a read that takes
+  // its place reads them too.
   const wanted = useRef(0);
   const [tick, setTick] = useState(0);
   const reload = useCallback(() => {
@@ -291,20 +291,25 @@ export function useConversationList({
           current,
           readPage,
         );
-        if (read) setData({ identity, ...read, loadedRefresh: refresh });
+        if (read) {
+          wanted.current = 0;
+          setData({ identity, ...read, loadedRefresh: refresh });
+        }
         answered();
       } catch (cause) {
         if (current()) {
           failedRead.current = true;
           const quiet = readFailed(cause);
           setUnanswered(quiet);
-          if (!quiet) setError(failureText(cause, 'Could not load tasks'));
+          if (!quiet) {
+            wanted.current = 0;
+            setError(failureText(cause, 'Could not load tasks'));
+          }
         }
       } finally {
         if (activeRequest.current === controller) activeRequest.current = null;
         if (generation.current === version) {
           busy.current = null;
-          wanted.current = 0;
           setLoadMode(null);
         }
       }

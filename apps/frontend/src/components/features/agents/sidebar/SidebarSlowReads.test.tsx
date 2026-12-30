@@ -44,6 +44,8 @@ type ListOptions = { repo?: string; pinned?: boolean; cursor?: string; limit: nu
 let server: { projects: Record<string, number>; word: string };
 /** How long an answer to a read sent now takes. */
 let answerMs: number;
+/** The same for a read of the projects, where that differs. */
+let projectsMs: number | null;
 let snapshots = 0;
 
 function conversation(repo: string, index: number): AgentConversationApi {
@@ -65,10 +67,10 @@ function conversation(repo: string, index: number): AgentConversationApi {
 }
 
 /** The server's answer as it was when the read was sent, unless the page gives it up first. */
-async function answered<T>(answer: T, signal?: AbortSignal): Promise<T> {
+async function answered<T>(answer: T, signal?: AbortSignal, ms = answerMs): Promise<T> {
   await new Promise<void>((resolve, reject) => {
     signal?.addEventListener('abort', () => reject(signal.reason), { once: true });
-    if (answerMs) setTimeout(resolve, answerMs);
+    if (ms) setTimeout(resolve, ms);
     else resolve();
   });
   return answer;
@@ -82,6 +84,7 @@ beforeEach(() => {
   localStorage.clear();
   server = { projects: { 'owner/repo': 2 }, word: 'Old' };
   answerMs = 0;
+  projectsMs = null;
   api.projects.mockImplementation((_archived: boolean, signal?: AbortSignal) =>
     answered(
       Object.entries(server.projects).map(
@@ -96,6 +99,7 @@ beforeEach(() => {
         }),
       ),
       signal,
+      projectsMs ?? answerMs,
     ),
   );
   api.list.mockImplementation(
@@ -166,6 +170,21 @@ it.each(['project', 'flat'] as const)(
   },
 );
 
+it('waits for the search, though the projects are answered sooner', async () => {
+  await shown();
+  fireEvent.click(screen.getByRole('button', { name: 'Search and filter tasks' }));
+  fireEvent.change(screen.getByRole('textbox', { name: 'Search tasks' }), {
+    target: { value: 'repo' },
+  });
+  await pass(3);
+  expect(screen.getByRole('link', { name: /Old repo-1/ })).toBeInTheDocument();
+  server.word = 'New';
+  answerMs = 15_000;
+  projectsMs = 100;
+  await pass(40);
+  expect(screen.getByRole('link', { name: /New repo-1/ })).toBeInTheDocument();
+});
+
 it('waits for every project whose list is still queued', async () => {
   const names = Array.from({ length: 12 }, (_, index) => `owner/p${index}`);
   server.projects = { 'owner/repo': 1, ...Object.fromEntries(names.map((name) => [name, 1])) };
@@ -197,6 +216,21 @@ it('reads at once for a change, though a read is still out, and shows only the n
   expect(api.projects).toHaveBeenCalledTimes(2);
   await pass(20);
   expect(screen.getByText('New repo-1')).toBeInTheDocument();
+});
+
+it('does not wait for a read of the projects that a newer one replaced', async () => {
+  await shown();
+  projectsMs = 60 * 60_000;
+  await pass(12);
+  expect(api.projects).toHaveBeenCalledTimes(1);
+  projectsMs = 0;
+  await act(async () => {
+    receiveThreadChange({ id: 'thread-repo-0', revision: 1, title: 'New repo-0' });
+    await vi.advanceTimersByTimeAsync(PUSH_BATCH_MS);
+  });
+  expect(api.projects).toHaveBeenCalledTimes(2);
+  await pass(10);
+  expect(api.projects).toHaveBeenCalledTimes(3);
 });
 
 it('gives a read up that has no answer after a minute', async () => {
