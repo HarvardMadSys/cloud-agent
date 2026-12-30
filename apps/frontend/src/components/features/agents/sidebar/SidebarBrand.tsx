@@ -5,8 +5,8 @@ import { BrandMark } from '@/components/BrandMark';
 import { useSiteConfig } from '@/components/providers/SiteConfigProvider';
 import { returnToPage } from '../sectionOpening';
 
-/** A small heading over a group of sidebar rows. */
-export const SIDEBAR_SECTION_LABEL = 'text-[12px] font-medium text-muted';
+/** A small heading over a group of sidebar rows, in the brand's crimson. */
+export const SIDEBAR_SECTION_LABEL = 'text-[12px] font-medium text-accent';
 
 /**
  * The sidebar's top row while it is open beside the page, where the window has no header: the app's
