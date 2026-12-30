@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   copyEnvironment,
+  getEnvironmentHistory,
   retryWorkspaceEnvironment,
   saveEnvironment,
   saveGlobalVariables,
@@ -37,6 +38,19 @@ describe('environment credentials and commands', () => {
         original_value: 'east',
         operation: 'keep',
       },
+    ]);
+  });
+  it('asks for the versions before the one it names', async () => {
+    const fetch = vi
+      .spyOn(client, 'fetchWithAuth')
+      .mockImplementation(async () => Response.json({ versions: [] }));
+    await getEnvironmentHistory('env-1');
+    await getEnvironmentHistory('env-1', false, 5);
+    await getEnvironmentHistory('globals', true, 5);
+    expect(fetch.mock.calls.map(([path]) => path)).toEqual([
+      '/v1/agent/environments/env-1/versions',
+      '/v1/agent/environments/env-1/versions?before=5',
+      '/v1/agent/environment-globals/versions?before=5',
     ]);
   });
   it('sends only explicit edit fields, without resending kept values or display metadata', async () => {

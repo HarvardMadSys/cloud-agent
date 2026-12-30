@@ -75,6 +75,9 @@ export const environmentEn = english({
     'This environment has been removed. The workspace keeps the version it started with.',
   'environment.newVersionAvailable':
     'A newer version of this environment is saved. This workspace keeps version {revision}.',
+  'environment.newGlobalsAvailable':
+    'Your personal global variables were changed after this task started.',
+  'environment.newWorkspaceValues': 'Start a new task with the latest values',
   'environment.newWorkspace': 'Start a new task with the latest version',
   'environment.actions': 'Actions',
   'environment.run': 'Run',

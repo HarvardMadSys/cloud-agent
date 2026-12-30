@@ -249,7 +249,7 @@ function StepRowView({
         data-delegation-parent-key={step.delegationParentKey}
         onClick={() => onSelect(step.key)}
         aria-current={open ? 'true' : undefined}
-        className={`relative flex min-h-8 w-full scroll-mb-52 items-baseline gap-3 py-1.5 pl-3 pr-3 text-left text-[12px] transition-colors ${rowTone(step, open)} ${tone}`}
+        className={`relative flex min-h-8 w-full scroll-mb-52 items-baseline gap-3 py-1.5 pl-3 pr-3 text-left text-[12px] transition-colors [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:py-3 ${rowTone(step, open)} ${tone}`}
       >
         {context ? <span className="sr-only">{t('trajectory.contextRow')}</span> : null}
         <StepRole step={step} />

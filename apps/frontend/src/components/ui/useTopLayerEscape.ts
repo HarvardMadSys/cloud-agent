@@ -1,24 +1,27 @@
 'use client';
 
 import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
+import { useBackCloses } from '@/lib/backCloses';
 import { pushLayer } from './escapeLayers';
 
-/** An open popup: Escape closes it and gives focus back to `trigger`. */
+/** An open popup: Escape, or Back on a phone, closes it and gives focus back to `trigger`. */
 export function useTopLayerEscape(
   isOpen: boolean,
   close: () => void,
   trigger: RefObject<HTMLElement | null>,
 ) {
-  const latest = useRef(close);
+  const take = () => {
+    close();
+    trigger.current?.focus();
+  };
+  const latest = useRef(take);
   useLayoutEffect(() => {
-    latest.current = close;
+    latest.current = take;
   });
-  useEffect(() => {
-    if (!isOpen) return undefined;
-    const take = () => {
-      latest.current();
-      trigger.current?.focus();
-    };
-    return pushLayer({ level: 'popup', take, trigger });
-  }, [isOpen, trigger]);
+  useEffect(
+    () =>
+      isOpen ? pushLayer({ level: 'popup', take: () => latest.current(), trigger }) : undefined,
+    [isOpen, trigger],
+  );
+  useBackCloses(isOpen, take);
 }
