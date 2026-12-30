@@ -4,12 +4,13 @@
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import type { UserFilters } from './filters';
 
+/** In the words of the views and of the column Access. */
 export const FILTERS = [
   { value: '', label: 'adminAccounts.filter.all' },
-  { value: 'pending', label: 'adminAccounts.filter.pending' },
-  { value: 'approved', label: 'adminAccounts.filter.approved' },
+  { value: 'pending', label: 'adminAccounts.count.waiting' },
+  { value: 'approved', label: 'adminAccounts.count.approved' },
   { value: 'rejected', label: 'adminAccounts.filter.rejected' },
-  { value: 'revoked', label: 'adminAccounts.filter.revoked' },
+  { value: 'revoked', label: 'adminAccounts.count.withdrawn' },
   { value: 'not_applied', label: 'adminAccounts.filter.notApplied' },
 ] as const;
 export const STATES = [
@@ -28,9 +29,8 @@ export const DENSITIES = [
 ] as const;
 
 /**
- * The counts above the table; each one shows the accounts it counts. Withdrawn
- * is access taken from an account that is still active: suspending or closing
- * an account withdraws its access too, and those have views of their own.
+ * The counts above the table; each one shows the accounts it counts. For Withdrawn see
+ * `endedWithAccount`: those accounts have views of their own.
  */
 export const COUNT_VIEWS: {
   key: string;

@@ -51,6 +51,7 @@ import { SectionStage } from './SectionStage';
 import {
   PAGE_EDGES,
   PageStrip,
+  PhoneListButton,
   SHELL_FRAME,
   ShellHeader,
   SidebarToggleButton,
@@ -129,7 +130,7 @@ function AgentsHeader({
     <ShellHeader
       pageRef={pageRef}
       // Out of reach while the list is open: `PageStrip` is the way back then.
-      toggle={chrome.hasList ? <SidebarToggleButton {...toggle} sidebarCollapsed /> : null}
+      toggle={chrome.hasList ? <PhoneListButton {...toggle} /> : null}
       account={<AccountMenu variant="header" />}
     />
   );

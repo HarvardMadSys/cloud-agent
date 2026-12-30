@@ -33,6 +33,9 @@ const aggregate = (turns: number, tokens = turns * 37_500) => ({
   active_runs: 0,
 });
 
+/** How long a host has said nothing. The inventory and the pool read it from one record. */
+const silence = (status: string) => (status === 'offline' ? 42.5 * 60_000 : 4_000);
+
 export function overviewAnswers(now = Date.now()) {
   const iso = (time: number) => new Date(time).toISOString();
   const servers = [
@@ -189,14 +192,20 @@ export function overviewAnswers(now = Date.now()) {
         allocation_id: `alloc-${name}`,
         retained_groups: 4,
         status,
-        last_heartbeat_at: iso(now - (status === 'offline' ? 42.5 * 60_000 : 4_000)),
+        last_heartbeat_at: iso(now - silence(status)),
       })),
       active_host: null,
       observed_at: iso(now),
     },
     '/admin/agent/runner-hosts': {
       hosts: servers.map(({ name, status }) =>
-        host({ host: `compute-${name}`, status, slots_total: status === 'offline' ? 8 : 12 }),
+        host({
+          host: `compute-${name}`,
+          status,
+          slots_total: status === 'offline' ? 8 : 12,
+          last_heartbeat_at: iso(now - silence(status)),
+          seconds_since_seen: silence(status) / 1000,
+        }),
       ),
       active_host: null,
       execution_profile: 'trusted-v1',

@@ -1,5 +1,6 @@
 import { aside } from '../aside';
 import type { ComponentType } from 'react';
+import { Keepsake } from './keepsake';
 
 /**
  * Something Nimbo wears or holds, drawn in the units of its picture (`viewBox="0 0 120 104"`).
@@ -17,6 +18,8 @@ export interface NimboProp {
 export const NIMBO_PROPS: Record<string, NimboProp> = {
   book: { front: aside(() => import('./book').then((parts) => parts.Book)) },
   blink: { front: aside(() => import('./blink').then((parts) => parts.Blink)) },
+  // Here with the list: it is under way as soon as it is worn, and too small for a file of its own.
+  keepsake: { front: Keepsake },
   flower: { front: aside(() => import('./flower').then((parts) => parts.Flower)) },
   papers: { behind: aside(() => import('./papers').then((parts) => parts.Papers)) },
   juggling1: { front: aside(() => import('./juggling').then((parts) => parts.OneBall)) },

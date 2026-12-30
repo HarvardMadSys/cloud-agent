@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { useBackCloses } from '@/lib/backCloses';
 import type { AgentJobApi } from '@/lib/api/agents';
 import type { Translator } from '@/lib/i18n/translate';
-import type { StoredEvent } from '../trajectory/trajectorySteps';
+import type { Trajectory } from '@/lib/api/agents/spans';
 import type { AgentEvent } from '../types';
 import { subagentStartedBy, turnActivityOverview } from '../conversation/activityOverview';
 import type { ConversationTurnDescription } from '../conversation/conversationTurnNavigation';
@@ -23,14 +23,14 @@ export function useOpenSubagent({
   panels,
   currentTurn,
   historyTurns,
-  events,
+  trajectory,
   threadJobs,
   t,
 }: {
   panels: JobDetailPanels;
   currentTurn: ConversationTurnDescription;
   historyTurns: ConversationTurnDescription[];
-  events: readonly StoredEvent[];
+  trajectory: Trajectory;
   threadJobs: readonly AgentJobApi[];
   t: Translator;
 }) {
@@ -59,7 +59,7 @@ export function useOpenSubagent({
   const open = useMemo(() => (openSubagent ? [openSubagent] : []), [openSubagent]);
   const [record] = useSubagentTranscripts({
     enabled: openSubagentJobId !== undefined,
-    events,
+    trajectory,
     jobId: openSubagentJobId ?? '',
     subagents: open,
     threadJobs,
@@ -94,11 +94,8 @@ export function useOpenSubagent({
     [currentTurn, historyTurns, t, tab],
   );
   const shownTrajectorySteps = useMemo(
-    () =>
-      openSubagent && openSubagentJobId
-        ? subagentSteps(trajectorySteps, events, openSubagentJobId, openSubagent)
-        : trajectorySteps,
-    [events, openSubagent, openSubagentJobId, trajectorySteps],
+    () => (openSubagent ? subagentSteps(trajectorySteps, openSubagent) : trajectorySteps),
+    [openSubagent, trajectorySteps],
   );
   return {
     /** The subagent open in Chat, while the turn that started it is shown. */

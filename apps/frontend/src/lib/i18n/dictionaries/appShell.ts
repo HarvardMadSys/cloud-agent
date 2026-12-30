@@ -13,6 +13,7 @@ export const appShellEn = {
   'nav.docsNamed': '{name} docs',
   'nav.contact': 'Contact us',
   'nav.expandTaskList': 'Expand task list',
+  'nav.expandTaskListForYou': 'Expand task list, {count} for you',
   'nav.collapseTaskList': 'Collapse task list',
   'nav.expandAdminSections': 'Expand admin sections',
   'nav.collapseAdminSections': 'Collapse admin sections',

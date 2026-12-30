@@ -75,7 +75,7 @@ describe('a sidebar row before it opens', () => {
     expect(prefetch).not.toHaveBeenCalled();
     rest(1);
     expect(prefetch).toHaveBeenCalledWith('job-b', {
-      events: true,
+      steps: true,
       signal: expect.any(AbortSignal),
     });
     expect(signal().aborted).toBe(false);
@@ -111,21 +111,21 @@ describe('a sidebar row before it opens', () => {
     expect(prefetch).toHaveBeenCalledOnce();
   });
 
-  it('leaves the events to a press for focus and for a finger, which stop at rows on their way', () => {
+  it('leaves the steps to a press for focus and for a finger, which stop at rows on their way', () => {
     const handlers = rowHandlers();
     for (const start of [handlers.onFocus, handlers.onTouchStart]) {
       prefetch.mockClear();
       act(() => start());
       rest();
       expect(prefetch).toHaveBeenCalledExactlyOnceWith('job-b', {
-        events: false,
+        steps: false,
         signal: expect.any(AbortSignal),
       });
       const resting = signal();
       act(() => handlers.onMouseDown(click()));
       act(() => handlers.onMouseDown(click()));
       expect(prefetch).toHaveBeenCalledTimes(2);
-      expect(prefetch).toHaveBeenLastCalledWith('job-b', { events: true, signal: resting });
+      expect(prefetch).toHaveBeenLastCalledWith('job-b', { steps: true, signal: resting });
       act(() => handlers.onPointerLeave());
       expect(resting.aborted).toBe(true);
     }

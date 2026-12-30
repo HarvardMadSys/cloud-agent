@@ -4,9 +4,8 @@ import type { ReactNode } from 'react';
 import { Button, buttonClass } from '@/components/ui/Button';
 import { Callout } from '@/components/ui/Callout';
 
-import type { AgentRunnerHost } from '@/lib/api/admin';
-
 import { WARNING_TEXT } from '../../console';
+import type { KnownHost } from '../../hosts/hostState';
 import { formatAge } from '../../shared';
 import { DialogChoice, NameDialog } from './NameDialog';
 import { COVERED, goneStatement, missed, type Refusal, type Statement } from './removal';
@@ -222,7 +221,7 @@ function Silent({
   sandboxes,
 }: {
   first: Steps['first'];
-  hosts: AgentRunnerHost[];
+  hosts: KnownHost[];
   sandboxes: number | null;
 }) {
   const quiet = first.filter((stop) => stop.quiet);
@@ -236,8 +235,8 @@ function Silent({
         <p key={host.host} className={WARNING_TEXT}>
           {alone ? 'It' : host.host}{' '}
           {host.last_heartbeat_at === null ? 'registered' : 'last reported'}{' '}
-          {formatAge(host.seconds_since_seen)}, and may be back in a moment. Its turns are waited
-          for. After 10 minutes without a report it can be removed without waiting.
+          {formatAge(host.heardSecondsAgo)}, and may be back in a moment. Its turns are waited for.
+          After 10 minutes without a report it can be removed without waiting.
         </p>
       ))}
       {quiet.length > 0 && (

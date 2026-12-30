@@ -10,7 +10,6 @@ from __future__ import annotations
 import ast
 import asyncio
 import time
-from datetime import timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -21,13 +20,6 @@ from tests.support.agent_jobs import (
     create_job as _create_job,
     expire_attempt as _expire_attempt,
     reserve_shared_chat as _reserve_shared_chat,
-)
-from tests.support.context_queries import (
-    BASE as _HISTORY_START,
-    OWNER as _HISTORY_OWNER,
-    claude as _claude,
-    events as _events,
-    thread as _thread,
 )
 from tests.support.db import close_a_cycle as _close_a_cycle, settle_task as _settle
 from tests.support.environment_snapshots import (
@@ -1631,65 +1623,3 @@ async def test_fork_finalization_takes_its_target_before_the_turns_it_copies(
             target,
         )
     assert activity is not None and activity["stored"] == activity["due"]
-
-
-async def _stored_around(pool, held: str, attempt_id: int, *reads) -> None:
-    """Run two reads that store the same attempts, both under way before either can finish.
-
-    ``held`` writes the row of ``attempt_id``, one between their first and their last, so each
-    read has stored what comes before it in its own order and waits.
-    """
-    async with pool.acquire() as holder, pool.acquire() as observer:
-        hold = holder.transaction()
-        await hold.start()
-        await holder.execute(held, attempt_id)
-        tasks = [asyncio.create_task(read) for read in reads]
-        try:
-            async with asyncio.timeout(10):
-                while await observer.fetchval(
-                    "SELECT count(DISTINCT pid) FROM pg_locks JOIN pg_stat_activity "
-                    "USING (pid) WHERE NOT granted AND datname = current_database()"
-                ) < len(tasks):
-                    await asyncio.sleep(0.01)
-            await hold.rollback()
-            await asyncio.wait_for(asyncio.gather(*tasks), timeout=10)
-        finally:
-            for task in tasks:
-                await _settle(task)
-
-
-async def _reported_turns(pool, store: Storage) -> tuple[list[str], list[int]]:
-    """Three turns of one chat, each with an event that no read has profiled yet."""
-    jobs = await _thread(pool, store, "athr_lock_order", turns=3)
-    for number, job in enumerate(jobs):
-        await _events(pool, job, [_claude(f"m{number}", 1000)])
-    rows = await pool.fetch("SELECT id, job_id FROM agent_attempts ORDER BY id")
-    attempts = {row["job_id"]: row["id"] for row in rows}
-    return jobs, [attempts[job] for job in jobs]
-
-
-async def test_the_context_view_and_the_insights_store_profiles_in_one_order(
-    job_pool, job_store: Storage
-):
-    """The view reads a chat's turns from the oldest, the insights from the newest."""
-    jobs, attempts = await _reported_turns(job_pool, job_store)
-    queries = job_store.context_queries
-    await _stored_around(
-        job_pool,
-        "INSERT INTO agent_attempt_context_profiles (attempt_id, event_seq, reducer_version, "
-        "main_requests, subagent_requests, compactions, profile) "
-        "VALUES ($1, 1, 1, 0, 0, 0, '{}'::jsonb)",
-        attempts[1],
-        queries.thread_context(job_id=jobs[0], user_id=_HISTORY_OWNER),
-        queries.insights_page(
-            user_id=_HISTORY_OWNER,
-            since=_HISTORY_START - timedelta(days=1),
-            until=_HISTORY_START + timedelta(days=1),
-            sort="peak",
-            cursor=None,
-            limit=10,
-            refresh_attempts=10,
-            refresh_events=10_000,
-            pending_cap=100,
-        ),
-    )

@@ -32,7 +32,6 @@ from cloud_agent.deployment.operational_health import monitor_queue
 from cloud_agent.mcp.runtime import HOST_MAINTENANCE_INTERVAL_S, maintain_host_sessions
 from cloud_agent.workers import (
     agent_memory,
-    attempt_summaries,
     capacity_history,
     environment_maintenance,
     notification_maintenance,
@@ -41,6 +40,7 @@ from cloud_agent.workers import (
     running_turn_exceptions,
     sandbox_deletion,
     sandbox_move_out,
+    trajectory_conversion,
 )
 from cloud_agent.workers.account_access import run_account_access_enforcement
 from cloud_agent.workers.account_broadcasts import run_account_broadcasts
@@ -214,17 +214,10 @@ MAIN_LOOPS: tuple[Loop[MainNeeds], ...] = (
         shares=None,
     ),
     Loop(
-        name="attempt_summaries_task",
-        run=lambda needs: attempt_summaries.keep_attempt_summaries(needs.storage.attempt_summaries),
-        interval=attempt_summaries.INTERVAL_S,
-        stop_place=15,
-        shares=None,
-    ),
-    Loop(
         name="trajectory_conversion_task",
-        run=lambda needs: attempt_summaries.convert_trajectories(needs.storage),
-        interval=attempt_summaries.INTERVAL_S,
-        stop_place=24,
+        run=lambda needs: trajectory_conversion.convert_trajectories(needs.storage),
+        interval=trajectory_conversion.INTERVAL_S,
+        stop_place=15,
         shares=None,
     ),
     Loop(

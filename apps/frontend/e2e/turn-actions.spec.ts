@@ -1,6 +1,7 @@
 import { type APIRequestContext, type Page } from '@playwright/test';
-import { ago, configure, event, hold, noUnknownCalls } from './fixture';
+import { ago, configure, hold, noUnknownCalls } from './fixture';
 import { expect, test } from './network-change';
+import { at, attempt, text } from './turns';
 
 const REPLY = 'The plots are in the workspace.';
 
@@ -26,7 +27,7 @@ async function open(page: Page, request: APIRequestContext, job: object = {}) {
       },
     },
     changes: { source: [{ code: '??', path: 'plots/by-age.svg' }] },
-    threadEvents: { source: [event(1, 'message', { text: REPLY }, 10)] },
+    attempts: [attempt([text(REPLY, at(10))])],
   });
   await page.goto('/source');
   const row = page.locator('[data-block-key="source:footer"]');

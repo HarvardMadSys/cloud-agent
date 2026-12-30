@@ -25,7 +25,7 @@ from cloud_agent.tokens import mint_worker_token
 
 pytestmark = pytest.mark.asyncio
 
-_JOB_READS = ["", "/events", "/thread", "/thread/events", "/thread/stats"]
+_JOB_READS = ["", "/thread", "/thread/trajectory", "/thread/stats"]
 
 
 @pytest.mark.parametrize("read", _JOB_READS)

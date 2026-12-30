@@ -8,12 +8,12 @@ from the module that defines it. This package holds the implementation:
 | Module | Responsibility |
 | --- | --- |
 | `schema.py` | Environment names, wire headers, limits, operation boundaries and process identity |
-| `models.py` | Run and control descriptors, measurement state and span payloads |
+| `models.py` | Run and control descriptors, and measurement state |
 | `runs.py` | JSON run validation and immutable catalogue manifests |
 | `policy.py` | Runtime control snapshots, environment caches and per-run admission budgets |
 | `measurement.py` | Root selection, attribution, timing, fragment accounting and record freezing |
 | `stages.py` | Local stage observers, and duration-only recorders over the `StageLog` of `cloud_agent_shared/trajectory/stages.py` |
-| `context.py` | Selection handoffs, continuations and response headers |
+| `context.py` | The selection that a request to the Sandbox Manager carries, its continuation there, and response headers |
 | `export.py` | Bounded background queue, structured logs and optional JSONL delivery |
 | `clock.py` | Clock access through the facade's replaceable `time` object |
 
@@ -31,7 +31,7 @@ measurement state.
 - A measurement keeps the run and target that selected it. Stopping a run
   ends new selection, and its deadline truncates collection in flight.
 - Root selection takes one per-process budget slot; discarding unselected
-  work returns it, and continuing a parent's selection takes none. Continuous
+  work returns it, and continuing a request's selection takes none. Continuous
   Admin runs have no cumulative sample cap.
 - `bind` proves every configured target fact; a scoped measurement that was
   never bound produces no record.

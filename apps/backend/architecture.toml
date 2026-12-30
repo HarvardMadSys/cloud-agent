@@ -40,10 +40,6 @@ layers = [
 [control_plane.exceptions]
 ports = [
     # Step 4, ports: the types move to `domain` or `schemas`.
-    "ports.context_queries -> context.context_dna (types)",
-    "ports.context_queries -> context.context_insights (types)",
-    "ports.context_queries -> context.context_request (types)",
-    "ports.file_activity -> file_activity.models (types)",
 ]
 foundation = [
     # Each owner hands its settings to the registry at assembly.
@@ -72,14 +68,14 @@ modules = [
     "providers.compute.sandbox_provenance",
 ]
 
-# The design has one more rule for the host: only `sandbox` and `guard` import the container
+# The design has one more rule for the host: only `sandbox` and `network` import the container
 # modules of `engine`. It is not held yet, because more than a hundred pairs of modules break it.
 # Nearly all of them import `container.sandbox` or `container.chat_sandbox_models`, so the rule can
 # come once the values in these two have moved down.
 [host]
 title = "Host"
 package = "cloud_agent_host"
-max_exceptions = 3
+max_exceptions = 2
 layers = [
     { name = "programs", holds = "The runner and the Sandbox Manager: their commands, routes, claims and turns", modules = [
         "archive_relay", "candidate_check", "claimed_job", "control_plane_answers", "control_plane_client",
@@ -107,9 +103,9 @@ layers = [
         "container.environment_process", "container.github_relay_trust", "container.guest_observer_warmup",
         "container.install_locks", "container.member_preparation", "container.retained_backend",
         "container.sandbox_commands", "container.sandbox_files", "container.sandbox_markers",
-        "container.sandbox_terminals",
+        "container.sandbox_preflight", "container.sandbox_terminals",
     ] },
-    { name = "guard", holds = "The network of a group, and the observers of a sandbox", modules = ["network", "observe"] },
+    { name = "network", holds = "The network of a group, and the observers of a sandbox", modules = ["network", "observe"] },
     { name = "engine", holds = "Docker and Kata, the host's network rules, and facts about the host", modules = [
         "action_receipts", "container", "host_capacity", "local_settings", "memory_room",
         "network.network_guard", "network.network_guard_helper", "storage_admission", "storage_attestation",
@@ -117,9 +113,9 @@ layers = [
     { name = "foundation", holds = "Helpers that need nothing else of the host", modules = [
         "__init__", "atomic_file", "bounded_output", "driver_errors", "error_pages", "github_relay_env",
         "guest_json", "harness_event", "host_credential", "line_guard", "logging_utils", "loops",
-        "measurement_delivery", "normalized_event", "operation_call", "project_repositories",
-        "refused_call", "reply_preview", "request_meter", "session_lifecycle", "shared_client",
-        "shortened_record", "stream_deltas", "stream_redaction", "unreadable_fields", "upload_receipts",
+        "normalized_event", "operation_call", "project_repositories", "refused_call", "reply_preview",
+        "request_meter", "session_lifecycle", "shared_client", "shortened_record", "stream_deltas",
+        "stream_redaction", "unreadable_fields", "upload_receipts",
     ] },
 ]
 
@@ -131,8 +127,4 @@ programs = [
 sessions = [
     # Step 2, `Call`, as above.
     "subscription_sign_in -> manager_api.models (types)",
-]
-engine = [
-    # Step 1, the splits on the host.
-    "container.sandbox -> container.chat_sandbox",
 ]

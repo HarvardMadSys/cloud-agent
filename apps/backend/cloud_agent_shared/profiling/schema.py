@@ -34,13 +34,11 @@ SCHEMA_VERSION = 3
 #: different things are never compared.
 BOUNDARY_VERSION = 1
 
-#: How far the measured span reaches; neither covers the user's own wait.
-COVERAGE_HOST_STARTUP = "host_startup"
+#: How far the measured span reaches, which is never the user's own wait.
 COVERAGE_SERVER_REQUEST = "server_request"
 
 
 BOUNDARIES_BY_OPERATION: dict[str, tuple[str, str]] = {
-    "attempt.startup": ("runner.claim.request", "supervisor.prompt.dispatched"),
     "files.list": (
         "control_plane.operation.selected",
         "control_plane.business_result.validated",
@@ -54,16 +52,9 @@ BOUNDARIES_BY_OPERATION: dict[str, tuple[str, str]] = {
         "control_plane.business_result.validated",
     ),
 }
-#: The runner's root operation.
-STARTUP_OPERATION = "attempt.startup"
-
-COVERAGE_BY_OPERATION: dict[str, str] = {STARTUP_OPERATION: COVERAGE_HOST_STARTUP}
-
-#: Producer name for a record whose root is the runner process.
-DEFAULT_PRODUCER = "runner"
 
 #: Producer name for the fragments the Sandbox Manager contributes to a record
-#: that the runner or the control plane roots.
+#: that the control plane roots.
 SANDBOX_MANAGER_PRODUCER = "sandbox_manager"
 
 #: Header a selected root operation's context travels in: metadata, never a credential.
@@ -92,9 +83,6 @@ RUN_ID_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]*$")
 #: Only a run's own deadline ends collection mid-flight; a Stop never does.
 STOP_REASON_EXPIRED = "expired"
 
-#: Per-measurement span ceiling; the design budgets 128 spans per attempt.
-MAX_SPANS = 128
-
 #: Attribute strings are truncated here. A record holds no prompt, token, environment variable,
 #: command line or raw error text.
 MAX_ATTRIBUTE_CHARS = 200
@@ -111,15 +99,13 @@ TARGET_KEYS = frozenset({"host", "job_id", "thread_id", "sandbox_id"})
 #: Sub-stages another, untrusted producer may contribute to one local stage.
 MAX_REMOTE_STAGES = 32
 
-#: Outcomes a root operation may report: a startup's first, then the others'.
+#: Outcomes a root operation may report.
 V3_OUTCOMES = frozenset(
     {
-        "dispatched",
+        "completed",
         "failed",
         "cancelled",
-        "lease_lost",
         "incomplete",
-        "completed",
         # A newer request replaced this one before its result reached the user.
         "superseded",
     }
@@ -150,12 +136,10 @@ V3_RECORD_FIELDS = frozenset(
         "observed_at",
         "facts",
         "stages",
-        "spans",
         "milestones",
         "missing_fragments",
         "missing_producers",
         "truncated_fragments",
-        "dropped_spans",
         "truncated",
         "producers",
         "timing_sources",
@@ -177,21 +161,6 @@ V3_STAGE_FIELDS = frozenset(
         "children",
         "source",
         "call_id",
-    }
-)
-
-#: Fields of a v3 local span, which has a place on the timeline.
-V3_SPAN_FIELDS = frozenset(
-    {
-        "span_id",
-        "parent_span_id",
-        "name",
-        "ordinal",
-        "start_offset_us",
-        "duration_us",
-        "outcome",
-        "truncated",
-        "attributes",
     }
 )
 

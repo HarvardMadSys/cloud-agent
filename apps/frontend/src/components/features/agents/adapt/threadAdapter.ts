@@ -1,18 +1,12 @@
-import type {
-  AgentJobApi,
-  AgentJobEventApi,
-  AgentThreadApi,
-  AgentThreadEventApi,
-  AgentThreadMessageApi,
-} from '@/lib/api/agents';
+import type { AgentJobApi, AgentThreadApi, AgentThreadMessageApi } from '@/lib/api/agents';
+import type { AttemptLog } from '@/lib/api/agents/spans';
 import { isActiveJobState } from '../conversationJob';
 import { recordedResultUrl } from '../recordedResultUrl';
 import type { AgentEvent, AgentHistoryTurn, AgentJob } from '../types';
 import { attachedFiles } from './attachedFiles';
-import { startedUnderGoal } from './events';
-import { displayEvents } from './transcriptFold';
 import { storedGoalTurn, toDisplayState } from './jobState';
 import { mapThreadMessage } from './threadMessage';
+import { runsUnderGoal, turnRows } from './turnRows';
 
 export function groupByJob<T extends { job_id: string }>(rows: T[]): Map<string, T[]> {
   const groups = new Map<string, T[]>();
@@ -24,23 +18,6 @@ export function groupByJob<T extends { job_id: string }>(rows: T[]): Map<string,
   return groups;
 }
 
-export function sameRecords<T>(previous: T[], next: T[]): boolean {
-  return (
-    previous === next ||
-    (previous.length === next.length && previous.every((row, index) => row === next[index]))
-  );
-}
-
-/** Whether `next` is `previous`, record for record, with possibly more after it. */
-export function extendsRecords<T>(next: readonly T[], previous: readonly T[]): boolean {
-  if (next === previous) return true;
-  if (next.length < previous.length) return false;
-  for (let index = 0; index < previous.length; index += 1) {
-    if (next[index] !== previous[index]) return false;
-  }
-  return true;
-}
-
 /**
  * The turn's stored messages. An owner's turn has its log say whether its last run was told to end
  * with a goal report. Until that is read it may have been, and so may any turn that a fork copied,
@@ -49,16 +26,15 @@ export function extendsRecords<T>(next: readonly T[], previous: readonly T[]): b
 function storedMessages(
   job: AgentJobApi,
   messages: AgentThreadMessageApi[],
-  events: AgentJobEventApi[],
-  historyLoading: boolean,
+  attempts: readonly AttemptLog[],
+  loading: boolean,
 ): DisplayThreadMessage[] {
   if (messages.length === 0) return [];
   const mapped = messages.map(mapThreadMessage);
   if (job.turn_source === 'goal') return mapped;
-  const lastRun = events.findLast((event) => startedUnderGoal(event) !== undefined);
-  const underGoal = lastRun
-    ? startedUnderGoal(lastRun)
-    : historyLoading || Boolean(job.forked_from_job_id);
+  const underGoal =
+    attempts.map(runsUnderGoal).findLast((said) => said !== undefined) ??
+    (loading || Boolean(job.forked_from_job_id));
   if (!underGoal) return mapped;
   return mapped.map((message) =>
     message.role === 'assistant' ? { ...message, underGoal } : message,
@@ -68,8 +44,8 @@ function storedMessages(
 export function displayHistoryTurn(
   job: AgentJobApi,
   messages: AgentThreadMessageApi[],
-  events: AgentThreadEventApi[],
-  historyLoading = false,
+  attempts: readonly AttemptLog[],
+  loading = false,
 ): AgentHistoryTurn {
   const goalTurn = storedGoalTurn(job);
   const attachments = attachedFiles(job);
@@ -81,41 +57,34 @@ export function displayHistoryTurn(
     ...(job.native_fork_unavailable ? { forkUnavailable: job.native_fork_unavailable } : {}),
     ...(goalTurn ? { goalTurn } : {}),
     ...(attachments ? { attachments } : {}),
-    messages: storedMessages(job, messages, events, historyLoading),
-    events: transcriptRows(displayEvents(events, job), messages, historyLoading),
+    messages: storedMessages(job, messages, attempts, loading),
+    events: loading ? rowsSoFar(job, turnRows(attempts, job), messages) : turnRows(attempts, job),
     startedAt: job.started_at,
     finishedAt: job.finished_at,
   };
 }
 
-/** A turn's rows, as its transcript shows them while its history loads. */
-export function transcriptRows(
-  projected: AgentEvent[],
+/** The rows to show below the stored `messages` of a turn that is still being read. */
+export function rowsSoFar(
+  { state }: Pick<AgentJobApi, 'state'>,
+  read: AgentEvent[],
   messages: AgentThreadMessageApi[],
-  historyLoading: boolean,
 ): AgentEvent[] {
-  if (!historyLoading) return projected;
-  // Event ids and durable-message ids do not identify each other: neither let the first partial
-  // reply hide the remaining durable ones, nor show the same text twice.
   const hasReplies = messages.some((message) => message.role === 'assistant');
+  // The last reply of a turn that is over comes after everything that was done in it.
+  if (hasReplies && !isActiveJobState(state)) return [];
+  // Nothing says which stored message a text is: neither let the first replies that are read hide
+  // the remaining stored ones, nor show the same text twice.
   const hasUsers = messages.some((message) => message.role === 'user');
-  return projected.filter(
+  return read.filter(
     (event) =>
       !(hasReplies && event.kind === 'message') && !(hasUsers && event.kind === 'user_message'),
   );
 }
 
-export type HistoryProjector = (
-  jobs: AgentJobApi[],
-  messages: Map<string, AgentThreadMessageApi[]>,
-  threadEvents: AgentThreadEventApi[],
-  /** Whether a turn's events are still being read. */
-  isLoading: (job: AgentJobApi) => boolean,
-) => AgentHistoryTurn[];
-
 type DisplayThreadMessage = ReturnType<typeof mapThreadMessage>;
 
-/** Everything about the conversation that streamed events cannot change. */
+/** Everything about the conversation that a turn's stream cannot change. */
 export interface ThreadFacts {
   messagesByJob: Map<string, AgentThreadMessageApi[]>;
   priorMessages: DisplayThreadMessage[];
@@ -150,58 +119,34 @@ function publishedPrUrlOf(job: AgentJobApi, facts: ThreadFacts | undefined): str
 }
 
 /**
- * Whether the shown turn draws its durable messages. A turn copied by fork has no events, so a
- * settled turn without a message does. An active one does only while its events are read and it has
- * replies to show: its prompt alone comes from its row, as it does once they are read.
+ * Whether the shown turn draws its stored messages. A turn copied by fork has no trajectory, so a
+ * settled turn without a reply does. An active one does only while it is read and it has replies to
+ * show: its prompt alone comes from its row, as it does once it is read.
  */
 function showsStoredCopy(
   job: AgentJobApi,
   facts: ThreadFacts | undefined,
-  events: AgentJobEventApi[],
-  historyLoading: boolean,
+  attempts: readonly AttemptLog[],
+  loading: boolean,
 ): boolean {
   if (isActiveJobState(job.state)) {
     const stored = facts?.messagesByJob.get(job.id) ?? [];
-    return historyLoading && stored.some((message) => message.role !== 'user' || message.mid_turn);
+    return loading && stored.some((message) => message.role !== 'user' || message.mid_turn);
   }
-  return historyLoading || !events.some((event) => event.event_type === 'message');
+  return loading || !turnRows(attempts, job).some((row) => row.kind === 'message');
 }
 
 export function projectThread(
   job: AgentJobApi,
   facts: ThreadFacts | undefined,
-  projectHistory: HistoryProjector,
-  {
-    events,
-    threadEvents,
-    historyLoading,
-    readThroughTurn = 0,
-  }: {
-    events: AgentJobEventApi[];
-    threadEvents?: AgentThreadEventApi[];
-    historyLoading: boolean;
-    readThroughTurn?: number;
-  },
-): Pick<AgentJob, 'threadMessages' | 'historyTurns' | 'historyIncludesPrompt' | 'prUrl'> {
-  const {
-    messagesByJob = new Map<string, AgentThreadMessageApi[]>(),
-    priorMessages = [],
-    historicalJobs = [],
-  }: Partial<ThreadFacts> = facts ?? {};
-  const ownMessages: DisplayThreadMessage[] = showsStoredCopy(job, facts, events, historyLoading)
-    ? storedMessages(job, messagesByJob.get(job.id) ?? [], events, historyLoading)
+  attempts: readonly AttemptLog[],
+  loading: boolean,
+): Pick<AgentJob, 'threadMessages' | 'historyIncludesPrompt' | 'prUrl'> {
+  const ownMessages: DisplayThreadMessage[] = showsStoredCopy(job, facts, attempts, loading)
+    ? storedMessages(job, facts?.messagesByJob.get(job.id) ?? [], attempts, loading)
     : [];
-  const historyTurns =
-    threadEvents &&
-    projectHistory(
-      historicalJobs,
-      messagesByJob,
-      threadEvents,
-      (row) => historyLoading && row.turn_no > readThroughTurn,
-    );
   return {
-    threadMessages: [...priorMessages, ...ownMessages],
-    ...(historyTurns ? { historyTurns } : {}),
+    threadMessages: [...(facts?.priorMessages ?? []), ...ownMessages],
     historyIncludesPrompt: ownMessages.some((message) => message.role === 'user'),
     prUrl: publishedPrUrlOf(job, facts),
   };

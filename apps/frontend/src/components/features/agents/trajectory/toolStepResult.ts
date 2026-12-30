@@ -9,19 +9,11 @@ type DelegationResultState = NonNullable<
 >;
 
 /** The text a result viewer shows; a sentence when the tool returned none. */
-export function resultEmptyText(step: TrajectoryStep, t: Translator): string {
-  if (!step.result) return '';
-  if (step.result.text) return step.result.text;
-  return step.result.eventIds.length ? t('stepDetails.noOutput') : '';
+export function resultEmptyText({ result }: TrajectoryStep, t: Translator): string {
+  return result ? result.text || t('stepDetails.noOutput') : '';
 }
 
-/** Unknown when the records disagree. */
-export function delegationResultState(step: TrajectoryStep): DelegationResultState {
-  return step.ambiguity || step.status === 'unknown'
-    ? 'unknown'
-    : step.status === 'cancelled' || step.status === 'waiting' || step.status === 'failed'
-      ? step.status
-      : step.result
-        ? 'received'
-        : 'not_recorded';
+export function delegationResultState({ status, result }: TrajectoryStep): DelegationResultState {
+  if (status === 'cancelled' || status === 'waiting' || status === 'failed') return status;
+  return result ? 'received' : 'not_recorded';
 }

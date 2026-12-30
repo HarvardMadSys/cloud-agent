@@ -7,23 +7,20 @@ import {
   ONE_ROW_FITS_REM,
   ONE_ROW_FROM_REM,
 } from '../src/components/features/agents/job-detail/useHeaderRows';
-import {
-  ago,
-  box,
-  configure,
-  emitEvents,
-  event,
-  noUnknownCalls,
-  pill,
-  taskHeader,
-} from './fixture';
+import { ago, box, configure, emitRecords, noUnknownCalls, pill, taskHeader } from './fixture';
 import { settled } from './motion';
 import { expect, test } from './network-change';
+import { at, attempt, call, ends, opens, setUp } from './turns';
 
 const TODOS = [
   { content: 'Read the code', status: 'in_progress', activeForm: 'Reading the code' },
   { content: 'Fix it', status: 'pending', activeForm: 'Fixing it' },
 ];
+
+const planned = (secondsAgo: number) =>
+  call('TodoWrite', { todos: TODOS }, null, { state: 'open', ...at(secondsAgo) });
+/** The command that runs at the end of the turn. */
+const TESTING = call('commandExecution', 'npm test', null, { state: 'open', ...at(12) });
 
 async function run(
   request: APIRequestContext,
@@ -39,16 +36,7 @@ async function run(
         started_at: ago(60),
       },
     },
-    threadEvents: {
-      source: [
-        event(1, 'lifecycle', { phase: 'started' }, 60),
-        event(2, 'lifecycle', { phase: 'workspace_ready' }, 58),
-        ...(todos
-          ? [event(3, 'tool_use', { id: 'call_1', name: 'TodoWrite', input: { todos: TODOS } }, 30)]
-          : []),
-        event(4, 'tool_use', { id: 'call_2', name: 'commandExecution', input: 'npm test' }, 12),
-      ],
-    },
+    attempts: [attempt([...setUp(), ...(todos ? [planned(30)] : []), TESTING])],
     changes: { source: changes },
   };
   await configure(request, config);
@@ -62,8 +50,6 @@ async function finish(page: Page, request: APIRequestContext, ended = 'succeeded
     jobs: { source: { state: ended, conversation_state: 'idle', finished_at: ago(0) } },
   };
   await configure(request, config);
-  const frame = { id: 5, event_type: 'job_finished', state: ended, published_pr_url: null };
-  await emitEvents(request, [frame]);
 }
 
 const views = (page: Page) => page.getByRole('navigation', { name: 'Run views' });
@@ -214,9 +200,7 @@ test('at 700px the first to-do of a run moves no control of the header', async (
   const todos = page.getByRole('button', { name: 'Show to-dos' });
   await expect(todos).toHaveCount(0);
 
-  await emitEvents(request, [
-    event(5, 'tool_use', { id: 'call_1', name: 'TodoWrite', input: { todos: TODOS } }),
-  ]);
+  await emitRecords(request, [opens(5, planned(0))]);
   await expect(page.getByRole('button', { name: 'To-dos 0 of 2 done' })).toBeVisible();
   expect((await box(todos)).x).toBeLessThan(before[0][0]);
   expect(await Promise.all(controls.map(place))).toEqual(before);
@@ -448,15 +432,11 @@ test('beside the widest list a 1680px window has two rows, and one once the list
 
 async function busiest(request: APIRequestContext) {
   const subagents = Array.from({ length: 12 }, (_, index) =>
-    event(
-      10 + index,
-      'tool_use',
-      {
-        id: `agent_${index}`,
-        name: 'Agent',
-        input: { description: `Look ${index}`, subagent_type: 'Explore', prompt: 'Look.' },
-      },
-      40 - index,
+    call(
+      'Agent',
+      { description: `Look ${index}`, subagent_type: 'Explore', prompt: 'Look.' },
+      null,
+      { state: 'open', ...at(40 - index) },
     ),
   );
   const config = {
@@ -472,15 +452,7 @@ async function busiest(request: APIRequestContext) {
         fork_anchor_job_id: 'parent',
       },
     },
-    threadEvents: {
-      source: [
-        event(1, 'lifecycle', { phase: 'started' }, 86_000),
-        event(2, 'lifecycle', { phase: 'workspace_ready' }, 85_990),
-        event(3, 'tool_use', { id: 'call_1', name: 'TodoWrite', input: { todos: TODOS } }, 50),
-        ...subagents,
-        event(40, 'tool_use', { id: 'call_2', name: 'commandExecution', input: 'npm test' }, 12),
-      ],
-    },
+    attempts: [attempt([...setUp(86_000), planned(50), ...subagents, TESTING])],
     changes: { source: [{ code: 'M', path: 'src/app.ts' }] },
   };
   await configure(request, config);
@@ -733,7 +705,7 @@ for (const [locale, words, signIn] of [
     const running = await pillLayout(page);
     expect(running.end).toBeCloseTo(PILL_END, 0);
 
-    await emitEvents(request, [event(5, 'tool_result', { tool_use_id: 'call_2', content: 'ok' })]);
+    await emitRecords(request, [ends(4, { output: 'ok' })]);
     await expect(status(page)).toHaveText(new RegExp(`^${thinking} 1m \\d\\ds$`));
     expect(await pillLayout(page)).toEqual(running);
 

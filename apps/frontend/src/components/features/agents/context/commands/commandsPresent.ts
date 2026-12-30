@@ -6,8 +6,6 @@ import { cutText } from '@/lib/cutText';
 export const COMMAND_FILTERS = ['all', 'failed', 'slow', 'background'] as const;
 export const COMMAND_SORTS = ['latest', 'slowest'] as const;
 
-export const OUTPUT_CLIP = 4_000;
-
 export function clip(text: string, limit: number): string {
   return text.length > limit ? `${cutText(text, limit)}…` : text;
 }

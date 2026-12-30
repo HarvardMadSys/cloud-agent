@@ -80,7 +80,7 @@ export function withViewOption(
   baseFolders: { repo: string }[],
 ): SidebarPreferences {
   if (field !== 'order' || value !== 'manual' || old.manualInitialized)
-    return { ...old, [field]: value };
+    return { ...old, ...(field === 'group' ? { groupChosen: true } : {}), [field]: value };
   const rows = [...knownRows.values()].sort(byPinnedThenRecent);
   // Families stand together in the lists, each where its newest member put it.
   const unpinned = forkTree(rows.filter((row) => !row.job.pinnedAt)).map(({ row }) => row);

@@ -12,11 +12,7 @@ export function stepFailed(event: ToolUseEvent): boolean {
 
 /** Calls whose own ending says more than a state read from their result. */
 export function endedByItself(event: ToolUseEvent): boolean {
-  return (
-    event.stoppedByOwner === true ||
-    event.resultState === 'skipped' ||
-    event.resultState === 'unknown'
-  );
+  return event.stoppedByOwner === true || event.resultState === 'skipped';
 }
 
 /** The subagent's recorded state; one sent to the background records its end on its call. */

@@ -1,7 +1,7 @@
 # The stages of a turn's startup
 
 - **Date**: 2026-12-29.
-- **Status**: Steps 1 to 3 of the order of work are built, and of step 5 the reads and the page. The Trajectory view is not, and the profiler still times startups.
+- **Status**: Steps 1 to 3, 5 and 6 of the order of work are built. The Trajectory view, step 4, is not.
 - **Builds on**: [One trajectory](2026-12-29-trajectory.md), whose spans, records and storage it uses. Beside [What the service records, and where](2026-12-29-what-is-recorded.md).
 
 ## What is wrong today
@@ -80,6 +80,7 @@ The page reads the stages themselves, and does not wait for an attempt's totals 
 2. **The reader turns the events into spans**: in step 3 of the trajectory's plan before that is merged, or else in one pull request with the next step, never after it. A log made without it would keep each stage as an `event`.
 3. **The runner sends the stages**, with the recorder and the corrected names, and Chat folds them.
 4. **The Trajectory view** shows them inside the setup step, after step 4 of the trajectory's plan.
-5. **The page of measurements**: first the reads, then the page, and last the profiler, which stops timing startups.
+5. **The page of measurements**: first the reads, then the page.
+6. **The profiler no longer times startups.** The runner's measurement and its delivery go. The route for it takes what a host of the release before still sends, and keeps nothing.
 
-Tests: a CLI's line in the form of a `stage` event makes no span, and a runner sends no stage to a control plane that does not read them. For as long as both exist, the spans of a turn agree with its measurement, stage by stage.
+Tests: a CLI's line in the form of a `stage` event makes no span, and a runner sends no stage to a control plane that does not read them.

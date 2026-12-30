@@ -43,35 +43,34 @@ function useSearchPanel(panel: RefObject<HTMLDivElement>) {
   }, [panel]);
 }
 
-export function SearchControls({
-  inputRef,
-  query,
-  onQueryChange,
-  scope,
-  onScopeChange,
-  activeRepo,
-  includeArchived,
-  onIncludeArchivedChange,
-  onClose,
-  onInputKeyDown,
-  viewMenu,
-}: {
-  inputRef: Ref<HTMLInputElement>;
-  query: string;
-  onQueryChange: (value: string) => void;
+interface SearchFilterProps {
   scope: string;
   onScopeChange: (value: 'all' | 'current') => void;
   activeRepo: string | null;
   includeArchived: boolean;
   onIncludeArchivedChange: (value: boolean) => void;
+}
+
+export interface SearchControlsProps extends SearchFilterProps {
+  inputRef: Ref<HTMLInputElement>;
+  query: string;
+  onQueryChange: (value: string) => void;
   onClose: () => void;
   onInputKeyDown: KeyboardEventHandler<HTMLInputElement>;
-  viewMenu: ReactNode;
-}) {
+}
+
+export function SearchControls({
+  inputRef,
+  query,
+  onQueryChange,
+  onClose,
+  onInputKeyDown,
+  viewMenu,
+  ...filters
+}: SearchControlsProps & { viewMenu: ReactNode }) {
   const t = useT();
   const panel = useRef<HTMLDivElement>(null);
   useSearchPanel(panel);
-  const currentOnly = scope === 'current';
   return (
     <div
       ref={panel}
@@ -114,50 +113,65 @@ export function SearchControls({
         </SearchField>
         {viewMenu}
       </div>
-      <div className="flex min-w-0 flex-wrap items-center gap-x-1 gap-y-0.5">
-        <FilterChip
-          aria-label={t('sidebar.searchScope')}
-          pressed={currentOnly}
-          disabled={!activeRepo}
-          title={
-            !activeRepo
-              ? t('sidebar.searchScopeUnavailable')
-              : currentOnly
-                ? t('sidebar.searchAllProjects')
-                : t('sidebar.searchCurrentProject', { repo: projectTitle(activeRepo, t) })
-          }
-          onClick={() => onScopeChange(currentOnly ? 'all' : 'current')}
-          className="min-w-0 max-w-full"
+      <SearchFilters {...filters} />
+    </div>
+  );
+}
+
+/** Which project a search covers, and whether archived tasks count. */
+export function SearchFilters({
+  scope,
+  onScopeChange,
+  activeRepo,
+  includeArchived,
+  onIncludeArchivedChange,
+}: SearchFilterProps) {
+  const t = useT();
+  const currentOnly = scope === 'current';
+  return (
+    <div className="flex min-w-0 flex-wrap items-center gap-x-1 gap-y-0.5">
+      <FilterChip
+        aria-label={t('sidebar.searchScope')}
+        pressed={currentOnly}
+        disabled={!activeRepo}
+        title={
+          !activeRepo
+            ? t('sidebar.searchScopeUnavailable')
+            : currentOnly
+              ? t('sidebar.searchAllProjects')
+              : t('sidebar.searchCurrentProject', { repo: projectTitle(activeRepo, t) })
+        }
+        onClick={() => onScopeChange(currentOnly ? 'all' : 'current')}
+        className="min-w-0 max-w-full"
+      >
+        <FolderIcon size={14} />
+        <span className="truncate">
+          {t(currentOnly ? 'sidebar.currentProject' : 'sidebar.allProjects')}
+        </span>
+      </FilterChip>
+      <FilterChip
+        aria-label={t('sidebar.includeArchived')}
+        pressed={includeArchived}
+        title={t('sidebar.includeArchived')}
+        onClick={() => onIncludeArchivedChange(!includeArchived)}
+        className="min-w-0 max-w-full"
+      >
+        <svg
+          className="h-3.5 w-3.5 shrink-0"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.7"
+          aria-hidden="true"
         >
-          <FolderIcon size={14} />
-          <span className="truncate">
-            {t(currentOnly ? 'sidebar.currentProject' : 'sidebar.allProjects')}
-          </span>
-        </FilterChip>
-        <FilterChip
-          aria-label={t('sidebar.includeArchived')}
-          pressed={includeArchived}
-          title={t('sidebar.includeArchived')}
-          onClick={() => onIncludeArchivedChange(!includeArchived)}
-          className="min-w-0 max-w-full"
-        >
-          <svg
-            className="h-3.5 w-3.5 shrink-0"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.7"
-            aria-hidden="true"
-          >
-            <path
-              d="M4 7.5h16m-14 0V20h12V7.5M5 4h14l1 3.5H4L5 4Zm5 7h4"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-          </svg>
-          <span className="truncate">{t('sidebar.includeArchived')}</span>
-        </FilterChip>
-      </div>
+          <path
+            d="M4 7.5h16m-14 0V20h12V7.5M5 4h14l1 3.5H4L5 4Zm5 7h4"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </svg>
+        <span className="truncate">{t('sidebar.includeArchived')}</span>
+      </FilterChip>
     </div>
   );
 }

@@ -17,6 +17,12 @@ agent_attempt_totals turn-2-attempt-1: inserted
   tools_ms: 0
   tools_exact: false
   recorded_ms: 0
+  requests: 0
+  subagent_requests: 0
+  compactions: 0
+  recorded: {}
+  carried: {}
+  texts_cut: false
 agent_attempts turn-2-attempt-1: updated
   status: "running" -> "superseded"
   finished_at: null -> now
