@@ -6,7 +6,7 @@ import { useT } from '@/components/providers';
 import {
   MENU_ACTIONS,
   MENU_DIVIDER,
-  MENU_HEADING,
+  MENU_TITLE,
   MENU_POSITIONED,
   MENU_ROW,
   MENU_ROW_SELECTED,
@@ -259,7 +259,7 @@ export function TranscriptPresentationControl({
             className={`${MENU_ACTIONS} ${MENU_POSITIONED} w-52 max-w-[calc(100vw-1rem)]`}
             onKeyDown={popup.onKeyDown}
           >
-            <div id={`${id}-title`} className={MENU_HEADING}>
+            <div id={`${id}-title`} className={MENU_TITLE}>
               {t('transcript.displayTitle')}
             </div>
             {(['compact', 'standard', 'detailed'] as const).map((mode) => (

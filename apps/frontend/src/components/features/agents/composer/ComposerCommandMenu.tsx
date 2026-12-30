@@ -4,7 +4,7 @@ import { useEffect, useRef, type RefObject } from 'react';
 import { useComposerMenuLayout } from './useComposerMenuLayout';
 import { useT } from '@/components/providers';
 import type { OfferedCommand } from './useGoalCommand';
-import { MENU_HEADING, MENU_ROW } from '@/components/ui/menuStyles';
+import { MENU_TITLE, MENU_ROW } from '@/components/ui/menuStyles';
 import { ExitGhost } from '@/lib/exitGhost';
 import { COMPOSER_MENU_DETAIL, COMPOSER_MENU_SURFACE } from './composerMenuStyles';
 
@@ -58,7 +58,7 @@ export function ComposerCommandMenu({
       className={`${COMPOSER_MENU_SURFACE} ui-pop ${menuStyle?.top ? 'origin-top' : 'origin-bottom'}`}
       style={menuStyle}
     >
-      <p className={MENU_HEADING}>{t('commands.title')}</p>
+      <p className={MENU_TITLE}>{t('commands.title')}</p>
       <div role="listbox" id={id} aria-label={t('commands.title')}>
         {entries.map((entry, index) => {
           const detail = entry.unavailable ?? t(entry.detailKey);

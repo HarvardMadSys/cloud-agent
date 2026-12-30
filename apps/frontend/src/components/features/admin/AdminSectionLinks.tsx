@@ -2,6 +2,7 @@
 
 import { useId } from 'react';
 import { SectionRow } from '@/components/features/agents/sidebar/SectionSidebar';
+import { SIDEBAR_SECTION_LABEL } from '@/components/features/agents/sidebar/SidebarBrand';
 import { ADMIN_SECTION_GROUPS, ADMIN_SECTIONS_LABEL, type AdminSectionKey } from './adminSections';
 
 /**
@@ -31,7 +32,7 @@ export function AdminSectionLinks({
             aria-labelledby={group.name ? nameId : undefined}
           >
             {group.name && (
-              <p id={nameId} className="px-2 pb-1 pt-1 text-[12px] font-medium text-secondary">
+              <p id={nameId} className={`px-2 pb-1 pt-1 ${SIDEBAR_SECTION_LABEL}`}>
                 {group.name}
               </p>
             )}
