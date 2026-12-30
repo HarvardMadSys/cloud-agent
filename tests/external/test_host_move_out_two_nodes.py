@@ -109,7 +109,7 @@ class Secrets:
     def __init__(self, key: str) -> None:
         self.key = key
 
-    async def resolve(self, ref: str) -> str:
+    async def resolve(self, ref: str, *, address: str | None = None) -> str:
         assert ref == "management-key"
         return self.key
 

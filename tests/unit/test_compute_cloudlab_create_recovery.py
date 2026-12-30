@@ -97,7 +97,7 @@ def experiment(**updates: object) -> dict:
 
 
 def adapter(portal: Portal) -> CloudLabProvider:
-    async def resolve(ref: str) -> str:
+    async def resolve(ref: str, *, address: str | None = None) -> str:
         return SSH_PRIVATE_KEY if ref == "ssh-1" else TOKEN
 
     resolver = type("Resolver", (), {"resolve": staticmethod(resolve)})()
