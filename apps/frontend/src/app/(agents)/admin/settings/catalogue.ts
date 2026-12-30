@@ -16,6 +16,7 @@ import type {
   SettingsPageView,
 } from '@/lib/api/adminConfiguration';
 
+import { hrefInForms, IN_FORMS } from './settingsInForms';
 import { SETTINGS, subjectHref } from './subjects';
 import { WEB_APP_URL, webAppUrlWarning } from './webAppUrl';
 
@@ -44,12 +45,6 @@ export interface ServerChoices {
 }
 
 type When = Record<string, SettingValue>[];
-
-/**
- * Stored documents whose settings still have forms of their own, under Servers and Auto-scaling.
- * They get no rows, so that no value is on a page twice, until the rows replace those forms.
- */
-const IN_FORMS: ReadonlySet<string> = new Set(['compute', 'autoscaling']);
 
 export interface Catalogue {
   subjects: Subject[];
@@ -192,7 +187,9 @@ export function catalogueOf(configuration: Configuration, servers: ServerChoices
 /** The address of a setting. */
 export function hrefIn({ subjects }: Catalogue, field: SettingField): string {
   const subject = subjects.find(({ title }) => title === field.path[0]);
-  return subject ? subjectHref(subject.key, field.key) : SETTINGS;
+  if (!subject) return SETTINGS;
+  const href = IN_FORMS.has(field.document) ? hrefInForms : subjectHref;
+  return href(subject.key, field.key);
 }
 
 export const fieldsOf = ({ groups, advanced }: Subject) =>

@@ -23,6 +23,7 @@ import { CardHeading, OpenReview, ReviewFooter, useReview } from './ReviewedEdit
 import { FieldsLocked, useFieldsLocked } from './fieldsLocked';
 import { changedRows, type ReviewField } from './reviewRows';
 import { FieldRow, NOTICE, NOTICE_MUTED, SETTING_GROUP, SETTINGS_VIEW } from './settingRows';
+import { useAddressedControl } from './useAddressedControl';
 
 const INPUT = 'ui-input w-full';
 
@@ -117,6 +118,11 @@ export function ProviderDefaults<Defaults extends { duration: number; node_types
   const edit = (update: Partial<Defaults>) =>
     setDraft((current) => current && { ...current, ...update });
   const changes = draft && saved ? changedRows(fields, saved, draft) : [];
+  useAddressedControl(providerSettingsSection(provider), {
+    ready: draft !== null,
+    open: () => setEditing(true),
+    provider,
+  });
 
   function cancel() {
     if (saved) show(saved);

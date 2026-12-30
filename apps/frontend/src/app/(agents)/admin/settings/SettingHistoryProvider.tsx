@@ -54,7 +54,7 @@ export function SettingHistoryProvider({
   children,
 }: {
   settings: Pick<ConfigurationState, 'catalogue' | 'editor' | 'savedOf' | 'failed' | 'readAgain'>;
-  onDenied: () => void;
+  onDenied: (cause: unknown) => void;
   children: ReactNode;
 }) {
   const [shown, setShown] = useState<SettingField | null>(null);

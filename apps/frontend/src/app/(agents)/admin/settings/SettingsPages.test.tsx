@@ -483,7 +483,6 @@ describe('where a secret is sent', () => {
       for (const place of places) {
         const value =
           place.choices?.at(-1)?.value ?? (place.kind === 'integer' ? 2525 : 'new.example.net');
-        // The one number among them is a port, which has no comma.
         const words = place.choices?.at(-1)?.label ?? String(value);
         const saves = server.savesOf(document);
         saveElsewhere(server, { [place.key]: value }, document);

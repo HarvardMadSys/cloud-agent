@@ -258,7 +258,7 @@ export function SettingHistory({
   page: PageRead;
   /** Null for the default. */
   onUse: (value: SettingValue | null) => void;
-  onDenied: () => void;
+  onDenied: (cause: unknown) => void;
   onClose: () => void;
 }) {
   const account = useSignedInAccount();

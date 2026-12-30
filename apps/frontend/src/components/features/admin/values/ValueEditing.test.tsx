@@ -21,6 +21,7 @@ import { Editor, field, saver } from './editorTestFixture';
 import type { Replaced, SaveOutcome } from './types';
 import { useValueEditor, type ValueEditorOptions, type ValueReader } from './useValueEditor';
 import type { ConsequenceCount } from './ValueReview';
+import { idOf } from './words';
 
 const FIELDS = [
   field('turns', 'number', { label: 'Running turns', default: 4, minimum: 1, maximum: 100 }),
@@ -136,6 +137,33 @@ describe('unsaved changes', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     type('Running turns', '');
     expect(screen.getByRole('alert')).toHaveTextContent('Enter a number.');
+  });
+
+  it('say at the bar and at the address that a saved secret is to be entered again', async () => {
+    const onShow = vi.fn();
+    const why = 'Enter Mail password again, or remove it, to change Mail server.';
+    editor({
+      fields: FIELDS.map((one) => (one.key === 'password' ? { ...one, sentTo: ['host'] } : one)),
+      onShow,
+      check: (changes): Record<string, string> =>
+        changes.some(({ key }) => key === 'host') && !changes.some(({ key }) => key === 'password')
+          ? { [idOf(FIELDS[3])]: why }
+          : {},
+    });
+    type('Running turns', '8');
+    expect(screen.queryByRole('button', { name: 'Enter Mail password again' })).toBeNull();
+    type('Mail server', 'mail.example.org');
+    const review = within(saveBar()).getByRole('button', { name: 'Review' });
+    fireEvent.pointerEnter(review, { pointerType: 'mouse' });
+    await waitFor(() => expect(review).toHaveAccessibleDescription(why));
+    const server = screen.getByRole('textbox', { name: 'Mail server' });
+    expect(server).toHaveAccessibleDescription(/Enter Mail password again$/);
+    fireEvent.click(screen.getByRole('button', { name: 'Enter Mail password again' }));
+    expect(onShow).toHaveBeenCalledWith(expect.objectContaining({ key: 'password' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Replace Mail password' }));
+    fireEvent.change(screen.getByLabelText('Mail password'), { target: { value: 'new' } });
+    expect(screen.queryByRole('button', { name: 'Enter Mail password again' })).toBeNull();
+    expect(review).toHaveAttribute('aria-disabled', 'false');
   });
 
   it('leave out a setting that no longer applies, and keep it for when it does', () => {

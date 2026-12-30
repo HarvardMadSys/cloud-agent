@@ -13,7 +13,11 @@ test.beforeEach(async ({ page }) => {
   for (const read of ['queue', 'settings', 'hosts', 'servers', 'audit'] as const)
     await answer(read);
   server = new SettingsServer();
-  server.changeElsewhere({ 'site.app_name': 'Course Agent' }, 'For the autumn course');
+  server.changeElsewhere(
+    { 'site.app_name': 'Course Agent' },
+    'application',
+    'For the autumn course',
+  );
   server.changeElsewhere({ 'site.app_name': 'Lab Agent', 'site.org_name': 'Example Lab' });
   await server.route(page);
 });
