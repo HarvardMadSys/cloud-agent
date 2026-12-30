@@ -2,11 +2,9 @@
 import { updateAccount, type AccountEntry } from '@/lib/api/accounts';
 import type { Translator } from '@/lib/i18n/translate';
 import { APIError, getErrorMessage } from '@/lib/utils/errors';
+import { answered, AnswerLost } from './answer';
 
 export type Decision = 'approve' | 'reject';
-
-/** How long one request may go without an answer. */
-export const ANSWER_MS = 30_000;
 
 export interface Failure {
   account: AccountEntry;
@@ -22,10 +20,9 @@ export interface Outcome {
 }
 
 function whyNot(cause: unknown, t: Translator): string {
-  if (!(cause instanceof APIError)) return getErrorMessage(cause);
-  // Without an answer it may still have been done.
-  if (cause.statusCode === undefined) return t('adminAccounts.many.noAnswer');
-  return cause.code === 'version_conflict'
+  // It may still have been done.
+  if (cause instanceof AnswerLost) return t('adminAccounts.many.noAnswer');
+  return cause instanceof APIError && cause.code === 'version_conflict'
     ? t('adminAccounts.many.changed')
     : getErrorMessage(cause);
 }
@@ -54,19 +51,13 @@ export async function decideEach(
       outcome.notTried.push(account);
       continue;
     }
-    const limit = new AbortController();
-    const timer = setTimeout(() => limit.abort(), ANSWER_MS);
     try {
-      await updateAccount(account, decision, reason, limit.signal);
+      await answered((signal) => updateAccount(account, decision, reason, signal));
       outcome.done.push(account);
     } catch (cause) {
-      const unanswered = limit.signal.aborted;
       outcome.refused = refusal(cause);
-      over = unanswered || outcome.refused !== null;
-      const why = unanswered ? t('adminAccounts.many.noAnswer') : whyNot(cause, t);
-      outcome.failed.push({ account, why });
-    } finally {
-      clearTimeout(timer);
+      over = outcome.refused !== null || (cause instanceof AnswerLost && cause.waited);
+      outcome.failed.push({ account, why: whyNot(cause, t) });
     }
   }
   return outcome;

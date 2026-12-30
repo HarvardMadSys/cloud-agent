@@ -19,6 +19,7 @@ const lead = {
   last_login_at: '2026-11-02T00:00:00Z',
   last_active_at: '2026-11-19T12:00:00Z',
   identity: { label: 'lead@example.test', user_name: 'Grace Hopper', identity_verified: true },
+  running_turns: { mode: 'default', limit: null, default_limit: 6 },
   teams: [
     { id: 'team-lab', name: 'Compiler lab', role: 'owner' },
     { id: 'team-side', name: 'Side project', role: 'member' },
@@ -110,7 +111,30 @@ async function asAdministrator(page: Page, listed: URL[]) {
   await page.route('**/api/v1/admin/accounts/01LEAD/credentials', (route) =>
     route.fulfill({ json: { credentials: leadCredentials } }),
   );
+  await page.route('**/api/v1/admin/accounts/signup-domains', (route) =>
+    route.fulfill({
+      json: {
+        approval_policy: 'domains',
+        domains: [{ domain: 'example.test', is_wildcard: false }],
+      },
+    }),
+  );
+  await page.route('**/api/admin/agent/usage?*', (route) =>
+    route.fulfill({
+      json: { summary: { run_count: 214, totals: { tokens_in: 8_000_000, tokens_out: 200_000 } } },
+    }),
+  );
 }
+
+const backToUsers = (page: Page) =>
+  page.locator('#agents-workspace').getByRole('link', { name: 'Users', exact: true });
+
+/** The value beside `label` on the page of one user. */
+const fact = (page: Page, section: string, label: string) =>
+  page
+    .getByRole('region', { name: section })
+    .locator('dt', { hasText: label })
+    .locator('xpath=following-sibling::dd[1]');
 
 test('Users follows the Overview in the admin sections, and its filter survives a reload', async ({
   page,
@@ -149,12 +173,17 @@ test('an account opens at an address of its own from its row', async ({ page }) 
   await page.goto('/admin/users');
   await page.getByRole('row').filter({ hasText: 'Grace Hopper' }).getByText('Active').click();
   await expect(page).toHaveURL(/\/admin\/users\/01LEAD$/);
-  await expect(page.getByText('lead@example.test · 01LEAD')).toBeVisible();
-  await expect(page.getByRole('region', { name: 'Review lead@example.test' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Grace Hopper' })).toBeVisible();
+  await expect(fact(page, 'Account', 'Account ID')).toContainText('01LEAD');
+  await expect(page.getByRole('button', { name: 'Change access' })).toBeVisible();
   await page.reload();
-  await expect(page.getByText('Last active', { exact: true })).toBeVisible();
-  await expect(page.getByText('11/19/2026')).toBeVisible();
-  await page.getByRole('link', { name: 'Back to users' }).click();
+  await expect(fact(page, 'Account', 'Last active').locator('time')).toHaveAttribute(
+    'dateTime',
+    '2026-11-19T12:00:00Z',
+  );
+  await expect(fact(page, 'Usage, last 7 days', 'Turns')).toHaveText('214');
+  await expect(fact(page, 'Usage, last 7 days', 'Tokens')).toHaveText('8.2M');
+  await backToUsers(page).click();
   await expect(page).toHaveURL(/\/admin\/users$/);
 });
 
@@ -165,7 +194,7 @@ test("an account's page goes back to the view it was opened from", async ({ page
   await expect(page).toHaveURL(/\/admin\/users\/01LEAD\?from=q%3DGrace$/);
   await expect(page.getByText('Last active', { exact: true })).toBeVisible();
   await page.reload();
-  await page.getByRole('link', { name: 'Back to users' }).click();
+  await backToUsers(page).click();
   await expect(page).toHaveURL(/\/admin\/users\?q=Grace$/);
   await expect(page.getByRole('searchbox')).toHaveValue('Grace');
 });
@@ -174,10 +203,16 @@ test("an account's page lists what it connected, without widening the page", asy
   await asAdministrator(page, []);
   await page.goto('/admin/users/01LEAD');
   const connected = page.getByRole('region', { name: 'Connected credentials' });
-  await expect(connected.getByRole('heading', { name: 'Model API keys (1)' })).toBeVisible();
-  await expect(connected.getByText('Compiler lab key')).toBeVisible();
+  // One of a kind is named in its row; unfolded, it says the rest.
+  await connected.getByText('Model API keys').click();
+  await expect(connected.getByText(/^https:\/\/inference\.compiler-lab/)).toBeVisible();
+  await connected.getByText('Kept agent sign-ins').click();
   await expect(connected.getByText('ChatGPT plan')).toBeVisible();
+  await connected.getByText('SSH servers').click();
   await expect(connected.getByText(/^SHA256:q1w2e3/)).toBeVisible();
+  await expect(connected.getByRole('listitem').filter({ hasText: 'GitLab' })).toHaveText(
+    'GitLabNone',
+  );
   const about = page.getByRole('dialog', { name: 'About Connected credentials' });
   await connected.getByRole('button', { name: 'About Connected credentials' }).click();
   await expect(about).toContainText(
@@ -309,41 +344,65 @@ async function manyWaiting(page: Page, count: number, left: (id: string) => bool
   return all;
 }
 
+/** Shows all 130 who wait and opens the 120th; where that row was. */
+async function openFromLaterPage(page: Page) {
+  await page.goto('/admin/users?status=pending');
+  for (const count of [100, 130]) {
+    await page.getByRole('button', { name: 'Show more' }).click();
+    await expect(names(page)).toHaveCount(count);
+  }
+  const opened = page.getByRole('link', { name: 'Person u120', exact: true });
+  await opened.scrollIntoViewIfNeeded();
+  const { y } = (await opened.boundingBox())!;
+  await opened.click();
+  await expect(page).toHaveURL(/\/admin\/users\/u120/);
+  await expect(backToUsers(page)).toBeVisible();
+  return y;
+}
+const names = (page: Page) => page.getByRole('table', { name: 'People' }).getByRole('rowheader');
+
 for (const reloaded of [false, true])
   test(`Back from an account${reloaded ? ' read anew' : ''} is at its row again, in a list of several pages`, async ({
     page,
   }) => {
-    await asAdministrator(page, []);
-    const all = await manyWaiting(page, 130);
-    await page.route('**/api/v1/admin/accounts/u120', (route) => route.fulfill({ json: all[119] }));
-    await page.route('**/api/v1/admin/accounts/u120/credentials', (route) =>
-      route.fulfill({ json: { credentials: [] } }),
-    );
-    const names = page.getByRole('table', { name: 'People' }).getByRole('rowheader');
-    await page.goto('/admin/users?status=pending');
-    for (const count of [100, 130]) {
-      await page.getByRole('button', { name: 'Show more' }).click();
-      await expect(names).toHaveCount(count);
-    }
-    const opened = page.getByRole('link', { name: 'Person u120', exact: true });
-    await opened.scrollIntoViewIfNeeded();
-    const before = (await opened.boundingBox())!.y;
-    await opened.click();
-    await expect(page).toHaveURL(/\/admin\/users\/u120/);
-    await expect(page.getByRole('link', { name: 'Back to users' })).toBeVisible();
+    await deciding(page, 130);
+    const before = await openFromLaterPage(page);
     if (reloaded) {
       // The tab has none of the list's pages any more, as after a change to the account.
       await page.reload();
-      await expect(page.getByRole('link', { name: 'Back to users' })).toBeVisible();
+      await expect(backToUsers(page)).toBeVisible();
     }
-
+    const opened = page.getByRole('link', { name: 'Person u120', exact: true });
     const again = page.waitForResponse((answer) => answer.url().includes('offset=100'));
     await page.goBack();
     await expect(opened).toBeFocused();
     await again;
-    await expect(names).toHaveCount(130);
+    await expect(names(page)).toHaveCount(130);
     await expect(opened).toBeFocused();
     expect(Math.abs((await opened.boundingBox())!.y - before)).toBeLessThan(2);
+  });
+
+for (const [way, back] of [
+  ['Back', (page: Page) => page.goBack()],
+  ['the link over the name', (page: Page) => backToUsers(page).click()],
+] as const)
+  test(`${way} after a decision is at the same place, with the next person there`, async ({
+    page,
+  }) => {
+    await deciding(page, 130);
+    const before = await openFromLaterPage(page);
+    await page.getByRole('button', { name: 'Approve access' }).click();
+    const question = page.getByRole('dialog', { name: 'Approve access' });
+    await question.getByRole('button', { name: 'Approve access' }).click();
+    const title = (name: string) => page.getByRole('heading', { level: 1, name });
+    await expect(page.getByText('Approved Person u120')).toBeVisible();
+    await expect(title('Person u120')).toBeFocused();
+
+    await back(page);
+    const next = page.getByRole('link', { name: 'Person u121', exact: true });
+    await expect(next).toBeFocused();
+    await expect(names(page)).toHaveCount(129);
+    expect(Math.abs((await next.boundingBox())!.y - before)).toBeLessThan(2);
   });
 
 test('leaving while applications are decided stops after the one that is out', async ({ page }) => {
@@ -516,7 +575,8 @@ test.describe('on a phone', () => {
     await asAdministrator(page, []);
     await page.goto('/admin/users/01LEAD');
     const connected = page.getByRole('region', { name: 'Connected credentials' });
-    await expect(connected.getByText('Compiler lab key')).toBeVisible();
+    for (const kind of ['Model API keys', 'SSH servers']) await connected.getByText(kind).tap();
+    await expect(connected.getByText(/^SHA256:q1w2e3/)).toBeVisible();
     const overflow = await page.evaluate(
       () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
     );
@@ -619,6 +679,78 @@ test.describe('on a phone', () => {
       await expect(bar.getByRole('button', { name: 'More' })).toBeFocused();
     });
 
+  test('the page of somebody who waits has its decision in reach of a thumb', async ({ page }) => {
+    await deciding(page, 2);
+    await page.goto('/admin/users/u001?from=status%3Dpending');
+    await expect(page.getByText('1 of 2 waiting')).toBeVisible();
+    const inHead = page.getByRole('main').locator('header').first();
+    const controls = [
+      inHead.getByRole('link', { name: 'Previous person waiting' }),
+      inHead.getByRole('link', { name: 'Next person waiting' }),
+      inHead.getByRole('button', { name: 'Decline' }),
+      inHead.getByRole('button', { name: 'Approve access' }),
+      inHead.getByRole('button', { name: /^More actions for/ }),
+    ];
+    for (const control of controls) {
+      const box = (await control.boundingBox())!;
+      expect(box.height).toBeGreaterThanOrEqual(44);
+      expect(box.width).toBeGreaterThanOrEqual(44);
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(390);
+    }
+    const [decline, approve] = await Promise.all(
+      [controls[2], controls[3]].map((one) => one.boundingBox()),
+    );
+    expect(decline!.y).toBe(approve!.y);
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      ),
+    ).toBeLessThanOrEqual(0);
+  });
+
+  test('every link and Copy on the page of one user are touch-sized', async ({ page }) => {
+    await asAdministrator(page, []);
+    const other = { id: '01OTHER', label: 'ed@example.test', is_admin: false };
+    await page.route('**/api/v1/admin/accounts/01APPLICANT', (route) =>
+      route.fulfill({
+        json: {
+          ...applicant,
+          identity: { ...applicant.identity, user_name: 'Ed Lind' },
+          same_name: { total: 1, accounts: [other] },
+        },
+      }),
+    );
+    await page.route('**/api/v1/admin/accounts/01APPLICANT/credentials', (route) =>
+      route.fulfill({ json: { credentials: [] } }),
+    );
+    await page.goto('/admin/users/01APPLICANT');
+    const main = page.locator('#agents-workspace');
+    for (const target of [
+      main.getByRole('link', { name: 'ed@example.test' }),
+      main.getByRole('link', { name: 'Activity' }),
+      main.getByRole('link', { name: 'Audit log' }),
+      main.getByRole('button', { name: 'Copy the account ID' }),
+    ]) {
+      const box = (await target.boundingBox())!;
+      expect(box.height).toBeGreaterThanOrEqual(44);
+      expect(box.width).toBeGreaterThanOrEqual(44);
+      expect(box.x + box.width).toBeLessThanOrEqual(390);
+    }
+  });
+
+  test('a long name leaves Change access beside it, whole', async ({ page }) => {
+    await asAdministrator(page, []);
+    const long = { ...lead, identity: { ...lead.identity, user_name: 'Averylongname'.repeat(5) } };
+    await page.route('**/api/v1/admin/accounts/01LEAD', (route) => route.fulfill({ json: long }));
+    await page.goto('/admin/users/01LEAD');
+    const box = (await page.getByRole('button', { name: 'Change access' }).boundingBox())!;
+    expect(box.x + box.width).toBeLessThanOrEqual(390);
+    expect(box.height).toBeGreaterThanOrEqual(44);
+    const title = (await page.getByRole('heading', { level: 1 }).boundingBox())!;
+    expect(title.x + title.width).toBeLessThanOrEqual(box.x);
+  });
+
   test('an application says how long it has waited and whose name it shares', async ({ page }) => {
     await asAdministrator(page, []);
     const namesake = {
@@ -711,8 +843,20 @@ test('suspending says what it stops before it applies, and the four actions comp
     return route.fulfill({ json: impact });
   });
   await page.goto('/admin/users/01LEAD');
-  await page.getByText('Compare Withdraw access, Suspend, Close and Erase').click();
-  const table = page.getByRole('table', {
+  await page.getByRole('button', { name: 'Change access' }).click();
+  await expect(page.getByRole('menuitem')).toHaveText([
+    'Withdraw access',
+    'Remove administrator',
+    'Suspend account',
+    'Close account',
+  ]);
+  expect(counted).toHaveLength(0);
+  await page.getByRole('menuitem', { name: 'Suspend account' }).click();
+  const confirm = page.getByRole('dialog', { name: 'Suspend account' });
+  await expect(confirm).toContainText('Grace Hopper lead@example.test');
+  await expect(confirm.getByRole('button', { name: 'Cancel' })).toBeFocused();
+  await confirm.getByText('Compare Withdraw access, Suspend, Close and Erase').click();
+  const table = confirm.getByRole('table', {
     name: 'What each of the four actions does to an account',
   });
   await expect(table.getByRole('columnheader')).toHaveText([
@@ -722,11 +866,6 @@ test('suspending says what it stops before it applies, and the four actions comp
     'Close',
     'Erase',
   ]);
-  await page.getByRole('combobox', { name: 'Action' }).click();
-  await page.getByRole('option', { name: 'Suspend account' }).click();
-  expect(counted).toHaveLength(0);
-  await page.getByRole('button', { name: 'Suspend account' }).click();
-  const confirm = page.getByRole('alertdialog');
   const list = confirm.getByRole('list', { name: 'What this affects, counted now' });
   await expect(list.getByRole('listitem')).toHaveText([
     'Stops 2 running turns',
@@ -741,4 +880,146 @@ test('suspending says what it stops before it applies, and the four actions comp
   ]);
   await expect(confirm.getByRole('button', { name: 'Suspend account' })).toBeEnabled();
   expect(counted).toHaveLength(1);
+  await confirm.getByRole('button', { name: 'Cancel' }).click();
+  await expect(page.getByRole('button', { name: 'Change access' })).toBeFocused();
+});
+
+/** The pages of `people`, who all wait until each is decided, and what was sent for them. */
+async function deciding(page: Page, count: number) {
+  await asAdministrator(page, []);
+  const sent: string[] = [];
+  const decided = (id: string) => sent.some((one) => one.startsWith(`${id} `));
+  const people = await manyWaiting(page, count, decided);
+  for (const person of people) {
+    const at = `**/api/v1/admin/accounts/${person.id}`;
+    await page.route(at, async (route) => {
+      if (route.request().method() === 'PATCH') {
+        const { action } = route.request().postDataJSON();
+        sent.push(`${person.id} ${action}`);
+      }
+      await route.fulfill({
+        json: decided(person.id)
+          ? { ...person, waitlist: { ...person.waitlist, status: 'approved', version: 9 } }
+          : person,
+      });
+    });
+    await page.route(`${at}/credentials`, (route) => route.fulfill({ json: { credentials: [] } }));
+  }
+  return sent;
+}
+
+test('people who wait are gone through and decided one after another', async ({ page }) => {
+  const sent = await deciding(page, 3);
+  await page.goto('/admin/users?status=pending');
+  await page.getByRole('link', { name: 'Person u001', exact: true }).click();
+  const title = (name: string) => page.getByRole('heading', { level: 1, name });
+  await expect(title('Person u001')).toBeVisible();
+  await expect(fact(page, 'Application', 'Reason given')).toHaveText(
+    'Coursework for a systems class, mostly small repositories.',
+  );
+  await expect(fact(page, 'Application', 'Domain')).toHaveText('example.test on the domain list');
+  await expect(page.getByText('1 of 3 waiting')).toBeVisible();
+  await page.getByRole('link', { name: 'Next person waiting' }).click();
+  await expect(title('Person u002')).toBeFocused();
+  await expect(page.getByText('2 of 3 waiting')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Approve access' }).click();
+  const question = page.getByRole('dialog', { name: 'Approve access' });
+  await expect(question).toContainText('Person u002 u002@example.test');
+  // Enter presses Cancel, which has the focus.
+  await page.keyboard.press('Enter');
+  await expect(question).toHaveCount(0);
+  expect(sent).toEqual([]);
+  await page.getByRole('button', { name: 'Approve access' }).click();
+  await question.getByRole('button', { name: 'Approve access' }).click();
+  await expect(page.getByText('Approved Person u002')).toBeVisible();
+  await expect(title('Person u003')).toBeFocused();
+  await expect(page.getByText('2 of 2 waiting')).toBeVisible();
+  expect(sent).toEqual(['u002 approve']);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+
+  // Back is at the one just decided, who has the menu of an account that is approved.
+  await page.goBack();
+  await expect(title('Person u002')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Change access' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Approve access' })).toHaveCount(0);
+});
+
+test('what is not saved outlives a decision, and leaving it asks first', async ({ page }) => {
+  const sent = await deciding(page, 3);
+  await page.goto('/admin/users?status=pending');
+  await page.getByRole('link', { name: 'Person u001', exact: true }).click();
+  await expect(page.getByText('1 of 3 waiting')).toBeVisible();
+  const note = page.getByLabel('Administrator note (never shown to the account)');
+  await note.fill('Met at the workshop');
+  await page.getByRole('button', { name: 'Approve access' }).click();
+  await page
+    .getByRole('dialog', { name: 'Approve access' })
+    .getByRole('button', { name: 'Approve access' })
+    .click();
+  const title = (name: string) => page.getByRole('heading', { level: 1, name });
+  await expect(page.getByText('2 more waiting')).toBeVisible();
+  await expect(title('Person u001')).toBeFocused();
+  await expect(note).toHaveValue('Met at the workshop');
+  expect(sent).toEqual(['u001 approve']);
+
+  // By a link, and by the browser's Back.
+  const question = page.getByRole('dialog', { name: 'Leave without saving?' });
+  const next = page.getByRole('link', { name: 'Next person waiting' });
+  await next.click();
+  await expect(question).toContainText('Not saved: Notes.');
+  // Enter presses Stay, which has the focus.
+  await page.keyboard.press('Enter');
+  await expect(question).toHaveCount(0);
+  await expect(next).toBeFocused();
+  await page.evaluate(() => window.history.back());
+  await expect(question).toBeVisible();
+  await question.getByRole('button', { name: 'Stay' }).click();
+  await expect(page).toHaveURL(/\/admin\/users\/u001\?/);
+  await expect(note).toHaveValue('Met at the workshop');
+
+  await next.click();
+  await question.getByRole('button', { name: 'Leave', exact: true }).click();
+  await expect(title('Person u002')).toBeFocused();
+  await expect(page.getByText('1 of 2 waiting')).toBeVisible();
+  await expect(note).toHaveValue('');
+});
+
+test('an erasure says how it ended after its page was left', async ({ page }) => {
+  await asAdministrator(page, []);
+  const closed = { ...applicant, id: 'closed', status: 'deleted', waitlist: lead.waitlist };
+  await page.route('**/api/v1/admin/accounts?*', (route) =>
+    route.fulfill({ json: { accounts: [closed], total: 1, counts: {} } }),
+  );
+  const at = '**/api/v1/admin/accounts/closed';
+  await page.route(at, (route) => route.fulfill({ json: closed }));
+  await page.route(`${at}/credentials`, (route) => route.fulfill({ json: { credentials: [] } }));
+  await page.route(`${at}/teams`, (route) => route.fulfill({ json: { teams: [] } }));
+  let finish = () => {};
+  const finished = new Promise<void>((resolve) => (finish = resolve));
+  await page.route(`${at}/erase`, async (route) => {
+    await finished;
+    await route.fulfill({
+      json: {
+        account: { ...closed, erased_at: '2026-12-01T00:00:00Z' },
+        deleted: { agent_jobs: 3 },
+        retained_archives: ['sandbox-archives/x/archive.tar.zst'],
+        retained_snapshots: [],
+      },
+    });
+  });
+  await page.goto('/admin/users');
+  await page.getByRole('table', { name: 'People' }).getByRole('link').first().click();
+  await page.getByRole('button', { name: 'Change access' }).click();
+  await page.getByRole('menuitem', { name: 'Erase permanently' }).click();
+  await page.getByRole('dialog').getByRole('textbox').fill('closed');
+  const asked = page.waitForRequest((request) => request.url().endsWith('/erase'));
+  await page.getByRole('button', { name: 'Erase account' }).click();
+  await asked;
+  await page.goBack();
+  await expect(page.getByRole('heading', { level: 1, name: 'Users' })).toBeVisible();
+  finish();
+  await expect(page.getByText('Erased the account of applicant@example.test.')).toBeVisible();
+  await page.getByRole('link', { name: 'Details in the Audit log' }).click();
+  await expect(page).toHaveURL('/admin/audit?user=closed');
 });
