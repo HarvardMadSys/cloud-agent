@@ -33,6 +33,51 @@ class TokenCounts(BaseModel):
 
 TOKEN_COUNTS: Final = tuple(TokenCounts.model_fields)
 
+#: The names of the events that say what the platform did around the agent, and so nothing of when the
+#: agent worked. Not ``turn_started`` and ``cancelled_by_owner``: the agent runs from the one and
+#: until the other.
+PLATFORM_EVENTS: Final = frozenset(
+    {
+        # The host's, before the prompt.
+        "started",
+        "base_imported",
+        "checked_out",
+        "environment_prepared",
+        "initial_archive",
+        "subscription_models",
+        "subscription_sign_in_waiting",
+        "subscription_signed_in",
+        "uploads_imported",
+        # The host's, once the agent is done.
+        "shared_tool_errors_observed",
+        "shared_workspace_settled",
+        # The control plane's (:mod:`cloud_agent.domain.notices`).
+        "attempt_aborted",
+        "attempt_superseded",
+        "records_lost",
+        "sandbox_incident",
+        "workspace_preparing",
+        "workspace_ready",
+        # Of earlier releases.
+        "checkpoint_export_failed",
+        "checkpoint_exported",
+        "cold_fallback",
+        "context_restored",
+        "hot_fallback",
+        "publish_rejected",
+        "published",
+        "publishing",
+        "residency_unusable",
+        "session_archived_pr_merged",
+        "setup",
+        "shared_snapshot_publish_rejected",
+        "shared_snapshot_publish_retry_exhausted",
+        "shared_snapshot_published",
+        "shared_snapshot_publishing",
+        "warm_fallback",
+    }
+)
+
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class AttemptTotals:
@@ -47,7 +92,8 @@ class AttemptTotals:
     tools_ms: int
     #: Whether the sandbox measured every one of the calls that this time is made of.
     tools_exact: bool
-    #: From the first thing that was recorded to the last.
+    #: From the prompt's handover to the last that was recorded of the agent, so without the
+    #: sandbox's start and the platform's wrap-up (:data:`PLATFORM_EVENTS`).
     recorded_ms: int
     #: When the agent had written its first text or reasoning, or called its first tool.
     first_output_at: datetime | None

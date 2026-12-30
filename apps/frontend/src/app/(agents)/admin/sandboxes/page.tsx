@@ -26,7 +26,7 @@ import { useAdminView } from '../adminKept';
 import { AdminPage } from '../AdminPage';
 import { FINE_PRINT, LIST_LINK } from '../console';
 import { overviewSummary } from '../reads/overview';
-import { useServerNames } from '../serverNames';
+import { useHostServers } from '../serverNames';
 import { subjectHref } from '../settings/subjects';
 import { AdminRequired, countOf, Time } from '../shared';
 import { useQueryFilters } from '../useQueryFilters';
@@ -212,7 +212,7 @@ function useAsk() {
 function useRows(
   snapshot: SandboxInventorySnapshot | null,
   filters: SandboxFilters,
-  servers: ReturnType<typeof useServerNames>,
+  servers: ReturnType<typeof useHostServers>,
 ) {
   const { search, host, activity, sort, removed } = filters;
   const all = useMemo(() => {
@@ -283,7 +283,7 @@ function Sandboxes({ onDenied }: { onDenied: () => void }) {
     onDenied,
   );
   const failure = useFailure(error, loading);
-  const servers = useServerNames();
+  const servers = useHostServers();
   const { all, rows, ofAnyKind, silent: silentHosts } = useRows(snapshot, filters, servers);
   const fleet = useFleet(filters, { snapshot, error }, onDenied);
   const overview = useFigure(useAdminView(overviewSummary), REFRESH_MS, onDenied);

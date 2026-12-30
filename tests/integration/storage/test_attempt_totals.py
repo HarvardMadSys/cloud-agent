@@ -225,6 +225,127 @@ async def test_the_times_leave_out_what_nobody_waited_for(
     assert await _totals(job_pool, job_store, *records) == AttemptTotals(**NOTHING | expected)
 
 
+def _event(no: int, name: str, start: int, length: int = 0, **more: Any) -> Open:
+    return _open(no, "event", start, length, name=name, **more)
+
+
+@pytest.mark.parametrize(
+    ("records", "recorded_ms"),
+    [
+        pytest.param(
+            [
+                _event(1, "started", 0),
+                _event(2, "workspace_preparing", 500, 9000),
+                _event(3, "environment_prepared", 12_000),
+                _event(4, "turn_started", 20_000),
+                _event(5, "init", 20_100),
+                _open(6, "text", 21_000, 2000),
+                _event(7, "result", 23_800),
+                _event(8, "shared_workspace_settled", 25_200),
+            ],
+            3800,
+            id="from the prompt's handover to the result, without the wrap-up",
+        ),
+        pytest.param(
+            [
+                _event(1, "turn_started", 100),
+                _open(2, "text", 90, 20),
+                _event(3, "result", 200),
+                _open(4, "text", 190, 30),
+            ],
+            130,
+            id="the agent's own work always counts",
+        ),
+        pytest.param(
+            [
+                _event(1, "turn_started", 0),
+                _event(2, "result", 100),
+                _event(3, "result", 900),
+                _event(4, "background_task_ended", 950),
+            ],
+            950,
+            id="a turn that went on after a result",
+        ),
+        pytest.param(
+            [
+                _event(1, "turn_started", 0),
+                _open(2, "text", 1000, 8000),
+                _event(3, "result", 10_000),
+                _event(4, "init", 12_000),
+                *(_event(5 + n, "api_retry", 30_000 * (n + 1)) for n in range(9)),
+                _event(14, "error", 300_000, state="failed"),
+                _event(15, "shared_workspace_settled", 302_000),
+            ],
+            300_000,
+            id="two results, of which the last is an error",
+        ),
+        pytest.param(
+            [
+                _event(1, "started", 0),
+                _event(2, "turn_started", 20_000),
+                _open(3, "text", 21_000, 2000),
+                _event(4, "usage", 23_000),
+                _event(5, "shared_tool_errors_observed", 25_000),
+                _event(6, "shared_workspace_settled", 26_000),
+            ],
+            3000,
+            id="an agent that tells of no result",
+        ),
+        pytest.param(
+            [
+                _event(1, "turn_started", 0),
+                _open(2, "text", 1000, 4000),
+                _event(-1, "sandbox_incident", 60_000),
+                _event(-2, "attempt_superseded", 140_000),
+            ],
+            5000,
+            id="a host that was lost",
+        ),
+        pytest.param(
+            [
+                _event(1, "turn_started", 0),
+                _open(2, "text", 1000, 4000),
+                _event(3, "cancelled_by_owner", 60_000),
+                _event(4, "shared_workspace_settled", 61_000),
+            ],
+            60_000,
+            id="an agent that worked in silence until its owner stopped it",
+        ),
+        pytest.param(
+            [
+                _event(1, "turn_started", 0),
+                _open(2, "tool", 10, 80),
+                _event(3, "result", 100, agent=2),
+                _event(4, "error", 700),
+            ],
+            700,
+            id="a subagent's result does not end the turn",
+        ),
+        pytest.param(
+            [_event(1, "started", 0), _event(2, "init", 9000), _open(3, "text", 9500, 500)],
+            1000,
+            id="an older run that says when the CLI took the prompt",
+        ),
+        pytest.param(
+            [_event(1, "started", 0), _open(2, "text", 9500, 500), _event(3, "error", 10_200)],
+            700,
+            id="an older run that says nothing of its prompt",
+        ),
+        pytest.param(
+            [_event(1, "started", 0), _event(2, "error", 20_000)],
+            0,
+            id="a startup that failed",
+        ),
+    ],
+)
+async def test_the_start_of_the_sandbox_and_the_wrap_up_are_not_the_agents_time(
+    job_pool, job_store: Storage, records, recorded_ms
+) -> None:
+    totals = await _totals(job_pool, job_store, *records)
+    assert totals is not None
+    assert totals.recorded_ms == recorded_ms
+
+
 async def test_an_attempt_without_spans_has_no_totals(job_pool, job_store: Storage) -> None:
     assert await _totals(job_pool, job_store) is None
 
@@ -258,6 +379,7 @@ def _random_span(chance: random.Random, no: int) -> Open:
         facts = {"returned_ms": chance.randrange(50)}
         if chance.random() < 0.8:
             facts["returned_exact"] = True
+    names = [None, "started", "turn_started", "init", "result", "shared_workspace_settled"]
     return _open(
         no,
         kind,
@@ -265,6 +387,7 @@ def _random_span(chance: random.Random, no: int) -> Open:
         chance.choice([None, *(chance.randrange(100) for _ in range(9))]),
         state=chance.choice(["done", "failed", "stopped"]),
         clock=chance.choice(["exact", "exact", "read"]),
+        name=chance.choice(names) if kind == "event" else None,
         facts=facts,
     )
 
@@ -274,10 +397,18 @@ def _by_hand(spans: list[Open], whole: dict[str, int], untimed: list[Open]) -> A
     tools = [span for span in spans if span.kind == "tool"]
     lengths = [span.facts.get("returned_ms", span.duration_ms) for span in tools]
     started = [(span.at - NOON) // timedelta(milliseconds=1) for span in spans]
+    work = {"answer", "thinking", "text", "tool"}
+    begun = [
+        start
+        for span, start in zip(spans, started, strict=True)
+        if span.kind in work or span.name in ("turn_started", "init")
+    ]
+    platforms = ("started", "shared_workspace_settled")
     seen = [
         (start, start + (span.duration_ms or 0))
         for span, start in zip(spans, started, strict=True)
-        if span.kind not in ("process", "stage")
+        if span.kind in work
+        or (span.kind == "event" and span.name not in platforms and begun and start >= min(begun))
     ]
     busy = {
         (span.at - NOON) // timedelta(milliseconds=1) + passed

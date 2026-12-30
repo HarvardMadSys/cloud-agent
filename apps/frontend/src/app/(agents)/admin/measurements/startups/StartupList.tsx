@@ -19,6 +19,7 @@ import type { AdminStartup, AdminStartupSummary, StartupState } from '@/lib/api/
 import { LoadMore } from '../../CursorList';
 import type { startups } from '../../reads/startups';
 import { ServerName } from '../../serverName';
+import { useHostNames } from '../../serverNames';
 import type { CursorPages } from '../../useCursorPages';
 import { agentLine, turnLine } from './presentStartups';
 import { pathName, STATE_NAMES } from './startupNames';
@@ -40,11 +41,14 @@ export const STARTUPS = { list: 'admin:measurements:startups', heading: 'startup
 
 const startupKey = (row: AdminStartup) => String(row.attempt_id);
 
-function Server({ of: { host, physical_host } }: { of: AdminStartup }) {
-  return host === null ? 'No server' : <ServerName host={host} reported={physical_host} />;
+type Servers = ReadonlyMap<string, string>;
+
+function Server({ of: { host, physical_host }, servers }: { of: AdminStartup; servers: Servers }) {
+  if (host === null) return 'No server';
+  return <ServerName host={host} given={servers.get(host)} reported={physical_host} />;
 }
 
-const columnsOf = (onOpen: (id: string) => void): ListColumn<AdminStartup>[] => [
+const columnsOf = (onOpen: (id: string) => void, servers: Servers): ListColumn<AdminStartup>[] => [
   {
     key: 'path',
     label: 'Path',
@@ -67,7 +71,7 @@ const columnsOf = (onOpen: (id: string) => void): ListColumn<AdminStartup>[] => 
           {agentLine(row.runtime, row.runtime_version)} · {turnLine(row)}
         </RowLine>
         <RowLine className={PHONE_LINE}>
-          <StartupResult state={row.state} /> · <Server of={row} />
+          <StartupResult state={row.state} /> · <Server of={row} servers={servers} />
         </RowLine>
       </>
     ),
@@ -93,7 +97,7 @@ const columnsOf = (onOpen: (id: string) => void): ListColumn<AdminStartup>[] => 
     width: 'w-[18%] list-narrow:w-[22%]',
     cell: (row) => (
       <span className="text-muted">
-        <Server of={row} />
+        <Server of={row} servers={servers} />
       </span>
     ),
   },
@@ -140,7 +144,8 @@ export function StartupList({
   // With a ref the heading can take the focus, which a closing drawer without its row gives it.
   const title = useRef<HTMLHeadingElement>(null);
   const rows = page?.startups ?? null;
-  const columns = useMemo(() => columnsOf(onOpen), [onOpen]);
+  const servers = useHostNames();
+  const columns = useMemo(() => columnsOf(onOpen, servers), [onOpen, servers]);
   /** Of those that did not end well. How many there are in all stands over the list. */
   const countIn = (view: StartupState | typeof ALL) =>
     view === ALL || view === 'done' ? undefined : totals && totals[view];

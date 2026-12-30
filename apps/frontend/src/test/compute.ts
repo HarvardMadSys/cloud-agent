@@ -118,3 +118,16 @@ export function typeServerName(scope: HTMLElement, name: string) {
     target: { value: name },
   });
 }
+
+/** An inventory in which each of these hosts is the machine of a server with the name given. */
+export function serversNamed(names: Record<string, string>): ComputeServerSnapshot {
+  const hosts = Object.entries(names);
+  return {
+    allocations: hosts.map(([host, name]) => ({ id: `of-${host}`, name }) as ComputeAllocation),
+    hosts: hosts.map(([host]) =>
+      serverHost(host, 'online', { allocation_id: `of-${host}`, physical_host: `machine-${host}` }),
+    ),
+    active_host: null,
+    observed_at: '2026-12-21T12:00:00Z',
+  };
+}

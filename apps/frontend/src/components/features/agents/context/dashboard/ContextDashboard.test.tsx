@@ -280,7 +280,7 @@ describe('ContextDashboard', () => {
     expect(overhead).toHaveTextContent('2s');
     expect(overhead).toHaveTextContent('17%');
     expect(overhead.title).toMatch(
-      /^Each run’s time before the first thing it recorded and after the last/,
+      /^Each run’s time before the agent got the prompt and after it finished/,
     );
     expect(within(timing).getByText('Tool runs').closest('li')).toHaveTextContent('33%');
     expect(within(timing).queryByText('10s')).not.toBeInTheDocument();

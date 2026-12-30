@@ -18,7 +18,7 @@ import {
   onAgentRecordsChanged,
   PUSH_FALLBACK_POLL_MS,
   type AgentRecordsChange,
-} from './agentPush';
+} from './pushedRecords';
 import { createJobUsageReads, UNKEPT_JOB_USAGE, type JobUsageReads } from './jobUsageReads';
 import { clearWorkspaceGitCache } from './workspace/workspaceGitCache';
 
