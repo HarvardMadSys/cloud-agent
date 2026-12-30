@@ -33,7 +33,7 @@ export function ShareBar({
 export function Share({ share, of }: { share: number; of: Resource }) {
   return (
     <span className="flex items-center gap-2 tabular-nums">
-      <ShareBar share={share} of={of} className="block w-14" />
+      <ShareBar share={share} of={of} className="block w-14 list-narrow:hidden" />
       {percentOf(share)}%
     </span>
   );

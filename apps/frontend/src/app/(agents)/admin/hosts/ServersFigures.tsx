@@ -7,7 +7,7 @@ import type { AgentRunnerHost } from '@/lib/api/admin';
 import type { ComputeAllocation } from '@/lib/api/compute';
 
 import { useAdminView } from '../adminKept';
-import { Figure, serversOnline, turnsNow } from '../Figure';
+import { Figure, ServersFigure, turnsNow } from '../Figure';
 import { RUNNING_HREF, SANDBOXES_HREF } from '../overview/present';
 import { overviewSummary } from '../reads/overview';
 import { sandboxCount } from '../reads/sandboxes';
@@ -60,9 +60,7 @@ export function ServersFigures({
   return (
     <>
       <StatStrip label="All servers">
-        <Figure label="Online" read={current(servers)}>
-          {serversOnline}
-        </Figure>
+        <ServersFigure label="Online" read={current(servers)} />
         <Figure label="Turns running" href={RUNNING_HREF} read={current(overview)}>
           {({ turns }) => turnsNow(turns, hosts && turnsAtOnce(hosts))}
         </Figure>

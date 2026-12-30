@@ -1,7 +1,9 @@
-/** Gives the control of the setting `id` (`idOf`) the focus, where its row is on the page. */
-export function focusSetting(id: string) {
+/** Gives the control of the setting `id` (`idOf`) the focus. False where its row is not shown. */
+export function focusSetting(id: string): boolean {
   const row = document.querySelector(`[data-setting="${CSS.escape(id)}"]`);
-  row?.querySelector('label')?.control?.focus({ preventScroll: true });
+  const control = row?.closest('[hidden]') ? null : row?.querySelector('label')?.control;
+  control?.focus({ preventScroll: true });
+  return Boolean(control);
 }
 
 /**
