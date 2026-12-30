@@ -291,6 +291,10 @@ async def _load_snapshot(
         return snapshot
 
 
+#: Why a connection that its owner turned off is not usable.
+TURNED_OFF_MESSAGE = "This connection is turned off."
+
+
 async def resolve_connection(
     store: _BoundConnections,
     *,
@@ -301,7 +305,7 @@ async def resolve_connection(
     resolved = ResolvedConnection(connection=connection_from_row(row))
     connection = resolved.connection
     if not connection.enabled or connection.status is ConnectionStatus.DISABLED:
-        return replace(resolved, error="This connection is turned off.")
+        return replace(resolved, error=TURNED_OFF_MESSAGE)
     if row.get("deleted_at") is not None:
         return replace(resolved, error="This connection was disconnected.")
 

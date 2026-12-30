@@ -293,14 +293,14 @@ as those machines' clocks.
 An attempt's trajectory is a log of records and the spans they add up to. The log
 is the source: a span is written in the transaction that stores its records, by
 the rules in `cloud_agent_shared/trajectory/spans.py`, and can be made again from
-them. Both are written in the transaction that stores the attempt's events in
-`agent_job_events`, or its resource report in the three tables below. An attempt
-whose log would lack something has none while it runs. Once it is over, a worker
-makes the log that it lacks from those tables.
+them. The host writes the records and uploads them, and the control plane adds its
+own, numbered below 0. Neither then writes a row to `agent_job_events` or to the
+three resource tables below.
 
-The control plane also takes a log that the host itself writes, as records. Then no
-row goes to `agent_job_events` or to the three tables below. The hosts of this
-release upload events.
+A host of an earlier release uploads events and resource reports. The control
+plane stores them in those tables, and makes the records of them in the same
+transaction. An attempt whose log would lack something has none while it runs.
+Once it is over, a worker makes the log that it lacks from those tables.
 
 | Table | What a row is | Created in |
 |---|---|---|

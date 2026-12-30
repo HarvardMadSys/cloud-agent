@@ -209,6 +209,6 @@ def _unfit_for_the_provider(
 def _refusal(key: str, message: str) -> SettingRefusal:
     setting = _SETTINGS.get(key)
     if setting is None:
-        # Of a value that only the pool's own form has.
+        # Of a value that is no setting, such as one that the provider's adapter fills in.
         return SettingRefusal("autoscaling", None, "enabled", message or f"{key} does not fit.")
     return SettingRefusal("autoscaling", None, key, refusal_of(setting, message))

@@ -287,11 +287,11 @@ def test_the_worker_reports_the_models_a_failed_start_carried_before_failing(mon
         refusal=AGENT_NOT_STARTED,
         facts=ModelsListed(listed_models=("gemini-4-hydrogen",)),
     )
-    events: list[Any] = []
+    told: list[tuple[Any, Any]] = []
     control = SimpleNamespace(
         establish_shared_residency=lambda **_: {"generation": 4, "credential": ""},
         add_secrets=lambda _secrets: None,
-        append_event=events.append,
+        append_event=lambda event, *, news=None: told.append((event, news)),
     )
     monkeypatch.setattr(shared_live_attempt, "require_residency_connection", lambda *_: None)
     attempt = SimpleNamespace(
@@ -308,9 +308,7 @@ def test_the_worker_reports_the_models_a_failed_start_carried_before_failing(mon
     with pytest.raises(SandboxManagerError):
         shared_live_attempt._SharedLiveAttempt._open_resident(attempt, launch)  # type: ignore[arg-type]
 
-    assert [(event.event_type, event.payload) for event in events] == [
-        (
-            LIFECYCLE,
-            {"phase": MODELS_LISTED, "runtime": "antigravity", "models": ["gemini-4-hydrogen"]},
-        )
-    ]
+    listed = {"runtime": "antigravity", "models": ["gemini-4-hydrogen"]}
+    ((event, news),) = told
+    assert (event.event_type, event.payload) == (LIFECYCLE, {"phase": MODELS_LISTED, **listed})
+    assert news == {"listed_models": listed}

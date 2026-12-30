@@ -502,47 +502,6 @@
         "title": "AccountLookupResponse",
         "type": "object"
       },
-      "AccountNotesRequest": {
-        "additionalProperties": false,
-        "description": "The administrator's note and the message a suspended account is shown.",
-        "properties": {
-          "admin_note": {
-            "anyOf": [
-              {
-                "maxLength": 2000,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Admin Note"
-          },
-          "expected_version": {
-            "maximum": 4.611686018427388e+18,
-            "minimum": 1.0,
-            "title": "Expected Version",
-            "type": "integer"
-          },
-          "suspension_message": {
-            "anyOf": [
-              {
-                "maxLength": 2000,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Suspension Message"
-          }
-        },
-        "required": [
-          "expected_version"
-        ],
-        "title": "AccountNotesRequest",
-        "type": "object"
-      },
       "AccountRunningTurns": {
         "description": "How many turns the account may run at once, and who says so.",
         "properties": {
@@ -586,46 +545,6 @@
         "title": "AccountRunningTurns",
         "type": "object"
       },
-      "AccountRunningTurnsRequest": {
-        "additionalProperties": false,
-        "description": "A new cap on running turns, at the version the administrator read.",
-        "properties": {
-          "expected_version": {
-            "maximum": 4.611686018427388e+18,
-            "minimum": 1.0,
-            "title": "Expected Version",
-            "type": "integer"
-          },
-          "limit": {
-            "anyOf": [
-              {
-                "maximum": 10000.0,
-                "minimum": 1.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Limit"
-          },
-          "mode": {
-            "enum": [
-              "default",
-              "unlimited",
-              "limited"
-            ],
-            "title": "Mode",
-            "type": "string"
-          }
-        },
-        "required": [
-          "mode",
-          "expected_version"
-        ],
-        "title": "AccountRunningTurnsRequest",
-        "type": "object"
-      },
       "AccountTeam": {
         "description": "An active team the account is an active member of, with its role there.",
         "properties": {
@@ -657,7 +576,7 @@
       },
       "AccountValuesRequest": {
         "additionalProperties": false,
-        "description": "An account's limit and notes, saved together or not at all.\n\nOne left out stays. ``null`` clears it, which for the limit is the deployment's.",
+        "description": "An account's limit, the administrator's note and the message it is shown while suspended.\n\nSaved together or not at all. One left out stays. ``null`` clears it, which for the limit is the\ndeployment's, and so does an empty text.",
         "properties": {
           "admin_note": {
             "anyOf": [
@@ -10637,19 +10556,6 @@
             "description": "Every CLI version this host's image holds per runtime id, default first.",
             "title": "Runtime Versions Available"
           },
-          "sandbox_archive_settings_applied_revision": {
-            "anyOf": [
-              {
-                "minimum": 0.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Archive policy revision the host confirmed; null means not synchronized yet.",
-            "title": "Sandbox Archive Settings Applied Revision"
-          },
           "sandbox_image_digest": {
             "anyOf": [
               {
@@ -13775,80 +13681,6 @@
         ],
         "type": "string"
       },
-      "ChameleonDefaults": {
-        "additionalProperties": false,
-        "description": "Non-secret defaults for new Chameleon servers and auto-scaling policies.",
-        "properties": {
-          "duration": {
-            "default": 24,
-            "maximum": 168.0,
-            "minimum": 1.0,
-            "title": "Duration",
-            "type": "integer"
-          },
-          "flavor": {
-            "default": "baremetal",
-            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
-            "title": "Flavor",
-            "type": "string"
-          },
-          "image": {
-            "default": "CC-Ubuntu24.04",
-            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
-            "title": "Image",
-            "type": "string"
-          },
-          "network": {
-            "default": "sharednet1",
-            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
-            "title": "Network",
-            "type": "string"
-          },
-          "node_types": {
-            "items": {
-              "pattern": "^[A-Za-z0-9_.-]{1,64}$",
-              "type": "string"
-            },
-            "maxItems": 20,
-            "title": "Node Types",
-            "type": "array"
-          },
-          "public_network": {
-            "default": "public",
-            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
-            "title": "Public Network",
-            "type": "string"
-          },
-          "ssh_username": {
-            "default": "cc",
-            "maxLength": 64,
-            "pattern": "^[a-zA-Z_][a-zA-Z0-9_.-]*$",
-            "title": "Ssh Username",
-            "type": "string"
-          }
-        },
-        "title": "ChameleonDefaults",
-        "type": "object"
-      },
-      "ChameleonDefaultsResponse": {
-        "description": "Every saved Chameleon default.",
-        "properties": {
-          "defaults": {
-            "$ref": "#/components/schemas/ChameleonDefaults"
-          },
-          "revision": {
-            "description": "Raised by one with each change of a provider's defaults, the SSH key or the Server setup values.",
-            "title": "Revision",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "revision",
-          "defaults"
-        ],
-        "title": "ChameleonDefaultsResponse",
-        "type": "object"
-      },
       "ChangePasswordRequest": {
         "additionalProperties": false,
         "description": "Change the password (``old_password``), or set a first one (``phone_code``).",
@@ -14164,185 +13996,6 @@
           "stored"
         ],
         "type": "string"
-      },
-      "CloudLabAutoscalingPolicy": {
-        "additionalProperties": false,
-        "description": "Desired singleton policy; provider secrets remain connection references.",
-        "properties": {
-          "configuration": {
-            "additionalProperties": true,
-            "title": "Configuration",
-            "type": "object"
-          },
-          "connection_id": {
-            "anyOf": [
-              {
-                "maxLength": 128,
-                "minLength": 1,
-                "pattern": "^[^\\x00]*$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Connection Id"
-          },
-          "cooldown_seconds": {
-            "default": 600,
-            "maximum": 86400.0,
-            "minimum": 0.0,
-            "title": "Cooldown Seconds",
-            "type": "integer"
-          },
-          "deployment_profiles": {
-            "items": {
-              "pattern": "^[a-z][a-z0-9_-]{0,63}$",
-              "type": "string"
-            },
-            "maxItems": 8,
-            "title": "Deployment Profiles",
-            "type": "array"
-          },
-          "enabled": {
-            "default": false,
-            "title": "Enabled",
-            "type": "boolean"
-          },
-          "max_hosts": {
-            "default": 0,
-            "maximum": 8.0,
-            "minimum": 0.0,
-            "title": "Max Hosts",
-            "type": "integer"
-          },
-          "min_hosts": {
-            "default": 0,
-            "maximum": 8.0,
-            "minimum": 0.0,
-            "title": "Min Hosts",
-            "type": "integer"
-          },
-          "provider_id": {
-            "default": "cloudlab",
-            "enum": [
-              "cloudlab",
-              "chameleon"
-            ],
-            "title": "Provider Id",
-            "type": "string"
-          },
-          "renewal_policy": {
-            "$ref": "#/components/schemas/RenewalPolicy"
-          },
-          "sandbox_storage_path": {
-            "anyOf": [
-              {
-                "maxLength": 4096,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Sandbox Storage Path"
-          },
-          "scale_down_enabled": {
-            "default": false,
-            "title": "Scale Down Enabled",
-            "type": "boolean"
-          },
-          "scale_down_idle_seconds": {
-            "default": 3600,
-            "maximum": 604800.0,
-            "minimum": 60.0,
-            "title": "Scale Down Idle Seconds",
-            "type": "integer"
-          },
-          "scale_up_sustain_seconds": {
-            "default": 120,
-            "maximum": 86400.0,
-            "minimum": 0.0,
-            "title": "Scale Up Sustain Seconds",
-            "type": "integer"
-          }
-        },
-        "title": "CloudLabAutoscalingPolicy",
-        "type": "object"
-      },
-      "CloudLabDefaults": {
-        "additionalProperties": false,
-        "description": "Non-secret defaults applied to new CloudLab server requests.",
-        "properties": {
-          "duration": {
-            "default": 4,
-            "maximum": 168.0,
-            "minimum": 1.0,
-            "title": "Duration",
-            "type": "integer"
-          },
-          "node_type_binding": {
-            "default": "phystype",
-            "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$",
-            "title": "Node Type Binding",
-            "type": "string"
-          },
-          "node_types": {
-            "items": {
-              "pattern": "^[A-Za-z0-9_-]{1,32}$",
-              "type": "string"
-            },
-            "maxItems": 40,
-            "title": "Node Types",
-            "type": "array"
-          },
-          "profile_name": {
-            "default": "",
-            "maxLength": 128,
-            "title": "Profile Name",
-            "type": "string"
-          },
-          "profile_project": {
-            "default": "",
-            "maxLength": 128,
-            "title": "Profile Project",
-            "type": "string"
-          },
-          "project": {
-            "default": "",
-            "maxLength": 128,
-            "title": "Project",
-            "type": "string"
-          },
-          "ssh_username": {
-            "default": "",
-            "maxLength": 64,
-            "pattern": "^(?:[a-zA-Z_][a-zA-Z0-9_.-]*)?$",
-            "title": "Ssh Username",
-            "type": "string"
-          }
-        },
-        "title": "CloudLabDefaults",
-        "type": "object"
-      },
-      "CloudLabDefaultsResponse": {
-        "description": "Every saved CloudLab default.",
-        "properties": {
-          "defaults": {
-            "$ref": "#/components/schemas/CloudLabDefaults"
-          },
-          "revision": {
-            "description": "Raised by one with each change of a provider's defaults, the SSH key or the Server setup values.",
-            "title": "Revision",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "revision",
-          "defaults"
-        ],
-        "title": "CloudLabDefaultsResponse",
-        "type": "object"
       },
       "CloudLabPreferredNode": {
         "description": "A CloudLab node type worth asking for, and how many are free now.",
@@ -16941,26 +16594,6 @@
           "address"
         ],
         "title": "ComputeSetupMachineAddress",
-        "type": "object"
-      },
-      "ComputeSignInKey": {
-        "description": "The SSH key every server and Server setup's machine sign in with.",
-        "properties": {
-          "revision": {
-            "description": "Raised by one with each change of a provider's defaults, the SSH key or the Server setup values.",
-            "title": "Revision",
-            "type": "integer"
-          },
-          "ssh_connection_id": {
-            "title": "Ssh Connection Id",
-            "type": "string"
-          }
-        },
-        "required": [
-          "revision",
-          "ssh_connection_id"
-        ],
-        "title": "ComputeSignInKey",
         "type": "object"
       },
       "ConfigurationChangedAnswer": {
@@ -32625,33 +32258,6 @@
         "title": "SetActiveAgentRunnerHostRequest",
         "type": "object"
       },
-      "SetHostSettingsRequest": {
-        "description": "Set or clear runtime settings for one server.",
-        "properties": {
-          "settings": {
-            "additionalProperties": {
-              "anyOf": [
-                {
-                  "type": "integer"
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            },
-            "description": "The settings to change, by key; null clears one. Settings not named are kept.",
-            "maxProperties": 32,
-            "minProperties": 1,
-            "title": "Settings",
-            "type": "object"
-          }
-        },
-        "required": [
-          "settings"
-        ],
-        "title": "SetHostSettingsRequest",
-        "type": "object"
-      },
       "SetHostSlotsRequest": {
         "description": "Ask one host to run this many turns at once, or with ``null`` its default.",
         "properties": {
@@ -33912,23 +33518,6 @@
           "output"
         ],
         "type": "string"
-      },
-      "SignInKey": {
-        "additionalProperties": false,
-        "description": "The one saved SSH key every server and Server setup's machine sign in with.",
-        "properties": {
-          "ssh_connection_id": {
-            "maxLength": 128,
-            "minLength": 1,
-            "title": "Ssh Connection Id",
-            "type": "string"
-          }
-        },
-        "required": [
-          "ssh_connection_id"
-        ],
-        "title": "SignInKey",
-        "type": "object"
       },
       "SignInProviderOffer": {
         "description": "The identity provider the sign-in pages offer: the name its button shows.",
@@ -37255,27 +36844,6 @@
           }
         },
         "title": "UnlinkProviderRequest",
-        "type": "object"
-      },
-      "UpdateCloudLabAutoscaling": {
-        "additionalProperties": false,
-        "description": "Compare and replace the autoscaling policy observed by an administrator.",
-        "properties": {
-          "expected_revision": {
-            "maximum": 9.223372036854776e+18,
-            "minimum": 0.0,
-            "title": "Expected Revision",
-            "type": "integer"
-          },
-          "policy": {
-            "$ref": "#/components/schemas/CloudLabAutoscalingPolicy"
-          }
-        },
-        "required": [
-          "expected_revision",
-          "policy"
-        ],
-        "title": "UpdateCloudLabAutoscaling",
         "type": "object"
       },
       "UpdateComputeConnection": {
@@ -42394,63 +41962,6 @@
           }
         },
         "summary": "Cloudlab Autoscaling"
-      },
-      "put": {
-        "description": "Compare and replace the singleton autoscaling policy.",
-        "operationId": "set_cloudlab_autoscaling_admin_agent_compute_autoscaling_cloudlab_put",
-        "parameters": [
-          {
-            "in": "header",
-            "name": "authorization",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/UpdateCloudLabAutoscaling"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Set Cloudlab Autoscaling Admin Agent Compute Autoscaling Cloudlab Put",
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Set Cloudlab Autoscaling"
       }
     },
     "/admin/agent/compute-autoscaling/retry": {
@@ -42892,210 +42403,6 @@
           }
         },
         "summary": "Validate Connection"
-      }
-    },
-    "/admin/agent/compute-defaults/chameleon": {
-      "get": {
-        "description": "Read non-secret defaults for new Chameleon servers and auto-scaling policies.",
-        "operationId": "chameleon_defaults_admin_agent_compute_defaults_chameleon_get",
-        "parameters": [
-          {
-            "in": "header",
-            "name": "authorization",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ChameleonDefaultsResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Chameleon Defaults"
-      },
-      "put": {
-        "description": "Replace non-secret defaults for new Chameleon servers and auto-scaling policies.",
-        "operationId": "set_chameleon_defaults_admin_agent_compute_defaults_chameleon_put",
-        "parameters": [
-          {
-            "in": "header",
-            "name": "authorization",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ChameleonDefaults"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ChameleonDefaultsResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Set Chameleon Defaults"
-      }
-    },
-    "/admin/agent/compute-defaults/cloudlab": {
-      "get": {
-        "description": "Read non-secret defaults for new CloudLab servers.",
-        "operationId": "cloudlab_defaults_admin_agent_compute_defaults_cloudlab_get",
-        "parameters": [
-          {
-            "in": "header",
-            "name": "authorization",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CloudLabDefaultsResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Cloudlab Defaults"
-      },
-      "put": {
-        "description": "Replace non-secret defaults for new CloudLab servers.",
-        "operationId": "set_cloudlab_defaults_admin_agent_compute_defaults_cloudlab_put",
-        "parameters": [
-          {
-            "in": "header",
-            "name": "authorization",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CloudLabDefaults"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CloudLabDefaultsResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Set Cloudlab Defaults"
       }
     },
     "/admin/agent/compute-deployment-profiles": {
@@ -43756,63 +43063,6 @@
           }
         },
         "summary": "Providers"
-      }
-    },
-    "/admin/agent/compute-ssh-key": {
-      "put": {
-        "description": "Name the saved SSH key every server and Server setup's machine sign in with.",
-        "operationId": "set_sign_in_key_admin_agent_compute_ssh_key_put",
-        "parameters": [
-          {
-            "in": "header",
-            "name": "authorization",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/SignInKey"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ComputeSignInKey"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Set Sign In Key"
       }
     },
     "/admin/agent/configuration": {
@@ -46663,72 +45913,6 @@
           }
         },
         "summary": "Remove Agent Runner Host"
-      }
-    },
-    "/admin/agent/runner-hosts/{host}/settings": {
-      "put": {
-        "description": "Set or clear runtime settings for one server, over the global values.",
-        "operationId": "set_agent_runner_host_settings_admin_agent_runner_hosts__host__settings_put",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "host",
-            "required": true,
-            "schema": {
-              "title": "Host",
-              "type": "string"
-            }
-          },
-          {
-            "in": "header",
-            "name": "authorization",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/SetHostSettingsRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ListAgentRunnerHostsResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Set Agent Runner Host Settings"
       }
     },
     "/admin/agent/runner-hosts/{host}/slots": {
@@ -51287,144 +50471,6 @@
           }
         },
         "summary": "Account Login Events",
-        "tags": [
-          "admin-accounts"
-        ]
-      }
-    },
-    "/v1/admin/accounts/{account_id}/notes": {
-      "patch": {
-        "description": "Set the administrator note and the suspension message; an omitted field is unchanged.",
-        "operationId": "annotate_account_v1_admin_accounts__account_id__notes_patch",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "account_id",
-            "required": true,
-            "schema": {
-              "title": "Account Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "header",
-            "name": "authorization",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/AccountNotesRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AccountEntry"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Annotate Account",
-        "tags": [
-          "admin-accounts"
-        ]
-      }
-    },
-    "/v1/admin/accounts/{account_id}/running-turns": {
-      "patch": {
-        "description": "Set the account's own cap on running turns; a lower one stops no running turn.",
-        "operationId": "set_account_running_turns_v1_admin_accounts__account_id__running_turns_patch",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "account_id",
-            "required": true,
-            "schema": {
-              "title": "Account Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "header",
-            "name": "authorization",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/AccountRunningTurnsRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AccountEntry"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Set Account Running Turns",
         "tags": [
           "admin-accounts"
         ]
@@ -58703,7 +57749,7 @@
     },
     "/v1/agent/mcp/connections/{connection_id}/test": {
       "post": {
-        "description": "Handshake, authenticate and read what the server offers, without calling any tool.\n\n429 while the account has another test running, or the service as many as it runs at a time.",
+        "description": "Handshake, authenticate and read what the server offers, without calling any tool.\n\nA remote connection that is turned off is not tried, and keeps its last diagnosis.\n\n429 while the account has another test running, or the service as many as it runs at a time.",
         "operationId": "test_connection_v1_agent_mcp_connections__connection_id__test_post",
         "parameters": [
           {

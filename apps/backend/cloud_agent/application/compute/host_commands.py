@@ -10,7 +10,6 @@ from cloud_agent.sandbox_manager.sandbox_manager_routing import retire_sandbox_m
 from cloud_agent_shared.runtime_catalog import downloadable_runtimes
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
     from uuid import UUID
 
     from cloud_agent.domain.host_pool import ForceReason
@@ -281,15 +280,6 @@ class HostCommands:
         if not deferred:
             retire_sandbox_manager_hosts([host])
         return deferred
-
-    async def settings(
-        self, *, host: str, changes: Mapping[str, int | None], actor_id: str, admin_ip: str
-    ) -> None:
-        """Change one server's runtime settings."""
-        if not await self._store.host_pool.set_runner_host_settings(
-            host=host, changes=changes, actor_id=actor_id, admin_ip=admin_ip
-        ):
-            raise HostCommandError(404, f"Unknown runner host: {host}")
 
     async def slots(self, *, host: str, slots: int | None, actor_id: str, admin_ip: str) -> None:
         """Save the number of turns one server is asked to run at once."""

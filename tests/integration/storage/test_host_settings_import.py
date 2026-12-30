@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncpg
 import pytest
-from tests.support.audit import BY_ADMIN
 from tests.support.configuration import save_settings
 from tests.support.db import db_config
 
@@ -50,9 +49,8 @@ async def test_custom_environment_is_imported_once_and_reset_uses_the_default(up
     runtime.apply(merge_admin_values((await hosts.host_settings())[1], first["settings_desired"]))
     assert runtime.turn_settings()["agent_timeout_s"] == 10800
 
-    await hosts.set_runner_host_settings(
-        host="runner-a", changes={"agent_timeout_s": None, "chat_idle_timeout_s": None}, **BY_ADMIN
-    )
+    cleared = {"agent_timeout_s": None, "chat_idle_timeout_s": None}
+    await save_settings(upgrade_store, "server", cleared, target="runner-a")
     later = await hosts.record_host_heartbeat(
         host="runner-a", credential_hash=credential, settings_local=legacy
     )
@@ -133,10 +131,8 @@ async def test_admin_reset_preserves_unrelated_values_from_a_late_sandbox_manage
 
     saved = {"agent_timeout_s": 900, "terminal_max_sessions": 32}
     for changes in (saved, dict.fromkeys(saved)):
-        if global_change:
-            await save_settings(upgrade_store, "servers", changes, reviewed=None)
-        else:
-            await hosts.set_runner_host_settings(host="runner-a", changes=changes, **BY_ADMIN)
+        document, target = ("servers", None) if global_change else ("server", "runner-a")
+        await save_settings(upgrade_store, document, changes, target=target)
     assert not await _imported(upgrade_store, "runner-a")
 
     full_local = {

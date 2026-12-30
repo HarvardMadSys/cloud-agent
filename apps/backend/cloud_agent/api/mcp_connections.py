@@ -57,7 +57,7 @@ from cloud_agent.mcp.refresh import (
     renew_refused,
     token_refused,
 )
-from cloud_agent.mcp.registry import connection_from_row, resolve_connection
+from cloud_agent.mcp.registry import TURNED_OFF_MESSAGE, connection_from_row, resolve_connection
 from cloud_agent.workers.process_services import MainServices, services_of
 from cloud_agent_shared.storable_fields import DbBigint
 
@@ -713,6 +713,8 @@ async def test_connection(
 ) -> TestResult:
     """Handshake, authenticate and read what the server offers, without calling any tool.
 
+    A remote connection that is turned off is not tried, and keeps its last diagnosis.
+
     429 while the account has another test running, or the service as many as it runs at a time.
     """
     job_store = _require_store(store)
@@ -724,6 +726,8 @@ async def test_connection(
             error_kind=ConnectionErrorKind.NONE if ok else ConnectionErrorKind.LAUNCH_FAILED,
             message=message,
         )
+    if not row.get("enabled", True):
+        return TestResult(ok=False, message=TURNED_OFF_MESSAGE)
     slot = CONNECTION_TEST_SLOTS.acquire(str(user["user_id"]))
     try:
         return await _test_remote(job_store, row)
@@ -743,6 +747,8 @@ async def _test_remote(job_store: Storage, row: dict[str, Any]) -> TestResult:
         capability_revision: int | None = None,
     ) -> None:
         """Publish a diagnosis only while its connection and catalogue still match."""
+        if not row.get("enabled", True):
+            return  # read again after its owner turned it off, which is no diagnosis
         if not await job_store.mcp.set_mcp_connection_status(
             connection_id=connection_id,
             status=status,
