@@ -9,6 +9,7 @@ import { resetAccountNames } from '../accountNames';
 import { session, turn } from './activity';
 import { auditEntry } from './audit';
 import { sandboxDetail, sandboxHistory } from './sandboxes';
+import { settingHistory } from './settingHistory';
 import { team } from './teams';
 import { mailMessage } from './users';
 
@@ -34,6 +35,12 @@ const READS: [string, () => Promise<unknown>, (path: string) => unknown, string[
     () => auditEntry.read('admin', 7),
     () => ({ entries: [{ id: 7, actor_account_id: ADA, target_user_id: BEN }] }),
     [ADA, BEN],
+  ],
+  [
+    'the history of a setting',
+    () => settingHistory.read('admin', { document: 'application', key: 'max_attempts' }, 1, null),
+    () => ({ changes: [{ by: { actor_account_id: ADA } }], next_before: null }),
+    [ADA],
   ],
   [
     'a sandbox',
