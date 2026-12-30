@@ -182,7 +182,7 @@ async def preview_file_restore(
 ) -> FileChanges:
     """What putting the files back to before this turn would change now."""
     job_store: Storage = require_store(store)
-    job = await _owned_job(job_store.conversation_queries, job_id, user)
+    job = await _owned_job(job_store, job_id, user)
     target = await _target(job_store, job, reverses)
     workspace = await ChatWorkspace.open(
         job, user, store=job_store, app_credentials=app_credentials, whole=True
@@ -209,7 +209,7 @@ async def restore_files(
     It covers every change since, those of other chats in the workspace and of its owner included.
     """
     job_store: Storage = require_store(store)
-    job = await _owned_job(job_store.conversation_queries, job_id, user)
+    job = await _owned_job(job_store, job_id, user)
     target = await _target(job_store, job, body.reverses)
     # Before a repeat's answer as well: it names files, also of a repository closed since.
     repositories = await require_every_repository(
@@ -286,7 +286,7 @@ async def list_file_restores(
 ) -> FileRestoreList:
     """The restores of the files in this chat's workspace."""
     job_store: Storage = require_store(store)
-    job = await _owned_job(job_store.conversation_queries, job_id, user)
+    job = await _owned_job(job_store, job_id, user)
     sandbox_id = _sandbox_id(job)
     if sandbox_id is None:
         return FileRestoreList(restores=[])

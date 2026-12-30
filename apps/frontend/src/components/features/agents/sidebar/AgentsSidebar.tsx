@@ -188,8 +188,7 @@ export function AgentsSidebar({
   const [sessionRefresh, setSessionRefresh] = useState(0);
   const [hiddenThreads, setHiddenThreads] = useState<Set<string>>(new Set());
   const actionState = useConversationActionState(userId);
-  const { archiving, pinning, pendingDelete, setPendingDelete, deletion, actionError } =
-    actionState;
+  const { busyRows, pendingDelete, setPendingDelete, deletion, actionError } = actionState;
   const searchState = useSearchState();
   const {
     searchOpen,
@@ -387,8 +386,7 @@ export function AgentsSidebar({
     activeKey,
     isUnread: (row) => isReady(row) && isUnread(row),
     onRead: markRead,
-    archiving,
-    pinning,
+    busyRows,
     deleting: pendingDelete?.key ?? null,
     held: guard.held,
     onArchive: archiveConversation,
@@ -525,7 +523,8 @@ export function AgentsSidebar({
           )}
           {actionError && (
             <ErrorText role="alert" className="px-2 text-[12px]">
-              {say(t, actionError)}
+              {say(t, actionError.message)}
+              <span className="block truncate text-secondary">{actionError.subject}</span>
             </ErrorText>
           )}
           {projectsError && (

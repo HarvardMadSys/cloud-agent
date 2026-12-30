@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-from types import SimpleNamespace
 from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock
 
@@ -16,6 +15,7 @@ from tests.support.agent_jobs import (
 )
 from tests.support.compute_resources import autoscaling_slot_member
 from tests.support.db import settle_task as _settle, waiting_on as _waiting_on
+from tests.support.deletions import OwningHost
 from tests.support.environments import save as _save_environment
 from tests.support.follow_ups import append_follow_up
 from tests.support.sandbox_checkpoints import checkpoint
@@ -1141,7 +1141,7 @@ def _unreachable_sandbox_manager(monkeypatch) -> AsyncMock:
     monkeypatch.setattr(
         sandbox_deletion,
         "sandbox_manager_for_host",
-        lambda _host: SimpleNamespace(discard_sandbox_deletion=discard),
+        lambda _host: OwningHost(discard=discard),
     )
     return discard
 

@@ -4,20 +4,12 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, Field
 
-from cloud_agent_host.archive.sandbox_archive_presigned import (
-    MAX_SIGNED_EXPIRES_S,
-    MAX_SIGNED_OPERATIONS,
-)
 from cloud_agent_host.member_setup.history_program import RESTORE_POINT
 from cloud_agent_shared.contract.manager_start import (
     SharedResidentLaunchConfig,
     SharedSandboxIdentityRequest,
-)
-from cloud_agent_shared.sandbox_archive_settings import (
-    MAX_DELETION_ARCHIVE_BYTES,
-    MAX_MULTIPART_PARTS,
 )
 
 
@@ -48,62 +40,6 @@ class SharedQuestionAnswerRequest(BaseModel):
         Annotated[list[Annotated[str, Field(max_length=10_000)]], Field(max_length=20)],
     ] = Field(default_factory=dict, max_length=10)
     reject: bool = False
-
-
-class SandboxArchivePrepareRequest(BaseModel):
-    """Exact stopped identity and immutable S3 object for one admin deletion."""
-
-    request_id: str = Field(..., min_length=1, max_length=128)
-    generation: int = Field(..., ge=1)
-    expected_container_id: str = Field(..., min_length=1, max_length=256)
-    archive_key: str = Field(..., min_length=1, max_length=1024)
-
-
-class SandboxArchiveDiscardRequest(BaseModel):
-    """Exact stopped identity for a deletion that does not upload an archive."""
-
-    request_id: str = Field(..., min_length=1, max_length=128)
-    generation: int = Field(..., ge=1)
-    # Lets the sandbox manager prove an already-absent target.
-    sandbox_id: str = Field(..., min_length=1, max_length=256)
-    expected_container_id: str = Field(..., min_length=1, max_length=256)
-
-
-class SandboxAbsentDiscardRequest(BaseModel):
-    """A deletion of a sandbox that never recorded a container."""
-
-    model_config = ConfigDict(extra="forbid")
-    request_id: str = Field(..., min_length=1, max_length=128)
-    sandbox_id: str = Field(..., min_length=1, max_length=256)
-    generation: int = Field(..., ge=1)
-
-
-class SandboxArchiveCommitRequest(SandboxArchivePrepareRequest):
-    """Prepared receipt independently verified by the trusted control plane."""
-
-    sha256: str = Field(..., pattern="^[0-9a-f]{64}$")
-    size_bytes: int = Field(..., gt=0, le=MAX_DELETION_ARCHIVE_BYTES)
-
-
-class SandboxArchivePartRequest(BaseModel):
-    """One part's presigned request, bound to the part's length and SHA-256."""
-
-    number: int = Field(..., ge=1, le=MAX_MULTIPART_PARTS)
-    url: str = Field(..., min_length=1, max_length=16384)
-    headers: dict[
-        Annotated[str, Field(min_length=1, max_length=128)],
-        Annotated[str, Field(max_length=2048)],
-    ] = Field(..., min_length=2, max_length=2)
-    expires_in: int = Field(..., ge=1, le=MAX_SIGNED_EXPIRES_S)
-
-
-class SandboxArchiveUploadRequest(SandboxArchiveCommitRequest):
-    """Some of an archive's parts to send, with no S3 credential on the host."""
-
-    upload_id: str = Field(..., min_length=1, max_length=1024)
-    parts: list[SandboxArchivePartRequest] = Field(
-        ..., min_length=1, max_length=MAX_SIGNED_OPERATIONS
-    )
 
 
 class SharedForkCopy(BaseModel):

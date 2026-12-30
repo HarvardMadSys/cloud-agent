@@ -9,16 +9,18 @@ from unittest.mock import AsyncMock
 
 import httpx
 import pytest
-from tests.support.host_calls import TERMINAL_LIMITS, terminal
+from tests.support.control_plane_calls import SENT
+from tests.support.host_calls import TERMINAL_LIMITS, listed_sandbox, terminal
 
 from cloud_agent.sandbox_manager import sandbox_manager_client
-from cloud_agent.sandbox_manager.sandbox_commands import open_terminal
+from cloud_agent.sandbox_manager.sandbox_commands import held_sandboxes, open_terminal
 from cloud_agent.sandbox_manager.sandbox_manager_client import (
     SandboxManagerClient,
     SandboxManagerError,
     identity_from_row,
 )
 from cloud_agent_shared.contract.call import NoFields
+from cloud_agent_shared.contract.manager_deletion import READ_SANDBOX
 from cloud_agent_shared.contract.manager_environment import PREPARATION_S
 from cloud_agent_shared.contract.manager_files import (
     DOWNLOAD_WORKSPACE,
@@ -27,6 +29,7 @@ from cloud_agent_shared.contract.manager_files import (
     READ_GIT,
     GitRequest,
 )
+from cloud_agent_shared.contract.manager_host import HeldSandbox
 from cloud_agent_shared.contract.manager_terminals import (
     CLOSE_TERMINAL,
     FOLLOW_TERMINAL,
@@ -44,12 +47,18 @@ if TYPE_CHECKING:
 
     from cloud_agent_shared.contract.call import Call
 
+#: How the host names a container that Docker cannot read.
+UNREADABLE = {
+    **{"container_id": "PRIVATE", "name": "PRIVATE", "reason": "PRIVATE"},
+    **{"sandbox_id": "", "generation": ""},
+}
+
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("thread_id", [None, "origin/thread?member=other&extra=value #fragment"])
 async def test_sandbox_inventory_selection_is_encoded_without_changing_authentication(thread_id):
     requests: list[httpx.Request] = []
-    rows = [{"sandbox_id": "asbx_shared", "terminal_count": 2, "group_busy": True}]
+    rows = [listed_sandbox(sandbox_id="asbx_shared", terminal_count=2, group_busy=True)]
 
     def inventory(request: httpx.Request) -> httpx.Response:
         requests.append(request)
@@ -57,7 +66,9 @@ async def test_sandbox_inventory_selection_is_encoded_without_changing_authentic
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(inventory)) as client:
         sandbox_manager = SandboxManagerClient("http://sandbox_manager/", "secret", client=client)
-        assert await sandbox_manager.list_sandboxes(thread_id=thread_id, timeout=5) == rows
+        assert await held_sandboxes(sandbox_manager, thread_id=thread_id, timeout=5) == [
+            {name: rows[0][name] for name in HeldSandbox.model_fields}
+        ]
         assert client.is_closed is False
 
     request = requests[0]
@@ -82,7 +93,7 @@ async def test_sandbox_inventory_selection_is_encoded_without_changing_authentic
         (200, {"sandboxes": [{"thread_id": "athr_origin"}]}, 502),
         (200, {"unrelated": []}, 502),
         # Rows that are not all the host holds: a release would take it for empty.
-        (200, {"sandboxes": [], "unreadable": [{"container_id": "PRIVATE"}]}, 503),
+        (200, {"sandboxes": [], "unreadable": [UNREADABLE]}, 503),
     ],
 )
 async def test_sandbox_inventory_selection_preserves_fail_closed_validation(
@@ -97,7 +108,7 @@ async def test_sandbox_inventory_selection_preserves_fail_closed_validation(
     async with httpx.AsyncClient(transport=httpx.MockTransport(inventory)) as client:
         sandbox_manager = SandboxManagerClient("http://sandbox_manager", "secret", client=client)
         with pytest.raises(SandboxManagerError) as failure:
-            await sandbox_manager.list_sandboxes(thread_id=thread_id)
+            await held_sandboxes(sandbox_manager, thread_id=thread_id)
 
     assert failure.value.status_code == error_status
     assert "PRIVATE" not in failure.value.message
@@ -135,39 +146,6 @@ def _shared_snapshot() -> dict:
             }
         ],
     }
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("method_name", "suffix", "timeout"),
-    [
-        ("prepare_sandbox_deletion", "prepare", 7200),
-        ("upload_sandbox_deletion_archive", "upload", 1800),
-        ("commit_sandbox_deletion", "commit", 120),
-        ("abort_sandbox_deletion", "abort", 120),
-    ],
-)
-async def test_archive_delete_calls_stay_on_the_authenticated_shared_sandbox_manager(
-    monkeypatch, method_name, suffix, timeout
-):
-    sandbox_manager = SandboxManagerClient("http://sandbox_manager", "secret")
-    calls = []
-    payload = {
-        "request_id": "delete-one",
-        "generation": 4,
-        "expected_container_id": "container-one",
-        "archive_key": "sandbox-archives/group/delete-one/archive.tar",
-    }
-
-    async def request(method, thread_id, action, *, json, timeout):
-        calls.append((method, thread_id, action, json, timeout))
-        return {"request_id": "delete-one"}
-
-    monkeypatch.setattr(sandbox_manager, "_shared_sandbox_request", request)
-    assert await getattr(sandbox_manager, method_name)("origin/thread", payload) == {
-        "request_id": "delete-one"
-    }
-    assert calls == [("POST", "origin/thread", f"admin-delete/{suffix}", payload, timeout)]
 
 
 @pytest.mark.asyncio
@@ -394,7 +372,7 @@ def _broker(handler) -> SandboxManagerClient:
         lambda broker: _ask(broker, replace(OPEN_PATH, largest_answer=1024 * 1024)),
         lambda broker: _ask(broker, LIST_TERMINALS),
         lambda broker: _ask(broker, replace(READ_GIT, largest_answer=1024 * 1024)),
-        lambda broker: broker.shared_chat_sandbox_status("athr_origin"),
+        SENT[READ_SANDBOX],
     ],
 )
 async def test_an_oversized_broker_reply_is_refused_before_it_is_buffered(monkeypatch, call):
@@ -421,7 +399,7 @@ async def test_an_oversized_inventory_is_refused(monkeypatch):
     broker = _broker(lambda request: httpx.Response(200, content=body()))
 
     with pytest.raises(SandboxManagerError) as refused:
-        await broker.list_sandboxes()
+        await held_sandboxes(broker)
     assert refused.value.status_code == 502
     assert pulled[0] == 17
 
@@ -609,7 +587,7 @@ async def test_a_shared_chat_failure_names_the_chat_sandbox_not_the_host_process
         raise httpx.ConnectError("connection refused", request=request)
 
     with pytest.raises(SandboxManagerError) as refused:
-        await _broker(unreachable).shared_chat_sandbox_status("athr_origin")
+        await SENT[READ_SANDBOX](_broker(unreachable))
     assert (refused.value.status_code, refused.value.message) == (
         503,
         "The chat's sandbox is not answering. Try again in a moment.",
@@ -617,7 +595,7 @@ async def test_a_shared_chat_failure_names_the_chat_sandbox_not_the_host_process
 
     broker = _broker(lambda request: httpx.Response(200, json=["not", "an", "object"]))
     with pytest.raises(SandboxManagerError) as unreadable:
-        await broker.shared_chat_sandbox_status("athr_origin")
+        await SENT[READ_SANDBOX](broker)
     assert (unreadable.value.status_code, unreadable.value.message) == (
         502,
         "The chat's sandbox gave an answer that could not be read. Try again.",
@@ -628,11 +606,11 @@ async def test_a_shared_chat_failure_names_the_chat_sandbox_not_the_host_process
 @pytest.mark.parametrize(
     "call",
     [
-        lambda manager: manager.shared_chat_sandbox_status("athr_one"),
+        SENT[READ_SANDBOX],
         lambda manager: _ask(manager, READ_GIT),
         lambda manager: manager.require_reachable(),
         lambda manager: manager.health(),
-        lambda manager: manager.list_sandboxes(),
+        held_sandboxes,
     ],
     ids=["shared", "workspace", "require_reachable", "health", "inventory"],
 )

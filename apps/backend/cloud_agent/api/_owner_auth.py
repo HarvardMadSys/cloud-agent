@@ -30,7 +30,7 @@ if TYPE_CHECKING:
 
     from cloud_agent.accounts.directory import LocalOwnerDirectory
     from cloud_agent.domain.execution import JobRow
-    from cloud_agent.ports import ConversationQueries
+    from cloud_agent.storage.assembly import Storage
 
 
 #: The longest one owner SSE response stays open; its client then resumes, admitted again.
@@ -112,12 +112,12 @@ async def require_agent_owner(
 
 
 async def _owned_job(
-    store: ConversationQueries,
+    store: Storage,
     job_id: str,
     user: dict[str, Any],
 ) -> JobRow:
     """A job the caller owns, or a 404, so ids cannot be probed across accounts."""
-    job = await store.get_job(job_id)
+    job = await store.conversation_queries.get_job(job_id)
     if job is None or job["user_id"] != user["user_id"] or job.get("deleted_at") is not None:
         raise JobNotFound(job_id)
     log_context.add(job_id=job_id, thread_id=job.get("thread_id"))
@@ -125,11 +125,11 @@ async def _owned_job(
 
 
 async def _require_owned_job(
-    store: ConversationQueries,
+    store: Storage,
     job_id: str,
     user: dict[str, Any],
 ) -> None:
     """Refuse a job that is not the caller's, without reading it whole."""
-    if not await store.owns_job(job_id=job_id, user_id=user["user_id"]):
+    if not await store.conversation_queries.owns_job(job_id=job_id, user_id=user["user_id"]):
         raise JobNotFound(job_id)
     log_context.add(job_id=job_id)

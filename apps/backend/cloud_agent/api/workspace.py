@@ -198,7 +198,7 @@ async def _opened_terminals(
     **options: Any,
 ) -> tuple[JobRow, ChatWorkspace]:
     """The owner's job, and its workspace from :func:`open_terminals`, which takes ``options``."""
-    job = await _owned_job(store.conversation_queries, job_id, user)
+    job = await _owned_job(store, job_id, user)
     try:
         return job, await open_terminals(
             job, user, store=store, app_credentials=app_credentials, **options
@@ -282,7 +282,7 @@ async def _terminal_control[Request: BaseModel](
 
         async def check() -> None:
             await require_terminal_repositories(
-                job=await _owned_job(job_store.conversation_queries, job_id, user),
+                job=await _owned_job(job_store, job_id, user),
                 user=user,
                 store=job_store,
                 app_credentials=app_credentials,
@@ -373,7 +373,7 @@ async def get_agent_job_workspace_file(
 ) -> Response:
     """Browse the chat's retained workspace through its owning host sandbox manager."""
     job_store = require_store(store)
-    job = await _owned_job(job_store.conversation_queries, job_id, user)
+    job = await _owned_job(job_store, job_id, user)
     try:
         safe_path = normalize_workspace_path(path)
     except WorkspacePathError as exc:
@@ -445,7 +445,7 @@ async def download_agent_job_workspace(
     truncated. 429 when the account already has two downloads open.
     """
     job_store = require_store(store)
-    job = await _owned_job(job_store.conversation_queries, job_id, user)
+    job = await _owned_job(job_store, job_id, user)
     repositories = await require_every_repository(
         job=job, user=user, store=job_store, app_credentials=app_credentials
     )
@@ -528,7 +528,7 @@ async def get_agent_job_workspace_image(
 ) -> Response:
     """One PNG, JPEG, GIF or WebP file from the chat's workspace, as its own bytes."""
     job_store = require_store(store)
-    job = await _owned_job(job_store.conversation_queries, job_id, user)
+    job = await _owned_job(job_store, job_id, user)
     try:
         safe_path = normalize_workspace_path(path)
     except WorkspacePathError as exc:
@@ -580,7 +580,7 @@ async def download_agent_job_workspace_file(
 ) -> Response:
     """One file from the chat's workspace, up to 10 MiB, as an attachment of its own bytes."""
     job_store = require_store(store)
-    job = await _owned_job(job_store.conversation_queries, job_id, user)
+    job = await _owned_job(job_store, job_id, user)
     try:
         safe_path = normalize_workspace_path(path)
     except WorkspacePathError as exc:
@@ -606,7 +606,7 @@ async def list_agent_job_artifact_images(
 ) -> AgentWorkspaceImagesResponse:
     """The images saved under the artifacts directory since ``since`` (Unix time), newest first."""
     job_store = require_store(store)
-    job = await _owned_job(job_store.conversation_queries, job_id, user)
+    job = await _owned_job(job_store, job_id, user)
     workspace = await ChatWorkspace.open(
         job, user, store=job_store, app_credentials=app_credentials
     )
@@ -632,7 +632,7 @@ async def write_agent_job_workspace_file(
 ) -> AgentWorkspaceResponse:
     """Save one text file directly into the retained chat workspace."""
     job_store = require_store(store)
-    job = await _owned_job(job_store.conversation_queries, job_id, user)
+    job = await _owned_job(job_store, job_id, user)
     try:
         safe_path = normalize_workspace_path(path)
     except WorkspacePathError as exc:
@@ -1227,7 +1227,7 @@ async def _agent_job_git_workspace(
 ) -> dict[str, Any]:
     """The Git view of the job's live workspace, or its ``metadata``, or that there is none."""
     job_store = require_store(store)
-    job = await _owned_job(job_store.conversation_queries, job_id, user)
+    job = await _owned_job(job_store, job_id, user)
     repositories = await open_repositories(
         job=job, user=user, store=job_store, app_credentials=app_credentials
     )
@@ -1303,7 +1303,7 @@ async def download_agent_job_base_file(
 ) -> Response:
     """One file as it was before the changes the Git view shows, up to 10 MiB."""
     job_store = require_store(store)
-    job = await _owned_job(job_store.conversation_queries, job_id, user)
+    job = await _owned_job(job_store, job_id, user)
     try:
         safe_path = normalize_workspace_path(path)
     except WorkspacePathError as exc:

@@ -75,11 +75,15 @@ class Setting:
     #: The name the admin pages showed before, which their search still finds.
     former_label: str = ""
     #: The settings that are stored, given a revision and saved together with this one.
-    document: Literal["application", "servers", "sandbox-archive", "compute"] = "application"
+    document: Literal["application", "servers", "sandbox-archive", "compute", "autoscaling"] = (
+        "application"
+    )
     #: What else the search of the admin pages finds it by: words of its guide that its
     #: description leaves out.
     search_words: str = ""
     default: SettingValue
+    #: The document whose setting of the same key is the default instead, as it is at the time.
+    default_from: Literal["compute"] | None = None
     minimum: float | None = None
     maximum: float | None = None
     #: The environment variable a first start imports the value from.
@@ -99,7 +103,7 @@ class Setting:
     #: What follows from a change, said before it is saved.
     consequence: Consequence | None = None
     #: What a text names, where it is not free: the page offers what there is.
-    refers_to: Literal["server", "ssh-key"] | None = None
+    refers_to: Literal["server", "ssh-key", "account", "server-setup"] | None = None
     #: A text of entries separated by commas.
     comma_separated: bool = False
     #: Of such a text: the first entry is tried first.
@@ -133,7 +137,9 @@ class Setting:
     @property
     def full_name(self) -> str:
         """The name with the key, for messages read away from the page: labels repeat."""
-        return f"{self.label} ({self.key})"
+        # The document that the default is from has the same key.
+        whose = " of auto-scaling" if self.default_from else ""
+        return f"{self.label}{whose} ({self.key})"
 
     @property
     def kind(self) -> SettingKind:

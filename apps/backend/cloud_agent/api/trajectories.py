@@ -107,7 +107,7 @@ async def read_attempt_records(
 ) -> Response:
     """The log of one attempt of the caller's turn, as it is stored."""
     trajectory_store = require_store(store)
-    await _require_owned_job(trajectory_store.conversation_queries, job_id, user)
+    await _require_owned_job(trajectory_store, job_id, user)
     page = await trajectory_store.trajectories.records(
         job_id=job_id, attempt_id=attempt_id, spans=span, after=after, limit=limit
     )
@@ -134,7 +134,7 @@ async def read_attempt_trajectory(
 ) -> AgentAttemptTrajectory:
     """One attempt of the caller's turn with its spans, which hold no text."""
     trajectory_store = require_store(store)
-    await _require_owned_job(trajectory_store.conversation_queries, job_id, user)
+    await _require_owned_job(trajectory_store, job_id, user)
     trajectory = await trajectory_store.trajectories.attempt(
         job_id=job_id, attempt_id=attempt_id, kinds=kind, limit=MAX_SPANS
     )

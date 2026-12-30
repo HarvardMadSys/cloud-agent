@@ -98,6 +98,9 @@ describe('a recent change', () => {
     expect(
       said({ action: 'agent.compute.allocation.retire', target_label: 'elm', details: {} }),
     ).toEqual(['Requested releasing a server', 'elm']);
+    expect(
+      said({ action: 'agent.compute.autoscaling.retry', details: { failed_servers: 3 } }),
+    ).toEqual(['Let auto-scaling try again after failed servers', null]);
   });
 
   it('names an SSH key, which the log has only the ID of', () => {

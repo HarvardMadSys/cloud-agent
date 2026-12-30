@@ -306,7 +306,7 @@ def test_every_setting_is_read_outside_its_declaration() -> None:
         setting.key
         for setting in PLACED
         # Those of the compute forms are read through their models, see test_compute_forms.py.
-        if setting.document != "compute"
+        if setting.document not in ("compute", "autoscaling")
         and setting.key not in texts
         and setting.env not in texts
         and not setting.key.startswith(COMPLETED_KEYS)
@@ -343,8 +343,12 @@ def test_only_the_settings_store_knows_the_saved_row() -> None:
 
 def _settings_named_in(source: str) -> set[str]:
     others = re.sub(r"\bsettingHref\(\s*'[a-z0-9_.]+'\s*\)", "", source)
-    # The archive's keys are ordinary words, such as "enabled".
-    keys = {setting.key for setting in PLACED if setting.document != "sandbox-archive"}
+    # The keys of the archive and of auto-scaling are ordinary words, such as "enabled".
+    keys = {
+        setting.key
+        for setting in PLACED
+        if setting.document not in ("sandbox-archive", "autoscaling")
+    }
     return keys & set(re.findall(r"""['"`]([a-z0-9_.]+)['"`]""", others))
 
 
@@ -368,6 +372,7 @@ def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
         CurrentDocument("servers", 0, {}, {}),
         CurrentDocument("sandbox-archive", 0, {}, {}),
         CurrentDocument("compute", 0, {}, {}),
+        CurrentDocument("autoscaling", 0, {}, {}),
     ]
     configuration = SimpleNamespace(read=AsyncMock(return_value=(current, [])))
     use_services(app, storage=partial_storage(configuration=configuration))

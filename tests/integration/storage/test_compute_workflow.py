@@ -10,6 +10,7 @@ from uuid import uuid4
 import pytest
 from tests.support.audit import BY_ADMIN
 from tests.support.compute_workflow import rig, run_next
+from tests.support.host_calls import listed_sandbox
 
 from cloud_agent.application.compute_autoscale import CloudLabAutoscaler
 from cloud_agent.application.compute_reconcile import ComputeReconciler
@@ -46,9 +47,8 @@ async def test_acquisition_to_global_placement_then_release_requires_empty_sandb
         return ProviderReceipt(outcome="confirmed", resource=ref, observation=gone)
 
     r.provider.release.side_effect = release
-    r.sandbox_manager.list_sandboxes.return_value = [
-        {"sandbox_id": "stopped-group", "status": "stopped"}
-    ]
+    stopped = listed_sandbox(sandbox_id="stopped-group")
+    r.sandbox_manager.listing.return_value = {"sandboxes": [stopped]}
     await r.repo.create_operation(
         request_id="retire",
         fingerprint="retire",
@@ -61,7 +61,7 @@ async def test_acquisition_to_global_placement_then_release_requires_empty_sandb
     assert blocked["state"] == "blocked", blocked
     r.provider.release.assert_not_awaited()
     assert (await hosts.get_host(host=host))["enrolled"]
-    r.sandbox_manager.list_sandboxes.return_value = []
+    r.sandbox_manager.listing.return_value = {"sandboxes": []}
     await r.repo.retry_operation(blocked["id"])
     retired = await run_next(r)
     assert retired["state"] == "succeeded", retired
