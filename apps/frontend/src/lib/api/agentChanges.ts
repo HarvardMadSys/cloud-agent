@@ -1,5 +1,6 @@
 // The signed-in owner's change stream, one connection per tab. It replays nothing: `hello` and
-// `resync` tell the tab to read its lists again.
+// `resync` tell the tab to read its lists again, unless a first `hello` shows that nothing changed
+// since the page was opened.
 
 import type { AgentJobApi, AgentJobUsageApi } from './agents';
 import { fetchWithAuth } from './client';
@@ -44,7 +45,11 @@ export type AgentChangeHint = (typeof AGENT_CHANGE_HINTS)[number];
 
 export interface StreamAgentChangesOptions {
   signal: AbortSignal;
-  onSync: (live: boolean) => void;
+  /**
+   * `quietMs`, given only when the first connection came up unbroken: for how long before `hello`
+   * the server knows that nothing changed.
+   */
+  onSync: (live: boolean, quietMs?: number) => void;
   onJob: (change: AgentJobChangeApi) => void;
   onThread: (change: AgentThreadChangeApi) => void;
   onHint: (kind: AgentChangeHint, id: string, usage?: AgentJobUsageApi) => void;
@@ -60,7 +65,9 @@ export async function streamAgentChanges(
 ): Promise<'aborted' | 'unavailable'> {
   const { signal } = opts;
   let delay = CHANGES_RECONNECT_MIN_MS;
+  let unbroken = true;
   const reconnectLater = async (floorMs?: number) => {
+    unbroken = false;
     opts.onDisconnect();
     await pause(reconnectDelay(delay, floorMs), signal);
     delay = Math.min(delay * 2, CHANGES_RECONNECT_MAX_MS);
@@ -110,7 +117,10 @@ export async function streamAgentChanges(
           const record = data as Record<string, unknown>;
           if (frame.event === 'hello' || frame.event === 'resync') {
             if (frame.event === 'hello') delay = CHANGES_RECONNECT_MIN_MS;
-            opts.onSync(record.live === true);
+            const quietMs = record.quiet_ms;
+            if (frame.event === 'hello' && unbroken && typeof quietMs === 'number')
+              opts.onSync(record.live === true, quietMs);
+            else opts.onSync(record.live === true);
           } else if (typeof record.id === 'string') {
             if (frame.event === 'job') opts.onJob(record as unknown as AgentJobChangeApi);
             else if (frame.event === 'thread')

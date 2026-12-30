@@ -350,6 +350,32 @@ describe('the tab stream', () => {
     expect(isAgentPushLive()).toBe(false);
   });
 
+  it('resyncs at hello only when something may have changed since the page was opened', () => {
+    const seen = collect();
+    // Opened four seconds ago. A clock that stopped while the computer slept shows less.
+    vi.spyOn(performance, 'now').mockReturnValue(1_000);
+    vi.setSystemTime(performance.timeOrigin + 4_000);
+    const { options } = holdStream();
+
+    act(() => options.onSync(true, 4_001));
+    expect(isAgentPushLive()).toBe(true);
+    act(() => vi.advanceTimersByTime(PUSH_BATCH_MS));
+    expect(seen).toEqual([]);
+
+    vi.setSystemTime(performance.timeOrigin + 4_000);
+    act(() => options.onSync(true, 4_000));
+    act(() => vi.advanceTimersByTime(PUSH_BATCH_MS));
+    expect(seen.map((change) => change.resync)).toEqual([true]);
+
+    // A clock set back shows less too.
+    vi.spyOn(performance, 'now').mockReturnValue(5_000);
+    vi.setSystemTime(performance.timeOrigin);
+    act(() => options.onSync(true, 4_001));
+    act(() => vi.advanceTimersByTime(PUSH_BATCH_MS));
+    expect(seen).toHaveLength(2);
+    vi.mocked(performance.now).mockRestore();
+  });
+
   it('stays live through a reconnect that says hello within the grace, and resyncs once', () => {
     const seen = collect();
     const live = watchLive();

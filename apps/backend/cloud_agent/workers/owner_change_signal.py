@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+import time
 from dataclasses import dataclass, field
 from functools import partial
 from typing import TYPE_CHECKING, Any, TypeVar
@@ -26,6 +27,8 @@ _T = TypeVar("_T")
 #: Kinds the stream forwards without reading anything: the tab reads that one
 #: thing again.
 HINT_KINDS = ("usage", "queue", "question")
+#: How long the time of an owner's last change is kept: longer than a page takes to open.
+QUIET_KEPT_S = 60.0
 
 
 @dataclass
@@ -135,8 +138,12 @@ class OwnerChangeSignal:
 
     channel = OWNER_CHANGES_CHANNEL
 
-    def __init__(self) -> None:
+    def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
         """Start with nobody subscribed and no connection listening yet."""
+        self._clock = clock
+        self._listening_since = 0.0
+        #: When each owner's last change was heard, oldest first.
+        self._changed_at: dict[str, float] = {}
         self._waiting: dict[str, set[OwnerSubscription]] = {}
         #: While no connection listens, tabs keep reading on their own clocks.
         self.listening = False
@@ -172,8 +179,27 @@ class OwnerChangeSignal:
     def changed(self, user_id: str, kind: str, row_id: str) -> None:
         """One row of ``user_id``'s changed: add it to each of their streams' pending set."""
         self.sequence += 1
+        now = self._clock()
+        self._changed_at.pop(user_id, None)
+        self._changed_at[user_id] = now
+        while (oldest := next(iter(self._changed_at))) != user_id:
+            if self._changed_at[oldest] >= now - QUIET_KEPT_S:
+                break
+            del self._changed_at[oldest]
         for subscription in self._waiting.get(user_id, ()):
             subscription.add(kind, row_id, self.sequence)
+
+    def quiet_s(self, user_id: str) -> float:
+        """For how long, up to now, this process knows that nothing of ``user_id``'s changed.
+
+        At most ``QUIET_KEPT_S``, and 0 while no connection listens. A change this process has
+        yet to hear of reaches whoever subscribed before asking.
+        """
+        if not self.listening:
+            return 0.0
+        now = self._clock()
+        heard = self._changed_at.get(user_id, self._listening_since)
+        return now - max(heard, self._listening_since, now - QUIET_KEPT_S)
 
     def reset(self, *, listening: bool) -> None:
         """The connection opened or was lost: every stream resynchronises.
@@ -184,6 +210,7 @@ class OwnerChangeSignal:
         if not listening and not self.listening:
             return
         self.listening = listening
+        self._listening_since = self._clock()
         for waiting in self._waiting.values():
             for subscription in waiting:
                 subscription.resync()
