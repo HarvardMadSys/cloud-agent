@@ -1,4 +1,4 @@
-import { number } from '../shared';
+import { dateTime, number, timeTitle } from '../shared';
 
 /** One line of "Needs attention": one thing, said once, and the button that leads to it. */
 export type AttentionItem = Line &
@@ -10,6 +10,8 @@ interface Line {
   text: string;
   /** What is known beside it, such as whose or since when. */
   detail?: string;
+  /** What it leaves out, in one line or several: over it, and with the focus on its button. */
+  hint?: string;
 }
 
 /** Left out of the line that counts the rest of those above it. */
@@ -31,6 +33,14 @@ export function namesOf(names: string[], total = names.length): string {
   const rest = total - shown.length;
   return rest > 0 ? `${shown.join(', ')} and ${number(rest)} more` : shown.join(', ');
 }
+
+/** An instant as every hover of the console has it, but once where the reader's time is UTC. */
+export function whenExactly(value: string | null | undefined): string {
+  return [...new Set(timeTitle(value)?.split('\n'))].join('\n');
+}
+
+export const countedOver = ({ since, until }: { since: string; until: string }) =>
+  `from ${dateTime(since)} to ${dateTime(until)}`;
 
 /** One line each while they are few, else one for them all. */
 export function oneOrAll<T>(

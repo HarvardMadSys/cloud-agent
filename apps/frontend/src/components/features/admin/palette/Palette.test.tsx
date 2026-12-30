@@ -279,6 +279,18 @@ it('opens the first row of the answer after an Enter, and not the one that is sh
   expect(clicksOn(() => named.rerender(answered))).toEqual([]);
 });
 
+it('says once that it searches, under the group or beside the field while an Enter waits', () => {
+  const seen = () =>
+    screen.queryAllByText('Searching…').filter((one) => one.getAttribute('role') !== 'status');
+  render(<Search groups={[{ ...people({}), items: null }]} first="ada" />);
+  expect(seen()).toHaveLength(1);
+  expect(screen.getByText('Users')).toBeInTheDocument();
+  enter();
+  expect(seen()).toHaveLength(1);
+  expect(screen.queryByText('Users')).not.toBeInTheDocument();
+  expect(screen.queryByText('Nothing matches.')).not.toBeInTheDocument();
+});
+
 it('says that it searches for as long as an Enter waits', () => {
   const before = people({ reading: true }, 'Xqqzed');
   render(<Search groups={[before]} first="qqz" />);

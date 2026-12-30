@@ -228,6 +228,34 @@ describe('servers that need attention', () => {
     ]);
   });
 
+  it('says the state of each server that it names, and as its hint of all of them', () => {
+    const line = (...of: [ComputeAllocation, Host][]) =>
+      attentionItems({ ...UNREAD, servers: servers(...of) }, NOW)[0];
+    const some = line(
+      [allocation('ash'), null],
+      [allocation('elm', { state: 'failed' }), null],
+      [allocation('fir'), { allows_new_groups: false }],
+      [allocation('oak'), { allows_new_groups: false }],
+    );
+    expect(some.text).toBe('4 servers are not fully online');
+    expect(some.detail).toBe(
+      'ash (awaiting agent), elm (failed), fir (no new sandboxes) and 1 more',
+    );
+    expect(some.hint?.split('\n')).toEqual([
+      'ash: awaiting agent',
+      'elm: failed',
+      'fir: not accepting new sandboxes',
+      'oak: not accepting new sandboxes',
+    ]);
+
+    const silent = { status: 'offline', last_heartbeat_at: iso(NOW - 42 * MINUTE) };
+    const many = Array.from({ length: 12 }, (_, n) => allocation(`box-${n + 10}`));
+    const lines = line(...many.map((one): [ComputeAllocation, Host] => [one, silent])).hint;
+    expect(lines?.split('\n')).toHaveLength(11);
+    expect(lines).toMatch(/^box-10: offline, no answer for 42 minutes\n/);
+    expect(lines).toMatch(/\nand 2 more$/);
+  });
+
   it('opens the page of a server that was added by hand', () => {
     const inventory: ComputeServerSnapshot = {
       allocations: [],

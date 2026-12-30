@@ -67,6 +67,7 @@ import { configurationOf, SETTINGS_PAGES } from '@/test/settings';
 
 import { adminQueueQuery } from './adminReads';
 import AdminOverviewPage from './page';
+import { dateTime } from './shared';
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -290,6 +291,22 @@ describe('the admin Overview', () => {
     expect(guide).toHaveAttribute('target', '_blank');
     expect(texts(attention)).toHaveLength(2);
     expect(within(attention).queryByText('Nothing needs attention')).toBeNull();
+  });
+
+  it('says when the first applied over the line, and with the focus on its button', async () => {
+    const applied = iso(NOW - 3 * DAY);
+    vi.mocked(getAdminOverview).mockResolvedValue(
+      quietOverview({ pending_applications: { count: 2, oldest_submitted_at: applied } }),
+    );
+    render(<AdminOverviewPage />);
+    const attention = await part('Needs attention');
+    const hint = `The first applied ${dateTime(applied)}`;
+    expect(within(attention).getByText(/^2 people are waiting/)).toHaveAttribute(
+      'title',
+      expect.stringMatching(new RegExp(`^${hint}`)),
+    );
+    const review = within(attention).getByRole('link', { name: /^Review: 2 people/ });
+    expect(review).toHaveAccessibleDescription(new RegExp(`^${hint}`));
   });
 
   it('gives each button a name of its own, by the server or the sandbox it opens', async () => {
