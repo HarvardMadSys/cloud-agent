@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { getErrorMessage } from '@/lib/utils/errors';
 
 import { useAgainAfterChange, type AdminView } from './adminKept';
-import { accessDenied } from './shared';
+import { accessDenied, notFound } from './shared';
 import { useFailure } from './useFailure';
 
 /** One read behind a part of a page: what it holds, and why it holds nothing newer. */
@@ -21,6 +21,7 @@ interface Answer<T> {
   nonce: number | null;
   data: T | null;
   error: string | null;
+  gone?: boolean;
 }
 
 function keptAnswer<T>(view: AdminView<T>): Answer<T> | null {
@@ -46,6 +47,8 @@ export function useAdminRead<T>(
   /** Also while an answer from before is shown. */
   loading: boolean;
   stale: boolean;
+  /** Whether the server said that there is no such thing, until it answers with it. */
+  gone: boolean;
   /** Whether there is an answer, kept or new, or a failure, which a Refresh does not undo. */
   answered: boolean;
   /** Reads again, as a Refresh of this read alone. */
@@ -84,7 +87,11 @@ export function useAdminRead<T>(
           return;
         }
         const error = getErrorMessage(e);
-        setAnswer((last) => ({ view, nonce, data: last?.view === view ? last.data : null, error }));
+        setAnswer((last) => {
+          const before = last?.view === view ? last : null;
+          const gone = notFound(e) || before?.gone;
+          return { view, nonce, data: before?.data ?? null, error, gone };
+        });
       },
     );
     return () => {
@@ -106,7 +113,8 @@ export function useAdminRead<T>(
   const data = own?.data ?? null;
   const error = loading ? null : (own?.error ?? null);
   const stale = error !== null && data !== null;
-  return { data, error, loading, stale, answered: own !== null, retry, replace };
+  const gone = own?.gone ?? false;
+  return { data, error, loading, stale, gone, answered: own !== null, retry, replace };
 }
 
 /** `useAdminRead` for one part of a page, which says that it has no reading until it has one. */

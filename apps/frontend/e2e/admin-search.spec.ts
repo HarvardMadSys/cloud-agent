@@ -229,8 +229,52 @@ test('a user found by name opens on their page', async ({ page }) => {
   await expect(page).toHaveURL(new RegExp(`/admin/users/${account(0).id}$`));
 });
 
+test('an Enter before the users are there opens the first of them', async ({ page }) => {
+  const answer = await administrator(page, ['found']);
+  await page.goto('/admin');
+  await search(page, 'researcher');
+  await page.keyboard.press('Enter');
+  await expect(dialog(page)).toContainText('Searching…');
+  await expect(page).toHaveURL(/\/admin$/);
+  await answer('found');
+  await expect(page).toHaveURL(new RegExp(`/admin/users/${account(0).id}$`));
+});
+
 test.describe('on a phone', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  test('the state of a user is whole, and more than six lead to Users', async ({ page }) => {
+    await administrator(page, ['found']);
+    const long = `${'long.'.repeat(12)}@example.test`;
+    const suspended = {
+      ...account(0),
+      status: 'suspended',
+      identity: { ...account(0).identity, label: long },
+    };
+    const accounts = [suspended, ...Array.from({ length: 6 }, (_, at) => account(at + 1))];
+    await page.route('**/api/v1/admin/accounts/lookup?q=*', (route) =>
+      route.fulfill({ json: { accounts } }),
+    );
+    await page.goto('/admin');
+    await search(page, 'research');
+    const row = option(page, /Suspended$/);
+    const state = (await row.getByText('Suspended').boundingBox())!;
+    const box = (await row.boundingBox())!;
+    expect(state.x + state.width).toBeLessThanOrEqual(box.x + box.width);
+    expect(await row.evaluate((one) => one.scrollWidth <= one.clientWidth)).toBe(true);
+    // With larger text it goes to a line of its own, and the email keeps more than a letter.
+    await page.addStyleTag({ content: 'html { font-size: 200% }' });
+    const email = (await row.getByText(long).boundingBox())!;
+    const under = (await row.getByText('Suspended').boundingBox())!;
+    expect(email.width).toBeGreaterThan(100);
+    expect(under.y).toBeGreaterThanOrEqual(email.y + email.height);
+    expect(await row.evaluate((one) => one.scrollWidth <= one.clientWidth)).toBe(true);
+    await page.addStyleTag({ content: 'html { font-size: 100% !important }' });
+
+    await option(page, 'More in Users').tap();
+    await expect(page).toHaveURL(/\/admin\/users\?q=research$/);
+    await expect(page.getByRole('searchbox').first()).toHaveValue('research');
+  });
 
   test('the button in the drawer opens it over the page, under a finger', async ({ page }) => {
     await administrator(page);
