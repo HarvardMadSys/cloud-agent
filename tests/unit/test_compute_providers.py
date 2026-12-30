@@ -137,7 +137,7 @@ SSH_PRIVATE_KEY = (
 
 def provider(handler: object) -> CloudLabProvider:
     resolver = AsyncMock()
-    resolver.resolve.side_effect = lambda ref: SSH_PRIVATE_KEY if ref == "ssh-1" else TOKEN
+    resolver.resolve.side_effect = lambda ref, **_: SSH_PRIVATE_KEY if ref == "ssh-1" else TOKEN
     return CloudLabProvider(
         api_url=lambda: "https://cloudlab-api.example.org/v1",
         resolver=resolver,

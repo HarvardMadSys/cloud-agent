@@ -4,7 +4,8 @@ A renewal has one fixed target, so that a repeated request never adds time twice
 ``blocked`` is followed by another after ``_ASK_AGAIN``, then twice as long each time up to
 ``_ASK_AGAIN_CAP``, but never longer than half the time left, until the lease ends. One whose
 provider keeps answering that it cannot say now stays the same operation, which tries on by
-itself. Either way one alert is sent for the lease end, and another shortly before it.
+itself. Either way one alert is sent for the lease end, and another shortly before it. Nothing is
+asked for while the account of the server needs its token entered again, and an alert says so once.
 """
 
 from __future__ import annotations
@@ -13,7 +14,9 @@ from datetime import UTC, timedelta
 from typing import TYPE_CHECKING, Any
 
 from cloud_agent.application.compute_clock import moment
+from cloud_agent.application.compute_steps import server_name
 from cloud_agent.domain.compute import (
+    CONNECTION_NEEDS_TOKEN,
     CONNECTION_REJECTED,
     MOVE_OUT_RENEWAL_LEAD_SECONDS,
     ComputeRefusal,
@@ -21,6 +24,7 @@ from cloud_agent.domain.compute import (
 )
 from cloud_agent.domain.compute_values import RenewalPolicy
 from cloud_agent.logging_utils import get_logger
+from cloud_agent.providers.alert_webhook import webhook_saved
 from cloud_agent.schemas.compute import ExtendComputeRequest
 
 if TYPE_CHECKING:
@@ -183,6 +187,8 @@ def _trouble(
     """
     if row.get("connection_status") == CONNECTION_REJECTED:
         return "the provider refuses the credential of this server's account"
+    if row.get("connection_status") == CONNECTION_NEEDS_TOKEN:
+        return "the token of this server's account is needed again for the present API address"
     for op in asked:
         if op["state"] in _REFUSED or _unanswered(op, now, expires):
             return _reason(op)
@@ -194,6 +200,19 @@ def _reason(operation: dict[str, Any]) -> str:
     return str(reasons[0].get("code")) if reasons else str(operation.get("step"))
 
 
+def _waits_for_token(row: dict[str, Any], now: datetime) -> bool:
+    """Whether the lease would be renewed if the token of the server's account was not needed."""
+    end = moment(row.get("expires_at"))
+    return (
+        row.get("connection_status") == CONNECTION_NEEDS_TOKEN
+        and row["management_mode"] == "manage"
+        and bool((row.get("policy") or {}).get("enabled"))
+        and not row.get("release_committed_at")
+        and end is not None
+        and end > now
+    )
+
+
 class ComputeRenewal:
     """Submits the renewals that are due, and alerts for each lease that is not extended."""
 
@@ -203,6 +222,7 @@ class ComputeRenewal:
         # In memory, so a restart may repeat the alert while it is new or still unanswered.
         self._reported: set[str] = set()
         self._ending_reported: set[str] = set()
+        self._accounts_logged: set[tuple[str, str]] = set()
 
     async def report(
         self,
@@ -241,6 +261,41 @@ class ComputeRenewal:
         if reason is not None:
             self._reported.add(lease)
             await self.steps.notify("compute_operation_failing", row, reason)
+
+    async def report_accounts(self, rows: Sequence[dict[str, Any]], now: datetime) -> None:
+        """Alert once for each account that needs its token while leases are to be renewed with it.
+
+        Nothing is asked of the provider meanwhile, so no renewal would stop and say so. An alert
+        that nobody received is sent again at the next pass.
+        """
+        leases: dict[str, list[dict[str, Any]]] = {}
+        for row in rows:
+            if _waits_for_token(row, now):
+                leases.setdefault(row["connection_id"], []).append(row)
+        for account in await self.steps.repository.accounts_to_report(leases.keys()):
+            logged = (account["id"], account["address"])
+            if logged in self._accounts_logged and not webhook_saved():
+                continue
+            self._accounts_logged.add(logged)
+            first, *others = sorted(
+                leases[account["id"]], key=lambda row: moment(row["expires_at"]) or now
+            )
+            ends = moment(first["expires_at"]) or now
+            also = ", ".join(map(server_name, others))
+            delivered = await self.steps.notify(
+                "compute_operation_failing",
+                first,
+                f"extend is not asked for: the account {account['name']} needs its token again for "
+                "the present API address. Enter it under Settings, Servers, Cloud accounts. The "
+                f"lease ends at {ends.astimezone(UTC):%Y-%m-%d %H:%M} UTC. Unless it is extended "
+                f"first, the server and everything that is only on it will be gone then"
+                + (f". Not renewed either: {also}" if also else ""),
+            )
+            if delivered:
+                # Last, so that a crash repeats the alert and never loses it.
+                await self.steps.repository.account_reported(
+                    connection_id=account["id"], address=account["address"]
+                )
 
     async def ask(
         self,

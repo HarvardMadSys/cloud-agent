@@ -7,8 +7,8 @@ import AdminServersPage from './page';
 import { answerPool, host, mocked, pool, resetCalls } from './poolTestFixtures';
 
 // Setup notices have their own tests; this page uses a configured deployment.
-vi.mock('@/lib/api/adminSettings', () => ({
-  getAgentAdminSettings: async () => ({ setup: { required: false, groups: [] } }),
+vi.mock('@/lib/api/adminConfiguration', () => ({
+  getConfiguration: async () => ({ setup: { required: false, groups: [] } }),
 }));
 
 vi.mock('@/components/providers', () => ({

@@ -8,8 +8,8 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ABOVE_WAIT_MS } from '@/components/ui/BelowRead';
 import { APIError } from '@/lib/utils/errors';
 
-vi.mock('@/lib/api/adminSettings', () => ({
-  getAgentAdminSettings: () => new Promise(() => {}),
+vi.mock('@/lib/api/adminConfiguration', () => ({
+  getConfiguration: () => new Promise(() => {}),
 }));
 vi.mock('@/components/providers', () => ({
   useAuth: () => ({ state: { user: { id: 'admin-1' } } }),

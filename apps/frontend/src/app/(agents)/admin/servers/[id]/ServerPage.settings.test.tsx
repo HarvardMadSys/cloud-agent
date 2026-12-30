@@ -14,8 +14,8 @@ vi.mock('next/navigation', () => ({ useRouter: () => router }));
 vi.mock('@/components/providers', () => ({
   useAuth: () => ({ state: { user: { id: 'admin' } } }),
 }));
-vi.mock('@/lib/api/adminSettings', () => ({
-  getAgentAdminSettings: async () => ({ setup: { required: false, groups: [] } }),
+vi.mock('@/lib/api/adminConfiguration', () => ({
+  getConfiguration: async () => ({ setup: { required: false, groups: [] } }),
 }));
 vi.mock('@/lib/api/admin', { spy: true });
 vi.mock('@/lib/api/compute', { spy: true });
