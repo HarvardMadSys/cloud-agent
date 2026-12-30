@@ -174,7 +174,7 @@ A call also says three things that the control plane acts on: whether it may sta
 - The receiver validates and the sender does not.
 - Between the control plane and hosts, a change is additive for one release in both directions, because hosts finish their turns and roll forward after the control plane. A receiver ignores unknown fields, and an unknown code is read as `unknown`. The runner and the Sandbox Manager are replaced together and need no such care.
 
-Of the runner's 28 requests to the Sandbox Manager, 22 are declared, in `cloud_agent_shared/contract/`:
+Of the runner's 28 requests to the Sandbox Manager, 25 are declared, in `cloud_agent_shared/contract/`:
 
 | Declared | Module |
 |---|---|
@@ -182,19 +182,18 @@ Of the runner's 28 requests to the Sandbox Manager, 22 are declared, in `cloud_a
 | A member's eleven other steps: settle, abandon, interrupt, wait for a sign-in, kept login, native memories, point before the run, forgotten installation, lost residency, idle stop, whether its sandbox was made | `manager_members` |
 | The host's settings, archive policy and profiling policy, stored incidents, inventory | `manager_host` |
 | Installation snapshots: capture, list, delete | `manager_snapshots` |
+| The preparation of an environment and its cancellation, the owner's SSH servers | `manager_environment` |
 
 The turn is answered with a stream. Its lines have no shared type: both sides are tested with the same recorded ones, and a check on reading would change what becomes of an incomplete line. It is never repeatable.
 
-Six are not declared:
+Three are not declared:
 
 | Request | Why not |
 |---|---|
 | `archive-initial`, `archive-initial/status` | Whether the initial archive stays is one of the [open decisions](#open-decisions) |
-| `environment/prepare`, `ssh-access` | The control plane sends both too, so they become calls with its other workspace requests, in step 3 |
-| `environment/cancel` | It belongs to `environment/prepare`. |
 | `/health` | The control plane and the host's update script read it too. The runner reads one field, and takes an answer that it cannot read for a manager that serves |
 
-The control plane's own requests become calls one group at a time. Those about files and Git are declared in `manager_files`: open, save and download, the artifacts' images, the comparison with an earlier state and the restore, and Git's views. The download is answered with bytes, which the control plane passes on. The refusals of all requests about a chat's workspace are in `manager_workspaces`. The control plane acts on three. It still understands two of them from a host that sends the sentence and no code, until every enrolled host is newer. The third has a status of its own.
+The control plane's own requests become calls one group at a time. Those about files and Git are declared in `manager_files`: open, save and download, the artifacts' images, the comparison with an earlier state and the restore, and Git's views. `manager_terminals` has those about a chat's terminals and the sign-ins that have a sandbox of their own. `manager_environment` has the preparation of an environment and its state, and the owner's SSH servers. The control plane sends the preparation and the servers as the runner does. The download and the output of a terminal are answered with bytes, which the control plane passes on. The refusals of all requests about a chat's workspace are in `manager_workspaces`. The control plane acts on three. It still understands two of them from a host that sends the sentence and no code, until every enrolled host is newer. The third has a status of its own.
 
 ### Opening a chat's workspace
 

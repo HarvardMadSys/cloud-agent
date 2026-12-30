@@ -238,7 +238,7 @@ describe('a managed server', () => {
 
   it('removes grouped unmanaged Host records and retries only records that remain', async () => {
     const box = { labels: { physical_host: 'Team server' }, status: 'disabled' };
-    answerPool(pool([host({ ...box, host: 'old-host' }), host({ ...box, host: 'kata-host' })]));
+    answerPool(pool([host({ ...box, host: 'old-host' }), host({ ...box, host: 'other-host' })]));
     mocked.forget
       .mockResolvedValueOnce(pool([]))
       .mockRejectedValueOnce(
@@ -247,7 +247,7 @@ describe('a managed server', () => {
       .mockResolvedValueOnce(pool([]));
     openServer('old-host');
     const dialog = await openRemove('Team server');
-    expect(dialog.getByText('old-host, kata-host')).toBeInTheDocument();
+    expect(dialog.getByText('old-host, other-host')).toBeInTheDocument();
     typeServerName(screen.getByRole('dialog'), 'Team server');
     const reads = mocked.list.mock.calls.length;
     remove(dialog);
@@ -261,8 +261,8 @@ describe('a managed server', () => {
     await waitFor(() => expect(mocked.forget).toHaveBeenCalledTimes(3));
     expect(mocked.forget.mock.calls.map(([name]) => name)).toEqual([
       'old-host',
-      'kata-host',
-      'kata-host',
+      'other-host',
+      'other-host',
     ]);
     await waitFor(() => expect(router.replace).toHaveBeenCalledWith('/admin/servers'));
     expect(toast.success).toHaveBeenCalledWith('Team server removed');
@@ -273,7 +273,7 @@ describe('a managed server', () => {
     'stays on the page, with the refusal, once the host its address names is gone: %s read first',
     async (first) => {
       const box = { labels: { physical_host: 'Team server' }, status: 'disabled' };
-      const kept = host({ ...box, host: 'kata-host' });
+      const kept = host({ ...box, host: 'other-host' });
       answerPool(pool([host({ ...box, host: 'old-host' }), kept]));
       const other = first === 'pool' ? vi.mocked(api.getComputeServers) : mocked.list;
       let answer = () => {};
@@ -298,7 +298,7 @@ describe('a managed server', () => {
       expect(await dialog.findByRole('alert')).toHaveTextContent(refusal);
       const stays = async () => {
         await waitFor(() =>
-          expect(window.location.pathname).toBe('/admin/servers/kata-host/settings'),
+          expect(window.location.pathname).toBe('/admin/servers/other-host/settings'),
         );
         await serverShown('Team server');
         expect(dialog.getByRole('alert')).toHaveTextContent(refusal);
@@ -310,7 +310,7 @@ describe('a managed server', () => {
       fireEvent.click(dialog.getByRole('button', { name: 'Cancel' }));
       expect(screen.getByRole('link', { name: 'Overview' })).toHaveAttribute(
         'href',
-        '/admin/servers/kata-host',
+        '/admin/servers/other-host',
       );
     },
   );

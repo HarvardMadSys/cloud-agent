@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 import asyncio
-from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 from unittest.mock import AsyncMock
 
 import pytest
+from tests.support.host_calls import HostOf
 from tests.support.jobs import (  # noqa: F401 - shared pytest fixtures
     _api_key_secret,
     _attach_shared_workspace,
@@ -19,13 +19,17 @@ from tests.support.jobs import (  # noqa: F401 - shared pytest fixtures
 
 from cloud_agent.api import worker
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
+from cloud_agent_shared.contract.manager_terminals import RESUME_TERMINALS, SUSPEND_TERMINALS
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from httpx import AsyncClient, Response
     from tests.support.fake_storage import FakeStorage
 
 pytestmark = pytest.mark.asyncio
 
+_RESUMED = {"ok": True, "resumed": 0}
 _SILENT = SandboxManagerError(503, "The live workspace is unavailable.", answered=False)
 _BUSY = SandboxManagerError(503, "terminal resume could not be confirmed; retry resume")
 
@@ -42,13 +46,20 @@ async def running(
     return job_id, {"Authorization": f"Bearer {claim['worker_token']}"}
 
 
-def _manager(monkeypatch: pytest.MonkeyPatch, resume: Any) -> SimpleNamespace:
-    manager = SimpleNamespace(
-        resume_terminals=AsyncMock(side_effect=resume), suspend_terminals=AsyncMock()
+def _manager(
+    monkeypatch: pytest.MonkeyPatch, resume: Any, resumed: Mapping[str, Any] = _RESUMED
+) -> AsyncMock:
+    """A host whose terminals resume as ``resume`` says. Returned is what suspends them."""
+    suspend = AsyncMock(return_value={"ok": True, "suspended": 0})
+    manager = HostOf(
+        {
+            RESUME_TERMINALS: AsyncMock(side_effect=resume, return_value=resumed),
+            SUSPEND_TERMINALS: suspend,
+        }
     )
     monkeypatch.setattr(worker, "sandbox_manager_for_attempt", AsyncMock(return_value=manager))
     monkeypatch.setattr(worker, "hydrate_shared_sandbox_manager", AsyncMock(return_value=manager))
-    return manager
+    return suspend
 
 
 async def _finish(
@@ -70,14 +81,35 @@ async def test_the_outcome_is_recorded_and_the_terminals_are_left(
     monkeypatch: pytest.MonkeyPatch,
     failure: SandboxManagerError,
 ) -> None:
-    manager = _manager(monkeypatch, failure)
+    suspend = _manager(monkeypatch, failure)
 
     response = await _finish(client, running)
 
     assert response.status_code == 200, response.text
     job = store.jobs[running[0]]
     assert (job["state"], job["terminal_resume_pending"]) == ("succeeded", True)
-    manager.suspend_terminals.assert_not_awaited()
+    suspend.assert_not_awaited()
+
+
+async def test_a_resume_with_a_wrong_field_in_its_answer_is_one_that_was_done(
+    client: AsyncClient,  # noqa: F811
+    store: FakeStorage,  # noqa: F811
+    running: tuple[str, dict[str, str]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    job_id, auth = running
+    wrong = {"ok": "wrong"}
+    suspend = _manager(monkeypatch, None, resumed=wrong)
+    suspend.return_value = wrong
+    for step in ("suspend", "resume"):
+        path = f"/v1/agent/worker/jobs/{job_id}/terminals/{step}"
+        answer = await client.post(path, json={"phase": "workspace_preparing"}, headers=auth)
+        assert answer.status_code == 200, answer.text
+
+    assert (await _finish(client, running)).status_code == 200
+    job = store.jobs[job_id]
+    assert (job["state"], job["terminal_resume_pending"]) == ("succeeded", False)
+    suspend.assert_awaited_once()
 
 
 async def test_the_outcome_is_recorded_when_the_sandbox_cannot_be_registered(
@@ -135,7 +167,7 @@ async def test_terminals_are_suspended_again_only_for_a_turn_that_goes_on(
     suspended: int,
 ) -> None:
     """Nothing would resume the terminals of a turn that ended while this finish waited."""
-    manager = _manager(monkeypatch, _SILENT)
+    suspend = _manager(monkeypatch, _SILENT)
 
     async def refused(**_kwargs: Any) -> bool:
         if ended:
@@ -145,7 +177,7 @@ async def test_terminals_are_suspended_again_only_for_a_turn_that_goes_on(
     monkeypatch.setattr(store, "transition", refused)
 
     assert (await _finish(client, running)).status_code == 409
-    assert manager.suspend_terminals.await_count == suspended
+    assert suspend.await_count == suspended
 
 
 async def test_a_failed_database_is_reported_and_the_terminals_are_suspended_again(
@@ -153,8 +185,11 @@ async def test_a_failed_database_is_reported_and_the_terminals_are_suspended_aga
     store: FakeStorage,  # noqa: F811
     running: tuple[str, dict[str, str]],
     monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
-    manager = _manager(monkeypatch, None)
+    suspend = _manager(monkeypatch, None)
+    # Nothing of this answer is used, so a wrong field in it is no failure to suspend them.
+    suspend.return_value = {"ok": "wrong"}
     read = store.get_job
 
     async def first(**_kwargs: Any) -> bool:
@@ -165,7 +200,8 @@ async def test_a_failed_database_is_reported_and_the_terminals_are_suspended_aga
 
     with pytest.raises(RuntimeError, match="the first failure"):
         await _finish(client, running)
-    manager.suspend_terminals.assert_awaited_once()
+    suspend.assert_awaited_once()
+    assert "agent_terminal_resume_compensation_failed" not in caplog.messages
     monkeypatch.setattr(store, "get_job", read)
     assert store.jobs[running[0]]["state"] == "running"
 

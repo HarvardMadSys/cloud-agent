@@ -29,7 +29,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
 
     from cloud_agent_host.container.sandbox import SandboxBackend, TerminalProcess
-    from cloud_agent_host.manager_api.models import TerminalSignIn
+    from cloud_agent_shared.contract.manager_terminals import TerminalSignIn
     from cloud_agent_shared.environment import BoundEnvironment, EnvironmentAction
     from cloud_agent_shared.log_context import LogIds
 

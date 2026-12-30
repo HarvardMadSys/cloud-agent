@@ -76,6 +76,28 @@ describe('retained sandboxes', () => {
     expect(summary.explanation).toContain('cannot be proven');
   });
 
+  it('says of counts it cannot add that an expired one is not among them', () => {
+    const summary = summarizeSandboxes(
+      [
+        host({ host: 'runner-a', capacity: capacity() }),
+        host({
+          host: 'runner-b',
+          capacity: capacity({
+            linux_boot_id: null,
+            inventory: inventory({ namespace: 'example-agent-runc' }),
+          }),
+        }),
+        host({
+          host: 'runner-c',
+          capacity: capacity({ inventory: inventory({ namespace: 'example-agent-old' }) }),
+        }),
+      ],
+      (member) => member.host === 'runner-c',
+    );
+    expect(summary.explanation).toContain('cannot be proven');
+    expect(summary.reasons).toEqual(['sources_not_summed', 'source_stale']);
+  });
+
   it('reports a partial count as a lower bound and carries its reason', () => {
     const summary = summarizeSandboxes([
       host({
@@ -260,7 +282,6 @@ describe('retained sandboxes', () => {
       'docker_timeout',
       'namespace_unset',
       'inventory_not_reported',
-      'source_stale',
     ]);
     expect(summary.stale).toBe(true);
     expect(summary.explanation).toContain('runner-d');
@@ -309,7 +330,8 @@ describe('one physical server', () => {
 
     expect(summary.text).toBe('2 observed · Partial');
     expect(summary.partial).toBe(true);
-    expect(summary.reasons).toContain('source_stale');
+    // Said once: the explanation names the source.
+    expect(summary.reasons).toEqual([]);
     expect(summary.explanation).toContain('runner-old');
 
     // Both sources are still listed, each with the time it belongs to.

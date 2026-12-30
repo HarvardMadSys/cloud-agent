@@ -13,7 +13,7 @@ from __future__ import annotations
 import threading
 from contextlib import nullcontext
 from types import SimpleNamespace
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from tests.support.archive_policy import archives_turned_off
 from tests.support.process_backend import ProcessBackend
@@ -416,10 +416,11 @@ class SharedSupervisor:
         )
 
 
-def manager_app(supervisor: SharedSupervisor):
+def manager_app(supervisor: SharedSupervisor, **options: Any):
     """The sandbox manager's app over ``supervisor``, behind ``sandbox-manager-secret``."""
     return create_app(
         backend=ProcessBackend(acknowledged_unsafe=True),
         token="sandbox-manager-secret",
         shared_session_supervisor=supervisor,  # type: ignore[arg-type]
+        **options,
     )

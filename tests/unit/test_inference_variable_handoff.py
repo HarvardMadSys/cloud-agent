@@ -15,6 +15,7 @@ import pytest
 from tests.support.member_loopback import HELPER_IN_PLACE
 from tests.support.owners import launch_connection
 
+from cloud_agent.sandbox_manager.sandbox_commands import prepare_environment
 from cloud_agent.sandbox_manager.sandbox_manager_client import (
     SandboxManagerClient as ControlPlaneClient,
 )
@@ -306,12 +307,13 @@ async def test_preparation_sends_the_whole_binding(client_kind):
         requests.append(request)
         if request.url.path == "/health":
             return httpx.Response(200, json={"ok": True})
-        return httpx.Response(200, json={"status": "ready"})
+        prepared = {"binding_id": "bind", "container_id": "c1", "boot_id": "b1", "steps": []}
+        return httpx.Response(200, json=prepared)
 
     if client_kind == "control-plane":
         async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
             broker = ControlPlaneClient("http://broker", "credential", client=client)
-            await broker.prepare_environment("workspace", bound)
+            await prepare_environment(broker, "workspace", bound)
     else:
         supervisor = SandboxManagerClient("http://broker", "credential")
         supervisor._client.close()

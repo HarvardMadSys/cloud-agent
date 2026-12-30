@@ -78,7 +78,8 @@ class _Host:
                 "target_process_generation": 1,
             }
             return httpx.Response(200, json=receipt)
-        return httpx.Response(200, json={"steps": []})
+        prepared = {"binding_id": "aebd_one", "container_id": "c1", "boot_id": "b1", "steps": []}
+        return httpx.Response(200, json=prepared)
 
 
 @pytest.fixture
@@ -134,6 +135,16 @@ async def test_a_fork_names_its_start_fence_when_it_prepares_the_environment(
     assert forked.status_code == 201, forked.text
     assert host.requests[0] == ("prepare", str(_FENCE))
     assert [action for action, _fence in host.requests] == ["prepare", "fork"]
+
+
+async def test_a_fork_goes_on_although_the_preparations_answer_cannot_be_read(
+    client: AsyncClient, store: FakeStorage, monkeypatch: pytest.MonkeyPatch, host: _Host
+) -> None:
+    """The host answers when the environment is ready, and the Fork needs no more of it."""
+    job_id = await _settled_chat(client, store, monkeypatch)
+    host.refusals["prepare"] = httpx.Response(200, json={"steps": "none"})
+
+    assert (await _fork(client, job_id, "one")).status_code == 201
 
 
 async def test_a_host_that_cannot_prepare_the_environment_fails_the_fork_with_its_reason(

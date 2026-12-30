@@ -25,6 +25,7 @@ from tests.integration.servers.test_pending_message_queue import (
     _claim_body,
     api as api,
 )
+from tests.support.host_calls import TERMINAL_LIMITS, AnswersCalls, Asked, answers, terminal
 from tests.support.local_accounts import LOCAL_SECRET, act, make_account
 from tests.support.model_connections import (
     TEST_API_KEY,
@@ -50,6 +51,12 @@ from cloud_agent.domain.model_connections import ModelConnectionUnusable
 from cloud_agent.sandbox_manager import sandbox_manager_routing
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
 from cloud_agent.storage.repositories import session_fork
+from cloud_agent_shared.contract.manager_terminals import (
+    CLOSE_TERMINAL,
+    LIST_TERMINALS,
+    RESUME_TERMINALS,
+    SUSPEND_TERMINALS,
+)
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
@@ -59,7 +66,7 @@ MODEL = "provider-model"
 ROUTE = sandbox_manager_routing.sandbox_manager_for_host
 
 
-class _Manager:
+class _Manager(AnswersCalls):
     """A sandbox manager that records what termination asks of it."""
 
     def __init__(self, *, fail_suspend: bool = False) -> None:
@@ -78,30 +85,35 @@ class _Manager:
     async def stop_shared_turn(self, thread_id: str, *, owner: str) -> None:
         self.calls.append(("stop", thread_id, owner))
 
-    async def suspend_terminals(self, workspace: str, *, job_id: str):
+    @answers(SUSPEND_TERMINALS)
+    async def suspend_terminals(self, asked: Asked) -> dict[str, Any]:
         if self.fail_suspend:
             raise ConnectionError("host away")
-        self.calls.append(("suspend", workspace, job_id))
+        self.calls.append(("suspend", asked.workspace_id, asked.request.job_id))
         self.entered.set()
         if self.hold is not None:
             await self.hold.wait()
-        return {"ok": True}
+        return {"ok": True, "suspended": len(self.terminals)}
 
-    async def list_terminals(self, workspace: str) -> dict[str, Any]:
-        self.calls.append(("list", workspace))
-        return {"terminals": [{"id": terminal} for terminal in self.terminals]}
+    @answers(LIST_TERMINALS)
+    async def list_terminals(self, asked: Asked) -> dict[str, Any]:
+        self.calls.append(("list", asked.workspace_id))
+        return {"terminals": [terminal(id=name) for name in self.terminals], **TERMINAL_LIMITS}
 
-    async def delete_terminal(self, workspace: str, terminal_id: str) -> dict[str, Any]:
+    @answers(CLOSE_TERMINAL)
+    async def delete_terminal(self, asked: Asked) -> dict[str, Any]:
+        terminal_id = asked.path["terminal_id"]
         if self.fail_delete:
             raise ConnectionError("host away")
         self.calls.append(("delete", terminal_id))
         if terminal_id in self.terminals:
             self.terminals.remove(terminal_id)
-        return {"ok": True}
+        return terminal(id=terminal_id, state="closed")
 
-    async def resume_terminals(self, workspace: str, *, job_id: str):
-        self.calls.append(("resume", workspace, job_id))
-        return {"ok": True}
+    @answers(RESUME_TERMINALS)
+    async def resume_terminals(self, asked: Asked) -> dict[str, Any]:
+        self.calls.append(("resume", asked.workspace_id, asked.request.job_id))
+        return {"ok": True, "resumed": 0}
 
 
 @pytest_asyncio.fixture(autouse=True)
