@@ -25,23 +25,19 @@ import { ComposerFrame } from './composerFrame';
 import { RepositoryPicker } from './RepositoryPicker';
 import { RunButton } from './RunButton';
 import { TaskRunSettings } from './RunSettings';
-import {
-  ComposerOptionsButton,
-  ComposerOptionsPanel,
-  useComposerOptions,
-} from '../job-detail/ComposerOptions';
+import { ComposerOptionsButton, ComposerOptionsPanel, useComposerOptions } from './ComposerOptions';
 import { DeferredCreateRepositoryDialog } from './DeferredCreateRepositoryDialog';
 import { ComposerPlusMenu } from './ComposerPlusMenu';
-import { useContextCommandDialog } from '../context/ContextCommandDialog';
+import { useContextCommandDialog } from './ContextCommandDialog';
 import { useAttachments } from '../attachments/useAttachments';
 import { useFileDrop } from '../attachments/useFileDrop';
 import { takesGoals } from '../goal/takesGoals';
-import { useGoalCommand } from '../goal/useGoalCommand';
+import { useGoalCommand } from './useGoalCommand';
 import { mcpBlockedReason, useComposerMcp } from '../mcp/useComposerMcp';
 import { useComposerSsh } from '../ssh/useComposerSsh';
 import { NEW_TASK_DRAFT, readNewTaskDraft } from './newTaskDraft';
 import { pluginGate } from './pluginGate';
-import { branchListNote, ownBranch, useBranchChoice, useBranchList } from './useBranchChoice';
+import { branchListNote, useBranchChoice } from './useBranchChoice';
 import { useRepositoryChoice } from './useRepositoryChoice';
 import { useRepositoryRequest } from './useRepositoryRequest';
 import { NewTaskContextBar, useEnvironmentSummary } from './NewTaskContextBar';
@@ -171,12 +167,10 @@ function ComposerEnvironmentSlot({
 function ComposerBranchPicker({
   temporary,
   selectedProjectId,
-  repo,
   branchChoice,
 }: {
   temporary: boolean;
   selectedProjectId: string | null;
-  repo: string;
   branchChoice: ReturnType<typeof useBranchChoice>;
 }) {
   const t = useT();
@@ -187,7 +181,7 @@ function ComposerBranchPicker({
       label={t('composer.branch')}
       value={branchChoice.branch}
       options={branchChoice.branches}
-      onChange={(next) => branchChoice.pickBranch(repo, next)}
+      onChange={branchChoice.pickBranch}
       note={branchListNote(branchChoice.truncated, t)}
     />
   );
@@ -310,8 +304,8 @@ function TaskComposerContent({
   const { busy: refreshing, run: runRefresh } = useAction();
   const keyboardHintId = useKeyboardHintId();
   const { configRead } = useFirstRun();
-  const branchChoice = useBranchChoice(draft);
-  const { branch, branchOptionsRepo } = branchChoice;
+  const branchChoice = useBranchChoice({ repo, temporary, config, draft });
+  const { branch, branchOptionsRepo, savedBranch } = branchChoice;
   const startModel = useStartModel();
   const modes = useComposerMode(config, draft, startModel.start, userId);
   const { mode, runtime, setRuntime } = modes;
@@ -336,7 +330,6 @@ function TaskComposerContent({
   const attachments = useAttachments(t, config?.attachment_limits);
   const mcp = useComposerMcp(t, userId);
   const ssh = useComposerSsh();
-  const savedBranch = ownBranch(branchChoice.picked.current, draft, repo);
   const draftFor = (where: string, text: string) =>
     JSON.stringify({
       task: text,
@@ -393,8 +386,6 @@ function TaskComposerContent({
     setEffort,
     provisional,
   );
-
-  useBranchList(branchChoice, repo, temporary, config, draft);
 
   const { pluginsSupported, pluginBlockedReason, pluginsBlocked } = pluginGate(
     config,
@@ -536,7 +527,6 @@ function TaskComposerContent({
       <ComposerBranchPicker
         temporary={temporary}
         selectedProjectId={selectedProjectId}
-        repo={repo}
         branchChoice={branchChoice}
       />
     </>

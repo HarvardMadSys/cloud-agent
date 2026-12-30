@@ -149,8 +149,7 @@ JOB_STATE_TRANSITIONS: Mapping[str, frozenset[str]] = {
 }
 
 
-# Control events of attempts the platform ended.
-EVENT_ATTEMPT_SUPERSEDED = "attempt_superseded"
+# What tells why the platform gave up an attempt from before that was in its row.
 EVENT_ATTEMPT_ABORTED = "attempt_aborted"
 
 # The platform gave up before the agent started, so it does not count toward the retry budget.

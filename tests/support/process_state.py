@@ -11,7 +11,7 @@ so they start each one afresh here.
 from __future__ import annotations
 
 from cloud_agent.measurement import operation_measurement
-from cloud_agent_host import sandbox_manager_profiling_policy
+from cloud_agent_host.manager_api import sandbox_manager_profiling_policy
 from cloud_agent_shared.profiling import export, policy
 
 

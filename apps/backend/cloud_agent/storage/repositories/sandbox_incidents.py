@@ -12,16 +12,17 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING, Any
 
-from cloud_agent.domain.execution import ReportedEvent
-from cloud_agent.storage._sql.event_batches import append_attempt_events
+from cloud_agent.storage._sql.fences import lock_live_attempt
 from cloud_agent.storage._sql.incidents import INCIDENT_ENDED_SQL
 from cloud_agent.storage._sql.rows import load_json
+from cloud_agent.storage._sql.turn_log import add_notice
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
     import asyncpg
 
+    from cloud_agent.domain.notices import Notice
     from cloud_agent.ports.change_wakes import ChangeWakes
 
 _INSERT_INCIDENT_SQL = """
@@ -104,9 +105,9 @@ class PostgresSandboxIncidentRepository:
         ``incident_id`` is already stored is not stored again and is not
         returned. A sandbox the host does not hold stores nothing.
 
-        A ``notice`` (``{payload, thread_id}``) is a ``lifecycle`` payload for
-        the running turns the row concerns: every member's, or only
-        ``thread_id``'s. It is appended, lease-fenced, in the transaction that
+        A ``notice`` (``{notice, thread_id}``) is what the running turns that the
+        row concerns are told: every member's, or only
+        ``thread_id``'s. It is added, lease-fenced, in the transaction that
         stores the row, so either both happen or neither does, and a row
         stored once is never notified twice. Once that commits, those turns'
         streams are woken to read it.
@@ -184,18 +185,15 @@ class PostgresSandboxIncidentRepository:
         }
 
     async def show_in_attempt(
-        self, *, attempt_id: int, lease_generation: int, job_id: str, payload: Mapping[str, Any]
+        self, *, attempt_id: int, lease_generation: int, notice: Notice
     ) -> None:
-        """Append a notice to one running turn and wake its streams; nothing without its lease."""
+        """Add a notice to one running turn and wake its streams; nothing without its lease."""
         async with self._pool.acquire() as conn, conn.transaction():
-            shown = await append_attempt_events(
-                conn,
-                attempt_id=attempt_id,
-                lease_generation=lease_generation,
-                events=(ReportedEvent.now("lifecycle", dict(payload)),),
-            )
-        if shown is not None:
-            await self._wakes.committed(job_events=[job_id])
+            job_id = await lock_live_attempt(conn, attempt_id, lease_generation)
+            if job_id is None:
+                return
+            await add_notice(conn, job_id=job_id, attempt_id=attempt_id, notice=notice)
+        await self._wakes.committed(job_events=[job_id])
 
     async def mark_attempt_incidents(
         self, *, attempt_id: int, thread_id: str, through_id: int
@@ -208,23 +206,20 @@ class PostgresSandboxIncidentRepository:
 async def _notify_running_turns(
     conn: Any, sandbox_id: str, notices: Sequence[Mapping[str, Any]]
 ) -> list[str]:
-    """Append each notice to the running turns it concerns; the jobs of the turns told."""
+    """Add each notice to the running turns it concerns; the jobs of the turns told."""
     told: list[str] = []
     for turn in await conn.fetch(_RUNNING_TURNS_SQL, sandbox_id):
-        events = tuple(
-            ReportedEvent.now("lifecycle", dict(notice["payload"]))
-            for notice in notices
-            if notice.get("thread_id") in (None, turn["thread_id"])
-        )
-        # ``None``: the turn lost its lease meanwhile, and is not told.
-        if events and (
-            await append_attempt_events(
-                conn,
-                attempt_id=int(turn["attempt_id"]),
-                lease_generation=int(turn["lease_generation"]),
-                events=events,
-            )
-            is not None
-        ):
-            told.append(str(turn["job_id"]))
+        attempt_id = int(turn["attempt_id"])
+        concerning = [
+            each["notice"] for each in notices if each.get("thread_id") in (None, turn["thread_id"])
+        ]
+        if not concerning:
+            continue
+        job_id = await lock_live_attempt(conn, attempt_id, int(turn["lease_generation"]))
+        if job_id is None:
+            # The turn lost its lease meanwhile, and is not told.
+            continue
+        for notice in concerning:
+            await add_notice(conn, job_id=job_id, attempt_id=attempt_id, notice=notice)
+        told.append(job_id)
     return told

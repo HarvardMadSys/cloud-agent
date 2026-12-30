@@ -4,7 +4,7 @@ A private compatibility layer for an owner's own model connection: Codex
 (Responses) or Claude Code (Anthropic Messages) on a connection that offers
 only Chat Completions. This package is the pure part -- the request gate, the
 translators and the stream guard -- shared by the member's loopback service
-(``cloud_agent_host.protocol_translator``, beside its CLI in the sandbox) and
+(``cloud_agent_host.loopback.protocol_translator``, beside its CLI in the sandbox) and
 the control plane's connection check. Standard library only, Python 3.11 or
 later: the sandbox image's interpreter runs it from a zipapp the host
 installs.
@@ -20,7 +20,7 @@ ANTHROPIC_MESSAGES = "anthropic_messages"
 CHAT_COMPLETIONS = "chat_completions"
 CLIENTS: tuple[str, ...] = (RESPONSES, ANTHROPIC_MESSAGES)
 #: The launcher's other mode: a direct plan's CLI, its requests forwarded
-#: unchanged and measured (``cloud_agent_host.model_passthrough``).
+#: unchanged and measured (``cloud_agent_host.loopback.model_passthrough``).
 PASSTHROUGH = "passthrough"
 
 #: Where the launcher writes the loopback origin into the CLI's argv and env.
@@ -33,7 +33,7 @@ TOKEN_PLACEHOLDER = "@@MODEL_PROTOCOL_COMPAT_TOKEN@@"
 #: into its argv.
 CATALOG_PLACEHOLDER = "@@MODEL_PROTOCOL_COMPAT_CATALOG@@"
 
-#: What a host hands the launcher (``cloud_agent_host.protocol_translator``)
+#: What a host hands the launcher (``cloud_agent_host.loopback.protocol_translator``)
 #: in the CLI's environment.
 ENV_CLIENT = "AGENT_COMPAT_CLIENT"
 ENV_UPSTREAM_URL = "AGENT_COMPAT_UPSTREAM_URL"

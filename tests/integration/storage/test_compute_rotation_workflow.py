@@ -6,6 +6,7 @@ import json
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from tests.support.audit import BY_ADMIN
 from tests.support.compute_rotation import (
     HOST_KEY,
     deployment_profile as _profile,
@@ -151,6 +152,7 @@ async def test_autoscaling_ownership_blocks_rotation_even_with_a_compatible_spar
         await r.commands.update_policy(
             r.allocation_id,
             UpdateComputePolicy(expected_revision=source["revision"], policy=RenewalPolicy()),
+            **BY_ADMIN,
         )
     assert refused.value.code == "autoscaling_managed"
 

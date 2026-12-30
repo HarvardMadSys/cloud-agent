@@ -14,7 +14,7 @@ from tests.support.session_requests import forked_child
 from tests.unit.test_native_fork_helpers import _claude_script
 
 from cloud_agent_host.manager_api import shared_sessions
-from cloud_agent_host.resident_transport import ResidentTransportFactory
+from cloud_agent_host.resident.resident_transport import ResidentTransportFactory
 from cloud_agent_host.runtimes.claude import member as claude_member
 from cloud_agent_host.runtimes.claude.late_messages import SENT_INTO_TURN
 from cloud_agent_shared.contract.manager_sessions import (

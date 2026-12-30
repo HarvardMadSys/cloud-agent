@@ -2,7 +2,7 @@ import type { AdminAuditLogEntry } from '@/lib/api/admin';
 import type { ComputeConnection } from '@/lib/api/compute';
 import type { ServerName } from '@/lib/api/serverNames';
 
-import { auditChanges, holdsConnection } from './changes';
+import { auditChanges, holdsConnection, SETTING_SAVES } from './changes';
 
 interface RecordName {
   name: string;
@@ -17,6 +17,8 @@ export interface RecordNames {
   gone: ReadonlySet<string>;
   /** Whether the names of accounts and keys that are not here are on their way. */
   reading: boolean;
+  /** Whether what the settings are called is. */
+  readingSettings: boolean;
 }
 
 const NONE: ReadonlySet<string> = new Set();
@@ -24,13 +26,13 @@ const NONE: ReadonlySet<string> = new Set();
 export function recordNames(
   servers: ReadonlyMap<string, ServerName>,
   connections: Pick<ComputeConnection, 'id' | 'name' | 'provider_id'>[],
-  { gone = NONE, reading = false }: Partial<RecordNames> = {},
+  { gone = NONE, reading = false, readingSettings = false }: Partial<RecordNames> = {},
 ): RecordNames {
   const known = new Map<string, RecordName>();
   for (const [host, { name }] of servers) known.set(host, { name, kind: 'server' });
   for (const { id, name, provider_id: provider } of connections)
     known.set(id, { name, kind: provider === 'existing_ssh' ? 'key' : 'account' });
-  return { known, gone, reading };
+  return { known, gone, reading, readingSettings };
 }
 
 /** Whether an entry is about a cloud account or an SSH key itself. */
@@ -53,6 +55,14 @@ export const unnamedIn = (
 ): string[] =>
   [...new Set(entries.flatMap(connectionsOf))].filter((id) => !known.has(id) && !gone.has(id));
 
+const savesSettings = ({ action, target_type: type }: AdminAuditLogEntry) =>
+  type === 'setting' || action in SETTING_SAVES;
+
 /** Whether an entry has a name that is still on its way. */
 export const waitsForName = (entry: AdminAuditLogEntry, names: RecordNames) =>
-  names.reading && unnamedIn([entry], names).length > 0;
+  (names.reading && unnamedIn([entry], names).length > 0) ||
+  (names.readingSettings && savesSettings(entry));
+
+/** Whether what an entry says was done has such a name in it, and not its values alone. */
+export const isNamedByIt = (entry: AdminAuditLogEntry) =>
+  isAboutConnection(entry) || entry.action in SETTING_SAVES;

@@ -6,7 +6,7 @@ and sandboxes made through the repositories, the real collector, ingest, bounded
 writer and Admin API.
 
 Only the workspace's content is simulated: the sandbox manager stand-in answers
-the real fragment protocol (:mod:`cloud_agent_host.operation_call`). Every row
+the real fragment protocol (:mod:`cloud_agent_host.manager_api.operation_call`). Every row
 is read back through SQL and through the Admin routes a reader uses.
 """
 
@@ -44,7 +44,7 @@ from cloud_agent.sandbox_manager.sandbox_manager_client import (
     SandboxManagerStream,
 )
 from cloud_agent.storage.assembly import Storage
-from cloud_agent_host import operation_call
+from cloud_agent_host.manager_api import operation_call
 from cloud_agent_shared import operation_profiling
 from cloud_agent_shared.contract.manager_files import OPEN_PATH
 from cloud_agent_shared.contract.manager_sessions import REGISTER_GROUP
@@ -296,6 +296,7 @@ async def _arrange_chain(store: Storage) -> tuple[dict[str, Any], dict[str, Any]
         host=HOST,
         host_credential_hash=CREDENTIAL_HASH,
         claim_attestation=_shared_claim_attestation(),
+        writes_records=True,
     )
     assert claim is not None
     sandbox = await store.sandbox.reserve_thread_sandbox(
@@ -321,11 +322,10 @@ async def _arrange_chain(store: Storage) -> tuple[dict[str, Any], dict[str, Any]
         context_status="new",
     )
     assert sandbox is not None
-    assert await store.attempt_commands.append_event(
+    assert await store.attempt_commands.set_workspace_ready(
         attempt_id=int(claim["attempt_id"]),
         lease_generation=int(claim["lease_generation"]),
-        event_type="lifecycle",
-        payload={"phase": "workspace_ready"},
+        ready=True,
     )
     refreshed = await store.conversation_queries.get_job(str(job["id"]))
     assert refreshed is not None

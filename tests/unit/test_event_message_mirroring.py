@@ -41,4 +41,4 @@ async def test_main_reply_keeps_its_transcript_mirror_without_a_recorded_parent(
     # The conversation before the message, whose foreign key locks the job.
     assert "UPDATE agent_threads" in bump[0]
     assert "INSERT INTO agent_thread_messages" in mirror[0]
-    assert mirror[1:] == ("job", "The main answer", 42, True)
+    assert mirror[1:] == ("job", "The main answer", True, None, None, 42)

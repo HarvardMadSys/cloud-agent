@@ -9,7 +9,7 @@ import { readAnswered } from '@/lib/api/serverReach';
 import { useAction } from '@/lib/useAction';
 import { APIError } from '@/lib/utils/errors';
 import { deferred } from '@/test/deferred';
-import { useGoalCommand } from '../goal/useGoalCommand';
+import { useGoalCommand } from './useGoalCommand';
 import {
   clearComposerDrafts,
   useComposerDraftStore,
