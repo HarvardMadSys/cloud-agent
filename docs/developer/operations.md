@@ -166,7 +166,9 @@ The (i) also says when the setting was changed last and by whom. **History** the
 lists every value it has had, with who saved it, when and with which note. **Use
 again** puts an earlier value into the setting, where it waits for the review.
 Of a credential the history says only when it was set, replaced or removed, and of
-a text over 4,096 characters it has the start; neither can be used again.
+a text over 4,096 characters it has the start; neither can be used again. A
+server's **Settings** and **Lease** tabs have the same for the values of that
+server alone.
 
 When the server refuses a change, the review stays open and says why at that
 change. When somebody else has saved the same setting since you opened it, the
@@ -209,6 +211,14 @@ its description, its key or its environment variable. A renamed setting is still
 found by the name it had before. Results can be edited where they are listed; the
 line under a name leads to the setting on its page. A setting's declaration holds
 these words (`former_label`, `search_words`).
+
+**Search** in the sidebar of Admin finds pages, settings, servers and users from
+any page of the console. The keys that the account has set for Search open it as
+well: Ctrl+K, or Command+K on a Mac, unless they were changed under **My settings
+→ Keyboard shortcuts**. It finds a setting by the same words as **Find a setting**
+and opens its page at that setting. In place of a setting that does not apply with
+the saved values, it names the one to change first. Users are found by name,
+email, login name, phone or ID.
 
 A saved credential is sent only where it was entered for. The SMTP password
 goes with the SMTP host, port and security, the GitHub App's **Private key** and

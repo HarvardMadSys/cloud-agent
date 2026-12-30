@@ -233,7 +233,12 @@ export function useConfiguration({
   };
   const found = useCallback(() => setWanted(null), []);
 
-  return { ...read, catalogue, savedOf, editor, reveal, wanted, found };
+  const applying = new Map(editor.fields.map((field) => [idOf(field), field]));
+  /** The setting to show for `field`: itself while it applies, else what to change first. */
+  const insteadOf = (field: SettingField) =>
+    applying.get(idOf(field)) ?? governorOf(catalogue, field, editor.valueOf);
+
+  return { ...read, catalogue, savedOf, editor, insteadOf, reveal, wanted, found };
 }
 
 export type ConfigurationState = ReturnType<typeof useConfiguration>;

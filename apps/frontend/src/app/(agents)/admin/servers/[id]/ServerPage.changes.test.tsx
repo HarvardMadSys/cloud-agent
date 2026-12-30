@@ -193,11 +193,24 @@ describe('an earlier value of a server', () => {
     await waitFor(() => expect(again()).toHaveAttribute('aria-disabled', 'false'));
     expect(within(drawer).queryByText(/^Could not read the settings/)).toBeNull();
     expect(document.getElementById('setting-slots')).toHaveValue('9');
+
+    // A later save, for which the page is only being read.
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    vi.mocked(getAgentRunnerHosts).mockReturnValue(new Promise(() => {}));
+    answerHistory(savesOf(ofTurns, [10, 9, 6, null], 5));
+    const later = await openHistory('Turns at once');
+    await within(later).findByText('10');
+    expect(within(later).queryByText(/^Could not read the settings/)).toBeNull();
   });
 
-  it('closes the page where access is refused', async () => {
+  it.each([
+    ['to the history', getSettingHistory],
+    ['to the server, once the history has a newer value', getAgentRunnerHosts],
+  ])('closes the page where access is refused %s', async (_what, read) => {
     await openTurns();
-    vi.mocked(getSettingHistory)
+    answerHistory(savesOf(ofTurns, [9, 6, null], 4));
+    vi.mocked(read)
       .mockReset()
       .mockRejectedValue(new APIError('refused', 'No.', 403));
     fireEvent.click(within(openAbout('Turns at once')).getByRole('button', { name: 'History' }));

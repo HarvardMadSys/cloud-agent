@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { openReview, saveIn } from '@/components/features/admin/values/editingTestHelpers';
 import { ToastProvider } from '@/components/providers/ToastProvider';
+import { chooseOption } from '@/components/ui/__tests__/select';
 import * as api from '@/lib/api/adminConfiguration';
 import { getAgentAdminSettings } from '@/lib/api/adminSettings';
 import { appQueryClient } from '@/lib/query/appQueryClient';
@@ -449,6 +450,10 @@ describe('Find a setting', () => {
     type('Tencent SES region');
     expect(row('accounts.email_provider')).toBeVisible();
     expect(control('accounts.tencent_ses_region')).toBeNull();
+    // A change that is not saved counts, as it does on the page of the setting.
+    chooseOption(control('accounts.email_provider'), 'Tencent SES');
+    expect(row('accounts.tencent_ses_region')).toBeVisible();
+    expect(control('accounts.email_provider')).toBeNull();
   });
 
   it('shows the first results and the rest on request', async () => {

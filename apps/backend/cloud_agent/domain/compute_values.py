@@ -30,7 +30,7 @@ from cloud_agent.domain.compute import (
     DEFAULT_MOVE_OUT_BEFORE_SECONDS,
     validate_sandbox_storage_path,
 )
-from cloud_agent_shared.storable_fields import StorableName
+from cloud_agent_shared.storable_fields import DbBigint, StorableName
 from cloud_agent_shared.storable_text import is_storable_json
 
 if TYPE_CHECKING:
@@ -241,6 +241,9 @@ class AutomaticDeploymentSetup(_ComputeValues):
     """Generate immutable Host setups from the running release and trusted machines."""
 
     request_id: str = Field(min_length=1, max_length=128)
+    #: The revision of the saved values it was made from. Without it the run replaces them whatever
+    #: they are. It is no input: the run is the same without it.
+    reviewed_revision: DbBigint | None = Field(default=None, ge=0, exclude=True)
     control: SetupMachine
     chat_network_pool: str
     dns_server: str

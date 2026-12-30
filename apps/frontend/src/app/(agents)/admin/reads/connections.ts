@@ -80,6 +80,9 @@ export const serverChoices = adminKept('server-choices', async (signal): Promise
   return { catalog, connections };
 });
 
+/** The settings of the last run alone, for a run that is about to start. */
+export const setupStatus = adminKept('setup-status', getComputeAutomaticSetup);
+
 export interface ServerSetup {
   status: AutomaticComputeSetupStatus;
   setups: ComputeSetup[];

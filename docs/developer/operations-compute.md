@@ -322,8 +322,10 @@ selectable once all its slots finish. If a request fails or the browser closes, 
 and choose **Try again**; it reuses its credentials and routes. **Start over** keeps the
 infrastructure inputs and creates a new request, leaving an unfinished setup unavailable. When the
 settings changed since a request that never reached the control plane, the form starts from the saved
-settings, and **Use that run's values** takes the values of that request instead. A setup's
-tunnel credentials, install directory and enrollment stay fixed.
+settings, and **Use that run's values** takes the values of that request instead. When somebody
+else saves one of the values while the form is open, the request is refused before anything is saved,
+and the form asks which value to use. A setup's tunnel credentials, install directory and enrollment
+stay fixed.
 
 A control-plane release rolls forward every host it installed once it runs:
 managed servers, and attached SSH servers too, whose machine lifecycle it only

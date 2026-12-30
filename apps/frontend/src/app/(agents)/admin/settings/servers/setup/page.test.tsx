@@ -5,6 +5,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { agentApiBase } from '@/config/env';
+import { clearAdminDrafts } from '@/lib/adminDrafts';
 import { listAdminAuditLog, type AdminAuditLogEntry } from '@/lib/api/admin';
 import { CONFIGURATION_CHANGED, saveConfiguration } from '@/lib/api/adminConfiguration';
 import * as api from '@/lib/api/compute';
@@ -81,8 +82,11 @@ const parameters = {
   protected_cidrs: ['203.0.113.0/24', '198.51.100.0/24', '192.0.2.0/24'],
   slots: 2,
 };
+/** What a run sends, made from the values of the first revision. */
+const asked = { ...parameters, request_id: expect.any(String), reviewed_revision: 0 };
 const available: AutomaticComputeSetupStatus = {
   revision: 0,
+  compares_revision: true,
   available: true,
   deployment_sha: RELEASE,
   blocked_reasons: [],
@@ -224,7 +228,7 @@ describe('Server setup', () => {
     fill();
     send();
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith('2 setups prepared'));
-    expect(sent()).toEqual([{ ...parameters, request_id: expect.any(String) }]);
+    expect(sent()).toEqual([asked]);
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
@@ -240,7 +244,7 @@ describe('Server setup', () => {
     await open();
     send();
     await waitFor(() => expect(sent()).toHaveLength(1));
-    expect(sent()[0]).toEqual({ ...parameters, slots: 5, request_id: expect.any(String) });
+    expect(sent()[0]).toEqual({ ...asked, slots: 5 });
   });
 
   it('starts from what the last run had, and says what servers in use keep', async () => {
@@ -253,7 +257,7 @@ describe('Server setup', () => {
     expect(api.createAutomaticComputeSetup).not.toHaveBeenCalled();
     send();
     await waitFor(() => expect(sent()).toHaveLength(1));
-    expect(sent()[0]).toEqual({ ...parameters, request_id: expect.any(String) });
+    expect(sent()[0]).toEqual(asked);
   });
 
   it('checks a key that is not checked yet before the run', async () => {
@@ -626,6 +630,267 @@ describe('Server setup', () => {
     });
   });
 
+  it('goes on with a run that was lost before the first was saved, until a value changes', async () => {
+    const { control, ...others } = parameters;
+    const { address, port, username } = control;
+    const values = { ...others, control: { address, port, username } };
+    const status = { ...available, machine_defaults: { control: { address } } };
+    answer({ status });
+    vi.mocked(api.createAutomaticComputeSetup).mockRejectedValueOnce(new Error('Timed out.'));
+    await open();
+    fill();
+    send();
+    await screen.findByRole('alert');
+    cleanup();
+
+    // They were saved in Settings meanwhile, or the page that kept the run knew of none.
+    answer({ status: { ...available, machine_defaults: values } });
+    expect(await open('Try again')).toHaveTextContent('The last run did not finish.');
+    cleanup();
+    const [key] = Object.keys(sessionStorage);
+    const kept = JSON.parse(sessionStorage.getItem(key) ?? '');
+    sessionStorage.setItem(key, JSON.stringify({ ...kept, made_from: null }));
+    answer({ status });
+    expect(await open('Try again')).toHaveTextContent('The last run did not finish.');
+    cleanup();
+
+    answer({ status: { ...available, machine_defaults: { ...values, slots: 5 } } });
+    expect(await open()).toHaveTextContent('The settings changed since the last run');
+  });
+
+  it('goes on with a run that a page of the release before kept', async () => {
+    answer({ status: { ...available, defaults: parameters } });
+    vi.mocked(api.createAutomaticComputeSetup).mockRejectedValueOnce(new Error('Timed out.'));
+    await open();
+    type('DNS server', '8.8.8.8');
+    send();
+    await screen.findByRole('alert');
+    cleanup();
+    const [key] = Object.keys(sessionStorage);
+    const kept = JSON.parse(sessionStorage.getItem(key) ?? '');
+    const { control, slots } = parameters;
+    const former = [
+      [control.connection_id, control.address, control.port, control.username],
+      parameters.chat_network_pool,
+      parameters.dns_server,
+      parameters.protected_cidrs,
+      slots,
+    ];
+    sessionStorage.setItem(key, JSON.stringify({ ...kept, made_from: JSON.stringify(former) }));
+    expect(await open('Try again')).toHaveTextContent('The last run did not finish.');
+    cleanup();
+    answer({ status: { ...available, defaults: { ...parameters, slots: 5 } } });
+    expect(await open()).toHaveTextContent('The settings changed since the last run');
+  });
+
+  it('names no revision to a control plane of the release before, which refuses it', async () => {
+    const { compares_revision: _, ...before } = available;
+    answer({ status: { ...before, defaults: parameters } });
+    await open();
+    send();
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    expect(sent()[0]).not.toHaveProperty('reviewed_revision');
+    cleanup();
+
+    // The page was opened before the update, and the run is sent after it.
+    await open();
+    answer({ status: { ...available, revision: 0, defaults: parameters } });
+    send();
+    await waitFor(() => expect(sent()).toHaveLength(2));
+    expect(sent()[1]).toMatchObject({ reviewed_revision: 0 });
+  });
+
+  it('leaves out a value that was cleared since the last run', async () => {
+    const { dns_server: _, ...others } = parameters;
+    const status = { ...available, defaults: { ...others, control: { port: 22 } } };
+    answer({ status });
+    await open();
+    expect(screen.getByLabelText('DNS server')).toHaveValue('');
+    expect(screen.getByLabelText('SSH address')).toHaveValue('');
+    expect(screen.getByLabelText('Sandbox networks')).toHaveValue('172.29.0.0/16');
+  });
+
+  describe('when somebody else saves values while the dialog is open', () => {
+    const changed = (key: string, value: string | number | null) => ({
+      document: 'compute',
+      key: `server_setup.${key}`,
+      value,
+      revision: 5,
+      by: 'Ada Lovelace',
+      at: new Date().toISOString(),
+    });
+    const refusal = (...settings: ReturnType<typeof changed>[]) =>
+      new APIError('configuration_changed', 'Someone changed a setting you reviewed.', 409, {
+        settings,
+      });
+    const refuse = (...settings: ReturnType<typeof changed>[]) =>
+      vi.mocked(api.createAutomaticComputeSetup).mockRejectedValueOnce(refusal(...settings));
+    const at = (label: string) =>
+      screen.queryByRole('group', { name: `${label} was changed meanwhile` });
+    const choose = (label: string, name: string) =>
+      fireEvent.click(within(at(label) as HTMLElement).getByRole('button', { name }));
+
+    beforeEach(() => answer({ status: { ...available, revision: 4, defaults: parameters } }));
+
+    it('asks at each of them and keeps what was typed', async () => {
+      refuse(
+        changed('slots', 4),
+        changed('protected_cidrs', '192.0.2.0/24, 198.51.100.0/24'),
+        changed('dns_server', null),
+      );
+      const dialog = await open();
+      type('DNS server', '8.8.8.8');
+      type('Sandbox networks', '172.30.0.0/16');
+      send();
+
+      await waitFor(() => expect(at('Servers prepared for')).toBeVisible());
+      expect(sent()[0]).toMatchObject({ reviewed_revision: 4, dns_server: '8.8.8.8' });
+      expect(at('Servers prepared for')).toHaveTextContent('Ada Lovelace changed this to 4');
+      expect(at('DNS server')).toHaveTextContent('changed this to not set');
+      expect(within(dialog).getAllByRole('button', { name: 'Keep mine' })[0]).toHaveFocus();
+      expect(at('Sandbox networks')).toBeNull();
+      expect(screen.getByLabelText('DNS server')).toHaveValue('8.8.8.8');
+      expect(screen.getByLabelText('Sandbox networks')).toHaveValue('172.30.0.0/16');
+      expect(dialog).not.toHaveTextContent('did not finish');
+
+      // Nothing is sent until each is answered.
+      const prepare = within(dialog).getByRole('button', { name: 'Prepare' });
+      expect(prepare).toHaveAttribute('aria-disabled', 'true');
+      choose('DNS server', 'Keep mine');
+      choose('Servers prepared for', 'Keep Ada’s');
+      expect(screen.getByLabelText('Servers prepared for')).toHaveValue(4);
+      choose('Blocked networks', 'Keep Ada’s');
+      expect(prepare).toHaveFocus();
+      expect(sent()).toHaveLength(1);
+
+      send();
+      await waitFor(() => expect(sent()).toHaveLength(2));
+      expect(sent()[1]).toMatchObject({
+        reviewed_revision: 5,
+        dns_server: '8.8.8.8',
+        chat_network_pool: '172.30.0.0/16',
+        protected_cidrs: ['192.0.2.0/24', '198.51.100.0/24'],
+        slots: 4,
+      });
+    });
+
+    it('does not ask about what its own last run has saved', async () => {
+      vi.mocked(api.createAutomaticComputeSetup).mockRejectedValue(new Error('Timed out.'));
+      await open();
+      type('DNS server', '8.8.8.8');
+      send();
+      await screen.findByRole('alert');
+      const own = { ...parameters, dns_server: '8.8.8.8' };
+      const saved = { ...available, revision: 5, defaults: own };
+      answer({ status: { ...saved, pending_request_id: sent()[0].request_id } });
+      type('DNS server', '9.9.9.9');
+      send('Try again');
+      await waitFor(() => expect(sent()).toHaveLength(2));
+      expect(sent()[1]).toMatchObject({ reviewed_revision: 5, dns_server: '9.9.9.9' });
+
+      // Those of another run are not its own, also where they are the same.
+      answer({ status: { ...saved, revision: 6, pending_request_id: 'another' } });
+      await screen.findByRole('alert');
+      send('Try again');
+      await waitFor(() => expect(sent()).toHaveLength(3));
+      expect(sent()[2]).toMatchObject({ reviewed_revision: 5 });
+    });
+
+    it('knows what its own run saved also once somebody else has saved more', async () => {
+      const own = { ...parameters, dns_server: '8.8.8.8' };
+      vi.mocked(api.createAutomaticComputeSetup).mockImplementationOnce(async (run) => {
+        const pending_request_id = run.request_id;
+        answer({ status: { ...available, revision: 5, defaults: own, pending_request_id } });
+        throw new Error('Timed out.');
+      });
+      await open();
+      type('DNS server', '8.8.8.8');
+      send();
+      await screen.findByRole('alert');
+      answer({ status: { ...available, revision: 6, defaults: { ...own, slots: 4 } } });
+      type('DNS server', '9.9.9.9');
+      send('Try again');
+      await waitFor(() => expect(sent()).toHaveLength(2));
+      expect(sent()[1]).toMatchObject({ reviewed_revision: 5 });
+    });
+
+    /** Refused, answered with what was typed, and closed or sent again. */
+    async function refused() {
+      refuse(changed('slots', 4));
+      type('Servers prepared for', '3');
+      send(within(screen.getByRole('dialog')).queryByText('Try again') ? 'Try again' : 'Prepare');
+      await waitFor(() => expect(at('Servers prepared for')).toBeVisible());
+      answer({
+        status: { ...available, revision: 5, defaults: { ...parameters, slots: 4 } },
+      });
+    }
+
+    it('leaves nothing of a run that was refused', async () => {
+      await open();
+      await refused();
+      cleanup();
+      emptyAdminAnswers();
+      expect(await open()).not.toHaveTextContent('last run');
+      expect(screen.queryByText('Not finished')).not.toBeInTheDocument();
+      expect(sessionStorage).toHaveLength(0);
+    });
+
+    it('keeps the run before it that did not finish', async () => {
+      vi.mocked(api.createAutomaticComputeSetup).mockRejectedValueOnce(new Error('Timed out.'));
+      await open();
+      type('DNS server', '8.8.8.8');
+      send();
+      await screen.findByRole('alert');
+      const kept = { ...sessionStorage };
+      await refused();
+      expect(screen.getByRole('dialog')).toHaveTextContent('The last run did not finish.');
+      expect({ ...sessionStorage }).toEqual(kept);
+
+      // The control plane had it after all, and somebody else's value is back to what it had.
+      const own = { ...parameters, dns_server: '8.8.8.8' };
+      const pending = { defaults: own, pending_request_id: sent()[0].request_id };
+      answer({ status: { ...available, revision: 7, ...pending } });
+      choose('Servers prepared for', 'Keep mine');
+      send('Try again');
+      await waitFor(() => expect(sent()).toHaveLength(3));
+      expect(sent()[2]).toMatchObject({ reviewed_revision: 7, slots: 3 });
+    });
+
+    it.each([
+      ['keeps the run before it also once the page was left', false],
+      ['leaves nothing for an account that has signed out meanwhile', true],
+    ])('%s', async (_, signedOut) => {
+      vi.mocked(api.createAutomaticComputeSetup).mockRejectedValueOnce(new Error('Timed out.'));
+      await open();
+      type('DNS server', '8.8.8.8');
+      send();
+      await screen.findByRole('alert');
+      const kept = { ...sessionStorage };
+      const answered = Promise.withResolvers<never>();
+      vi.mocked(api.createAutomaticComputeSetup).mockReturnValueOnce(answered.promise);
+      type('Servers prepared for', '3');
+      send('Try again');
+      await waitFor(() => expect(sent()).toHaveLength(2));
+      cleanup();
+      if (signedOut) clearAdminDrafts(signedIn.id);
+      await act(async () => answered.reject(refusal(changed('slots', 4))));
+      expect({ ...sessionStorage }).toEqual(signedOut ? {} : kept);
+    });
+
+    it('goes on with a run that began after the question was answered', async () => {
+      await open();
+      await refused();
+      choose('Servers prepared for', 'Keep mine');
+      vi.mocked(api.createAutomaticComputeSetup).mockRejectedValueOnce(new Error('Timed out.'));
+      send();
+      await screen.findByRole('alert');
+      cleanup();
+      // It was made from what the question showed, and that is still what is saved.
+      expect(await open('Try again')).toHaveTextContent('The last run did not finish.');
+      expect(screen.getByLabelText('Servers prepared for')).toHaveValue(3);
+    });
+  });
+
   it('shows nobody else what an administrator typed for a run that was lost', async () => {
     vi.mocked(api.createAutomaticComputeSetup).mockRejectedValueOnce(new Error('Timed out.'));
     await open();
@@ -669,7 +934,7 @@ describe('Server setup', () => {
     send('Try again');
     await waitFor(() => expect(sent()).toHaveLength(1));
     // Another key would make it another request, which reserves setups again.
-    expect(sent()[0]).toEqual({ ...parameters, request_id: 'setup-pending' });
+    expect(sent()[0]).toEqual({ ...asked, request_id: 'setup-pending' });
   });
 
   it('starts over as another request, with the key that new servers have now', async () => {

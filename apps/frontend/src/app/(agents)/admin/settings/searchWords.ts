@@ -122,7 +122,7 @@ export const SEARCH_PLACES: SearchPlace[] = [
     path: 'Servers',
     href: SERVER_SETUP,
     words:
-      'automatic setup manual setup prepare tunnel control plane this node ssh sandbox networks DNS server blocked networks 部署 隧道 服务器',
+      'automatic setup manual setup prepare tunnel control plane this node ssh 部署 隧道 服务器',
   },
   {
     label: 'Admin tokens',

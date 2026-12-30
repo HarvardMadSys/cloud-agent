@@ -140,15 +140,29 @@ async def _listed(accounts: Any, records: list[Any]) -> list[AccountEntry]:
 
 
 LOOKUP_LIMIT = 200
+#: How many accounts a search of the console offers at most.
+FOUND_LIMIT = 20
 
 
 @router.get("/lookup", response_model=AccountLookupResponse)
 async def lookup_accounts(
     request: Request,
-    ids: list[str] = Query(..., min_length=1, max_length=LOOKUP_LIMIT, alias="id"),
+    ids: list[str] | None = Query(None, min_length=1, max_length=LOOKUP_LIMIT, alias="id"),
+    q: str | None = Query(None, max_length=320),
+    limit: int = Query(FOUND_LIMIT, ge=1, le=FOUND_LIMIT),
     _admin: str = Depends(verify_admin_access),
 ) -> AccountLookupResponse:
-    """The accounts behind ids that other admin pages show, in the order asked."""
+    """The accounts behind ids, in the order asked, or the newest ``limit`` that ``q`` finds.
+
+    ``q`` finds what it finds in the list of accounts. What the list adds to each account is
+    left out: teams, last activity, accounts of the same name and the counts.
+    """
+    words = (q or "").strip()
+    if bool(ids) == bool(words):
+        raise typed_error(422, "invalid_lookup", "Give either ids or words to search for.")
+    if ids is None:
+        found = await local_accounts(request).find_accounts(query=words, limit=limit)
+        return AccountLookupResponse(accounts=[account_entry(record) for record in found])
     wanted = [
         account_id
         for account_id in dict.fromkeys(_actor_account(value) or value for value in ids)

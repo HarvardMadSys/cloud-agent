@@ -52,6 +52,7 @@ describe('AgentsSidebar on an admin page', () => {
       'page',
     );
     expect(screen.getByRole('link', { name: 'Back to tasks' })).toHaveAttribute('href', '/a');
+    expect(screen.getByRole('button', { name: 'Search' })).toHaveTextContent('Ctrl K');
     expect(screen.queryByRole('navigation', { name: 'Settings' })).not.toBeInTheDocument();
     await act(async () => vi.advanceTimersByTimeAsync(60_000));
     expect(api.list).not.toHaveBeenCalled();

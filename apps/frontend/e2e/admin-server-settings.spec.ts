@@ -1,5 +1,5 @@
 import type { Locator, Page } from '@playwright/test';
-import { configurationOf } from '../src/test/settings';
+import { ADA, configurationOf } from '../src/test/settings';
 import { answerTo } from './adminPages';
 import { routeAdmin } from './adminTabFixtures';
 import { settled } from './motion';
@@ -112,6 +112,44 @@ for (const width of [1440, 1024, 390])
     await expect(section(page, 'Same as every server')).toContainText('Terminals per server');
     await expect(terminals).toBeFocused();
     await expect(terminals).toBeInViewport();
+  });
+
+for (const width of [1440, 390])
+  test(`an earlier value of the lease comes back as a change at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    const saved = await routeServer(page);
+    const asked = new Set<string>();
+    const save = {
+      ...{ document: 'lease', allocation_id: 'alloc-0', host: 'compute-000' },
+      by: ADA,
+    };
+    const whole = { secret: false, note: null, origin: 'save', final: null, previous_cut: null };
+    const record = { ...save, ...whole, value_final: null, value_cut: null };
+    const changes = [
+      { value: 7200, previous: 18_000, in_use: true, id: 2, revision: 4 },
+      { value: 18_000, previous: 3600, in_use: false, id: 1, revision: 3 },
+    ].map((one) => ({ ...record, ...one, at: `2026-12-0${one.id}T10:00:00Z` }));
+    await page.route('**/configuration/history?*', (route) => {
+      const { searchParams } = new URL(route.request().url());
+      searchParams.delete('limit');
+      asked.add(searchParams.toString());
+      return route.fulfill({ json: { changes, next_before: null } });
+    });
+    await page.goto(`${SERVER}/lease`);
+    await page.getByRole('button', { name: 'About Ask before the end' }).click();
+    const notes = page.getByRole('dialog', { name: 'About Ask before the end' });
+    await expect(notes).toContainText('by Ada Marsh');
+    await notes.getByRole('button', { name: 'History' }).click();
+    const drawer = page.getByRole('dialog', { name: 'Ask before the end', exact: true });
+    const values = drawer.getByRole('listitem');
+    await expect(values).toHaveText([/^2 hoursIn use/, /^5 hours/, /^1 hour/]);
+    await values.nth(1).getByRole('button', { name: 'Use again' }).click();
+    await expect(drawer).toBeHidden();
+    await expect(control(page, 'Ask before the end')).toHaveValue('5');
+    await expect(control(page, 'Ask before the end')).toBeFocused();
+    await expect(bar(page)).toContainText('1 unsaved change');
+    expect([...asked]).toEqual(['document=lease&key=renew_before_seconds&allocation_id=alloc-0']);
+    expect(saved).toEqual([]);
   });
 
 test('leaving a server with unsaved changes asks first, and its tabs do not', async ({ page }) => {

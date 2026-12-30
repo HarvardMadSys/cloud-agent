@@ -62,6 +62,8 @@ async def test_older_turns_get_their_sizes_once_they_are_read_again(
     apply_migrations(db_config(), _REVISION)
     assert not any(span["output_chars"] for span in await _rows(spans))
     assert not any(total["requests"] for total in await _rows(totals))
+    # The reader of today's release needs the revisions since, too.
+    apply_migrations(db_config())
     await mcp_pool.expire_connections()
     await read_events(upgrade_store)
     assert [await _rows(spans), await _rows(totals)] == whole

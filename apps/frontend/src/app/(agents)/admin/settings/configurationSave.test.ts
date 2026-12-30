@@ -131,8 +131,9 @@ describe('saving settings', () => {
                 document: 'compute',
                 key: LEASE,
                 value: 168,
+                previous: 4,
                 by: 'Ada Marsh',
-                at: '2026-12-29T10:00:00Z',
+                at: '2026-12-29T10:00:00.000Z',
               },
             ],
           }),
@@ -241,6 +242,7 @@ describe('saving settings', () => {
             {
               key: HOST,
               value: 'theirs.example.org',
+              previous: '',
               by: 'Ada Marsh',
               at: '2026-12-29T10:00:00.000Z',
             },

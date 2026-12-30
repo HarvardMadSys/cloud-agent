@@ -17,7 +17,8 @@ from cloud_agent.ports.change_wakes import (
     OWNER_CHANGES_CHANNEL,
     OwnerChange,
 )
-from cloud_agent.storage._sql.events import OWNER_WAKE_AFTER_COMMIT, mirrors_answer
+from cloud_agent.storage._sql.events import mirrors_answer
+from cloud_agent.storage._sql.transcript import OWNER_WAKE_AFTER_COMMIT
 from cloud_agent.storage.repositories import attempt_commands
 from cloud_agent.storage.repositories.attempt_commands import reports
 from cloud_agent.workers import change_wakes
@@ -26,13 +27,19 @@ from cloud_agent.workers.job_event_signal import JobEventSignal
 from cloud_agent.workers.owner_change_signal import OwnerChangeSignal
 
 STORAGE = Path(__file__).resolve().parents[2] / "apps/backend/cloud_agent/storage"
-#: The helpers that store an event inside their caller's transaction. They
+#: The helpers that add to a turn's log inside their caller's transaction. They
 #: cannot know when it commits, so they wake nobody.
-EVENT_HELPERS = {"_sql/events.py", "_sql/event_batches.py", "_sql/turn_ledger.py"}
-#: Every module whose transactions store job events, each waking the jobs it
+LOG_HELPERS = {
+    "_sql/events.py",
+    "_sql/event_batches.py",
+    "_sql/turn_ledger.py",
+    "_sql/turn_log.py",
+}
+#: Every module whose transactions add to a turn's log, each waking the jobs it
 #: wrote to once its transaction has committed, and the dbtest module that
 #: shows it does (under ``tests/integration/storage/``).
-EVENT_WRITERS = {
+LOG_WRITERS = {
+    "repositories/attempt_commands/records.py": "test_turn_log.py",
     "repositories/attempt_commands/reports.py": "test_job_event_notify.py",
     "repositories/attempt_commands/claims.py": "test_job_event_notify.py",
     "repositories/attempt_commands/reaper.py": "test_job_event_notify.py",
@@ -155,21 +162,21 @@ def test_past_its_limit_the_outbox_drops_and_says_so_once(monkeypatch):
     assert warnings == ["agent_notify_outbox_full"] * 2
 
 
-def test_every_module_that_stores_job_events_wakes_their_streams():
-    """No trigger tells a stream of a stored event any more: whoever stores it must."""
+def test_every_module_that_adds_to_a_turns_log_wakes_its_streams():
+    """No trigger tells a stream of what was stored: whoever stores it must."""
     writers, inserts = set(), set()
     for path in STORAGE.rglob("*.py"):
         relative = path.relative_to(STORAGE).as_posix()
         text = path.read_text(encoding="utf-8")
         if "INSERT INTO agent_job_events" in text:
             inserts.add(relative)
-        if relative not in EVENT_HELPERS and re.search(
-            r"\b(insert_events|append_attempt_events|end_attempt)\(", text
+        if relative not in LOG_HELPERS and re.search(
+            r"\b(insert_events|append_attempt_events|end_attempt|store_upload|add_notice)\(", text
         ):
             writers.add(relative)
-            assert "self._wakes.committed(" in text, f"{relative} stores events and wakes nobody"
+            assert "self._wakes.committed(" in text, f"{relative} adds to a log and wakes nobody"
     assert inserts == {"_sql/events.py"}, "an event row is written only by insert_events"
-    assert writers == set(EVENT_WRITERS)
+    assert writers == set(LOG_WRITERS)
 
 
 def test_every_module_that_queues_an_environment_run_announces_it():

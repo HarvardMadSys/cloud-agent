@@ -18,6 +18,7 @@ import { runnerPool } from '@/test/runnerPool';
 import { SETTINGS_PAGES, settingsServer } from '@/test/settings';
 
 import { ConfigurationSetup } from './ConfigurationSetup';
+import { moveInSettings } from './moveInSettings';
 import { SettingsPages } from './SettingsPages';
 
 vi.mock('next/navigation', async () => (await import('@/test/windowNavigation')).windowNavigation);
@@ -143,6 +144,27 @@ describe('the settings pages', () => {
     fireEvent.click(within(rail()).getByRole('link', { name: /General.*1 not saved/ }));
     expect(control('site.app_name')).toHaveValue('Lab Agent');
     expect(read).toHaveBeenCalledTimes(1);
+  });
+
+  it('gives the focus to the heading of the page that the search of the console leads to', async () => {
+    await open('/admin/settings/general');
+    const find = screen.getByRole('searchbox', { name: 'Find a setting' });
+    const lead = (href: string) =>
+      act(() => {
+        find.focus();
+        expect(moveInSettings(href)).toBe(true);
+      });
+    lead('/admin/settings/tasks');
+    expect(heading(/^Tasks/)).toHaveFocus();
+    // To the page on screen as well.
+    lead('/admin/settings/tasks');
+    expect(heading(/^Tasks/)).toHaveFocus();
+    lead('/admin/settings');
+    expect(screen.getByRole('heading', { level: 1, name: 'Settings' })).toHaveFocus();
+    // A setting takes it itself.
+    lead('/admin/settings/general#site.app_name');
+    await waitFor(() => expect(control('site.app_name')).toHaveFocus());
+    expect(moveInSettings('/admin/servers')).toBe(false);
   });
 
   it('opens a link to a setting of another subject, in a folded group too', async () => {
@@ -490,7 +512,8 @@ describe('where a secret is sent', () => {
         dialog = await openReview();
         saveIn(dialog);
         const question = await within(dialog).findByRole('group', { name: /meanwhile$/ });
-        expect(question).toHaveTextContent(`${place.label} is now ${words}, changed by Ada Marsh,`);
+        expect(question).toHaveTextContent(`${place.label} went from `);
+        expect(question).toHaveTextContent(` to ${words}, changed by Ada Marsh,`);
         expect(question).toHaveTextContent(/Your new .* would be sent there\./);
         // Nobody did anything to the secret itself.
         expect(question).not.toHaveTextContent(/(set|removed) this/);
@@ -521,7 +544,9 @@ describe('where a secret is sent', () => {
     saveElsewhere(server, { [HOST]: 'other.example.net' });
     const dialog = await openReview();
     saveIn(dialog);
-    await within(dialog).findByText(/^SMTP host is now other\.example\.net/);
+    await within(dialog).findByText(
+      /^SMTP host went from smtp\.example\.org to other\.example\.net/,
+    );
     expect(control(HOST)).toHaveValue('other.example.net');
     press(dialog, 'Discard my SMTP password');
     await waitFor(() => expect(dialog).not.toBeInTheDocument());
@@ -537,14 +562,18 @@ describe('where a secret is sent', () => {
     saveIn(dialog);
     const question = await within(dialog).findByRole('group', { name: /meanwhile$/ });
     expect(question).toHaveTextContent('Ada Marsh set this,');
-    expect(question).toHaveTextContent('SMTP host is now other.example.net, changed by Ada Marsh');
+    expect(question).toHaveTextContent(
+      'SMTP host went from smtp.example.org to other.example.net, changed by Ada Marsh',
+    );
     saveElsewhere(server, { [HOST]: 'third.example.net' });
     await readAgain();
     expect(question).toHaveTextContent('SMTP host is now third.example.net.');
     press(dialog, 'Send it there');
     saveIn(dialog);
     expect(
-      await within(dialog).findByText(/^SMTP host is now third\.example\.net, changed by Ada/),
+      await within(dialog).findByText(
+        /^SMTP host went from other\.example\.net to third\.example\.net, changed by Ada/,
+      ),
     ).toBeVisible();
     expect(server.savesOf('application')).toBe(2);
   });
@@ -564,7 +593,11 @@ describe('where a secret is sent', () => {
       saveElsewhere(server, { [HOST]: OLD });
       const dialog = await openReview();
       saveIn(dialog);
-      expect(await within(dialog).findByText(/^SMTP host is now smtp\.example\.org/)).toBeVisible();
+      expect(
+        await within(dialog).findByText(
+          /^SMTP host went from other\.example\.net to smtp\.example\.org/,
+        ),
+      ).toBeVisible();
       expect(server.savesOf('application')).toBe(2);
     });
 
@@ -579,7 +612,11 @@ describe('where a secret is sent', () => {
       fireEvent.click(await within(dialog).findByRole('button', { name: 'Send it there' }));
       saveElsewhere(server, { [HOST]: OLD });
       saveIn(dialog);
-      expect(await within(dialog).findByText(/^SMTP host is now smtp\.example\.org/)).toBeVisible();
+      expect(
+        await within(dialog).findByText(
+          /^SMTP host went from other\.example\.net to smtp\.example\.org/,
+        ),
+      ).toBeVisible();
       expect(server.savesOf('application')).toBe(2);
     });
   });

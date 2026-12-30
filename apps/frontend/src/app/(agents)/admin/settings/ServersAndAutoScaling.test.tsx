@@ -315,7 +315,7 @@ describe('Settings, Servers', () => {
       new APIError('FORBIDDEN', 'Forbidden', 403),
     );
     await open(SERVERS);
-    expect(await screen.findByText(/visible to admins only/)).toBeVisible();
+    expect(await screen.findByText(/You no longer have administrator access/)).toBeVisible();
   });
 
   it.each([

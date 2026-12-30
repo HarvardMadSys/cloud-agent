@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 
 import { useSignedInAccount } from '@/components/providers/AuthProvider';
 import { Button } from '@/components/ui/Button';
@@ -8,28 +8,43 @@ import { DialogFrame } from '@/components/ui/DialogFrame';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { FormField } from '@/components/ui/FormField';
 import { SECTION_HEADING } from '@/components/ui/Section';
-import { createAutomaticComputeSetup, type ComputeConnection } from '@/lib/api/compute';
-import { clearSetupDraft, keepSetupDraft } from '@/lib/serverSetupDraft';
+import {
+  createAutomaticComputeSetup,
+  type AutomaticSetupParameters,
+  type ComputeConnection,
+} from '@/lib/api/compute';
+import { clearSetupDraft, keepSetupDraft, readSetupDraft } from '@/lib/serverSetupDraft';
 import { useAction } from '@/lib/useAction';
 import { useMountedRef } from '@/lib/useMountedRef';
 
 import { WARNING_TEXT } from '../../../console';
-import type { ServerSetup } from '../../../reads/connections';
+import { setupStatus, type ServerSetup } from '../../../reads/connections';
+import { ChangedMeanwhile } from './ChangedMeanwhile';
 import { SetupKey, useSetupKey } from './HostKeys';
 import {
+  changedFields,
+  fieldsOf,
+  typed,
+  valuesSignature,
+  type ChangedFields,
+  type Field,
+} from './setupFields';
+import {
+  isSetupParameters,
   readSavedSetup,
   setupSignature,
-  type AutomaticSetupParameters,
   type SavedAutomaticSetup,
-  type SavedSetupValues,
 } from './setupIntent';
 
 const INPUT = 'ui-input w-full';
 
 /** The saved settings: what the last run had, or what was saved before there was one. */
 const savedOf = ({ defaults, machine_defaults: first }: ServerSetup['status']) => defaults ?? first;
-const signatureOf = (values: SavedSetupValues | null | undefined) =>
-  values ? setupSignature(values) : null;
+/** The same, as a run says which of them it was made from. */
+const reviewedOf = (status: ServerSetup['status']) => ({
+  revision: status.revision,
+  values: valuesSignature(savedOf(status)),
+});
 
 /** What the form holds for a run, and what it takes to go on with that run. */
 function resumed(requestId: string, parameters: AutomaticSetupParameters) {
@@ -44,13 +59,19 @@ function resumed(requestId: string, parameters: AutomaticSetupParameters) {
  */
 function startOf({ status }: ServerSetup, account: string | undefined) {
   const { defaults, pending_request_id: pending } = status;
-  if (pending && defaults) return { ...resumed(pending, defaults), kept: null };
+  if (pending && isSetupParameters(defaults)) return { ...resumed(pending, defaults), kept: null };
   const saved = { parameters: savedOf(status), unfinished: null, kept: null };
   const lost = readSavedSetup(account, status);
   if (!lost) return saved;
   const run = resumed(lost.request_id, lost.parameters);
-  const now = signatureOf(savedOf(status));
-  const holds = lost.made_from === now || run.unfinished.signature === now;
+  // Where nothing was saved, the form had the address of the control plane alone.
+  const address = status.machine_defaults?.control.address;
+  const madeFrom = lost.made_from ?? valuesSignature({ control: { address } });
+  const now = savedOf(status);
+  const holds =
+    [madeFrom, valuesSignature(lost.parameters)].includes(valuesSignature(now)) ||
+    // As a page of the release before kept it.
+    (now && madeFrom === setupSignature(now));
   return holds ? { ...run, kept: null } : { ...saved, kept: run };
 }
 
@@ -68,19 +89,6 @@ export function unfinishedRun(setup: ServerSetup, account: string | undefined) {
 export function signInKey({ catalog, connections }: ServerSetup): ComputeConnection | undefined {
   return connections.find(({ id }) => id === catalog.ssh_connection_id);
 }
-
-function fieldsOf(values: SavedSetupValues | undefined) {
-  return {
-    address: values?.control.address.trim() ?? '',
-    port: String(values?.control.port ?? 22),
-    username: values?.control.username ?? '',
-    pool: values?.chat_network_pool ?? '',
-    dns: values?.dns_server ?? '',
-    blocked: values?.protected_cidrs?.join('\n') ?? '',
-    slots: String(values?.slots ?? 2),
-  };
-}
-type Fields = ReturnType<typeof fieldsOf>;
 
 /** What became of the last run, over the form, and what can be done about it. */
 function LastRun({
@@ -129,7 +137,12 @@ export function PrepareDialog({
   const [begun, setBegun] = useState(() =>
     [start.unfinished, start.kept?.unfinished].filter((one) => one != null),
   );
-  const [madeFrom] = useState(() => signatureOf(savedOf(setup.status)));
+  /** The saved values that the form was made from, or that it has asked about since. */
+  const [reviewed, setReviewed] = useState(() => reviewedOf(setup.status));
+  const lastRun = useRef(start.unfinished?.requestId);
+  const [changed, setChanged] = useState<ChangedFields>({});
+  const asked = Object.keys(changed).length > 0;
+  const body = useRef<HTMLDivElement>(null);
   const { busy, error, run, clear } = useAction();
   const sending = busy !== false;
   const mounted = useMountedRef();
@@ -139,8 +152,30 @@ export function PrepareDialog({
   const machine = { address: fields.address.trim(), port: Number(fields.port) };
   const setupKey = useSetupKey(setup, keyId, machine.address, machine.port);
 
+  // The next question, or the button that waited for the last answer.
+  const wasAsked = useRef(false);
+  useEffect(() => {
+    if (asked) body.current?.querySelector<HTMLElement>('button[data-answer]')?.focus();
+    else if (wasAsked.current)
+      body.current?.closest('form')?.querySelector<HTMLElement>('button[type="submit"]')?.focus();
+    wasAsked.current = asked;
+  }, [asked, changed]);
+
+  /**
+   * The saved values as they are now, where the form knows them. What its own last run has saved is
+   * reviewed too. A control plane of the release before compares nothing, and refuses to be asked.
+   */
+  const readNow = async (own = lastRun.current) => {
+    const status = await setupStatus.retry(account).catch(() => null);
+    const known =
+      status?.revision === reviewed.revision || (own && status?.pending_request_id === own);
+    const { compares_revision: compares } = status ?? setup.status;
+    return { from: status && known ? reviewedOf(status) : reviewed, compares };
+  };
+
   const prepare = async () => {
-    if (!keyId || !setupKey.ready || !(await setupKey.prepare())) return;
+    if (asked || !keyId || !setupKey.ready || !(await setupKey.prepare())) return;
+    const { from, compares } = await readNow();
     // Its account may have signed out in another tab meanwhile, which forgets what was typed.
     if (!mounted.current) return;
     const parameters: AutomaticSetupParameters = {
@@ -157,26 +192,68 @@ export function PrepareDialog({
     const signature = setupSignature(parameters);
     const requestId =
       begun.find((one) => one.signature === signature)?.requestId ?? crypto.randomUUID();
+    const before = readSetupDraft(account);
     if (setup.status.deployment_sha)
       keepSetupDraft(account, {
         deployment_sha: setup.status.deployment_sha,
         request_id: requestId,
         parameters,
-        made_from: madeFrom,
+        made_from: from.values,
       } satisfies SavedAutomaticSetup);
-    setKept(null);
-    const sent = { requestId, signature, keyId };
-    setUnfinished(sent);
-    setBegun([...begun, sent]);
-    const { profiles } = await createAutomaticComputeSetup({
-      ...parameters,
-      request_id: requestId,
-    });
-    clearSetupDraft(account);
-    onDone(profiles.length);
+    try {
+      const { profiles } = await createAutomaticComputeSetup({
+        ...parameters,
+        request_id: requestId,
+        ...(compares ? { reviewed_revision: from.revision } : {}),
+      });
+      clearSetupDraft(account);
+      onDone(profiles.length);
+    } catch (cause) {
+      const fields = changedFields(cause);
+      if (fields) {
+        // Nothing began, so an earlier run is again the last one. An account that has signed out
+        // meanwhile, or began another run on another page, no longer has this one's draft.
+        if ((readSetupDraft(account) as SavedAutomaticSetup | null)?.request_id === requestId) {
+          if (before) keepSetupDraft(account, before);
+          else clearSetupDraft(account);
+        }
+        setReviewed({ ...from, revision: Object.values(fields)[0].revision });
+        setChanged(fields);
+        return;
+      }
+      const sent = { requestId, signature, keyId };
+      setKept(null);
+      setUnfinished(sent);
+      setBegun([...begun, sent]);
+      setReviewed(from);
+      lastRun.current = requestId;
+      // What it saved is known before somebody else can save more.
+      void readNow(requestId).then(({ from: saved }) =>
+        setReviewed((known) => (saved.revision > known.revision ? saved : known)),
+      );
+      throw cause;
+    }
   };
 
-  const input = (key: keyof Fields) => ({
+  /** What somebody else saved for `field` meanwhile, until it is answered. */
+  const question = (field: Field, label: string) => {
+    const one = changed[field];
+    if (!one) return null;
+    const answered = () => setChanged(({ [field]: _, ...others }) => others);
+    return (
+      <ChangedMeanwhile
+        label={label}
+        changed={one}
+        onMine={answered}
+        onTheirs={() => {
+          setFields((current) => ({ ...current, [field]: typed(one) }));
+          answered();
+        }}
+      />
+    );
+  };
+
+  const input = (key: Field) => ({
     className: INPUT,
     required: true,
     readOnly: sending,
@@ -208,13 +285,18 @@ export function PrepareDialog({
           <Button onClick={onClose} held={sending}>
             Cancel
           </Button>
-          <Button type="submit" look="primary" busy={sending} held={!keyId || !setupKey.ready}>
+          <Button
+            type="submit"
+            look="primary"
+            busy={sending}
+            held={asked || !keyId || !setupKey.ready}
+          >
             {sending ? 'Preparing…' : unfinished ? 'Try again' : 'Prepare'}
           </Button>
         </>
       }
     >
-      <div className="space-y-6">
+      <div ref={body} className="space-y-6">
         {unfinished && !sending ? (
           <LastRun
             action="Start over"
@@ -246,27 +328,32 @@ export function PrepareDialog({
           <FormField label="Servers prepared for" hint="2 allows a server and a spare.">
             <input {...input('slots')} type="number" min={1} max={8} />
           </FormField>
+          {question('slots', 'Servers prepared for')}
           <FormField
             label="Sandbox networks"
             hint="An IPv4 range that no host and no site network overlaps."
           >
             <input {...input('pool')} />
           </FormField>
+          {question('pool', 'Sandbox networks')}
           <FormField label="DNS server" hint="The IPv4 address of the resolver sandboxes use.">
             <input {...input('dns')} />
           </FormField>
+          {question('dns', 'DNS server')}
           <FormField
             label="Blocked networks"
             hint="IPv4 ranges that sandboxes cannot reach, with commas or one to a line."
           >
             <textarea {...input('blocked')} rows={3} />
           </FormField>
+          {question('blocked', 'Blocked networks')}
         </fieldset>
         <fieldset className="m-0 min-w-0 space-y-4 border-0 p-0">
           <legend className={`mb-3 ${SECTION_HEADING}`}>Control plane server</legend>
           <FormField label="SSH user" hint="Needs sudo without a password.">
             <input {...input('username')} autoComplete="off" />
           </FormField>
+          {question('username', 'SSH user')}
           <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_8rem]">
             <FormField label="SSH address">
               <input {...input('address')} autoComplete="off" />
@@ -275,6 +362,8 @@ export function PrepareDialog({
               <input {...input('port')} type="number" min={1} max={65535} />
             </FormField>
           </div>
+          {question('address', 'SSH address')}
+          {question('port', 'SSH port')}
           {keyId ? (
             <SetupKey
               setup={setup}

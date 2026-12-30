@@ -126,13 +126,26 @@ class ComputeResourceRepository(Protocol):
         """
         ...
 
+    async def compare_setup_request(self, saved: dict[str, Any], *, reviewed_revision: int) -> None:
+        """Refuse a request that ``save_setup_request`` would refuse for a change by somebody else.
+
+        The run asks before it signs in to a machine. The save compares again.
+        """
+        ...
+
     async def save_setup_request(
-        self, saved: dict[str, Any], *, actor_id: str, admin_ip: str
+        self,
+        saved: dict[str, Any],
+        *,
+        reviewed_revision: int | None = None,
+        actor_id: str,
+        admin_ip: str,
     ) -> None:
         """Keep Server setup's request, under ``automatic_setup``, as the next run's defaults.
 
         A changed input raises the defaults' revision and is recorded in the same transaction.
-        The id of the run and the commit it installs are no inputs.
+        The id of the run and the commit it installs are no inputs. With ``reviewed_revision``
+        it raises ``ConfigurationChanged`` where somebody else changed an input since.
 
         The request names the control-plane machine's SSH key, and is saved
         only while that key exists. A removal holds the runner policy shared

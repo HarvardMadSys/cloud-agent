@@ -134,6 +134,7 @@ describe('the leases that end first', () => {
     name,
     status: 'Online',
     expiresAt,
+    words: name,
   });
 
   it('lists only servers with a lease, soonest first, up to the limit', () => {

@@ -31,13 +31,15 @@ vi.mock('@/lib/api/adminSettings', () => ({ getAgentAdminSettings: notRead }));
 vi.mock('@/lib/api/compute', async (original) => ({
   ...(await original<typeof import('@/lib/api/compute')>()),
   getComputeServers: notRead,
+  getComputeConnections: notRead,
+  getComputeSetups: notRead,
+  getComputeProviders: notRead,
   getCloudLabAutoscaling: notRead,
 }));
 vi.mock('@/lib/api/admin', async (original) => ({
   ...(await original<typeof import('@/lib/api/admin')>()),
   getAgentRunnerHosts: notRead,
 }));
-vi.mock('./ComputeSettings', () => ({ default: () => null }));
 
 const read = vi.mocked(api.getConfiguration);
 const save = vi.mocked(api.saveConfiguration);

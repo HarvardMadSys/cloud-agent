@@ -10,9 +10,11 @@ export interface FoundSetting {
   /** Its former name, where that is what the search named. */
   former?: string;
 }
-export type Found = FoundSetting | { place: SearchPlace };
+export type Place = Omit<SearchPlace, 'words'>;
+export type Found = FoundSetting | { place: Place };
 
-const normal = (text: string) =>
+/** The words of `text`, for one search to compare with another. */
+export const normal = (text: string) =>
   text
     .toLowerCase()
     .replace(/[^\p{L}\p{N}]+/gu, ' ')
@@ -49,10 +51,10 @@ function wordsAround(subject: Subject): Map<string, string[]> {
 
 const namesOf = ({ label, former }: SettingField) => (former ? [label, former] : [label]);
 
-function wordsOf(field: SettingField, around: Map<string, string[]>): string[] {
+function wordsOf(field: SettingField, around: string[] = []): string[] {
   const { key, description = '', searchWords = '', document } = field;
   const everywhere = document === 'servers' ? 'every server all servers' : '';
-  return [key, description, searchWords, everywhere, ...(around.get(idOf(field)) ?? [])];
+  return [key, description, searchWords, everywhere, ...around];
 }
 
 /** The former name of `field`, if the search names that and not the present one. */
@@ -78,11 +80,12 @@ export function findSettings(
     if (!before || rank < before.rank) found.set(id, { rank, hit });
   };
   for (const field of fields) {
-    const rank = rankIn(namesOf(field), wordsOf(field, around), asked);
+    const rank = rankIn(namesOf(field), wordsOf(field, around.get(idOf(field))), asked);
     const shown = rank === null ? null : insteadOf(field);
     if (rank === null || !shown) continue;
-    if (shown === field) add(idOf(field), rank, { field, former: formerIn(field, rank, asked) });
-    else add(idOf(shown), 3, { field: shown });
+    if (idOf(shown) === idOf(field)) {
+      add(idOf(field), rank, { field: shown, former: formerIn(field, rank, asked) });
+    } else add(idOf(shown), 3, { field: shown });
   }
   for (const place of SEARCH_PLACES) {
     const rank = rankIn([place.label], [place.path, place.words], asked);

@@ -29,7 +29,7 @@ import { AttachmentStrip } from '../attachments/AttachmentStrip';
 import { useFileDrop } from '../attachments/useFileDrop';
 import type { useAttachments } from '../attachments/useAttachments';
 import { isSteerChord } from '../composer/composerKeys';
-import { escapeStopsRunMark } from './escapeStopsRun';
+import { escapeStopsRunMark } from '@/components/features/agents/composer/escapeStopsRun';
 import { hasLostContext, isActiveJobState, workspaceStarted } from '../conversationJob';
 import { modelOverride, type ModelChoice } from '../composer/modelSource';
 import { TaskModelConnectionNotice } from '../composer/TaskModelConnectionNotice';
@@ -41,7 +41,7 @@ import {
   useGoalCommand,
   type ComposerActions,
   type GoalCommandControls,
-} from '../goal/useGoalCommand';
+} from '@/components/features/agents/composer/useGoalCommand';
 import type { useThreadComposerMcp } from '../mcp/useThreadComposerMcp';
 import { useMcpPermissionsDialog } from '../mcp/McpPermissionsDialog';
 import type { ComposerSsh } from '../ssh/useComposerSsh';
@@ -52,7 +52,11 @@ import {
   type ComposerDraftStore,
 } from '../composer/useComposerDraft';
 import type { usePendingMessages } from '../composer/usePendingMessages';
-import { ComposerOptionsButton, ComposerOptionsPanel, useComposerOptions } from './ComposerOptions';
+import {
+  ComposerOptionsButton,
+  ComposerOptionsPanel,
+  useComposerOptions,
+} from '@/components/features/agents/composer/ComposerOptions';
 import { ComposerStatusLine, type ComposerTodosControl } from './ComposerStatusLine';
 import { ComposerMorph } from './ComposerMorph';
 import { composerBox, restingView, useComposerRest } from './composerRest';

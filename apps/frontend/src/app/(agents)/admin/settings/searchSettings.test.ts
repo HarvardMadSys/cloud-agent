@@ -39,6 +39,10 @@ describe('Find a setting', () => {
     ['Enable Chameleon auto-scaling', 'enabled'],
     ['Initial duration', 'cloudlab.duration'],
     ['Deployment profiles', 'deployment_profiles'],
+    ['Decision cooldown', 'cooldown_seconds'],
+    ['Request renewal automatically', 'renewal_policy.enabled'],
+    ['CloudLab defaults', 'cloudlab.project'],
+    ['this node', 'server_setup.control.address'],
   ])('finds what the old forms of servers and auto-scaling called %s', (asked, key) => {
     expect(keys(asked)).toContain(key);
   });
@@ -72,19 +76,6 @@ describe('Find a setting', () => {
     expect(keys('自动扩缩容')).toContain('enabled');
     expect(keys('Codex')).toContain('Codex');
     expect(keys('agent versions')).toEqual(expect.arrayContaining(['Claude Code', 'Antigravity']));
-  });
-
-  it('finds the settings of servers and auto-scaling by the names their forms had', () => {
-    for (const [name, key] of [
-      ['Maximum hosts', 'max_hosts'],
-      ['Decision cooldown', 'cooldown_seconds'],
-      ['Request renewal automatically', 'renewal_policy.enabled'],
-      ['Deployment profiles', 'deployment_profiles'],
-      ['Preferred node types', 'cloudlab.node_types'],
-      ['CloudLab defaults', 'cloudlab.project'],
-      ['this node', 'server_setup.control.address'],
-    ])
-      expect(keys(name), name).toContain(key);
   });
 
   it('answers with what has to be changed first for a setting that does not apply', () => {

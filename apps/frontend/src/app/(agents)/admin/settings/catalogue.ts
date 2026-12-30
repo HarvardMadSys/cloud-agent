@@ -184,7 +184,7 @@ export function catalogueOf(configuration: Configuration, servers: ServerChoices
 }
 
 /** The address of a setting. */
-export function hrefIn({ subjects }: Catalogue, field: SettingField): string {
+export function hrefIn({ subjects }: Pick<Catalogue, 'subjects'>, field: SettingField): string {
   const subject = subjects.find(({ title }) => title === field.path[0]);
   return subject ? subjectHref(subject.key, field.key) : SETTINGS;
 }

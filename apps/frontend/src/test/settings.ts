@@ -21,6 +21,7 @@ export const SERVER_SETTINGS = serverSettings as unknown as Pick<Configuration, 
 
 type States = Record<string, Partial<SettingState>>;
 type Saving = ConfigurationChange['documents'][number];
+type Document = Saving['document'];
 
 const DEFINITIONS = SETTINGS_PAGES.flatMap(({ groups }) =>
   groups.flatMap(({ settings }) => settings),
@@ -113,17 +114,23 @@ export function settingsServer(states: States = {}, documents: Record<string, ob
     const changed = since.length && (secret || differs(document, key, since.at(-1)?.previous));
     return changed ? { by: since[0].by!.actor_label!, at: since[0].at! } : undefined;
   };
+  /** The same of one that another setting depends on, with its value then and now. */
+  const related = (document: Document, key: string, reviewed: number) => {
+    const by = changeOf(document, key, reviewed);
+    if (!by) return [];
+    const first = (records.get(document) ?? []).findLast(
+      (one) => Number(one.revision) > reviewed && one.key === key,
+    );
+    const { default: usual } = definitionOf(document, key);
+    const value = stateOf(document, key)!.value!;
+    return [{ document, key, value, previous: first?.previous ?? usual ?? null, ...by }];
+  };
   /** The changed defaults of new servers that auto-scaling would store, being turned on. */
   const defaultsChanged = ({ document, changes, defaults_revision: after }: Saving) => {
     if (document !== 'autoscaling' || changes.enabled !== true) return {};
     const own = (key: string) => `${document}/${key}` in saved || key in changes;
     const also = DEFINITIONS.filter((one) => one.default_from && !own(one.key)).flatMap(
-      ({ key, default_from: from }) => {
-        const changed = changeOf(from!, key, after ?? 0);
-        return changed
-          ? [{ document: from!, key, value: stateOf(from!, key)!.value!, ...changed }]
-          : [];
-      },
+      ({ key, default_from: from }) => related(from as Document, key, after ?? 0),
     );
     return also.length
       ? { also_changed: also, defaults_revision: revisions.get('compute') ?? 1 }
@@ -138,11 +145,9 @@ export function settingsServer(states: States = {}, documents: Record<string, ob
         const reviewed = Number(own?.[key] ?? oldest);
         const { secret, sent_to: sentTo } = definitionOf(document, key);
         const itself = changeOf(document, key, reviewed);
-        const destinations = (value === null ? [] : (sentTo ?? [])).flatMap((place) => {
-          const moved = place in changes ? undefined : changeOf(document, place, reviewed);
-          const { value: now } = stateOf(document, place) ?? {};
-          return moved ? [{ document, key: place, value: now!, ...moved }] : [];
-        });
+        const destinations = (value === null ? [] : (sentTo ?? [])).flatMap((place) =>
+          place in changes ? [] : related(document, place, reviewed),
+        );
         const defaults = key === 'enabled' ? defaultsChanged(sent) : {};
         if (!itself && !destinations.length && !defaults.also_changed) return [];
         const state = stateOf(document, key);
