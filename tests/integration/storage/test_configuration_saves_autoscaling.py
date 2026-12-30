@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from types import SimpleNamespace
 from typing import Any
@@ -10,6 +11,7 @@ from unittest.mock import AsyncMock
 import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
+from tests.support.db import wait_for_lock_wait
 from tests.support.host_pool import enrol
 from tests.support.services import use_services
 
@@ -17,10 +19,14 @@ from cloud_agent import settings
 from cloud_agent.api import admin_compute, admin_configuration
 from cloud_agent.api.deps import verify_admin_access
 from cloud_agent.api.errors import install_domain_errors
+from cloud_agent.application.autoscaling_save import with_prepared_pool
 from cloud_agent.application.compute_resources import ComputeCommands
+from cloud_agent.domain.configuration import Edit
 from cloud_agent.ports.external.host_bootstrap import DeploymentProfile
 from cloud_agent.providers.compute.compute_registry import build_registry
 from cloud_agent.providers.compute.compute_secrets import ComputeSecretStore
+from cloud_agent.storage._sql.autoscaling_document import AutoscalingDocument
+from cloud_agent.storage._sql.configuration import save_documents
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
@@ -125,9 +131,9 @@ async def _admin(host_pool_db, host_pool_store, hosts, monkeypatch):
         async def refused(**documents: tuple[int, dict[str, Any]]) -> dict[str, str]:
             answer = await save(**documents)
             assert answer.status_code == 422, answer.text
-            return {
-                one["key"]: one["message"] for one in answer.json()["detail"]["error"]["settings"]
-            }
+            told = answer.json()["detail"]["error"]["settings"]
+            assert len({(one["document"], one["key"]) for one in told}) == len(told), told
+            return {one["key"]: one["message"] for one in told}
 
         async def shown() -> dict[str, Any]:
             document = (await client.get(_URL)).json()["documents"]["autoscaling"]
@@ -615,6 +621,28 @@ async def test_an_empty_default_is_not_stored(admin):
     assert not (await _configuration(admin)).get("node_types")
 
 
+async def test_an_empty_default_that_replaces_a_value_needs_the_revision(admin):
+    """Somebody emptied it since, and the pool would lose the value it has."""
+    await admin.save(compute=(0, {**_CLOUDLAB_DEFAULTS, "cloudlab.node_types": "c6525-25g"}))
+    await admin.save(autoscaling=(0, {**_FROM_THE_DEFAULTS, "cloudlab.node_types": "r650"}))
+    await admin.save(compute=(1, {"cloudlab.node_types": ""}))
+    body = {
+        "document": "autoscaling",
+        "reviewed_revision": 1,
+        "changes": {"cloudlab.node_types": None},
+    }
+    answer = await admin.client.put(_URL, json={"documents": [body]})
+    assert answer.status_code == 409, answer.text
+    [conflict] = answer.json()["detail"]["error"]["settings"]
+    assert (conflict["key"], conflict["defaults_revision"]) == ("cloudlab.node_types", 2)
+    assert (await _configuration(admin))["node_types"] == ["r650"]
+
+    # With the number it is what was reviewed.
+    answer = await admin.client.put(_URL, json={"documents": [{**body, "defaults_revision": 2}]})
+    assert answer.status_code == 200, answer.text
+    assert (await _configuration(admin))["node_types"] == []
+
+
 async def test_a_default_whose_record_is_missing_is_a_conflict(admin):
     """The save of the defaults stands when its record could not be written."""
     await admin.save(compute=(0, _CLOUDLAB_DEFAULTS))
@@ -827,6 +855,42 @@ async def test_all_that_is_missing_is_told_at_once_each_at_its_setting(admin):
     assert {"cloudlab.duration", "connection_id", "ssh_connection_id"} <= set(refused)
 
 
+@pytest.mark.parametrize(
+    ("changes", "at"),
+    [
+        ({"enabled": True, "max_hosts": 9, "deployment_profiles": "route-a"}, "max_hosts"),
+        ({"max_hosts": 9, "min_hosts": 2}, "max_hosts"),
+        ({"max_hosts": 9, "deployment_profiles": ""}, "max_hosts"),
+        ({"deployment_profiles": "Route A", "max_hosts": 2}, "deployment_profiles"),
+        ({"connection_id": "l" * 129}, "connection_id"),
+        ({"cloudlab.project": "p" * 129}, "cloudlab.project"),
+        ({"renewal_policy.reason": "r" * 2001}, "renewal_policy.reason"),
+        (
+            {
+                "renewal_policy.extend_to_horizon_seconds": 9_999_999,
+                "renewal_policy.renew_before_seconds": 20_000,
+            },
+            "renewal_policy.extend_to_horizon_seconds",
+        ),
+    ],
+)
+async def test_a_refused_value_is_refused_once_and_nothing_is_told_of_it(admin, changes, at):
+    """The checks of several values together do not know it, so they would be about another one."""
+    await admin.save(autoscaling=(0, _POOL))
+    alone = {key: value for key, value in _POOL.items() if key not in changes}
+    refused = await admin.refused(autoscaling=(1, {**alone, **changes}))
+    assert set(refused) == {at}
+
+
+async def test_an_account_that_is_refused_is_not_told_to_be_checked(admin):
+    await admin.save(autoscaling=(0, {**_POOL, "enabled": False}))
+    await admin.db.execute(
+        "UPDATE agent_compute_connections SET status='unverified' WHERE id='lab'"
+    )
+    refused = await admin.refused(autoscaling=(1, {"enabled": True, "connection_id": "l" * 129}))
+    assert refused.keys() == {"connection_id"} and "Check" not in refused["connection_id"]
+
+
 async def test_an_ssh_key_that_is_not_checked_is_told_at_the_key(admin):
     await admin.db.execute(
         """UPDATE agent_runner_policy SET compute_defaults='{"ssh_connection_id": "key-b"}'"""
@@ -969,6 +1033,24 @@ async def test_the_wait_after_a_failure_ends_too(admin):
     await admin.save(autoscaling=(0, _POOL))
     await _failed(admin, count=0, unplaced=4, failed_at="2026-12-29T10:00:00+00:00")
     assert (await admin.client.post(_RETRY)).status_code == 200
+
+
+async def test_a_retry_waits_for_the_save_that_turns_the_pool_off(admin):
+    """It would let a pool rent again that is off by the time it answers."""
+    await admin.save(autoscaling=(0, _POOL))
+    await _failed(admin)
+    off = Edit("autoscaling", {"enabled": False}, reviewed_revision=1)
+    [edit], _ = await with_prepared_pool([off], [], admin.commands)
+    async with admin.db.acquire() as saving, saving.transaction():
+        await save_documents(
+            saving, [AutoscalingDocument(edit)], actor_id="admin:ben", admin_ip="192.0.2.7"
+        )
+        retry = asyncio.create_task(admin.client.post(_RETRY))
+        # Whichever of the pool's two rows it waits for.
+        await wait_for_lock_wait(admin.db, "agent_cloudlab_autoscaling")
+        assert not retry.done()
+    answer = await asyncio.wait_for(retry, 10)
+    assert (answer.status_code, answer.json()["detail"]["code"]) == (409, "autoscaling_disabled")
 
 
 async def test_a_pool_that_is_off_tries_nothing_again(admin):

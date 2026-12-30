@@ -309,6 +309,8 @@ SENSITIVE_ACTIONS: tuple[str, ...] = (
     "agent.compute.server.add",
     "agent.compute.server.remove",
     "agent.compute.server.force_remove",
+    # The pool adds servers again after it stopped.
+    "agent.compute.autoscaling.retry",
     "agent.compute.allocation.import",
     "agent.compute.allocation.policy",
     "agent.compute.allocation.extend",
@@ -331,7 +333,6 @@ ROUTINE_ACTIONS: tuple[str, ...] = (
     "agent.compute.profile.remove",
     "agent.compute.server.preflight",
     "agent.compute.operation.retry",
-    "agent.compute.autoscaling.retry",
     "agent.compute.operation.cancel",
     "agent.compute.operation.resolve",
     "agent.compute.operation.confirm_absent",

@@ -301,7 +301,7 @@ async def save_documents(
     conflicts = [conflict for one in ordered for conflict in await _conflicts(conn, one)]
     if conflicts:
         raise ConfigurationChanged(conflicts)
-    refusals = [refusal for one in ordered for refusal in (*one.refused, *await one.refusals(conn))]
+    refusals = [refusal for one in ordered for refusal in await _refusals(conn, one)]
     if refusals:
         raise SettingsRefused(refusals)
     changed: dict[Document, list[RecordedChange]] = {}
@@ -396,6 +396,13 @@ class _Trail:
             return None
         (newest, _), (_, previous) = later[0], later[-1]
         return _Changed(previous, newest.by, newest.at)
+
+
+async def _refusals(conn: Any, document: Document) -> list[SettingRefusal]:
+    """What the caller refused, and what the document does of the other settings."""
+    alone = {refusal.key for refusal in document.refused}
+    found = [refusal for refusal in await document.refusals(conn) if refusal.key not in alone]
+    return [*document.refused, *found]
 
 
 async def _conflicts(conn: Any, document: Document) -> list[SettingConflict]:
@@ -494,11 +501,14 @@ async def _changed_defaults(
     if defaults is None:
         return {}
     if after is None:
-        # An empty default is not stored. With a revision it is compared: it may have had a value.
+        # An empty default is stored only where it replaces a value. With a revision it is compared
+        # anyway: it may have had one.
         stored = {
             key: keys
             for key, keys in stored.items()
-            if any(defaults.now(one) not in (None, "") for one in keys)
+            if any(
+                {defaults.now(one), as_text(document.before.get(one))} - {None, ""} for one in keys
+            )
         }
     if not stored:
         return {}
