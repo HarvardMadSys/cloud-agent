@@ -176,20 +176,15 @@ class FakeProjectsMixin:
             and job.get("project_id") == project_id
             and job.get("deleted_at") is None
         }
-        affected = 0
         if conversations_action == "archive":
             for tid in threads:
                 archived.setdefault(tid, now)
-                affected += 1
         elif conversations_action == "delete":
             for job in jobs.values():
                 if job["thread_id"] in threads:
                     job["deleted_at"] = now
-            affected = len(threads)
         return {
             "project_id": project_id,
-            "conversations_action": conversations_action,
-            "affected_conversations": affected,
             "released_residencies": [],
         }
 

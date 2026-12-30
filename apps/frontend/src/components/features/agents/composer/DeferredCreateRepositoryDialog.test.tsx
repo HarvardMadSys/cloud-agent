@@ -35,7 +35,6 @@ beforeEach(() => {
     repo: 'alice/new-project',
     web_url: 'https://github.com/alice/new-project',
     accessible: false,
-    default_branch: 'main',
   });
   vi.mocked(listRepoBranches).mockResolvedValue({
     default: 'main',

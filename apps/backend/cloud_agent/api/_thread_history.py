@@ -24,7 +24,6 @@ def message_response(message: dict[str, Any], offset: int = 0) -> AgentThreadMes
         created_at=_iso(message["created_at"]),
         mid_turn=bool(message.get("mid_turn")),
         turn_no=message.get("turn_no"),
-        content_length=length,
         content_truncated=end < length,
         next_offset=end if end < length else None,
     )

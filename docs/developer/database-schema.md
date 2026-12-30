@@ -126,9 +126,10 @@ are kept.
 **Secrets at rest.** No usable credential is stored in the clear:
 
 - A token the control plane only has to recognize is stored as a hash:
-  account sessions, emailed links and phone codes, team invitation links,
-  host enrollment tokens and credentials, server registration tokens and
-  OAuth `state` values. Passwords are stored as password hashes.
+  account sessions, emailed links, the codes sent by mail and by SMS, team
+  invitation links, named admin tokens, host enrollment tokens and
+  credentials, server registration tokens and OAuth `state` values. Passwords
+  are stored as password hashes.
 - A credential the control plane must use again is stored in a `*_ciphertext`
   column. It is Fernet ciphertext under a key derived from a secret and a
   domain that names the kind of credential (`apps/backend/cloud_agent/crypto/`),
@@ -275,14 +276,12 @@ are deleted, and its turns, attempts, events and transcript stay.
 ### What attempts record
 
 Rows that belong to one attempt record what it measured, what its agent was
-told and what it was admitted to do, and go with the attempt. The context
-profile is a cache: a reader rebuilds a row that is missing or older than the
-attempt's events. A sandbox incident is an
-`incident.*` row of `agent_sandbox_events` that a host reported, and the
-prompt of a conversation's next turn tells its agent of those it has not been
-told yet. An `incident.files_restored` row is no incident: the control plane
-writes it when the owner puts the files back, so that every agent of the group
-is told the same way.
+told and what it was admitted to do, and go with the attempt. A sandbox
+incident is an `incident.*` row of `agent_sandbox_events` that a host reported,
+and the prompt of a conversation's next turn tells its agent of those it has
+not been told yet. An `incident.files_restored` row is no incident: the control
+plane writes it when the owner puts the files back, so that every agent of the
+group is told the same way.
 
 What an agent does has its times from one clock per turn, so they can be compared
 to each other: an event of the agent has `occurred_at`, and a tool call or a process

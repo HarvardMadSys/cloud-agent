@@ -7,6 +7,8 @@ import { PencilIcon } from '@/components/ui/icons';
 import type { UserProfile } from '@/lib/api/userProfile';
 import '@/lib/i18n/dictionaries/companions';
 
+import { COMPANION_LINE } from './AvatarTile';
+
 /**
  * The companion's `tile` as the button that opens the others. On a first visit a line under it
  * says so, and then names the one the owner chose. In a short window the line is closer, so that
@@ -43,9 +45,7 @@ export function CompanionButton({
           </span>
         </span>
         {firstVisit ? (
-          <span
-            className={`-mb-2.5 mt-1 px-2 text-[13px] font-medium leading-4 [@media(min-height:800px)]:mb-0 [@media(min-height:800px)]:mt-1.5 [@media(min-height:800px)]:leading-5 ${chosen ? 'text-secondary' : 'text-accent'}`}
-          >
+          <span className={`${COMPANION_LINE} ${chosen ? 'text-secondary' : 'text-accent'}`}>
             {chosen ?? t('companions.choose')}
           </span>
         ) : null}
