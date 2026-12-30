@@ -456,7 +456,7 @@ Choose `AGENT_EGRESS_CHAT_NETWORK_POOL`, the resolver and the protected CIDRs
 for your network; the sample range is only an example. Keep the release's
 per-group nftables policy. Environment values are single-line dotenv data,
 never sourced as shell. The supported substitutions are `{deploy_root}`,
-`{host}`, `{node_id}` and `{allocation_id}`.
+`{host}`, `{node_id}`, `{allocation_id}` and `{deployment_sha}`.
 
 ### Removing an unused setup or account
 

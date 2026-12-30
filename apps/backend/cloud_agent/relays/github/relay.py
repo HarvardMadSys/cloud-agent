@@ -6,12 +6,13 @@ for those two names that only this deployment can sign. git and ``gh`` hold a re
 App user token, and only while that residency is serving a running, leased turn on an enrolled
 host.
 
-The owner's token is used only for the conversation's own repository and the reads of ``/user``
-and ``/rate_limit``: GitHub cannot narrow a user token to one repository, so
+The owner's token is used only for the conversation's own repositories (one, or each of a named
+project's chat) and the reads of ``/user`` and ``/rate_limit``: GitHub cannot narrow a user token
+to chosen repositories, so
 :mod:`cloud_agent.source_control.github_relay_policy` does, and any other page goes to GitHub
 with no credential. A write whose JSON body the relay checks goes to GitHub as the document the
 checks read, written out again. Credentials the sandbox brought itself pass through untouched.
-In GitHub's answer about the conversation's repository, the addresses of a list's other pages
+In GitHub's answer about such a repository, the addresses of a list's other pages
 name it by its name, so that they are asked for with the credential too.
 """
 

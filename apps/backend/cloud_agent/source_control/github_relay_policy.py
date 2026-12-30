@@ -1,11 +1,11 @@
 """What the GitHub relay lets a conversation do as its owner. Pure decisions, no I/O.
 
-GitHub cannot narrow a user token to one repository, so this module does. A
-request about the conversation's own repository that is allowed is sent with
+GitHub cannot narrow a user token to chosen repositories, so this module does. A
+request about a repository of the conversation that is allowed is sent with
 the owner's token (``CREDENTIAL``), as are the reads ``gh`` makes first
 (``_ACCOUNT_READS``). A request about anything else is forwarded with no
 credential (``ANONYMOUS``). GraphQL, which can name any repository, and
-everything not allowed on the conversation's repository are refused
+everything not allowed on a repository of the conversation are refused
 (``REFUSE``), including any path GitHub could route differently from these rules.
 """
 

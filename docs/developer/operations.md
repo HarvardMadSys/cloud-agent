@@ -794,7 +794,8 @@ Credential boundaries:
 
 - **No repository credential enters the sandbox.** The owner's GitHub token stays
   in the control plane for the GitHub relay. The runner's clone credential is
-  read-only, scoped to one repository and never written to `.git/config` (it
+  read-only, scoped to one repository (a named project's chat gets one for each
+  of its repositories) and never written to `.git/config` (it
   travels in git's environment), and the runner refuses to start the agent if it
   finds the token anywhere under `.git/`.
 - **git and `gh` act as the owner without the owner's token.** A member's
@@ -2396,8 +2397,8 @@ without calling the callback, and an install URL pointing at the OAuth endpoint
 loops a user with no installation through authorization.
 
 The runner's clone token is a separate installation token, requested as
-`contents: read` on the one repository being worked on, so checkout does not
-inherit the App's broader permissions.
+`contents: read` on one repository; a named project's chat gets one for each of
+its repositories. Checkout does not inherit the App's broader permissions.
 
 #### The GitHub relay
 
@@ -2414,12 +2415,13 @@ certificate.
 
 The relay accepts the placeholder only while its residency serves a running,
 leased, unstopped turn on an enrolled host. It then sends a request about the
-conversation's repository, and the reads of `/user` and `/rate_limit` that `gh`
+conversation's repository (in a named project's chat, any of the chat's
+repositories), and the reads of `/user` and `/rate_limit` that `gh`
 makes first, with the owner's GitHub App user token, and any other request with
 no credential. It refuses GraphQL, which can name any repository, and a path
 that GitHub could route differently from how the relay reads it: one with a dot
 segment, a fragment or a control character, or with an escaped character in the
-segments that name a repository. In the conversation's repository it also
+segments that name a repository. In such a repository it also
 refuses:
 
 - deleting a branch or a tag, and pushing or creating any ref that is not a
@@ -2469,7 +2471,7 @@ refused too.
 
 Reviewing a pull request is on the allowlist, approving and dismissing reviews
 included. Accepted: an agent can therefore approve, or dismiss a review of, any
-pull request in the conversation's repository as its owner, another person's
+pull request in a repository of the conversation as its owner, another person's
 included, which satisfies a required approval wherever the owner's counts
 ([AGENTS.md §7](../../AGENTS.md#github)).
 
