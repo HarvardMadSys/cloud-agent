@@ -26,6 +26,7 @@ from cloud_agent.application.configuration import use_saved_settings
 from cloud_agent.domain.errors import Refused, Unavailable
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.outbound.clients import AddressPolicy, outbound_client
+from cloud_agent.outbound.tls import shared_tls_context
 from cloud_agent.setting_definition import SettingsRevisionConflict
 from cloud_agent.source_control.github_app import GITHUB_API
 from cloud_agent.source_control.source_control import (
@@ -290,7 +291,10 @@ def github_transport() -> httpx.AsyncBaseTransport | None:
 
 def _client() -> httpx.AsyncClient:
     return outbound_client(
-        AddressPolicy.CODE_NAMED, timeout=_timeout(), transport=github_transport()
+        AddressPolicy.CODE_NAMED,
+        timeout=_timeout(),
+        transport=github_transport(),
+        verify=shared_tls_context(),
     )
 
 

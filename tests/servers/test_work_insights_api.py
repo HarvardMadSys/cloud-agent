@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 from unittest.mock import AsyncMock
 
 import httpx
@@ -73,3 +74,21 @@ async def test_the_avatar_is_the_companion_the_owner_chose_in_the_habitat_of_the
             assert (
                 avatar["data_url"] != generate_user_avatar("owner-1", companion=companion).data_url
             )
+
+
+async def test_insights_are_derived_off_the_event_loop(app, monkeypatch):
+    derived_on: list[int] = []
+    derive = work_insights.current_insights
+
+    def recording(*args):
+        derived_on.append(threading.get_ident())
+        return derive(*args)
+
+    monkeypatch.setattr(work_insights, "current_insights", recording)
+    session = SESSIONS.sign_in("owner-1")
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="https://agent.example"
+    ) as http:
+        read = await http.get(PATH, headers={"Authorization": f"Bearer {session}"})
+    assert read.status_code == 200
+    assert len(derived_on) == 1 and derived_on[0] != threading.get_ident()

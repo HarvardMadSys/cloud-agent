@@ -207,16 +207,16 @@ def _task_memories(memories: dict[str, Any], *, project: list[Any], user: list[A
 def fit_task_memories(memories: dict[str, Any]) -> dict[str, Any]:
     """Keep the memories that fit the task's prompt, project ones first, in the order given."""
     kept: dict[str, list[dict[str, str]]] = {"project": [], "user": []}
-    for scope in ("project", "user"):
+    # The length of the whole document, kept up to date instead of encoding it again per entry.
+    size = len(_TASK_HEADER) + len(_task_memories(memories, **kept)) + len(_TASK_FOOTER)
+    for scope, taken in kept.items():
         for memory in memories.get(scope) or []:
-            candidate = {
-                **kept,
-                scope: [*kept[scope], {"id": memory["id"], "content": memory["content"]}],
-            }
-            encoded = _task_memories(memories, **candidate)
-            if len(_TASK_HEADER) + len(encoded) + len(_TASK_FOOTER) > TASK_CONTEXT_LIMIT:
+            entry = {"id": memory["id"], "content": memory["content"]}
+            added = len(json.dumps(entry, ensure_ascii=False)) + (len(", ") if taken else 0)
+            if size + added > TASK_CONTEXT_LIMIT:
                 break
-            kept = candidate
+            size += added
+            taken.append(entry)
     extra = {"project_id": memories["project_id"]} if memories.get("project_id") is not None else {}
     return {"repo": memories.get("repo"), **extra, **kept}
 

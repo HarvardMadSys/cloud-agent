@@ -10,7 +10,7 @@ from unittest.mock import AsyncMock
 import httpx
 import pytest
 from fastapi import FastAPI
-from tests.support.owners import SESSIONS, account_record, use_session_secret
+from tests.support.owners import SESSIONS, DirectorySessions, account_record, use_session_secret
 from tests.support.services import use_services
 from tests.support.storage import capability_mock, partial_storage
 
@@ -90,7 +90,9 @@ def app(monkeypatch):
     application.dependency_overrides[get_owner_directory] = lambda: gateway
     profiles = capability_mock("user_profile")
     profiles.companions.return_value = {}
-    store = partial_storage(local_accounts=SESSIONS, teams=repository, user_profile=profiles)
+    sessions = DirectorySessions(gateway)
+    store = partial_storage(local_accounts=sessions, teams=repository, user_profile=profiles)
+    application.state.sessions = sessions
     application.state.profiles = profiles
     application.dependency_overrides[get_storage] = lambda: store
     application.state.repository = repository
@@ -362,7 +364,9 @@ def _directory(app, *records):
     accounts = AsyncMock()
     accounts.get_account.side_effect = known.get
     accounts.get_accounts.side_effect = lambda ids: [known[i] for i in ids if i in known]
-    app.dependency_overrides[get_owner_directory] = lambda: LocalOwnerDirectory(accounts)
+    directory = LocalOwnerDirectory(accounts)
+    app.dependency_overrides[get_owner_directory] = lambda: directory
+    app.state.sessions.directory = directory
     return accounts
 
 
