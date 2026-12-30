@@ -40,14 +40,14 @@ export interface ServerSettings {
   nodes: ReadonlyMap<string, NodeSettings>;
   /** None where the control plane does not say how the lease is set. */
   lease: SettingGroup[];
-  catalogue: Pick<Catalogue, 'fields' | 'when'>;
+  catalogue: Pick<Catalogue, 'fields' | 'published' | 'when'>;
   saved: ReadonlyMap<string, SavedAt>;
 }
 
 export const NO_SETTINGS: ServerSettings = {
   nodes: new Map(),
   lease: [],
-  catalogue: { fields: [], when: new Map() },
+  catalogue: { fields: [], published: [], when: new Map() },
   saved: new Map(),
 };
 
@@ -200,7 +200,12 @@ export function settingsOf(
       lease.push({ group, field: add(field, savedOfLease(definition, allocation)) });
     }
   }
-  return { nodes: byNode, lease: grouped(lease), catalogue: { fields, when }, saved };
+  return {
+    nodes: byNode,
+    lease: grouped(lease),
+    catalogue: { fields, published: fields, when },
+    saved,
+  };
 }
 
 /** The settings of `host` that it does not use yet, and those it has not said what it uses for. */

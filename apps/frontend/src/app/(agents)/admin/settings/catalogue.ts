@@ -261,7 +261,7 @@ export function appliesIn(
 
 /** The first setting that keeps `field` from applying, which is where a link to it leads. */
 export function governorOf(
-  catalogue: Pick<Catalogue, 'when' | 'fields'>,
+  catalogue: Pick<Catalogue, 'when' | 'published'>,
   field: SettingField,
   valueOf: ValueReader,
 ) {

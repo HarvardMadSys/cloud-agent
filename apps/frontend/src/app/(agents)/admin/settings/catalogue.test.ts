@@ -83,7 +83,7 @@ describe('the settings that apply', () => {
     });
     const replacing = lease('elm', 'rotation_enabled');
     const catalogue = {
-      fields: [replacing, lease('oak', 'rotation_enabled')],
+      published: [replacing, lease('oak', 'rotation_enabled')],
       when: new Map(
         ['elm', 'oak'].map((name) => [
           valueId(lease(name, 'max_node_age_seconds')),
