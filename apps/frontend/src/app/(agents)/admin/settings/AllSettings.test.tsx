@@ -166,6 +166,7 @@ describe('All settings', () => {
     expect(subject('Models')).toHaveTextContent(/of 5 own subscriptions allowed/);
     expect(subject('Integrations')).toHaveTextContent('GitHub, Brave Search2 changed');
     expect(subject('Sandboxes')).toHaveTextContent('2 cores, 4 GiB, containers');
+    expect(subject('Servers')).toHaveTextContent('1 server');
     expect(subject('Auto-scaling')).toHaveTextContent('2 to 6 servers on CloudLab');
     expect(subject('Security')).toHaveTextContent('Server signing key');
     expect(subject('Alerts and logs')).toHaveTextContent('Alerts go to a webhook');
