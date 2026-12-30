@@ -30,15 +30,10 @@ export function hiddenUnread(
 }
 
 /**
- * What the forks a row hides are at work on, for the row's mark and its words: one that waits for
- * an answer before one that waits for a sign-in, then one that runs, which gives way to the row's
- * own wait, and last one that is queued, which gives way to the row's own run. `reads` draws
- * nothing and has to be rendered: it follows the forks' questions.
+ * Which of the running `rows` wait for an answer. `reads` draws nothing and has to be rendered: it
+ * follows their questions.
  */
-export function useHiddenForks(
-  tree: TreeRow | undefined,
-  own: OwnRun,
-): { forks: ForksStatus | undefined; reads: ReactNode } {
+export function useReviews(rows: SidebarConversation[]) {
   const [waiting, setWaiting] = useState<ReadonlySet<string>>(new Set());
   const report = useCallback((key: string, waits: boolean) => {
     setWaiting((old) => {
@@ -49,12 +44,29 @@ export function useHiddenForks(
       return next;
     });
   }, []);
+  const reads: ReactNode = rows.map((row) => (
+    <ReviewWatch key={row.key} row={row} onChange={report} />
+  ));
+  return { waiting, reads };
+}
+
+/**
+ * What the forks a row hides are at work on, for the row's mark and its words: one that waits for
+ * an answer before one that waits for a sign-in, then one that runs, which gives way to the row's
+ * own wait, and last one that is queued, which gives way to the row's own run. `reads` draws
+ * nothing and has to be rendered: it follows the forks' questions.
+ */
+export function useHiddenForks(
+  tree: TreeRow | undefined,
+  own: OwnRun,
+): { forks: ForksStatus | undefined; reads: ReactNode } {
   const hidden = tree?.hidden ?? [];
   const active = hidden.filter((fork) => isActiveConversationState(fork.job.conversationState));
+  const { waiting, reads } = useReviews(active);
   const signIn = hidden.some((fork) => rowStatus(fork.job) === 'signIn');
   return {
     forks: forksStatus(active, waiting, signIn, own),
-    reads: active.map((fork) => <ForkReview key={fork.key} fork={fork} onChange={report} />),
+    reads,
   };
 }
 
@@ -72,18 +84,18 @@ function forksStatus(
 }
 
 /**
- * Follows whether one fork waits for an answer, and draws nothing. Each has its own component, kept
- * by the fork's key, so its read goes on when the forks change order.
+ * Follows whether one task waits for an answer, and draws nothing. Each has its own component, kept
+ * by the task's key, so its read goes on when the tasks change order.
  */
-function ForkReview({
-  fork,
+function ReviewWatch({
+  row,
   onChange,
 }: {
-  fork: SidebarConversation;
+  row: SidebarConversation;
   onChange: (key: string, waits: boolean) => void;
 }) {
-  const waits = useSessionReview(fork.job);
-  const { key } = fork;
+  const waits = useSessionReview(row.job);
+  const { key } = row;
   useEffect(() => {
     onChange(key, waits);
     return () => onChange(key, false);

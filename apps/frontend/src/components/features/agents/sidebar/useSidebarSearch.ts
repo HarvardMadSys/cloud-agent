@@ -68,6 +68,16 @@ export function useSearchResults(
   return search;
 }
 
+/** A phone's search that was only touched closes with the list, which opens as a list again. */
+export function useSearchClosesWithList(
+  { searching, setSearchOpen }: SearchState,
+  closed: boolean | undefined,
+) {
+  useEffect(() => {
+    if (closed && !searching) setSearchOpen(false);
+  }, [closed, searching, setSearchOpen]);
+}
+
 /**
  * Opening the search with its shortcut, and closing it, which clears it and gives focus back to the
  * search button.

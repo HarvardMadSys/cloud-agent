@@ -1,6 +1,6 @@
 'use client';
 
-import { useId, useRef, useState } from 'react';
+import { useId, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { useT } from '@/components/providers';
 import {
   MENU_HEADING,
@@ -35,31 +35,49 @@ const FIELDS = [
   },
 ] as const;
 
-/** Whether the list's grouping or order is not the default one. */
-export function viewChanged(value: SidebarPreferences): boolean {
-  return value.group !== DEFAULT_PREFERENCES.group || value.order !== DEFAULT_PREFERENCES.order;
+/** Whether the list's grouping or order is not the default one, given as `usual`. */
+export function viewChanged(
+  value: SidebarPreferences,
+  usual: Pick<SidebarPreferences, 'group' | 'order'> = DEFAULT_PREFERENCES,
+): boolean {
+  return value.group !== usual.group || value.order !== usual.order;
 }
 
 /** The list's grouping and order, in the search panel, since most readers set them once. */
 export function SidebarViewMenu({
   value,
   onChange,
+  usual,
+  triggerRef,
+  more,
 }: {
   value: SidebarPreferences;
   onChange: (field: 'group' | 'order', value: string) => void;
+  /** The default view, where it is another. */
+  usual?: Pick<SidebarPreferences, 'group' | 'order'>;
+  triggerRef?: RefObject<HTMLButtonElement>;
+  /** Rows after these. */
+  more?: (close: () => void) => ReactNode;
 }) {
   const t = useT();
   const id = useId();
-  const trigger = useRef<HTMLButtonElement>(null);
+  const own = useRef<HTMLButtonElement>(null);
+  const trigger = triggerRef ?? own;
   const menu = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
-  const changed = viewChanged(value);
+  const changed = viewChanged(value, usual);
   const popup = usePopupMenu({
     open,
     onOpenChange: setOpen,
     triggerRef: trigger,
     menuRef: menu,
-    placement: { gap: 6, width: 220, maxWidth: 260, preferredHeight: 240, maxHeight: 360 },
+    placement: {
+      gap: 6,
+      width: 220,
+      maxWidth: 260,
+      preferredHeight: more ? 340 : 240,
+      maxHeight: 400,
+    },
     initialFocus: 'selected',
   });
   return (
@@ -128,6 +146,12 @@ export function SidebarViewMenu({
               })}
             </div>
           ))}
+          {more ? (
+            <>
+              <div className={MENU_DIVIDER} role="presentation" />
+              {more(() => setOpen(false))}
+            </>
+          ) : null}
         </div>
       ) : null}
     </>

@@ -212,10 +212,11 @@ hover or focus over the row's mark and time, which keep their places
 hidden, so the title keeps its width and fades out where it runs under them.
 Pin and Archive are for the pointer only and are not tab stops: the keyboard
 reaches both through More, so a row stays two tab stops, or three with a
-chevron for its forks. On a touch screen and
-in the narrow drawer (below 768px) there is room for one button: More always
+chevron for its forks. On a touch screen
+there is room for one button: More always
 shows, touch-sized, beside the title, and a long press on the row opens its
-menu. Permanent deletion is never a
+menu. A phone's rows show no button at all ([On a phone](#on-a-phone)).
+Permanent deletion is never a
 button of the row, and it opens a confirmation that names the conversation;
 nothing is sent (`POST /v1/agent/sessions/delete`) until the owner confirms
 there. The **Archived** page offers its bulk delete only while its last read
@@ -2748,8 +2749,30 @@ uncovers it
 56px of the page stays in view, and a tap on it, Escape or Back slides the page
 over the list again, turning it back from where it is when it is still moving.
 The page stays drawn beside the list with its draft and its place, and cannot be
-reached until it is back. The list has a head of its own there, with **Tasks**
-and the account menu (`PhoneListHead.tsx`).
+reached until it is back.
+
+The list has a head of its own there, with **View options** and the account menu
+(`PhoneListHead.tsx`). **New project** and **Archived** are in the menu of **View
+options**. Its foot has the search field and a round **New task** button
+(`PhoneListFoot.tsx`); while a search is open, its filters stand over the field,
+and a cross in the place of **New task** ends it.
+
+**For you** comes first: the tasks that wait for their owner, then those that
+failed, then those with a result not read yet, at most five rows (`forYou.tsx`).
+The open task is not among them, and a pinned one stays under **Pinned**. The
+button that opens the list has the number of all these tasks, in amber when one
+of them waits, and its name says it too. To know this while the list is closed,
+the app reads the questions of running tasks as often as the open list does. The
+other tasks follow in one list, **Latest**, until the owner groups them by
+project or adds one, which this browser keeps (`groupChosen`). A task under
+**For you** is not repeated in **Latest**, unless forks of it are there, which
+stay under it. Grouped by project, it is in its project as well.
+
+A row is 60px high there. Its second line has the state in words when the task
+waits, runs, is queued or failed, then the project's short name and the time
+(`RowWords.tsx`), and its mark is at its end. Holding a row opens its menu. More
+shows for a mouse and while it has the keyboard's focus, and a screen reader
+finds it after the row.
 
 A task tapped in the list from another page is drawn as its outline before the
 page comes back, so the page left behind is not seen again (`useTaskAhead` in
