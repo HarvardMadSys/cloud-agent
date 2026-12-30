@@ -450,12 +450,13 @@ class SharedChatSessionSupervisor:
                     this_pass.failed("nothing_sampled")
 
     def _guard_loop(self) -> None:
-        """Check the host rules, then lost turns, every pass, whatever the sweep is doing."""
+        """Check the host rules, then lost turns and messages, whatever the sweep is doing."""
         while not self._stop.wait(self._sweep_interval_s):
             with self._loops.run("network_guard") as this_pass:
                 if unproven := self.guard_network().unproven:
                     this_pass.failed(unproven)
             with self._loops.run("lost_turns"):
+                self._sessions.drop_expired_inputs()
                 self.close_lost_turns()
 
     def _sweep_loop(self) -> None:
