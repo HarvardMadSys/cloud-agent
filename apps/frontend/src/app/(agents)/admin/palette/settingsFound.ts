@@ -14,7 +14,6 @@ import {
 import { findSettings, type Found } from '../settings/searchSettings';
 import { SETTINGS } from '../settings/subjects';
 import { FOUND } from './bestFirst';
-import { isSettingsPage } from './pagesFound';
 
 /** No name of a server is shown here, nor is one chosen. */
 const NO_SERVERS: ServerChoices = { names: new Map(), available: null };
@@ -34,7 +33,7 @@ export function settingsIn(
   onScreen: ValueReader = () => undefined,
 ): (asked: string) => PaletteItem[] {
   const catalogue = catalogueOf(configuration, NO_SERVERS);
-  const byId = new Map(catalogue.published.map((field) => [idOf(field), field]));
+  const byId = new Map(catalogue.fields.map((field) => [idOf(field), field]));
   const valueOf: ValueReader = (setting) => {
     const field = byId.get(idOf(setting));
     return (
@@ -55,7 +54,6 @@ export function settingsIn(
     findSettings(catalogue, asked, (field) =>
       appliesIn(catalogue, field, valueOf) ? field : governorOf(catalogue, field, valueOf),
     )
-      .filter((hit) => 'field' in hit || !isSettingsPage(hit.place.href))
       .slice(0, FOUND)
       .map(itemOf);
 }

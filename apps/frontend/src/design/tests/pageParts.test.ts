@@ -61,7 +61,6 @@ const ALLOWED: Record<keyof typeof PARTS, Record<string, string>> = {
     'components/features/agents/job-detail/TaskOpeningView.tsx': 'the outline of that bar',
   },
   facts: {
-    'app/(agents)/admin/settings/ReviewChangesDialog.tsx': 'a value before and after a change',
     'app/(agents)/admin/hosts/SshKeyFacts.tsx': 'a key and a list of keys, each under its label',
     'components/features/agents/trajectory/OverviewStrip.tsx':
       'one figure, whose label only a screen reader needs',

@@ -3,7 +3,6 @@ import { configurationOf } from '../src/test/settings';
 import { holdParts } from './buildParts';
 import {
   answerTo,
-  computeDefaults,
   expectStill,
   heldAdministrator,
   PAGES,
@@ -116,43 +115,28 @@ for (const [name, viewport] of [
       });
     }
 
-    for (const subject of ['sandboxes', 'servers', 'auto-scaling', 'security'])
+    for (const subject of ['sandboxes', 'security'])
       test(`the ${subject} settings stay where they are as each read answers`, async ({ page }) => {
         const order = readsOf('/admin/settings/general').reverse();
         await openInTurn(page, `/admin/settings/${subject}`, order, 'few');
         await expectSteady(page);
       });
 
-    for (const [subject, setting, shown] of [
-      ['servers', '', 'Chameleon defaults'],
-      ['auto-scaling', '', 'Maximum hosts'],
-      ['servers', '#cloudlab.profile_name', 'Template name'],
-      ['auto-scaling', '#max_hosts', 'Maximum hosts'],
-    ])
-      test(`the ${subject} settings${setting} stay where they are as the code of their forms comes last`, async ({
+    for (const [subject, shown] of [
+      ['servers', 'New servers'],
+      ['auto-scaling', 'Pool'],
+    ] as const)
+      test(`the ${subject} settings stay where they are as their code comes last`, async ({
         page,
       }) => {
-        const parts = await holdParts(page, ['ComputeSettings']);
-        const order: Read[] = [...readsOf('/admin/settings'), 'providers', 'connections'];
-        await openInTurn(page, `/admin/settings/${subject}${setting}`, order, 'few');
-        await computeDefaults(page);
-        // The other subject's forms are in the page too, hidden.
-        const forms = page.getByText(shown, { exact: true }).filter({ visible: true });
-        await expect(forms).toHaveCount(0);
-        const waiting = page.getByRole('status').filter({ hasText: /^Loading…$/, visible: true });
-        await expect(waiting).toHaveCount(1);
+        const parts = await holdParts(page, ['ComputeGroups']);
+        const address = `/admin/settings/${subject}` as const;
+        await openInTurn(page, address, readsOf(address), 'few');
+        const group = page.getByRole('heading', { name: shown, exact: true });
+        await expect(group).toHaveCount(0);
         parts.release();
-        await expect(forms).toBeVisible();
-        if (setting) {
-          const control = page.getByLabel(shown, { exact: true }).filter({ visible: true });
-          await expect(control).toBeFocused();
-          await expect(control).toBeInViewport();
-          // The link scrolls to its control. What that brings on screen or takes off it, a shift
-          // names at 0,0; what stays on screen has not moved.
-          const shifts = await page.evaluate(() => window.layoutShifts);
-          const moved = shifts.flatMap((shift) => shift.moved);
-          expect(moved.filter((what) => !/ 0,0 -> | -> 0,0$/.test(what))).toEqual([]);
-        } else await expectSteady(page);
+        await expect(group).toBeVisible();
+        await expectSteady(page);
       });
 
     test('the listed sign-up domains arrive without moving what is around them', async ({
@@ -171,16 +155,16 @@ for (const [name, viewport] of [
   });
 }
 
-test('forms whose code cannot be read say so, and are there after Retry', async ({ page }) => {
-  const parts = await holdParts(page, ['ComputeSettings']);
+test('settings whose code cannot be read say so, and are there after Retry', async ({ page }) => {
+  const parts = await holdParts(page, ['ComputeGroups']);
   parts.refuse(true);
-  await openInTurn(page, '/admin/settings/servers', readsOf('/admin/settings'), 'few');
+  await openInTurn(page, '/admin/settings/servers', readsOf('/admin/settings/servers'), 'few');
   const alert = page.getByRole('alert').filter({ hasText: 'could not be loaded' });
   await expect(alert).toBeVisible();
   parts.refuse(false);
   parts.release();
   await page.getByRole('button', { name: 'Retry' }).click();
-  await expect(page.getByRole('heading', { name: 'Chameleon defaults' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'New servers' })).toBeVisible();
   await expect(alert).toHaveCount(0);
 });
 

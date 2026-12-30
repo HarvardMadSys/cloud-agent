@@ -39,6 +39,12 @@ def _private_host(host: str) -> bool:
 
 _NODE_TYPES = "Use names such as c6525-25g, separated by commas."
 _CHAMELEON_NAME = "Use the name as Chameleon shows it."
+#: What the forms of both clouds called these before.
+_FIRST_LEASE = "Initial duration (hours)"
+_PREFERRED = "Preferred node types (top to bottom)"
+_FIRST_LEASE_ONLY = Consequence(
+    "Only the first lease of a new server has this length.", when="changed"
+)
 
 PAGE = SettingsPage(
     key="servers",
@@ -112,21 +118,43 @@ PAGE = SettingsPage(
                     consequence=Consequence(count="cloudlab_accounts", when="set"),
                 ),
                 CLOUDLAB.setting("project", "Project"),
-                CLOUDLAB.setting("duration", "Lease length", unit="hours"),
+                CLOUDLAB.setting(
+                    "duration",
+                    "Lease length",
+                    former_label=_FIRST_LEASE,
+                    unit="hours",
+                    consequence=_FIRST_LEASE_ONLY,
+                    costs=True,
+                ),
                 CLOUDLAB.setting(
                     "node_types",
                     "Node types, in order",
+                    former_label=_PREFERRED,
                     description=(
                         "A new server takes the first type with a free node. Empty leaves the "
                         "type to the template."
                     ),
+                    empty="The type of the template",
                     hint=_NODE_TYPES,
+                    costs=True,
                 ),
-                CLOUDLAB.setting("profile_project", "Template project"),
-                CLOUDLAB.setting("profile_name", "Template name"),
+                CLOUDLAB.setting(
+                    "profile_project",
+                    "Template project",
+                    description="The project that publishes the CloudLab profile.",
+                ),
+                CLOUDLAB.setting(
+                    "profile_name",
+                    "Template name",
+                    description="The name of the CloudLab profile that a new server starts from.",
+                ),
                 CLOUDLAB.setting(
                     "node_type_binding",
                     "Node type parameter",
+                    former_label="Node type profile parameter",
+                    description=(
+                        "The template's parameter that selects the hardware, usually phystype."
+                    ),
                     hint="Use letters, digits and underscores.",
                 ),
                 CLOUDLAB.setting(
@@ -140,20 +168,26 @@ PAGE = SettingsPage(
                 CHAMELEON.setting(
                     "duration",
                     "Lease length",
+                    former_label=_FIRST_LEASE,
                     unit="hours",
                     description="Chameleon extends a lease only within 48 hours of its end.",
+                    consequence=_FIRST_LEASE_ONLY,
+                    costs=True,
                 ),
                 CHAMELEON.setting(
                     "node_types",
                     "Node types, in order",
+                    former_label=_PREFERRED,
                     description=(
                         "A lease takes the first type with a node free for its whole length. "
                         "Empty takes any type."
                     ),
+                    empty="Any type",
                     hint=_NODE_TYPES,
+                    costs=True,
                 ),
                 CHAMELEON.setting("image", "Image", hint=_CHAMELEON_NAME),
-                CHAMELEON.setting("flavor", "Flavor", hint=_CHAMELEON_NAME),
+                CHAMELEON.setting("flavor", "Flavor", hint=_CHAMELEON_NAME, costs=True),
                 CHAMELEON.setting("network", "Network", hint=_CHAMELEON_NAME),
                 CHAMELEON.setting("public_network", "Floating IP network", hint=_CHAMELEON_NAME),
                 CHAMELEON.setting(

@@ -33217,6 +33217,19 @@
               }
             ]
           },
+          "costs": {
+            "anyOf": [
+              {
+                "const": true,
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What cloud servers cost, or how many there are, follows from it: a list of what somebody else changed never folds it away.",
+            "title": "Costs"
+          },
           "default": {
             "anyOf": [
               {
@@ -33275,6 +33288,18 @@
             ],
             "title": "Document",
             "type": "string"
+          },
+          "empty": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What an empty text means where the default is another one, such as \"Any type\".",
+            "title": "Empty"
           },
           "entries": {
             "anyOf": [
@@ -33635,6 +33660,18 @@
               }
             ],
             "description": "What is used while nothing is saved, where that is not value."
+          },
+          "follows_default": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Of a setting with default_from: it has no value of its own, so value is the default of now and changes with it.",
+            "title": "Follows Default"
           },
           "problem": {
             "anyOf": [

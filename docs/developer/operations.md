@@ -148,7 +148,7 @@ settings differ from their defaults. **Changed** lists those, and **To set up**
 the settings that a part of the service waits for. **Recently changed** has the
 newest saves with who made them; **Audit log** has all of them.
 
-Change an application setting where it stands. A bar at the foot of the page
+Change a setting where it stands. A bar at the foot of the page
 counts what is not saved, across all the pages of Settings. **Discard** takes all
 of it back and offers **Undo**. **Review** (Ctrl+S, or ⌘S on a Mac) lists each
 change with the saved and the new value; the cross beside a change leaves it
@@ -181,12 +181,14 @@ a credential, none. A missing key under **Security** can be made there with
 **Create**. **Send a test** beside **Email** and beside **Alerts** sends one with
 the saved values.
 
-Each section of **CloudLab defaults**, **Chameleon defaults** and
-**Auto-scaling** is read-only until you choose **Edit**. Change its fields, select **Review changes**, check the current
-and proposed values, then choose **Apply changes**. A row that holds one choice
-has no **Edit**: choose the **SSH key** every server signs in with, then
-**Review change**. When the server refuses a save, the review stays open and
-says why; **Back to editing** keeps the drafts. **Admin → Agents** holds each
+While auto-scaling is off, each of its settings without a value of its own shows
+the one under **Servers** that it follows. Turning it on, or saving any change
+while it is on, stores these values, so the review lists them under the change.
+If one of them was changed meanwhile, the review asks again. What auto-scaling still
+needs before it can be on, such as an account or a server setup, stands under its
+switch, each with the way to it.
+
+**Admin → Agents** holds each
 agent's version for new tasks: a choice in its menu, **Update**, **Install**,
 **Retry** and **Go back** each ask first, and say in that dialog why the server
 refused. Cloud accounts, SSH keys, **Server setup**, provided models and the
@@ -4337,7 +4339,8 @@ reported for 90 seconds is **Offline**; one that is paused, updated or being rem
 and says how long it has been silent. The menu of a server
 pauses it or puts it back to work, sends new sandboxes to it, releases it or removes it, as
 its own page does. The
-**New sandbox location** selector over the list picks where a chat with no sandbox is
+**New sandbox location** selector over the list, which is **Start on** in **Admin →
+Settings → Sandboxes**, picks where a chat with no sandbox is
 created; the default, **Any server**, lets whichever host polls first take it.
 Once a group exists, only its owning host can claim its turns. Runners pull work,
 so placement is enforced when a runner claims a job:

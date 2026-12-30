@@ -3,7 +3,7 @@ import type { SettingField } from '@/components/features/admin/values/types';
 import { idOf } from '@/components/features/admin/values/words';
 import { amountSizes } from '@/lib/amounts';
 
-import { hrefIn, type Catalogue, type Subject } from './catalogue';
+import type { Catalogue, Subject } from './catalogue';
 import { SEARCH_PLACES, WORDS_OF_TITLES, type SearchPlace } from './searchWords';
 
 export interface FoundSetting {
@@ -62,8 +62,6 @@ function wordsAround(subject: Subject): Map<string, string[]> {
   return words;
 }
 
-const wordsOfTitle = (title: string) => `${title} ${WORDS_OF_TITLES[title] ?? ''}`;
-
 const namesOf = ({ label, former }: SettingField) => (former ? [label, former] : [label]);
 
 /** What people write for a unit, by a name that `amountSizes` has for it: a word, or `4GB`. */
@@ -110,7 +108,7 @@ const formerIn = ({ label, former }: SettingField, rank: number, asked: string) 
  * it applies, else the one that has to be changed first, or null.
  */
 export function findSettings(
-  { subjects, fields, published }: Pick<Catalogue, 'subjects' | 'fields' | 'published'>,
+  { subjects, fields }: Pick<Catalogue, 'subjects' | 'fields'>,
   query: string,
   insteadOf: (field: SettingField) => SettingField | null,
 ): Found[] {
@@ -122,26 +120,17 @@ export function findSettings(
     const before = found.get(id);
     if (!before || rank < before.rank) found.set(id, { rank, hit });
   };
-  const rows = new Set(fields);
-  for (const field of published) {
-    const words = around.get(idOf(field)) ?? field.path.map(wordsOfTitle);
-    const rank = rankOf(field, wordsOf(field, words), query);
+  for (const field of fields) {
+    const rank = rankOf(field, wordsOf(field, around.get(idOf(field))), query);
     const shown = rank === null ? null : insteadOf(field);
     if (rank === null || !shown) continue;
-    const own = shown === field;
-    if (rows.has(shown)) {
-      const former = own ? formerIn(field, rank, asked) : undefined;
-      add(idOf(shown), own ? rank : RANK.instead, { field: shown, former });
-    } else {
-      // One without a row is in a form of its own, which its address opens.
-      const { label, path } = shown;
-      const href = hrefIn({ subjects }, shown);
-      add(href, own ? rank : RANK.instead, { place: { label, path: path.join(' › '), href } });
-    }
+    if (idOf(shown) === idOf(field)) {
+      add(idOf(field), rank, { field: shown, former: formerIn(field, rank, asked) });
+    } else add(idOf(shown), RANK.instead, { field: shown });
   }
   // COMPAT(remove-after=2027-01-31): a control plane of before 2026-12-30 does not publish the
   // settings that have a form. Their names then find the form.
-  const documents = new Set(published.map(({ document }) => document));
+  const documents = new Set(fields.map(({ document }) => document));
   for (const { words, settings, ...place } of SEARCH_PLACES) {
     const inForm = settings && !documents.has(settings.of) ? settings.words : '';
     const rank = rankIn([place.label], [place.path, words, inForm], asked);

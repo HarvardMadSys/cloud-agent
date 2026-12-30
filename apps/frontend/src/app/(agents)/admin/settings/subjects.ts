@@ -6,6 +6,9 @@ export const SETTINGS = '/admin/settings';
 export const subjectHref = (subject: string, key?: string) =>
   `${SETTINGS}/${subject}${key ? `#${key}` : ''}`;
 
+/** The address of the setting `key`, whichever subject it is in. */
+export const settingHref = (key: string) => `${SETTINGS}#${encodeURIComponent(key)}`;
+
 /** The subjects before the server has published them, so that a page opens with its title. */
 export const EXPECTED_SUBJECTS = [
   { key: 'general', title: 'General', section: 'Service' },
@@ -31,9 +34,35 @@ export function subjectAt(pathname: string): string | null | undefined {
   return key && !key.includes('/') && key !== 'github-app' ? key : undefined;
 }
 
-/** Where the sections of today's compute settings stand, for a link that names one. */
-const COMPUTE_SECTION = /^compute-setting-(.+)$/;
-export const subjectOfComputeSection = (hash: string) => {
-  const section = COMPUTE_SECTION.exec(hash)?.[1];
-  return section && (section === 'autoscaling' ? 'auto-scaling' : 'servers');
+/** A setting as an address names it: Auto-scaling has some of the keys of other subjects again. */
+interface Addressed {
+  key: string;
+  /** Its subject, where the address may be of another one. */
+  subject?: string;
+}
+
+const SSH_KEY = 'ssh_connection_id';
+/** The sections of the former compute forms, each with the setting that stands in its place. */
+const FORMER_SECTIONS: Record<string, Addressed> = {
+  'ssh-key': { key: SSH_KEY },
+  // Over the SSH key stand the rows of these.
+  accounts: { key: SSH_KEY },
+  keys: { key: SSH_KEY },
+  setup: { key: SSH_KEY },
+  cloudlab: { key: 'cloudlab.project', subject: 'servers' },
+  chameleon: { key: 'chameleon.duration', subject: 'servers' },
+  autoscaling: { key: 'enabled', subject: 'auto-scaling' },
 };
+const FORMER_KEYS: Record<string, string> = {
+  'archive-setting-checkpoints': 'checkpoints_enabled',
+  'archive-setting-s3_uri': 'bucket',
+};
+
+/** The setting that `hash` names, also in an address of the former pages. */
+export function settingIn(hash: string): Addressed {
+  const section = hash.replace(/^compute-setting-/, '');
+  if (section !== hash) return FORMER_SECTIONS[section] ?? { key: section };
+  const field = hash.replace(/^cloudlab-setting-/, '');
+  if (field !== hash) return { key: `cloudlab.${field}`, subject: 'servers' };
+  return { key: FORMER_KEYS[hash] ?? hash.replace(/^(application|host|archive)-setting-/, '') };
+}

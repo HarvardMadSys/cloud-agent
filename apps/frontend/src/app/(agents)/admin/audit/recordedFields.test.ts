@@ -91,8 +91,8 @@ describe('what the fields of an entry are called', () => {
       changed({ target_type: 'compute_server', target_id: 'allocation-1', details: { changes } }),
     ).toEqual([
       ['This deployment', 'Watches the lease', 'Manages the lease'],
-      ['Extend by', '4 h', '8 h'],
-      ['Move sandboxes before the end', '1 h', 'Never'],
+      ['Extend by', '4 hours', '8 hours'],
+      ['Move sandboxes before the end', '1 hour', 'Never'],
     ]);
   });
 });

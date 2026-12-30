@@ -20,7 +20,10 @@ vi.mock('@/lib/api/adminConfiguration', async (original) => ({
   getConfiguration: vi.fn(),
   saveConfiguration: vi.fn(),
 }));
-vi.mock('@/lib/api/accountAdmin', () => ({ getProviderLinks: vi.fn() }));
+vi.mock('@/lib/api/accountAdmin', async (original) => ({
+  ...(await original<typeof import('@/lib/api/accountAdmin')>()),
+  getProviderLinks: vi.fn(),
+}));
 
 const links = vi.mocked(getProviderLinks);
 
@@ -94,7 +97,7 @@ describe('how many accounts an Issuer change unlinks', () => {
     links.mockReturnValue(answer.promise);
     openSettings();
     const dialog = await review('Issuer', 'https://login.example.edu');
-    expect(within(dialog).getByRole('status')).toHaveTextContent('Counting accounts');
+    expect(await within(dialog).findByText('Counting accounts')).toHaveRole('status');
     expect(saveButton(dialog)).toHaveAttribute('aria-disabled', 'true');
     answer.resolve(counted({ accounts: 12, administrators: 3, includes_you: true }));
     expect(
@@ -158,7 +161,7 @@ describe('how many accounts an Issuer change unlinks', () => {
     fireEvent.click(saveButton(dialog));
     fireEvent.click(await within(dialog).findByRole('button', { name: 'Keep mine' }));
     expect(links).toHaveBeenLastCalledWith(theirs, expect.any(AbortSignal));
-    expect(within(dialog).getByRole('status')).toHaveTextContent('Counting accounts');
+    expect(await within(dialog).findByText('Counting accounts')).toHaveRole('status');
     expect(saveButton(dialog)).toHaveAttribute('aria-disabled', 'true');
     second.resolve(counted({ accounts: 5, issuer: theirs }));
     expect(await within(dialog).findByText('Unlinks 5 accounts.')).toBeVisible();

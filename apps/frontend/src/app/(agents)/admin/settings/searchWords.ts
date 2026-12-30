@@ -1,8 +1,6 @@
 // Words that find a setting beside what the server publishes of it.
 import { agentName, KNOWN_AGENTS } from '../agents/agentNames';
 import { CLOUD_ACCOUNTS, SERVER_SETUP, SSH_KEYS } from './servers/addresses';
-import { NEW_SERVER_KEY } from './settingsInForms';
-import { subjectHref } from './subjects';
 
 /** Something in the settings that is not a published setting: a form or a list of its own. */
 export interface SearchPlace {
@@ -14,7 +12,7 @@ export interface SearchPlace {
   settings?: { of: string; words: string };
 }
 
-/** By the title of a subject or a group: the same in Chinese, for what the pages say in English. */
+/** By the title of a subject or a group: the same in Chinese, and other words for what is in it. */
 export const WORDS_OF_TITLES: Record<string, string> = {
   General: '常规 通用',
   Name: '名称 服务名称 组织',
@@ -62,9 +60,19 @@ export const WORDS_OF_TITLES: Record<string, string> = {
   'Files and commands': '文件 命令',
   'Server safety': '服务器 安全 磁盘空间',
   Servers: '服务器',
+  'New servers': '新服务器',
+  'Control plane server': 'this node 控制平面 服务器',
+  CloudLab: 'defaults initial duration lifetime template 默认 时长',
+  Chameleon: 'defaults initial duration lifetime 默认 时长',
   'Agent packages': '智能体 软件包',
   'Connection to servers': '服务器 连接',
-  'Auto-scaling': '自动扩缩容 自动伸缩',
+  'Auto-scaling': 'autoscaling 自动扩缩容 自动伸缩',
+  // With the names that the settings of auto-scaling had before.
+  Pool: 'cloud servers demand grow shrink minimum maximum hosts scale-down 服务器 云',
+  Timing: 'scale-up sustain scale-down idle decision cooldown 时间 等待',
+  'Lease renewal': 'request renewal expiry 租约 续期',
+  Hardware: 'preferred node types initial duration lifetime 硬件 机型 时长',
+  Template: 'profile parameters deployment profiles 模板',
   Security: '安全',
   Keys: '密钥',
   Network: '网络 代理',
@@ -75,14 +83,6 @@ export const WORDS_OF_TITLES: Record<string, string> = {
   'Alert timing': '告警 间隔',
   History: '历史',
 };
-
-const compute = (label: string, section: string, settings: string): SearchPlace => ({
-  label,
-  path: 'Servers',
-  href: subjectHref('servers', `compute-setting-${section}`),
-  words: 'settings initial duration hours lifetime 默认 服务器',
-  settings: { of: 'compute', words: settings },
-});
 
 /** What the subjects hold beside published settings. */
 export const SEARCH_PLACES: SearchPlace[] = [
@@ -106,12 +106,6 @@ export const SEARCH_PLACES: SearchPlace[] = [
     words: `${runtime} agent versions default version update install go back roll back 智能体 版本 更新`,
   })),
   {
-    label: 'SSH key',
-    path: 'Servers',
-    href: NEW_SERVER_KEY,
-    words: 'public key sign-in key authorized_keys 密钥 公钥 服务器',
-  },
-  {
     label: 'Cloud accounts',
     path: 'Servers',
     href: CLOUD_ACCOUNTS,
@@ -122,7 +116,8 @@ export const SEARCH_PLACES: SearchPlace[] = [
     label: 'SSH keys',
     path: 'Servers',
     href: SSH_KEYS,
-    words: 'public key host keys authorized_keys fingerprint create add check 密钥 公钥 服务器',
+    words:
+      'public key sign-in key host keys authorized_keys fingerprint create add check 密钥 公钥 服务器',
   },
   {
     label: 'Server setup',
@@ -133,28 +128,6 @@ export const SEARCH_PLACES: SearchPlace[] = [
     settings: {
       of: 'compute',
       words: 'servers prepared for sandbox networks DNS server blocked networks SSH address port',
-    },
-  },
-  compute(
-    'CloudLab defaults',
-    'cloudlab',
-    'project lease preferred node types template project template name profile SSH user',
-  ),
-  compute(
-    'Chameleon defaults',
-    'chameleon',
-    'lease preferred node types image flavor network floating IP network SSH user',
-  ),
-  {
-    // The setting that turns it on is called Auto-scaling.
-    label: 'Auto-scaling settings',
-    path: 'Auto-scaling',
-    href: subjectHref('auto-scaling'),
-    words:
-      'autoscaling grow shrink pool cloud servers demand CloudLab Chameleon 自动扩缩容 自动伸缩 服务器',
-    settings: {
-      of: 'autoscaling',
-      words: 'provider minimum maximum hosts scale down idle cooldown renewal expiry template',
     },
   },
   {
