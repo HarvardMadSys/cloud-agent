@@ -225,6 +225,28 @@ async def test_only_the_current_credential_authenticates(
     assert await hosts.authenticate_host(host="runner-a", credential_hash=hash_secret("second"))
 
 
+@pytest.mark.parametrize(
+    ("snapshot", "cpus"),
+    [
+        (None, None),
+        ('{"cpu_logical_count": 32}', 32),
+        ('{"cpu_logical_count": null}', None),
+        ("{}", None),
+    ],
+)
+async def test_an_authenticated_host_carries_the_cpus_it_last_reported(
+    host_pool_db, hosts: PostgresHostPoolRepository, snapshot: str | None, cpus: int | None
+):
+    await hosts.register_host(host="runner-a", credential_hash=hash_secret("cred"))
+    async with host_pool_db.acquire() as conn:
+        await conn.execute("UPDATE agent_runner_hosts SET capacity_snapshot = $1::jsonb", snapshot)
+
+    row = await hosts.authenticate_host(host="runner-a", credential_hash=hash_secret("cred"))
+
+    assert row is not None and row["cpu_logical_count"] == cpus
+    assert "capacity_snapshot" not in row, "8 KiB that no host request needs"
+
+
 async def test_a_disabled_host_authenticates_nothing(
     host_pool_store, hosts: PostgresHostPoolRepository
 ):

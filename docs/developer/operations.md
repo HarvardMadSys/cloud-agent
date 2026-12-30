@@ -4345,7 +4345,9 @@ pauses it or puts it back to work, sends new sandboxes to it, releases it or rem
 its own page does. The
 **New sandbox location** selector over the list, which is **Start on** in **Admin →
 Settings → Sandboxes**, picks where a chat with no sandbox is
-created; the default, **Any server**, lets whichever host polls first take it.
+created; the default, **Any server**, offers it first to the waiting server with
+the most CPUs for each turn it would run, and then to the others
+([how](deployment-reliability.md#empty-queue-waits-and-ci-evidence)).
 Once a group exists, only its owning host can claim its turns. Runners pull work,
 so placement is enforced when a runner claims a job:
 
