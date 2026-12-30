@@ -17,7 +17,6 @@ from tests.support.workspace_manager import BASE, CHAT, SHELL, WorkspaceManager,
 
 from cloud_agent.sandbox_manager.sandbox_commands import open_terminal, prepare_environment
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
-from cloud_agent_host import retained_workspace
 from cloud_agent_host.container.chat_sandbox import RetainedChatLost
 from cloud_agent_host.container.chat_sandbox_models import (
     ArchiveExportTooLarge,
@@ -27,6 +26,7 @@ from cloud_agent_host.container.sandbox import SandboxError, TerminalNotSupporte
 from cloud_agent_host.environment_preparation import EnvironmentScriptFailed
 from cloud_agent_host.session_lifecycle import RunsNotEnded, SessionBusy, SessionInTransition
 from cloud_agent_host.setup import SetupResult
+from cloud_agent_host.workspace import retained_workspace
 from cloud_agent_shared.contract.manager_files import (
     COMPARE_FILES,
     DOWNLOAD_WORKSPACE,

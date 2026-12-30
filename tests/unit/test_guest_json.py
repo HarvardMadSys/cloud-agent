@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from cloud_agent_host import native_memories, retained_workspace, sandbox_incidents, ssh_access
+from cloud_agent_host import native_memories, sandbox_incidents, ssh_access
 from cloud_agent_host.container import member_preparation
 from cloud_agent_host.container.chat_sandbox import ChatSandboxSpec
 from cloud_agent_host.container.chat_sandbox_models import RetainedChatFailStopped
@@ -43,6 +43,7 @@ from cloud_agent_host.sandbox_incidents import (
     SandboxIncidents,
     slot_journal,
 )
+from cloud_agent_host.workspace import retained_workspace
 from cloud_agent_shared.errors import SandboxError
 from cloud_agent_shared.protocol_compat.messages_chat import _normalize_tool_input
 from cloud_agent_shared.request_prefix import RECORD_MARKER, read_record

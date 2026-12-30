@@ -31,7 +31,6 @@ from cloud_agent_host.logging_utils import get_logger
 from cloud_agent_host.member_manifest import SharedMemberManifest
 from cloud_agent_host.operation_call import SandboxManagerCall
 from cloud_agent_host.refused_call import Refused
-from cloud_agent_host.retained_workspace import NOT_BEGUN, SAVE_S, RetainedWorkspaceError
 from cloud_agent_host.session_lifecycle import (
     CONFLICT_HEADER,
     MANAGER_NOT_READY,
@@ -43,6 +42,7 @@ from cloud_agent_host.session_lifecycle import (
 )
 from cloud_agent_host.subscription_sign_in import SubscriptionSignInRequired
 from cloud_agent_host.supervisor.workspace_copy import FilesNotCopied
+from cloud_agent_host.workspace.retained_workspace import NOT_BEGUN, SAVE_S, RetainedWorkspaceError
 from cloud_agent_shared import log_context
 from cloud_agent_shared.contract.call import INVALID, UNAVAILABLE
 from cloud_agent_shared.contract.manager_members import (

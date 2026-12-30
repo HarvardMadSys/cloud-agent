@@ -1182,6 +1182,14 @@ msgid ""
 msgstr "与成员的 CLI 一起运行的服务，计量 CLI 的请求并转换协议"
 
 #: ../developer/code-structure.md
+msgid "`workspace/`"
+msgstr ""
+
+#: ../developer/code-structure.md
+msgid "Workspace files, Git views, downloads, and the commands behind them"
+msgstr "工作区文件、Git 视图、下载，以及它们背后的命令"
+
+#: ../developer/code-structure.md
 msgid "`launch/`, `runtimes/`, `manager_api/`"
 msgstr ""
 
@@ -1318,16 +1326,12 @@ msgid ""
 msgstr "仓库环境：准备、测试或预构建所用的沙箱组、安装脚本和手动命令"
 
 #: ../developer/code-structure.md
-msgid ""
-"`retained_workspace`, `workspace_git`, `workspace_commands`, "
-"`workspace_download`, `upload_receipts`, `terminal_session`"
+msgid "`upload_receipts`, `terminal_session`"
 msgstr ""
 
 #: ../developer/code-structure.md
-msgid ""
-"Workspace files, Git views, the commands behind them, downloads, which "
-"attachments a container has, and terminals"
-msgstr "工作区文件、Git 视图、它们背后的命令、下载、容器已有的附件，以及终端"
+msgid "Which attachments a container has, and terminals"
+msgstr "容器已有的附件，以及终端"
 
 #: ../developer/code-structure.md
 msgid ""
@@ -2005,10 +2009,6 @@ msgstr ""
 #: ../developer/code-structure.md
 msgid "Conversation list, folders, search, archive and getting started"
 msgstr "对话列表、文件夹、搜索、归档和入门引导"
-
-#: ../developer/code-structure.md
-msgid "`workspace/`"
-msgstr ""
 
 #: ../developer/code-structure.md
 msgid "Workspace files and tabs, terminals, recorded diffs, temporary workspaces"

@@ -25,7 +25,8 @@ from cloud_agent_host.manager_api.routing import serves, streams
 from cloud_agent_host.member_setup.history_program import history_answer
 from cloud_agent_host.operation_call import open_call
 from cloud_agent_host.refused_call import Refused
-from cloud_agent_host.retained_workspace import (
+from cloud_agent_host.ssh_access import apply_ssh_access
+from cloud_agent_host.workspace.retained_workspace import (
     IMAGE_MAX_BYTES,
     RetainedWorkspaceError,
     list_retained_images,
@@ -34,9 +35,8 @@ from cloud_agent_host.retained_workspace import (
     read_retained_image,
     write_retained_file,
 )
-from cloud_agent_host.ssh_access import apply_ssh_access
-from cloud_agent_host.workspace_download import write_workspace_download
-from cloud_agent_host.workspace_git import (
+from cloud_agent_host.workspace.workspace_download import write_workspace_download
+from cloud_agent_host.workspace.workspace_git import (
     COMMIT_SHA,
     GitMount,
     read_base_file,

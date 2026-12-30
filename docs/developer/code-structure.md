@@ -89,10 +89,9 @@ HOST  cloud_agent_host/
   sessions      cli_connection  drivers  environment_preparation  environment_run  kept_logins
                 launch  launch_record  loopback  member_setup  native_memories
                 native_process_input  platform_instructions  resident_launch_config
-                resident_probe  resident_transport  retained_workspace  runtimes
-                sandbox_browser  sandbox_incidents  sandbox_mcp  setup  ssh_access
-                subscription_sign_in  workspace_commands  workspace_download  workspace_git
-                workspace_history
+                resident_probe  resident_transport  runtimes  sandbox_browser
+                sandbox_incidents  sandbox_mcp  setup  ssh_access  subscription_sign_in
+                workspace  workspace_history
   sandbox       container.chat_sandbox  container.chat_sandbox_create
                 container.chat_sandbox_exec  container.chat_sandbox_listing
                 container.chat_sandbox_members  container.chat_sandbox_observation
@@ -108,10 +107,9 @@ HOST  cloud_agent_host/
                 storage_attestation
   foundation    atomic_file  bounded_output  driver_errors  error_pages  github_relay_env
                 guest_json  harness_event  host_credential  line_guard  logging_utils  loops
-                normalized_event  operation_call  project_repositories  refused_call
-                reply_preview  request_meter  session_lifecycle  shared_client
-                shortened_record  stream_deltas  stream_redaction  unreadable_fields
-                upload_receipts
+                normalized_event  operation_call  refused_call  reply_preview  request_meter
+                session_lifecycle  shared_client  shortened_record  stream_deltas
+                stream_redaction  unreadable_fields  upload_receipts
 ```
 
 | Program | Layer | What it holds |
@@ -322,6 +320,7 @@ The host package groups its modules by concern. Paths below are relative to
 | `observe/` | The guest observer, member execution windows, tool windows, and Docker resource samples |
 | `member_setup/` | What the trusted host installs into a member before its CLI starts: plugins, MCP helpers, runtimes, trusted files |
 | `loopback/` | The service beside a member's CLI, which meters the CLI's requests and translates their protocol |
+| `workspace/` | Workspace files, Git views, downloads, and the commands behind them |
 | `launch/`, `runtimes/`, `manager_api/` | Launch facets, the Agent CLI adapters, and the Sandbox Manager's HTTP layer |
 
 The top level keeps the process entry points (`runner.py`,
@@ -343,7 +342,7 @@ a runner) and the modules several packages share, such as `claimed_job.py`,
 | `subscription_sign_in`, `kept_logins`, `github_relay_env`, `ssh_access` | A member's vendor sign-in, its way to the GitHub relay, and its SSH servers |
 | `source_preparation`, `source_prefetch` | The trusted Git work that prepares the source of a chat or of an environment's test |
 | `environment_preparation`, `environment_run`, `setup`, `action_receipts` | Repository environments: preparation, the group of a test or prebuild, the setup script and manual commands |
-| `retained_workspace`, `workspace_git`, `workspace_commands`, `workspace_download`, `upload_receipts`, `terminal_session` | Workspace files, Git views, the commands behind them, downloads, which attachments a container has, and terminals |
+| `upload_receipts`, `terminal_session` | Which attachments a container has, and terminals |
 | `sandbox_browser`, `sandbox_mcp`, `native_memories`, `platform_instructions` | The sandbox's browser and MCP servers, the notes a CLI keeps, and what the platform tells an agent |
 | `sandbox_incidents`, `sandbox_incident_routes`, `storage_admission` | Sandbox incidents, and refusing new sandboxes when storage is short |
 | `host_credential`, `local_settings` | Where a host keeps the credential it enrolled with, and its own values for the settings |

@@ -34,7 +34,7 @@ from cloud_agent_host.member_setup import tree_copy
 from cloud_agent_host.member_setup.plugins import run_plugin_command
 from cloud_agent_host.setup import run_setup
 from cloud_agent_host.source_preparation import _read_bounded
-from cloud_agent_host.workspace_commands import _run_sandbox
+from cloud_agent_host.workspace.workspace_commands import _run_sandbox
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
