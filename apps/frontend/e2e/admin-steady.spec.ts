@@ -1,4 +1,5 @@
 import type { Page, Route } from '@playwright/test';
+import { autoscalingPool } from '../src/test/autoscaling';
 import { connectionFields } from '../src/test/compute';
 import { configurationOf } from '../src/test/settings';
 import { holdParts } from './buildParts';
@@ -157,6 +158,14 @@ for (const [name, viewport] of [
       const rows = page.getByRole('region', { name: 'New servers' });
       await expect(rows.getByText('old address needs its token again.')).toBeVisible();
       await expect(rows.getByRole('button', { name: 'Prepare' })).toBeVisible();
+      await expectSteady(page);
+    });
+
+    test('the auto-scaling settings stay where they are when it has stopped', async ({ page }) => {
+      const autoScaling = autoscalingPool({}, { blocker_code: 'autoscaling_acquire_blocked' });
+      const address = '/admin/settings/auto-scaling';
+      await openInTurn(page, address, readsOf(address), 'few', { autoScaling });
+      await expect(page.getByRole('status').filter({ hasText: 'Stopped' })).toBeVisible();
       await expectSteady(page);
     });
 

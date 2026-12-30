@@ -50,10 +50,15 @@ export function unreadInWords({ what }: Unread, refer: ReadonlySet<string>): str
   return said.length ? said.join(' ') : null;
 }
 
+/** The auto-scaling pool as it is now, not its settings. */
+export interface PoolNow extends PoolRead {
+  /** Whether it has been read, or could not be. */
+  answered: boolean;
+}
+
 interface NamedServers {
   servers: ServerChoices;
-  /** The auto-scaling pool as it is now, not its settings. */
-  pool: PoolRead;
+  pool: PoolNow;
   unread: Unread;
   readAgain: () => void;
 }

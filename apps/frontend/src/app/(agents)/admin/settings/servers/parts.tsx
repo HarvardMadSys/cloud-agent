@@ -4,13 +4,12 @@ import { idOf, valueInWords } from '@/components/features/admin/values/words';
 import { Bone } from '@/components/ui/Bone';
 
 import { SECTION_LINK } from '../../console';
-import type { PoolRead } from '../../hosts/AutoscalingDrawer';
 import { AUTO_SCALING_HREF } from '../../serverName';
 import type { ServerChoices } from '../choices';
 import type { GroupParts } from '../SubjectGroups';
 import { subjectHref } from '../subjects';
 import type { ConfigurationState } from '../useConfiguration';
-import { unreadInWords, type Unread } from '../useServerChoices';
+import { unreadInWords, type PoolNow, type Unread } from '../useServerChoices';
 import { FreeNodesButton, type OnlyType } from './FreeNodesButton';
 import { KeyNames } from './KeyNames';
 import { NewServersRows, type SetupRead } from './NewServersRows';
@@ -20,8 +19,7 @@ import { PageRow } from './PageRow';
 import { PoolStopped } from './PoolStopped';
 
 export interface ComputeParts {
-  /** The auto-scaling pool as it is now. */
-  pool: PoolRead;
+  pool: PoolNow;
   unread: Unread;
   /** The accounts, the keys, the setups or the settings are others now. */
   onChanged: () => void;

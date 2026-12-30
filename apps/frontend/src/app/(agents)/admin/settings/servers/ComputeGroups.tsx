@@ -43,9 +43,21 @@ function NewServers({ compute, ...groups }: Omit<ComputeGroupsProps, 'servers'>)
   );
 }
 
+/** The settings of auto-scaling. Over them is said why it has stopped, once that is known. */
+function AutoScaling({ servers, compute, ...groups }: ComputeGroupsProps) {
+  const drawn = useDrawn(compute.pool.answered);
+  return (
+    <SubjectRead loading={!drawn}>
+      <SubjectGroups {...groups} parts={autoScalingParts(groups.settings, servers, compute)} />
+    </SubjectRead>
+  );
+}
+
 /** The settings of new servers, or those of auto-scaling, with what stands beside them. */
-export function ComputeGroups({ servers, compute, ...groups }: ComputeGroupsProps) {
-  if (groups.subject.key === 'servers') return <NewServers {...groups} compute={compute} />;
-  const parts = autoScalingParts(groups.settings, servers, compute);
-  return <SubjectGroups {...groups} parts={parts} />;
+export function ComputeGroups({ servers, ...groups }: ComputeGroupsProps) {
+  return groups.subject.key === 'servers' ? (
+    <NewServers {...groups} />
+  ) : (
+    <AutoScaling {...groups} servers={servers} />
+  );
 }
