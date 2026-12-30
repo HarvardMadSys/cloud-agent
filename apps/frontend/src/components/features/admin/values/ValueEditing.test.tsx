@@ -293,6 +293,28 @@ describe('the review', () => {
     expect(said.closest('li')).toHaveTextContent('Mail server');
   });
 
+  it('says a refusal of a saved secret at the change of where it is sent', async () => {
+    const message = 'Enter the private key again.';
+    editor({
+      fields: [
+        field('app_id', 'text', { label: 'App ID', path: ['GitHub'] }),
+        field('private_key', 'secret', { path: ['GitHub'], sentTo: ['api_url'] }),
+        field('api_url', 'text', { label: 'API address', path: ['Requests'] }),
+      ],
+      initial: {},
+      server: saver([{ refused: [{ document: 'settings', key: 'private_key', message }] }]),
+    });
+    type('App ID', '4711');
+    type('API address', 'https://github.example.org');
+    const dialog = await openReview();
+    saveIn(dialog);
+    const said = await within(dialog).findByRole('alert');
+    expect(said).toHaveTextContent(message);
+    expect(said.closest('li')).toHaveTextContent('API address');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByLabelText('API address')).toHaveAccessibleDescription(/private key again/);
+  });
+
   it('keeps the changes when nothing could be saved, and says why', async () => {
     const server = editor({ server: saver([{ failed: 'The server did not answer.' }]) });
     type('Running turns', '8');

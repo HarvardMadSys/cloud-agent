@@ -104,9 +104,15 @@ const brokenOf = (refusals: Refusal[], { fields, savedOf }: ValueEditorOptions) 
 
 /** The change that a refusal of `named`, which is not in the review, is about. */
 function otherHalf(named: Refusal, unsaved: Unsaved[], fields: readonly SettingField[]) {
-  const group = fields.find((field) => idOf(field) === idOf(named))?.path.join('/');
+  const about = fields.find((field) => idOf(field) === idOf(named));
   const near = unsaved.filter(({ change }) => change.document === named.document);
-  return near.find(({ field }) => field.path.join('/') === group) ?? near[0] ?? unsaved[0];
+  return (
+    // A saved secret is refused because of where it would be sent now.
+    near.find(({ change }) => about?.sentTo?.includes(change.key)) ??
+    near.find(({ field }) => field.path.join('/') === about?.path.join('/')) ??
+    near[0] ??
+    unsaved[0]
+  );
 }
 
 /** Whether this is the field of a secret that is open and still empty. */
