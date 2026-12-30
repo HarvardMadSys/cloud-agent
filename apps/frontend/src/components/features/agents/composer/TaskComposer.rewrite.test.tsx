@@ -121,6 +121,8 @@ describe('Improve prompt in the new-task composer', () => {
   it('keeps Run enabled while it works, and Run sends the draft as it is and drops the late result', async () => {
     const request = deferred<RewritePromptResult>();
     vi.mocked(rewritePrompt).mockReturnValueOnce(request.promise);
+    // Not answered, so that this New task is still there.
+    vi.mocked(createAgentJob).mockReturnValueOnce(new Promise(() => {}));
     render(<TaskComposer />);
     await readyToRun();
 
