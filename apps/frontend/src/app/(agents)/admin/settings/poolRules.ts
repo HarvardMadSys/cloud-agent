@@ -117,6 +117,22 @@ export function keepsDefaults(changes: Change[], valueOf: ValueReader): Change |
     .find((change) => change !== undefined);
 }
 
+/** Who goes on with the earlier values after `changes` to what new servers start from. */
+export function keepTheirs(
+  changes: Change[],
+  { fields }: Catalogue,
+  followsDefault: (field: SettingField) => boolean | undefined,
+): string | null {
+  const changed = new Set(changes.map(idOf));
+  const starts = fields.filter((one) => one.appliesTo === 'New servers' && changed.has(idOf(one)));
+  if (!starts.length) return null;
+  const poolKeeps = starts.some(({ document, key }) => {
+    const twin = fields.find((one) => idOf(one) === idOf(pool(key)));
+    return document !== POOL && twin && !changed.has(idOf(twin)) && !followsDefault(twin);
+  });
+  return `Servers already added keep theirs${poolKeeps ? ', and so does auto-scaling' : ''}.`;
+}
+
 /** What does not fit together, each at the setting to correct. */
 export function unfitPool(changes: Change[], valueOf: ValueReader): Record<string, string> {
   const changed = new Set(changes.map(idOf));

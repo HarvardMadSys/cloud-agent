@@ -43,6 +43,7 @@ import { COUNTS } from './counts';
 import { GitHubAppRow } from './GitHubAppRow';
 import { ListChips } from './ListChips';
 import { LastSaved } from './RecentChanges';
+import { keepTheirs } from './poolRules';
 import { SettingHistoryProvider } from './SettingHistoryProvider';
 import { found, foundInWords, SettingResults } from './SettingResults';
 import type { Found } from './searchSettings';
@@ -713,7 +714,15 @@ function SettingsView({ onDenied }: { onDenied: (unsaved: string[]) => void }) {
                 onDenied={denied}
               />
               {configuration && failed ? <StaleNotice {...settings} /> : null}
-              <ValueEditing editor={editor} counts={COUNTS} takesNote inside={isSettings} />
+              <ValueEditing
+                editor={editor}
+                counts={COUNTS}
+                takesNote
+                inside={isSettings}
+                remark={(changes) =>
+                  keepTheirs(changes, catalogue, (field) => settings.savedOf(field).followsDefault)
+                }
+              />
             </SettingHistoryProvider>
           </div>
         </div>

@@ -7,7 +7,7 @@ import { connectionFields } from '@/test/compute';
 import { configurationOf } from '@/test/settings';
 
 import { catalogueOf, savedIn, type ServerChoices } from './catalogue';
-import { accountWith, keepsDefaults, poolField, unfitPool } from './poolRules';
+import { accountWith, keepsDefaults, keepTheirs, poolField, unfitPool } from './poolRules';
 
 const account = (id: string, provider_id: string, rest: Partial<ComputeConnection> = {}) =>
   ({
@@ -197,5 +197,36 @@ describe('what does not fit together', () => {
         'cloudlab.bindings': '{"disk": "nvme"}',
       }),
     ).toEqual({});
+  });
+});
+
+describe('who keeps the earlier values of new servers', () => {
+  const changed = (...names: string[]) =>
+    names.map((name) => {
+      const [document, key] = name.split('/');
+      return { document, key } as Change;
+    });
+  const said = (names: string[], own = false) => {
+    const configuration = configurationOf();
+    return keepTheirs(changed(...names), catalogueOf(configuration, SERVERS), () => !own);
+  };
+  const SERVERS_KEEP = 'Servers already added keep theirs.';
+
+  it('is said where a value of new servers is changed', () => {
+    expect(said(['compute/cloudlab.duration'])).toBe(SERVERS_KEEP);
+    expect(said(['autoscaling/cloudlab.duration', 'application/site.app_name'])).toBe(SERVERS_KEEP);
+    expect(said(['application/site.app_name', 'autoscaling/max_hosts'])).toBeNull();
+    expect(said([])).toBeNull();
+  });
+
+  it('names auto-scaling where it has a value of its own, which the save leaves', () => {
+    expect(said(['compute/cloudlab.duration'], true)).toBe(
+      'Servers already added keep theirs, and so does auto-scaling.',
+    );
+    expect(said(['compute/cloudlab.duration', 'autoscaling/cloudlab.duration'], true)).toBe(
+      SERVERS_KEEP,
+    );
+    // Auto-scaling has no such setting.
+    expect(said(['compute/ssh_connection_id'], true)).toBe(SERVERS_KEEP);
   });
 });
