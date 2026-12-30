@@ -34,6 +34,8 @@ import {
 
 /** What an administrator has entered and not saved. */
 interface Draft {
+  /** The setting as it was then, for when it is gone. */
+  field: SettingField;
   /** What was saved when they entered it. */
   from: SettingValue;
   /** Null for the default. A number that is none yet is NaN. */
@@ -61,7 +63,7 @@ export interface Unsaved {
   destinations: { field: SettingField; value: SettingValue }[];
 }
 
-/** An unsaved change that no save holds, since its setting cannot be changed any more. */
+/** An unsaved change that no save holds: its setting is gone, or cannot be changed any more. */
 export interface LeftOut {
   id: string;
   field: SettingField;
@@ -80,6 +82,8 @@ export interface ValueEditorOptions {
   applies?: (field: SettingField, valueOf: ValueReader) => boolean;
   /** The setting that keeps one from applying. */
   governor?: (field: SettingField, valueOf: ValueReader) => SettingField | null;
+  /** Why a setting that was changed is not in `fields` any more, as a sentence. */
+  whyGone?: (field: SettingField) => string | undefined;
   /** Refusals by a rule between settings, by the `idOf` the setting to correct. */
   check?: (changes: Change[]) => Record<string, string>;
   /** Reads again what is saved for a setting, for the page too. */
@@ -129,7 +133,7 @@ const DISCARDED = 'settings-discarded';
  * editor is on screen, whichever part of it is shown.
  */
 export function useValueEditor(options: ValueEditorOptions) {
-  const { fields, savedOf, save, applies, governor, check } = options;
+  const { fields, savedOf, save, applies, governor, whyGone, check } = options;
   const words = useValueWords();
   const [drafts, setDrafts] = useState<Drafts>({});
   /** What the last save said about single values, until each is answered. */
@@ -192,14 +196,17 @@ export function useValueEditor(options: ValueEditorOptions) {
         id,
         field,
         saved,
-        change: { ...refOf(field), ...draft },
+        change: { ...refOf(field), from: draft.from, to: draft.to, revision: draft.revision },
         after: draft.to ?? valueWithout(field, saved),
         conflict: questionAt(field, from, saved, conflicts[id], savedAt),
         destinations,
       },
     ];
   });
-  const leftOut = fields.flatMap((field): LeftOut[] => {
+  const gone = Object.entries(drafts)
+    .filter(([id, { field, to }]) => !known.has(id) && !isOpened(field, to))
+    .map(([id, { field }]) => ({ id, field, why: whyGone?.(field) ?? words.noLongerApplies }));
+  const idle = fields.flatMap((field): LeftOut[] => {
     const id = idOf(field);
     const draft = drafts[id];
     if (!draft || !isChange(field, savedOf(field), draft.to)) return [];
@@ -208,6 +215,7 @@ export function useValueEditor(options: ValueEditorOptions) {
     const now = by && words.isNow(by.label, valueInWords(by, valueOf(by) ?? by.default, words));
     return [{ id, field, why: field.readOnly ?? now ?? words.noLongerApplies }];
   });
+  const leftOut = [...idle, ...gone];
   const crossed = check?.(entered.map(({ change }) => change)) ?? {};
   const waiting = entered.map((one): Unsaved => {
     const own = refusalOf(one.field, one.change.to, words) ?? crossed[one.id];
@@ -262,7 +270,7 @@ export function useValueEditor(options: ValueEditorOptions) {
         // One that somebody else has saved meanwhile is no change, and this starts from theirs.
         const goesOn = draft && (field.kind === 'secret' || isNew(draft.to));
         const { from, revision } = goesOn ? draft : { from: saved.value, revision: saved.revision };
-        return { ...all, [id]: { from, to, revision } };
+        return { ...all, [id]: { field, from, to, revision } };
       });
       answered(id);
     },
@@ -277,7 +285,7 @@ export function useValueEditor(options: ValueEditorOptions) {
     (field: SettingField) => {
       const id = idOf(field);
       const { value, revision } = latest.current.options.savedOf(field);
-      setDrafts((all) => ({ ...all, [id]: { from: value, to: value, revision } }));
+      setDrafts((all) => ({ ...all, [id]: { field, from: value, to: value, revision } }));
       answered(id);
     },
     [answered],

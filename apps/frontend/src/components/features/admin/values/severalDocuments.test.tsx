@@ -4,9 +4,9 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import toast from 'react-hot-toast';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { openReview, saveIn } from './editingTestHelpers';
+import { openReview, saveBar, saveIn } from './editingTestHelpers';
 import { Editor, field, saver } from './editorTestFixture';
-import type { SaveOutcome } from './types';
+import type { SaveOutcome, SettingField } from './types';
 
 const CHOICES = [
   { value: 'observe', label: 'Watches the lease' },
@@ -28,8 +28,13 @@ const INITIAL = { 'elm-turns': 4, 'oak-turns': 4 };
 
 const editor = (answers: SaveOutcome[] = []) => {
   const server = saver(answers);
-  render(<Editor fields={FIELDS} initial={INITIAL} server={server} />);
-  return server;
+  const draw = (fields: SettingField[], whyGone?: (field: SettingField) => string) => (
+    <Editor fields={fields} initial={INITIAL} server={server} whyGone={whyGone} />
+  );
+  const { rerender } = render(draw(FIELDS));
+  /** The page holds only `fields` from now on. */
+  const hold = (...of: Parameters<typeof draw>) => rerender(draw(...of));
+  return { ...server, hold };
 };
 const type = (name: string, value: string) =>
   fireEvent.change(screen.getByRole('textbox', { name }), { target: { value } });
@@ -95,6 +100,53 @@ describe('the values of several servers and a lease in one editor', () => {
     const [elm, oak] = within(dialog).getAllByRole('listitem');
     expect(oak).toContainElement(said);
     expect(elm).not.toContainElement(said);
+  });
+
+  it('stay in the bar when their setting is gone, and come back with it', async () => {
+    const { sent, hold } = editor();
+    type('Turns on elm', '6');
+    choose('Manages the lease');
+    hold(FIELDS.slice(0, 2), ({ allocation }) => `Lease ${allocation} has ended.`);
+    const bar = within(saveBar());
+    expect(bar.getByText('1 unsaved change')).toBeVisible();
+    expect(
+      bar.getByText('This deployment will not be saved. Lease oak-1 has ended.'),
+    ).toBeVisible();
+
+    saveIn(await openReview());
+    await screen.findByText('1 setting saved');
+    expect(sent[0].changes.map(({ key }) => key)).toEqual(['elm-turns']);
+    expect(saveBar()).toHaveClass('visible');
+    // A reload asks first.
+    expect(fireEvent(window, new Event('beforeunload', { cancelable: true }))).toBe(false);
+
+    hold(FIELDS);
+    expect(bar.queryByText(/will not be saved/)).toBeNull();
+    expect(bar.getByText('1 unsaved change')).toBeVisible();
+    expect(screen.getByRole('combobox', { name: 'This deployment' })).toHaveTextContent(
+      'Manages the lease',
+    );
+  });
+
+  it('are discarded with their setting gone, and offered back', async () => {
+    const { hold } = editor();
+    type('Turns on elm', '6');
+    hold(FIELDS.slice(1));
+    const said = 'Turns on elm will not be saved. It does not apply any more.';
+    expect(within(saveBar()).getByText(said)).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Discard Turns on elm' }));
+    expect(saveBar()).toHaveClass('invisible');
+    fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+    expect(saveBar()).toHaveClass('visible');
+  });
+
+  it('are none where a secret was opened and not entered', () => {
+    const { hold } = editor();
+    const secret = field('token', 'secret', { label: 'Token' });
+    hold([...FIELDS, secret]);
+    fireEvent.click(screen.getByRole('button', { name: 'Add Token' }));
+    hold(FIELDS);
+    expect(saveBar()).toHaveClass('invisible');
   });
 
   it('say what follows from a choice, only where it is the new one', async () => {
