@@ -473,8 +473,8 @@ describe('row actions at rest', () => {
     fireEvent.click(more());
     fireEvent.click(screen.getByRole('menuitem', { name: 'Pin task' }));
     expect(onSetPinned.mock.calls).toEqual([
-      [row.key, JOB.id, true],
-      [row.key, JOB.id, true],
+      [row.key, JOB.id, true, JOB.title],
+      [row.key, JOB.id, true, JOB.title],
     ]);
 
     fireEvent.click(quick('Archive task'));
@@ -491,8 +491,8 @@ describe('row actions at rest', () => {
     fireEvent.click(more());
     fireEvent.click(screen.getByRole('menuitem', { name: 'Unpin task' }));
     expect(onSetPinned.mock.calls).toEqual([
-      [row.key, JOB.id, false],
-      [row.key, JOB.id, false],
+      [row.key, JOB.id, false, JOB.title],
+      [row.key, JOB.id, false, JOB.title],
     ]);
     fireEvent.click(quick('Unpin task'));
     expect(screen.queryByRole('menu')).not.toBeInTheDocument();

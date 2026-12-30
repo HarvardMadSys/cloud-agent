@@ -53,7 +53,7 @@ function accountToasts() {
 /** Why an archive or a pin failed, and the title of its task. */
 interface ActionError {
   message: Message;
-  subject?: string;
+  subject: string;
 }
 
 export function useConversationActionState(userId: string | undefined) {
@@ -78,7 +78,11 @@ export function useConversationActionState(userId: string | undefined) {
     /** Holds the row until the returned function is called. */
     markBusy(key: string): () => void {
       setBusyRows((rows) => [...rows, key]);
-      return () => setBusyRows((rows) => rows.toSpliced(rows.indexOf(key), 1));
+      return () =>
+        setBusyRows((rows) => {
+          const at = rows.indexOf(key);
+          return rows.filter((_, index) => index !== at);
+        });
     },
     pendingDelete,
     setPendingDelete,
@@ -261,7 +265,12 @@ export function conversationActions(
       reloadProjects();
       if (activeKey === key) router.replace('/');
     });
-  async function setConversationPinned(key: string, jobId: string, pinned: boolean) {
+  async function setConversationPinned(
+    key: string,
+    jobId: string,
+    pinned: boolean,
+    subject: string,
+  ) {
     const answered = markBusy(key);
     setActionError(null);
     // Read before the request: its answer is announced to the sidebar, which
@@ -290,8 +299,8 @@ export function conversationActions(
       reload();
       reloadProjects();
     } catch (cause) {
-      const message = failure(cause, 'sidebar.pinFailed');
-      setActionError({ message, subject: previous?.job.title });
+      const message = failure(cause, pinned ? 'sidebar.pinFailed' : 'sidebar.unpinFailed');
+      setActionError({ message, subject });
     } finally {
       answered();
     }

@@ -3,6 +3,7 @@ import '@testing-library/jest-dom/vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentConversationApi, AgentJobApi } from '@/lib/api/agents';
+import { announceAgentSessionsChanged } from '@/lib/api/agentSessionEvents';
 import { jobRow } from '@/test/agentJobs';
 import { expectReady, held } from '@/test/heldRequest';
 import { chooseRowAction, openViewOptions } from '@/test/sidebarRows';
@@ -250,29 +251,64 @@ describe('standalone pinned section', () => {
     );
   });
 
-  it('holds each of two rows until its own pin is answered, and names the one that failed', async () => {
-    rows.push(conversation('Another task', 'owner/recent', false));
-    const [first, second] = [held<unknown>(), held<unknown>()];
-    api.pin.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+  it.each([
+    { item: 'Pin task', failure: 'Could not pin the task.' },
+    { item: 'Unpin task', failure: 'Could not unpin the task.' },
+  ] as const)(
+    'holds each of two rows until its own $item is answered, and names the one that failed',
+    async ({ item, failure }) => {
+      const pins = item === 'Pin task';
+      rows = ['First task', 'Second task'].map((id) => conversation(id, 'owner/recent', !pins));
+      const [first, second] = [held<unknown>(), held<unknown>()];
+      const request = pins ? api.pin : api.unpin;
+      request.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+      render(<AgentsSidebar />);
+      await screen.findByRole('link', { name: /First task/ });
+      const more = (title: string) =>
+        screen.getByRole('button', { name: `More actions for ${title}` });
+      chooseRowAction('First task', item);
+      chooseRowAction('Second task', item);
+      expect(more('First task')).toHaveAttribute('aria-disabled', 'true');
+      expect(more('Second task')).toHaveAttribute('aria-disabled', 'true');
+
+      // The service gives no reason of its own.
+      await first.refuse(new Error(''));
+      expectReady(more('First task'));
+      expect(more('Second task')).toHaveAttribute('aria-disabled', 'true');
+      expect(screen.getByRole('alert')).toHaveTextContent(`${failure}First task`);
+
+      const pinned_at = pins ? '2026-09-10T12:00:00Z' : null;
+      rows[1].job.pinned_at = pinned_at;
+      await second.answer({ pinned_at });
+      await waitFor(() => expectReady(more('Second task')));
+      expect(screen.queryByRole('region', { name: 'Pinned' })?.textContent ?? '').toContain(
+        pins ? 'Second task' : 'First task',
+      );
+    },
+  );
+
+  it('leaves the open task alone, in name and in place, when another is pinned', async () => {
+    rows.push(conversation('Open task', 'owner/recent', false));
+    api.pathname = '/Open task';
     render(<AgentsSidebar />);
     await screen.findByRole('link', { name: /Regular task/ });
-    const more = (title: string) =>
-      screen.getByRole('button', { name: `More actions for ${title}` });
+    // The sidebar forgets the row it knew, and the lists have not been read again.
+    api.list.mockReturnValue(new Promise(() => {}));
+    act(() => announceAgentSessionsChanged({ threadIds: ['Regular task'] }));
+
+    api.pin.mockRejectedValueOnce(new Error('refused'));
     chooseRowAction('Regular task', 'Pin task');
-    chooseRowAction('Another task', 'Pin task');
-    expect(more('Regular task')).toHaveAttribute('aria-disabled', 'true');
-    expect(more('Another task')).toHaveAttribute('aria-disabled', 'true');
+    expect(await screen.findByRole('alert')).toHaveTextContent(/^refusedRegular task$/);
 
-    await first.refuse(new Error('refused'));
-    expectReady(more('Regular task'));
-    expect(more('Another task')).toHaveAttribute('aria-disabled', 'true');
-    expect(screen.getByRole('alert')).toHaveTextContent('refusedRegular task');
-
-    const pinned_at = '2026-09-10T12:00:00Z';
-    rows.at(-1)!.job.pinned_at = pinned_at;
-    await second.answer({ pinned_at });
-    await waitFor(pinned('Another task'));
-    expectReady(more('Another task'));
+    api.pin.mockResolvedValueOnce({ pinned_at: '2026-09-10T12:00:00Z' });
+    chooseRowAction('Regular task', 'Pin task');
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+    await waitFor(() =>
+      expectReady(screen.getByRole('button', { name: 'More actions for Regular task' })),
+    );
+    expect(screen.getByRole('region', { name: 'Pinned' })).not.toContainElement(
+      screen.getByRole('link', { name: /Open task/ }),
+    );
   });
 
   it('moves the Projects heading with the projects when the pins come and go', async () => {

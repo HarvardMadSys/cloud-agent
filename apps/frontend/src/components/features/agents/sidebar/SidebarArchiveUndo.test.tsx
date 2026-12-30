@@ -14,6 +14,7 @@ const api = vi.hoisted(() => ({
   list: vi.fn(),
   projects: vi.fn(),
   archive: vi.fn(),
+  pin: vi.fn(),
   restore: vi.fn(),
   user: 'ada',
 }));
@@ -34,6 +35,7 @@ vi.mock('@/lib/api/agents', async (importOriginal) => ({
   listAgentConversations: api.list,
   listAgentProjects: api.projects,
   archiveAgentJob: api.archive,
+  pinAgentJob: api.pin,
   restoreAgentJob: api.restore,
 }));
 vi.mock('@/lib/api/agents/readReceipts', () => ({
@@ -205,6 +207,21 @@ it('holds each of two rows until its own archive is answered, and names the one 
   await second.answer();
   expect(screen.queryByRole('link', { name: 'Task b' })).toBeNull();
   expect(screen.getByRole('alert')).toHaveTextContent('refusedTask a');
+});
+
+it('holds a row pinned here and archived from its page until both are answered', async () => {
+  const [pin, archive] = [held<void>(), held<void>()];
+  api.pin.mockReturnValueOnce(pin.promise);
+  api.archive.mockReturnValueOnce(archive.promise);
+  render(page);
+  await screen.findByRole('link', { name: 'Task a' });
+  const more = screen.getByRole('button', { name: 'More actions for Task a' });
+  chooseRowAction('Task a', 'Pin task');
+  act(() => taskList.archive?.({ id: 'a', threadId: 'thread-a', title: 'Task a' } as AgentJob));
+  await pin.refuse(new Error('refused'));
+  expect(more).toHaveAttribute('aria-disabled', 'true');
+  await archive.refuse(new Error('refused'));
+  expectReady(more);
 });
 
 it('takes its toast with it when another account signs in', async () => {

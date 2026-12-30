@@ -110,7 +110,7 @@ describe('row actions on a touch screen and in the narrow drawer', () => {
     expect(screen.getByRole('menuitem', { name: 'Pin task' })).toHaveFocus();
 
     fireEvent.click(screen.getByRole('menuitem', { name: 'Pin task' }));
-    expect(props.onSetPinned).toHaveBeenCalledWith(ROW.key, JOB.id, true);
+    expect(props.onSetPinned).toHaveBeenCalledWith(ROW.key, JOB.id, true, JOB.title);
     expect(screen.queryByRole('menu')).not.toBeInTheDocument();
     expect(more()).toHaveFocus();
 
@@ -133,7 +133,7 @@ describe('row actions on a touch screen and in the narrow drawer', () => {
     expect(screen.getByRole('menuitem', { name: 'Permanently delete…' })).toHaveFocus();
 
     fireEvent.click(unpin);
-    expect(props.onSetPinned).toHaveBeenCalledWith(ROW.key, JOB.id, false);
+    expect(props.onSetPinned).toHaveBeenCalledWith(ROW.key, JOB.id, false, JOB.title);
   });
 
   it('open the menu on a long press, without opening the conversation', () => {
