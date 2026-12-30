@@ -19,7 +19,7 @@ from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerErr
 from cloud_agent.sandbox_manager.sandbox_manager_routing import sandbox_manager_for_host
 
 if TYPE_CHECKING:
-    from cloud_agent.ports.accounts import ErasureResult
+    from cloud_agent.domain.account_records import ErasureResult
     from cloud_agent.storage.assembly import Storage
 
 logger = get_logger(__name__)

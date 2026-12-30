@@ -88,7 +88,6 @@ if TYPE_CHECKING:
     import asyncpg
 
     from cloud_agent.ports import (
-        LocalAccountRepository,
         SubscriptionLoginRepository,
     )
     from cloud_agent.ports.change_wakes import ChangeWakes
@@ -148,7 +147,7 @@ class Storage:
         self.teams = PostgresTeamRepository(pool)
         self.team_admin = PostgresTeamAdminQueries(pool)
         self.web_search = PostgresWebSearchRepository(pool)
-        self.local_accounts: LocalAccountRepository = PostgresLocalAccountRepository(pool)
+        self.local_accounts = PostgresLocalAccountRepository(pool)
         self.owner_work = PostgresOwnerWorkRepository(pool)
 
     def _trajectories(self, pool: asyncpg.Pool) -> None:

@@ -21,7 +21,7 @@ async def run_account_broadcasts(storage: Storage, mailer: AccountMailer) -> Non
     await run_every(
         BROADCAST_INTERVAL_S,
         Pass(
-            partial(send_due_broadcasts, storage.local_accounts, mailer),
+            partial(send_due_broadcasts, storage, mailer),
             deadline_seconds=3600.0,
             description="Local account mail",
             event="agent_account_broadcasts",
