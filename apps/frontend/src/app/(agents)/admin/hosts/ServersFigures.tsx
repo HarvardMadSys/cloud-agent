@@ -1,11 +1,10 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 
 import { StatStrip } from '@/components/ui/StatStrip';
 import type { AgentRunnerHost } from '@/lib/api/admin';
 import type { ComputeAllocation } from '@/lib/api/compute';
-import { awaitsRead, startRead, usePoll } from '@/lib/usePoll';
 
 import { useAdminView, type AdminView } from '../adminKept';
 import { Figure, serversOnline, turnsNow } from '../Figure';
@@ -15,6 +14,7 @@ import { sandboxCount } from '../reads/sandboxes';
 import { autoScaling } from '../reads/servers';
 import { number } from '../shared';
 import { usePartRead, type PartRead } from '../useAdminRead';
+import { useReadPoll } from '../useReadPoll';
 import { AutoscalingDrawer } from './AutoscalingDrawer';
 import { autoscalingFigure } from './autoscalingFigure';
 import { turnsAtOnce } from './serverLoad';
@@ -27,21 +27,11 @@ const current = <T,>({ data, error }: PartRead<T>): PartRead<T> => ({
   error,
 });
 
-/** A read that is sent again as often as the hosts are read, but not before it has answered. */
+/** A read that is sent again as often as the hosts are read. */
 function useFigure<T>(view: AdminView<T>, onDenied: () => void): PartRead<T> {
-  const { data, error, loading, retry } = usePartRead(view, 0, onDenied);
-  const [first] = useState(startRead);
-  const reading = useRef(first);
-  usePoll(
-    () => {
-      if (loading && awaitsRead(reading.current)) return;
-      reading.current = startRead();
-      retry();
-    },
-    POOL_REFRESH_MS,
-    { everyReturn: true },
-  );
-  return { data, error };
+  const read = usePartRead(view, 0, onDenied);
+  useReadPoll(read, POOL_REFRESH_MS, { everyReturn: true });
+  return read;
 }
 
 /** All servers together, over the list of them: what no card or row of the list says. */
