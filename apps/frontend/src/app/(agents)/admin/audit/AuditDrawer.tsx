@@ -21,9 +21,10 @@ import { describeActor } from './actors';
 import { AuditActor } from './AuditActor';
 import { AuditResult } from './AuditResult';
 import type { NamedSetting } from './changes';
+import { ComingName } from './ComingName';
 import { describeRow, recordedChanges } from './describe';
 import { auditHref, type AuditFilters } from './filters';
-import type { RecordNames } from './recordNames';
+import { isNamedByIt, waitsForName, type RecordNames } from './recordNames';
 
 /** Actors the list shows while Automation is hidden. */
 const PEOPLE = new Set(['admin', 'named_token', 'break_glass']);
@@ -79,7 +80,13 @@ function By({ entry }: { entry: AdminAuditLogEntry }) {
 
 type Changes = ReturnType<typeof recordedChanges>;
 
-function ChangeTable({ changes }: { changes: Changes }) {
+/** `coming` is whether names in them are still read. */
+function ChangeTable({ changes, coming }: { changes: Changes; coming: boolean }) {
+  const said = (words: string) => (
+    <ComingName coming={coming} className="w-20">
+      {words}
+    </ComingName>
+  );
   return (
     <table aria-label="Changes" className={`${DATA_TABLE} mt-4 table-fixed`}>
       <thead>
@@ -95,10 +102,10 @@ function ChangeTable({ changes }: { changes: Changes }) {
         {changes.map((change, at) => (
           <tr key={`${at}:${change.field}`}>
             <th scope="row" className={`${DATA_TD} pl-0 !align-top font-normal`}>
-              {change.field}
+              {said(change.field)}
             </th>
-            <td className={`${DATA_TD} !align-top text-secondary`}>{change.before}</td>
-            <td className={`${DATA_TD} pr-0 !align-top`}>{change.after}</td>
+            <td className={`${DATA_TD} !align-top text-secondary`}>{said(change.before)}</td>
+            <td className={`${DATA_TD} pr-0 !align-top`}>{said(change.after)}</td>
           </tr>
         ))}
       </tbody>
@@ -118,6 +125,14 @@ function Details({
   const { target_user_id: subject, target_type: type, target_id: id } = entry;
   const changes = recordedChanges(entry, definitions, names);
   const [change] = changes.length === 1 ? changes : [];
+  const waits = waitsForName(entry, names);
+  const said = (label: string, words: string) => (
+    <Fact label={label}>
+      <ComingName coming={waits} className="w-24">
+        {words}
+      </ComingName>
+    </Fact>
+  );
   return (
     <>
       <Facts look="drawer">
@@ -151,9 +166,9 @@ function Details({
         </Fact>
         {change ? (
           <>
-            <Fact label="Changed">{change.field}</Fact>
-            <Fact label="Before">{change.before}</Fact>
-            <Fact label="After">{change.after}</Fact>
+            {said('Changed', change.field)}
+            {said('Before', change.before)}
+            {said('After', change.after)}
           </>
         ) : null}
         <Fact label="Note" tone={entry.reason ? 'default' : 'muted'}>
@@ -170,7 +185,7 @@ function Details({
         </Fact>
         <Fact label="Entry">#{entry.id}</Fact>
       </Facts>
-      {changes.length > 1 ? <ChangeTable changes={changes} /> : null}
+      {changes.length > 1 ? <ChangeTable changes={changes} coming={waits} /> : null}
       {entry.details ? (
         <Disclosure
           summary={
@@ -232,7 +247,18 @@ export function AuditDrawer({
   const opener = useMemo(() => rowOpener(String(id), AUDIT_LIST), [id]);
   return (
     <Drawer
-      title={entry ? describeRow(entry, definitions, names).what : `Entry #${id}`}
+      title={
+        entry ? (
+          <ComingName
+            coming={waitsForName(entry, names) && isNamedByIt(entry)}
+            className="w-56 max-w-full"
+          >
+            {describeRow(entry, definitions, names).what}
+          </ComingName>
+        ) : (
+          `Entry #${id}`
+        )
+      }
       description={
         entry ? <Time value={entry.created_at}>{listTime(entry.created_at)}</Time> : undefined
       }

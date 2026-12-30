@@ -19,7 +19,7 @@ const NOTHING_READ: OverviewReads = {
   week: UNREAD,
   connections: UNREAD,
 };
-const NO_NAMES = recordNames(new Map(), []);
+const NO_NAMES = { definitions: [], records: recordNames(new Map(), []) };
 
 /** The page before anything is read: its own headings and labels over grey bars. */
 export function OverviewOutline() {
@@ -27,7 +27,7 @@ export function OverviewOutline() {
     <div className={DETAIL_COLUMN}>
       <Attention items={null} unsure />
       <Figures reads={NOTHING_READ} />
-      <LowerParts reads={NOTHING_READ} hostSettings={[]} records={NO_NAMES} userId={null} />
+      <LowerParts reads={NOTHING_READ} names={NO_NAMES} userId={null} />
     </div>
   );
 }

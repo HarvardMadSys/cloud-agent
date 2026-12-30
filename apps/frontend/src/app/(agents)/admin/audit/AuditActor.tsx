@@ -40,6 +40,7 @@ export function AuditActor({
   actor,
   currentUserId,
   lines = false,
+  withContact,
   stacked = false,
   reach,
   className = '',
@@ -47,9 +48,9 @@ export function AuditActor({
   actor: AdminAuditActor;
   currentUserId: string | null | undefined;
   lines?: boolean;
-  /** See `AccountName`. */
+  /** This, `stacked` and `reach`: see `AccountName`. */
+  withContact?: boolean;
   stacked?: boolean;
-  /** See `AccountName`. */
   reach?: string;
   className?: string;
 }) {
@@ -62,6 +63,7 @@ export function AuditActor({
         deleted={actor.actor_deleted}
         erased={actor.actor_erased}
         label={currentUserId && id === currentUserId ? 'You' : undefined}
+        withContact={withContact}
         stacked={stacked}
         reach={reach}
         className={className}
