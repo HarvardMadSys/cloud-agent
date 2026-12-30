@@ -7,6 +7,7 @@ the enforcement pass repeats that step if it fails.
 
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Query, Request
@@ -34,6 +35,9 @@ from cloud_agent.application.running_turn_exceptions import running_turn_excepti
 from cloud_agent.domain.accounts import AccountNotFound
 from cloud_agent.domain.sign_in_provider import MAX_ISSUER_CHARS
 from cloud_agent.logging_utils import get_logger
+from cloud_agent.schemas._datetimes import (
+    AwareUtcDatetime,  # noqa: TC001 — FastAPI resolves annotations at runtime.
+)
 from cloud_agent.schemas.accounts import (
     AccountActionRequest,
     AccountEntry,
@@ -50,6 +54,7 @@ from cloud_agent.schemas.accounts import (
     LeftOnRemovedHost,
     ListedAdministratorsResponse,
     LoginEventEntry,
+    LoginEventsBeforeResponse,
     LoginEventsResponse,
     OwnedTeamEntry,
     OwnedTeamsResponse,
@@ -185,28 +190,63 @@ async def provider_links(
     return ProviderLinksResponse(issuer=issuer.strip(), **counted)
 
 
+# Nearly a day: the browser names the start of a day in its own time zone, where one day a year
+# has 23 hours, and its clock may be some minutes ahead.
+PURGE_KEEPS = timedelta(hours=22)
+
+
+def _purge_before(before: datetime) -> datetime:
+    """``before``, unless sign-in events of the last day are older than it."""
+    if before > datetime.now(UTC) - PURGE_KEEPS:
+        raise typed_error(
+            400, "invalid_purge", "Sign-in records of the last day cannot be deleted by their age."
+        )
+    return before
+
+
+@router.get("/login-events", response_model=LoginEventsBeforeResponse)
+async def count_login_events(
+    request: Request,
+    before: AwareUtcDatetime = Query(...),
+    _admin: str = Depends(verify_admin_access),
+) -> LoginEventsBeforeResponse:
+    """How many sign-in events a purge with the same ``before`` deletes, unless some go earlier."""
+    count, oldest = await local_accounts(request).login_events_before(_purge_before(before))
+    return LoginEventsBeforeResponse(before=before, count=count, oldest_at=oldest)
+
+
 @router.delete("/login-events", response_model=PurgedResponse)
 async def purge_login_events(
     request: Request,
-    older_than_days: int | None = Query(None, ge=1, le=36500),
+    before: AwareUtcDatetime | None = Query(None),
+    older_than_days: int | None = Query(
+        None, ge=1, le=36500, description="Counted back from now. ``before`` names the moment."
+    ),
     account_id: str | None = Query(None, min_length=1, max_length=64),
     admin: str = Depends(verify_admin_access),
 ) -> PurgedResponse:
-    """Purge sign-in events by age (retention) or for one account; exactly one of the two."""
-    if (older_than_days is None) == (account_id is None):
+    """Purge everyone's sign-in events by age, or all of one account; exactly one of the three."""
+    if [before, older_than_days, account_id].count(None) != 2:
         raise typed_error(
-            400, "invalid_purge", "Give exactly one of older_than_days or account_id."
+            400, "invalid_purge", "Give exactly one of before, older_than_days or account_id."
         )
     accounts = local_accounts(request)
-    deleted = await accounts.purge_login_events(
-        older_than_days=older_than_days, account_id=account_id
-    )
+    if account_id is None:
+        if older_than_days is not None:
+            before = datetime.now(UTC) - timedelta(days=older_than_days)
+        assert before is not None
+        return PurgedResponse(
+            deleted=await accounts.purge_login_events_before(
+                _purge_before(before), actor_id=admin, admin_ip=get_client_ip(request)
+            )
+        )
+    deleted = await accounts.purge_login_events(account_id=account_id)
     await accounts.record_account_audit(
         action="agent.local_login_events.purge",
         actor_id=admin,
         admin_ip=get_client_ip(request),
         account_id=account_id,
-        details={"older_than_days": older_than_days, "deleted": deleted},
+        details={"deleted": deleted},
     )
     return PurgedResponse(deleted=deleted)
 

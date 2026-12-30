@@ -4216,6 +4216,14 @@ export interface ApiSchemas {
     outcome: string;
     user_agent: string | null;
   };
+  /** What a purge of everyone's sign-in events up to one moment would delete. */
+  LoginEventsBeforeResponse: {
+    /** The moment asked about: events older than it count. */
+    before: string;
+    count: number;
+    /** The oldest sign-in event of all, whether or not it is among the counted. */
+    oldest_at: string | null;
+  };
   /** An account's most recent sign-in attempts. */
   LoginEventsResponse: {
     events: ApiSchemas['LoginEventEntry'][];

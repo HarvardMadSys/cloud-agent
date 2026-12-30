@@ -512,6 +512,16 @@ msgstr ""
 "中的管理员标为 **Always an administrator**；其他管理员则显示其成为管理员的日期，该日期取自 Audit log。邮箱在该设置中的账号会在登录时成为管理员；"
 "在此之前，页面会列出该账号并说明还缺什么，同时给出尚无账号的地址数量。"
 
+#: ../developer/operations.md:100
+msgid ""
+"**Sign-in records**, at the end of the page, deletes the records of every"
+" account that are older than a number of days. The question names how many"
+" there are and the day they are older than, and the deletion goes by that "
+"day. The Audit log keeps the day and how many were deleted."
+msgstr ""
+"页面末尾的 **Sign-in records** 删除所有账号早于指定天数的登录记录。确认时会写明记录的数量和日期，删除就以这个日期为准。Audit "
+"log 会保留该日期和删除的数量。"
+
 #: ../developer/operations.md:93
 msgid ""
 "`GET /admin/agent/overview/security-checks` returns each check's id, "

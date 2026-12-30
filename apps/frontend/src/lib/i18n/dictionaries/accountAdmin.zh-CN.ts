@@ -242,12 +242,7 @@ export const accountAdminZhCN: Record<keyof typeof accountAdminEn, string> = {
   'adminAccounts.policy.remove': '移除',
   'adminAccounts.policy.removeDomain': '移除 {domain}',
   'adminAccounts.policy.records': '登录记录',
-  'adminAccounts.policy.recordsAbout':
-    '每次登录尝试的结果、地址和浏览器都会保留，直到在这里或该账号的页面中删除。',
-  'adminAccounts.policy.olderThan': '早于（天）',
-  'adminAccounts.policy.purge': '清除',
-  'adminAccounts.policy.purgeConfirm': '删除所有账号早于 {days} 天的登录记录？此操作无法撤销。',
-  'adminAccounts.policy.typePrompt': '输入天数以确认',
+  'adminAccounts.policy.recordsMoved': '在“安全”页面删除旧的登录记录',
 
   'adminAccounts.list.filter': '筛选',
   'adminAccounts.list.sortAndFilter': '排序和筛选',

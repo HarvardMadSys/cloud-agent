@@ -1015,12 +1015,20 @@ class LocalAccountRepository(AccountBroadcasts, AccountTeams, Protocol):
         """An account's most recent sign-in events, newest first."""
         ...
 
-    async def purge_login_events(
-        self, *, older_than_days: int | None = None, account_id: str | None = None
-    ) -> int:
-        """Delete sign-in events by age or for one account; how many were deleted.
+    async def login_events_before(self, before: datetime) -> tuple[int, datetime | None]:
+        """How many sign-in events are older than ``before``, and when the oldest of all was."""
+        ...
 
-        For an account, also those recorded under one of its identifiers alone.
+    async def purge_login_events_before(
+        self, before: datetime, *, actor_id: str, admin_ip: str
+    ) -> int:
+        """Delete everyone's sign-in events older than ``before``; how many were deleted."""
+        ...
+
+    async def purge_login_events(self, *, account_id: str) -> int:
+        """Delete the sign-in events of one account; how many were deleted.
+
+        Also those recorded under one of its identifiers alone.
         """
         ...
 

@@ -243,6 +243,18 @@ describe('describeAuditEntry', () => {
     );
   });
 
+  it('names the day and the number of the sign-in records that were deleted', () => {
+    const before = (at: Date, deleted: number) =>
+      said('agent.local_login_events.purge', { before: at.toISOString(), deleted });
+    expect(before(new Date(2026, 8, 30), 1204)).toBe(
+      'Deleted 1,204 sign-in records from before 30 Sep 2026',
+    );
+    // The start of another administrator's day is no start of a day here.
+    expect(before(new Date(2026, 8, 30, 6), 1)).toBe(
+      'Deleted 1 sign-in record from before 30 Sep 2026, 06:00',
+    );
+  });
+
   it('reads a refused start and an unknown action', () => {
     expect(said('agent.profiling.start', { outcome: 'refused', reason: 'busy' })).toBe(
       'Tried to turn measurements on (refused: busy)',

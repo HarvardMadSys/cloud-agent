@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import asyncpg
@@ -676,7 +676,13 @@ async def test_sign_in_events_are_recorded_and_purged_by_account_or_age(storage,
             "UPDATE agent_local_login_events SET created_at = NOW() - INTERVAL '40 days' "
             "WHERE account_id IS NULL"
         )
-    assert await storage.local_accounts.purge_login_events(older_than_days=30) == 1
+    month_ago = datetime.now(UTC) - timedelta(days=30)
+    assert (
+        await storage.local_accounts.purge_login_events_before(
+            month_ago, actor_id="admin-token", admin_ip="t"
+        )
+        == 1
+    )
     assert await storage.local_accounts.purge_login_events(account_id=account_id) == 2
 
 

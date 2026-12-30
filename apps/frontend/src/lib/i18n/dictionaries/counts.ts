@@ -30,12 +30,6 @@ export const countsEn = {
   'adminAccounts.mail.cancelText': 'It will not go to {count} people.',
   'adminAccounts.erase.rowsOne': 'Erased 1 row of Agent data.',
   'adminAccounts.erase.rows': 'Erased {count} rows of Agent data.',
-  'adminAccounts.policy.purgedOne': 'Deleted 1 sign-in record.',
-  'adminAccounts.policy.purged': 'Deleted {count} sign-in records.',
-  'adminAccounts.policy.purgeConfirmOne':
-    'Delete every account’s sign-in records older than 1 day? This cannot be undone.',
-  'adminAccounts.policy.deleteOlderOne': 'Delete the records older than 1 day',
-  'adminAccounts.policy.deleteOlder': 'Delete the records older than {days} days',
   'archive.deleteBody':
     'This cannot be undone, and a run in progress is stopped. Forked tasks, pushed branches and pull requests are kept.',
   'archive.deleteUnpushed':

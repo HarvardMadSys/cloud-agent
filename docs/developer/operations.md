@@ -106,6 +106,11 @@ any other shows when it was made one, from the Audit log. An account at an addre
 of that setting becomes an administrator when it signs in; until then the page
 lists it with what is missing, and counts the addresses no account has.
 
+**Sign-in records**, at the end of the page, deletes the records of every
+account that are older than a number of days. The question names how many there
+are and the day they are older than, and the deletion goes by that day. The
+Audit log keeps the day and how many were deleted.
+
 `GET /admin/agent/overview/security-checks` returns each check's id, status and
 the facts it is worded from. The checks and when each fails are listed once, in
 `cloud_agent/api/admin_security_checks.py`:
