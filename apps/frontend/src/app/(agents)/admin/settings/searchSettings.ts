@@ -13,21 +13,33 @@ export interface FoundSetting {
 export type Place = Pick<SearchPlace, 'label' | 'path' | 'href'>;
 export type Found = FoundSetting | { place: Place };
 
-/** The words of `text`, for one search to compare with another. */
+/**
+ * The words of `text`, for one search to compare with another. `_` and `%` are letters of them: the
+ * ids of settings, variables and emails have them, and a search for one means that one.
+ */
 export const normal = (text: string) =>
   text
     .toLowerCase()
-    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .replace(/[^\p{L}\p{N}_%]+/gu, ' ')
     .trim();
 
-/** 0 is the name itself, 1 a part of it, 2 anything else that is said of the setting. */
-function rankIn(names: string[], more: string[], asked: string): number | null {
+/** How well something is found. One that is shown in place of what was found comes after these. */
+export const RANK = { name: 0, begins: 1, inside: 2, said: 3, instead: 4 } as const;
+
+/**
+ * How `names`, or `more` that is said of the same thing, have every word of `asked`, which is
+ * `normal`: as the name itself, as beginnings of words of a name, inside one, or anywhere at all.
+ */
+export function rankIn(names: string[], more: string[], asked: string): number | null {
   const terms = asked.split(' ');
-  const holds = (text: string) => terms.every((term) => text.includes(term));
   const called = names.map(normal);
-  if (called.includes(asked)) return 0;
-  if (called.some(holds)) return 1;
-  return holds(normal([...names, ...more].join(' '))) ? 2 : null;
+  if (called.includes(asked)) return RANK.name;
+  const begins = (name: string) =>
+    terms.every((term) => ` ${name}`.includes(` ${term}`) || name.includes(`_${term}`));
+  if (called.some(begins)) return RANK.begins;
+  const holds = (text: string) => terms.every((term) => text.includes(term));
+  if (called.some(holds)) return RANK.inside;
+  return holds(normal([...names, ...more].join(' '))) ? RANK.said : null;
 }
 
 function wordsAround(subject: Subject): Map<string, string[]> {
@@ -61,7 +73,7 @@ function wordsOf(field: SettingField, around: string[] = []): string[] {
 
 /** The former name of `field`, if the search names that and not the present one. */
 const formerIn = ({ label, former }: SettingField, rank: number, asked: string) =>
-  rank < 2 && rankIn([label], [], asked) === null ? former : undefined;
+  rank < RANK.said && rankIn([label], [], asked) === null ? former : undefined;
 
 /**
  * What `query` finds, by the present name, the former one, the id, the place or the description.
@@ -90,12 +102,12 @@ export function findSettings(
     const own = shown === field;
     if (rows.has(shown)) {
       const former = own ? formerIn(field, rank, asked) : undefined;
-      add(idOf(shown), own ? rank : 3, { field: shown, former });
+      add(idOf(shown), own ? rank : RANK.instead, { field: shown, former });
     } else {
       // One without a row is in a form of its own, which its address opens.
       const { label, path } = shown;
       const href = hrefIn({ subjects }, shown);
-      add(href, own ? rank : 3, { place: { label, path: path.join(' › '), href } });
+      add(href, own ? rank : RANK.instead, { place: { label, path: path.join(' › '), href } });
     }
   }
   // COMPAT(remove-after=2027-01-31): a control plane of before 2026-12-30 does not publish the

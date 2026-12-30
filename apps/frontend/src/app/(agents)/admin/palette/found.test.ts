@@ -3,9 +3,20 @@ import { describe, expect, it } from 'vitest';
 import { ADMIN_SECTION_GROUPS } from '@/components/features/admin/adminSections';
 import { configurationOf } from '@/test/settings';
 
-import { FOUND } from './bestFirst';
+import { FOUND, isNamed } from './bestFirst';
 import { pagesFound, wordsOfPage } from './pagesFound';
 import { settingsIn } from './settingsFound';
+
+describe('what is typed', () => {
+  it('names a thing by the beginnings of the words in its name, also after a `_`', () => {
+    expect(isNamed(['jules_marsh'], 'mar')).toBe(true);
+    expect(isNamed(['Jules Marsh'], 'mar ju')).toBe(true);
+    expect(isNamed([undefined, 'jules.marsh'], 'jules.marsh')).toBe(true);
+    expect(isNamed(['Tamar'], 'mar')).toBe(false);
+    expect(isNamed(['Jules Marsh'], 'mar tamar')).toBe(false);
+    expect(isNamed(['Jules Marsh'], ' . ')).toBe(false);
+  });
+});
 
 describe('the pages that the console’s search finds', () => {
   const names = (asked: string) => pagesFound(asked).map(({ label }) => label);
@@ -30,6 +41,13 @@ describe('the pages that the console’s search finds', () => {
       ['Sandboxes settings', 'Settings'],
     ]);
     expect(names('models settings')).toEqual(['Models settings']);
+  });
+
+  it('have `_` and `%` only where they are typed', () => {
+    expect(names('se_')).toEqual([]);
+    expect(names('s_m')).toEqual([]);
+    expect(names('m%r')).toEqual([]);
+    expect(names('s m')).not.toEqual([]);
   });
 
   it('include a page of the settings by the words of its form', () => {
@@ -65,6 +83,20 @@ describe('the settings that the console’s search finds', () => {
       label: 'Service name',
       former: 'Application name',
     });
+  });
+
+  it('are first those with a name that begins with what is typed', () => {
+    const labels = rows('log').map(({ label, former }) => `${label} ${former ?? ''}`);
+    expect(labels[0]).toMatch(/\blog/i);
+    expect(labels.at(-1)).toMatch(/\Blog/i);
+  });
+
+  it('have an id with its `_`, and not the parts of one apart', () => {
+    expect(rows('smtp_password')[0].href).toMatch(/#accounts\.(smtp_password|email_provider)$/);
+    expect(rows('max_running')[0].label).toBe('Running turns');
+    expect(rows('smtp password')).not.toEqual([]);
+    expect(rows('password_smtp')).toEqual([]);
+    expect(rows('s_m%')).toEqual([]);
   });
 
   it('are what has to be changed first, by the saved values', () => {

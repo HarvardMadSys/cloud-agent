@@ -23,6 +23,7 @@
     },
     {
       "files": [
+        "src/app/(agents)/admin/sandboxes/\\[sandboxId\\]/page.tsx",
         "src/components/features/agents/composer/PendingMessageQueue.tsx",
         "src/components/features/agents/environment/WorkspaceEnvironment.tsx",
         "src/components/features/settings/ProfileSettings.tsx",
@@ -54,7 +55,6 @@
     {
       "files": [
         "src/app/(agents)/admin/hosts/CapacityPanel.tsx",
-        "src/app/(agents)/admin/sandboxes/\\[sandboxId\\]/page.tsx",
         "src/components/features/agents/AgentNotifications.tsx"
       ],
       "rules": { "complexity": ["error", 21] }
