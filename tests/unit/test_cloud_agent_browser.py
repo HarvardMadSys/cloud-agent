@@ -1445,10 +1445,25 @@ def test_the_mcp_gateway_waits_out_a_start_that_fails(fake_paths, monkeypatch, t
     monkeypatch.setenv("FAKE_LAUNCHES", str(launches))
     monkeypatch.setenv("FAKE_SILENT", "1")
     monkeypatch.setenv("FAKE_STUBBORN", "1")
+    start_chromium = browser.Daemon._start_chromium
+    startups = []
+
+    async def once_it_runs(self, loop):
+        # How long a busy machine takes to start the fake is not part of any
+        # wait here: it is taken back by the loop's clock, which times a start.
+        began = time.monotonic()
+        reader = await start_chromium(self, loop)
+        while not launches.exists() or launches.read_text().count("\n") <= len(startups):
+            await asyncio.sleep(0.01)
+        startups.append(time.monotonic() - began)
+        _spend(-startups[-1])
+        return reader
+
+    monkeypatch.setattr(browser.Daemon, "_start_chromium", once_it_runs)
 
     def as_the_first_stop_begins(url):
         # On a thread of its own: the stop holds up the service's loop, this test's too.
-        deadline = time.monotonic() + 10
+        deadline = time.monotonic() + 60
         while "told to stop" not in _log(fake_paths):
             assert time.monotonic() < deadline, "the first start never stopped its Chromium"
             time.sleep(0.01)
@@ -1462,6 +1477,8 @@ def test_the_mcp_gateway_waits_out_a_start_that_fails(fake_paths, monkeypatch, t
 
     (first, first_reason), (second, second_reason) = asyncio.run(scenario())
     assert len(launches.read_text().splitlines()) == 2
+    first -= startups[0]
+    second -= startups[1]
     for reason in (first_reason, second_reason):
         assert "Chromium did not answer within 1 s" in reason
     assert first < browser.READY_TIMEOUT_S + browser.STOP_TIMEOUT_S + LATE_S

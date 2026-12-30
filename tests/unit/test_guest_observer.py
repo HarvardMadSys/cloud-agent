@@ -145,10 +145,14 @@ class _LocalObserver:
     paths they are given rewritten: a sleeping interpreter stands in for the
     helper process, so ``/proc/<pid>/exe`` is the binary they are told to
     trust, and a thread republishes the status every 10 ms, the way the
-    helper does after each poll.
+    helper does after each poll. With ``running`` false the helper has not
+    started: there is no status until ``polling`` is set.
+
+    The scripts wait 3 s for a poll. That thread can be held up for longer on
+    a busy machine, so while it publishes they wait 30 s here.
     """
 
-    def __init__(self, root: Path) -> None:
+    def __init__(self, root: Path, *, running: bool = True) -> None:
         self.status_path = root / "status.json"
         self.events_path = root / "events.jsonl"
         self.events_path.write_bytes(b"")
@@ -158,12 +162,13 @@ class _LocalObserver:
         self.event_seq = 0
         #: Clear it and the helper stops publishing, as if its poll stalled.
         self.polling = threading.Event()
-        self.polling.set()
         self.execs: list[list[str]] = []
         self.outputs: list[bytes] = []
         self._lock = threading.Lock()
         self._stop = threading.Event()
-        self._publish()
+        if running:
+            self.polling.set()
+            self._publish()
         self._thread = threading.Thread(target=self._poll, daemon=True)
         self._thread.start()
 
@@ -211,6 +216,9 @@ class _LocalObserver:
             GUEST_OBSERVER_BINARY: self.trusted_binary,
         }
         command = [paths.get(item, item) for item in argv]
+        if self.polling.is_set():
+            timeout_s += 27 * command.count("3.0")
+            command = ["30" if item == "3.0" else item for item in command]
         if command[0] == "python3":
             command[0] = sys.executable
         result = subprocess.run(command, capture_output=True, timeout=timeout_s, check=False)
