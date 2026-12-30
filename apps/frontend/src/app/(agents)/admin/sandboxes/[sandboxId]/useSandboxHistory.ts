@@ -6,7 +6,7 @@ import { getErrorMessage } from '@/lib/utils/errors';
 
 import { useAgainAfterChange } from '../../adminKept';
 import { SANDBOX_EVENTS, sandboxHistory } from '../../reads/sandboxes';
-import { accessDenied } from '../../shared';
+import { accessDenied, notFound } from '../../shared';
 
 import { mergeEvents, mergeRefresh, orderedEvents } from './historyEvents';
 
@@ -27,6 +27,7 @@ export function useSandboxHistory(sandboxId: string) {
   const [loadError, setLoadError] = useState<string | null>(null);
   /** Whether the events shown are ones kept from before, whose read failed. */
   const [outdated, setOutdated] = useState(false);
+  const [gone, setGone] = useState(false);
   const [denied, setDenied] = useState(false);
   const [revision, setRevision] = useState(0);
   const moreRequest = useRef<AbortController | null>(null);
@@ -40,6 +41,7 @@ export function useSandboxHistory(sandboxId: string) {
     } else {
       setLoadError(getErrorMessage(cause));
       setOutdated(true);
+      if (notFound(cause)) setGone(true);
     }
   }, []);
 
@@ -60,6 +62,7 @@ export function useSandboxHistory(sandboxId: string) {
       .then((next) => {
         if (left) return null;
         setHistory(next);
+        setGone(false);
         return next;
       })
       .catch((cause: unknown) => {
@@ -88,6 +91,7 @@ export function useSandboxHistory(sandboxId: string) {
         setHistory((current) => mergeRefresh(current, next));
         setLoadError(null);
         setOutdated(false);
+        setGone(false);
       },
       (cause: unknown) => {
         if (!left) readFailed(cause);
@@ -162,6 +166,9 @@ export function useSandboxHistory(sandboxId: string) {
     retry,
     setLoadError,
     setOutdated,
+    /** Whether the server said that it has no such sandbox, until it answers with it. */
+    gone,
+    setGone,
     denied,
     setDenied,
     setRevision,

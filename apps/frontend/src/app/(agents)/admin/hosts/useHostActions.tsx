@@ -7,8 +7,6 @@ import { showActionToast } from '@/components/ui/ActionToast';
 import {
   drainAgentRunnerHost,
   setActiveAgentRunnerHost,
-  setAgentRunnerHostSettings,
-  setAgentRunnerHostSlots,
   undrainAgentRunnerHost,
   type AgentRunnerHost,
   type AgentRunnerHostPool,
@@ -87,10 +85,6 @@ export function useHostActions({ pool, servers, run, load }: RunnerPool) {
     pause: (hosts: AgentRunnerHost[]) => forEach(hosts, drainAgentRunnerHost),
     /** Also cancels a removal. */
     resume: (hosts: AgentRunnerHost[]) => forEach(hosts, undrainAgentRunnerHost),
-    setSlots: (host: string, slots: number) =>
-      run(() => setAgentRunnerHostSlots(host, slots), null),
-    setSetting: (host: string, key: string, value: number | null) =>
-      run(() => setAgentRunnerHostSettings(host, { [key]: value }), null),
   };
 }
 

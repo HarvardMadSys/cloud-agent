@@ -1153,8 +1153,8 @@ nothing else was found; any finding stops it for attention.
 A Host whose allocation does not use automatic replacement moves its sandbox
 groups to other Hosts before its lease ends, one at a time, through their
 [restorable checkpoints](operations.md#restoring-a-removed-hosts-sandboxes).
-The lead is **Move sandboxes to other servers before expiry** in the
-allocation's renewal settings: 120 minutes by default, 0 to turn it off. With
+The lead is **Move sandboxes before the end** on the server's **Lease** tab: 2
+hours by default, 0 to turn it off. With
 renewal on, extension is tried 15 minutes before the window opens, so only a
 lease that could not be extended starts a move; the window ends 25 minutes
 before the extension horizon.
@@ -1207,10 +1207,12 @@ credential. It does not rebuild context from transcripts. Before enabling it:
    `source_sha256`. Replacement never picks a profile from another release, and
    a host rollout advances both. Keep Docker and containerd versions compatible,
    and set `data_mount` to the local disk, for example `/mydata`.
-3. Enable renewal and replacement on the server's **Lease** tab, with the
-   renewal reason and hardware types in order. The defaults are a **180-minute
-   replacement lead time** and a **7-day maximum node age**. Saving the policy
-   does not start a move.
+3. Turn on **Renew automatically** and **Replace the node** on the server's
+   **Lease** tab, with the **Reason given** and the **Node types, in order**.
+   Replacing starts at least 3 hours before the end, so the page raises a shorter
+   **Ask before the end** with it, and **Extend by** to at least 4 hours. **Replace
+   a node after** is 7 days by default. Saving does not start a move. **Replace
+   server** on the same tab does, once a node type is saved.
 4. Set **Webhook** under **Admin → Settings → Alerts and logs** (initially
    `AGENT_ALERT_WEBHOOK_URL`) for external alerts; without it, events stay in
    the logs and operation status.

@@ -24,10 +24,10 @@ const controlId = ({ key }: Pick<SettingField, 'key'>) => `setting-${key}`;
 
 interface RowsProps {
   fields: SettingField[];
-  settings: ConfigurationState;
+  settings: Pick<ConfigurationState, 'editor' | 'savedOf'>;
   /** The keys of the settings something waits for. */
-  missing: ReadonlySet<string>;
-  /** The subject's address in the console. Setup has none to give. */
+  missing?: ReadonlySet<string>;
+  /** The address of their page in the console. Setup has none to give. */
   address?: string;
   /** For rows away from their page: the address of each, and the name it was found by. */
   placeOf?: (field: SettingField) => { href: string; former?: string };
@@ -37,7 +37,7 @@ export function Rows({ fields, settings, missing, address, placeOf }: RowsProps)
   const { editor, savedOf } = settings;
   const history = useRowHistory();
   return fields.map((field) => {
-    const { value, problem, ownOn, rollout } = savedOf(field);
+    const { value, everyServer, own, inUse, problem, ownOn, rollout } = savedOf(field);
     const place = placeOf?.(field);
     const link = place ? `${window.location.origin}${place.href}` : `${address}#${field.key}`;
     return (
@@ -45,6 +45,9 @@ export function Rows({ fields, settings, missing, address, placeOf }: RowsProps)
         key={idOf(field)}
         field={field}
         value={value}
+        everyServer={everyServer}
+        own={own}
+        inUse={inUse}
         problem={problem}
         ownOn={ownOn}
         rollout={rollout}
@@ -52,7 +55,7 @@ export function Rows({ fields, settings, missing, address, placeOf }: RowsProps)
         refusal={editor.refusalAt(field)}
         secret={editor.secretFor(field)}
         onShow={editor.show}
-        missing={missing.has(field.key) && !value}
+        missing={missing?.has(field.key) && !value}
         id={controlId(field)}
         link={place || address ? link : undefined}
         href={place?.href}
@@ -61,21 +64,29 @@ export function Rows({ fields, settings, missing, address, placeOf }: RowsProps)
         onUndo={editor.undo}
         onHistory={history?.open}
         lastChange={history?.lastChange}
+        onKeep={editor.keepHere}
       />
     );
   });
 }
 
 /**
- * A group most deployments keep at its defaults: one line that opens it. It stays open while
- * something in it is unsaved, refused or cannot be used.
+ * A group most deployments keep at its defaults, or most servers as every server has it: one line
+ * that opens it. It stays open while something in it is unsaved, refused or cannot be used.
  */
-function FoldedGroup({
+export function FoldedGroup({
   title,
+  note,
   open,
   onOpenChange,
   ...rows
-}: RowsProps & { title: string; open: boolean; onOpenChange: (open: boolean) => void }) {
+}: RowsProps & {
+  title: string;
+  /** What its line says of the rows; without it, how many are changed. */
+  note?: ReactNode;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
   const { editor, savedOf } = rows.settings;
   const held = rows.fields.some(
     (field) =>
@@ -95,7 +106,7 @@ function FoldedGroup({
         <>
           <span>{title}</span>
           <span className="ml-auto text-xs font-normal text-muted">
-            {changed ? `${changed} changed` : 'All at default'}
+            {note ?? (changed ? `${changed} changed` : 'All at default')}
           </span>
         </>
       }
@@ -115,8 +126,8 @@ function markFound(control: HTMLElement) {
   );
 }
 
-/** The folded groups that are open, and the row that the administrator is brought to. */
-function useReveal(subject: Subject, { wanted, found }: ConfigurationState) {
+/** The folded groups that are open, by their titles. */
+export function useUnfolded() {
   const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(new Set());
   const unfold = useCallback((title: string, open: boolean) => {
     setUnfolded((titles) => {
@@ -126,6 +137,15 @@ function useReveal(subject: Subject, { wanted, found }: ConfigurationState) {
       return next;
     });
   }, []);
+  return { unfolded, unfold };
+}
+
+/** Brings the administrator to the row of the setting that is `wanted`, once it is drawn. */
+export function useReveal(
+  subject: Pick<Subject, 'groups' | 'advanced'>,
+  { wanted, found }: Pick<ConfigurationState, 'wanted' | 'found'>,
+  { unfolded, unfold }: ReturnType<typeof useUnfolded>,
+) {
   useEffect(() => {
     if (!wanted) return;
     const holds = (group: SettingGroup) => group.fields.some((one) => idOf(one) === idOf(wanted));
@@ -143,7 +163,6 @@ function useReveal(subject: Subject, { wanted, found }: ConfigurationState) {
     markFound(control);
     found();
   }, [wanted, found, subject, unfolded, unfold]);
-  return { unfolded, unfold };
 }
 
 /** What stands beside or over the rows of a group, and what its (i) opens, by its title. */
@@ -162,8 +181,11 @@ export function SubjectGroups({
 }: {
   subject: Subject;
   parts?: GroupParts;
-} & Omit<RowsProps, 'fields'>) {
-  const { unfolded, unfold } = useReveal(subject, settings);
+  settings: ConfigurationState;
+} & Omit<RowsProps, 'fields' | 'settings'>) {
+  const folds = useUnfolded();
+  const { unfolded, unfold } = folds;
+  useReveal(subject, settings, folds);
   const applying = new Set(settings.editor.fields.map(idOf));
   const shownIn = (groups: SettingGroup[]) =>
     groups
