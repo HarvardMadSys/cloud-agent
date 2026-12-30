@@ -177,8 +177,11 @@ describe('the settings of the servers and of auto-scaling', () => {
       ssh_username: 'cc',
       ssh_connection_id: '',
     };
-    vi.mocked(api.getChameleonDefaults).mockResolvedValue({ defaults });
-    vi.mocked(api.saveChameleonDefaults).mockImplementation(async (sent) => ({ defaults: sent }));
+    vi.mocked(api.getChameleonDefaults).mockResolvedValue({ revision: 3, defaults });
+    vi.mocked(api.saveChameleonDefaults).mockImplementation(async (sent) => ({
+      revision: 4,
+      defaults: sent,
+    }));
     renderSubject();
     await screen.findByRole('heading', { name: 'Chameleon defaults' });
     const section = within(document.getElementById('compute-setting-chameleon')!);

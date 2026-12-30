@@ -118,11 +118,18 @@ class ComputeResourceRepository(Protocol):
         ...
 
     async def set_provider_defaults(
-        self, provider_id: str, defaults: dict[str, Any], *, actor_id: str, admin_ip: str
+        self,
+        provider_id: str,
+        defaults: dict[str, Any],
+        *,
+        actor_id: str,
+        admin_ip: str,
+        expected_revision: int | None = None,
     ) -> int:
         """Replace one provider's defaults without disturbing others; return their revision.
 
-        A change raises the revision and is recorded in the same transaction.
+        A change raises the revision and is recorded in the same transaction. With
+        ``expected_revision``, it is a conflict to replace one that somebody else changed since.
         """
         ...
 

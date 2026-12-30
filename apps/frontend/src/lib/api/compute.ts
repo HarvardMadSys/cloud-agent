@@ -18,6 +18,12 @@ export type CloudLabDefaults = Required<ApiSchemas['CloudLabDefaults']>;
 /** The read sends every field, and a save sends them all back. */
 export type ChameleonDefaults = Required<ApiSchemas['ChameleonDefaults']>;
 
+/** A provider's defaults, and the revision a save of them says it started from. */
+export interface SavedDefaults<Defaults> {
+  revision: number;
+  defaults: Defaults;
+}
+
 export type ComputeHostKey = ApiSchemas['ComputeHostKey'];
 
 /** Only an SSH key sends its fingerprint and host keys. */
@@ -123,13 +129,21 @@ export const setComputeSshKey = (sshConnectionId: string) =>
     'PUT',
   );
 export const getCloudLabDefaults = (signal?: AbortSignal) =>
-  get<{ defaults: CloudLabDefaults }>('/compute-defaults/cloudlab', signal);
-export const saveCloudLabDefaults = (defaults: CloudLabDefaults) =>
-  write<{ defaults: CloudLabDefaults }>('/compute-defaults/cloudlab', defaults, 'PUT');
+  get<SavedDefaults<CloudLabDefaults>>('/compute-defaults/cloudlab', signal);
+export const saveCloudLabDefaults = (defaults: CloudLabDefaults, expectedRevision: number) =>
+  write<SavedDefaults<CloudLabDefaults>>(
+    '/compute-defaults/cloudlab',
+    { ...defaults, expected_revision: expectedRevision },
+    'PUT',
+  );
 export const getChameleonDefaults = (signal?: AbortSignal) =>
-  get<{ defaults: ChameleonDefaults }>('/compute-defaults/chameleon', signal);
-export const saveChameleonDefaults = (defaults: ChameleonDefaults) =>
-  write<{ defaults: ChameleonDefaults }>('/compute-defaults/chameleon', defaults, 'PUT');
+  get<SavedDefaults<ChameleonDefaults>>('/compute-defaults/chameleon', signal);
+export const saveChameleonDefaults = (defaults: ChameleonDefaults, expectedRevision: number) =>
+  write<SavedDefaults<ChameleonDefaults>>(
+    '/compute-defaults/chameleon',
+    { ...defaults, expected_revision: expectedRevision },
+    'PUT',
+  );
 
 export type ComputeServerSnapshot = Omit<ApiSchemas['ComputeServerSnapshot'], 'allocations'> & {
   allocations: ComputeAllocation[];

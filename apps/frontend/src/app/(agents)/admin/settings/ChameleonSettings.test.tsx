@@ -34,14 +34,14 @@ const reviewButton = () => screen.getByRole('button', { name: `Review ${CARD} ch
 
 beforeEach(() => {
   vi.clearAllMocks();
-  getDefaults.mockResolvedValue({ defaults });
+  getDefaults.mockResolvedValue({ revision: 3, defaults });
 });
 
 afterEach(() => cleanup());
 
 describe('Chameleon defaults', () => {
   it('shows the saved defaults and saves only a change, after its review', async () => {
-    saveDefaults.mockImplementation(async (sent) => ({ defaults: sent }));
+    saveDefaults.mockImplementation(async (sent) => ({ revision: 4, defaults: sent }));
     const onSaved = vi.fn();
     render(<ChameleonSettings onSaved={onSaved} />);
 
@@ -68,12 +68,15 @@ describe('Chameleon defaults', () => {
     applyChanges(dialog);
 
     await waitFor(() =>
-      expect(saveDefaults).toHaveBeenCalledWith({
-        ...defaults,
-        duration: 48,
-        node_types: ['compute_icelake_r650', 'compute_zen3'],
-        image: 'CC-Ubuntu22.04',
-      }),
+      expect(saveDefaults).toHaveBeenCalledWith(
+        {
+          ...defaults,
+          duration: 48,
+          node_types: ['compute_icelake_r650', 'compute_zen3'],
+          image: 'CC-Ubuntu22.04',
+        },
+        3,
+      ),
     );
     expect(await screen.findByRole('status')).toHaveTextContent('Chameleon defaults saved.');
     expect(field('Chameleon image')).toBeDisabled();

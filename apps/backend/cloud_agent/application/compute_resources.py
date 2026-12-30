@@ -400,14 +400,22 @@ class ComputeCommands:
         provider_id: str,
         defaults: ChameleonDefaults | CloudLabDefaults,
         *,
+        expected_revision: int | None = None,
         actor_id: str,
         admin_ip: str,
     ) -> dict[str, Any]:
-        """Replace the non-secret defaults new servers of this provider start from."""
+        """Replace the non-secret defaults new servers of this provider start from.
+
+        With ``expected_revision``, refuse where somebody else changed one of them since.
+        """
         self.registry.get(provider_id)
         values = defaults.model_dump(mode="json")
         revision = await self.repository.set_provider_defaults(
-            provider_id, values, actor_id=actor_id, admin_ip=admin_ip
+            provider_id,
+            values,
+            expected_revision=expected_revision,
+            actor_id=actor_id,
+            admin_ip=admin_ip,
         )
         return {"revision": revision, "defaults": values}
 

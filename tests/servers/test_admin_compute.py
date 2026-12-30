@@ -136,9 +136,11 @@ class MemoryResources:
     async def provider_defaults(self, provider_id):
         return self.defaults.get(provider_id, {})
 
-    async def set_provider_defaults(self, provider_id, defaults, *, actor_id, admin_ip):
+    async def set_provider_defaults(self, provider_id, defaults, *, expected_revision=None, **by):
+        if expected_revision not in (None, len(self.recorded)):
+            raise StorageConflict(ConflictCode.REVISION_CONFLICT)
         self.defaults[provider_id] = defaults
-        self.recorded.append((f"{provider_id} defaults", actor_id, admin_ip))
+        self.recorded.append((f"{provider_id} defaults", by["actor_id"], by["admin_ip"]))
         return len(self.recorded)
 
     async def compute_defaults_revision(self):

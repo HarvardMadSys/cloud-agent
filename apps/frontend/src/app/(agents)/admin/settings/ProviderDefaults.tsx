@@ -9,7 +9,8 @@ import {
   type ReactNode,
 } from 'react';
 
-import { getErrorMessage } from '@/lib/utils/errors';
+import type { SavedDefaults } from '@/lib/api/compute';
+import { APIError, getErrorMessage } from '@/lib/utils/errors';
 import { RetryNotice } from '@/components/ui/RetryNotice';
 import { LoadingLine } from '@/components/ui/LoadingLine';
 import { SECTION_HEADING } from '@/components/ui/Section';
@@ -65,16 +66,19 @@ export function ProviderDefaults<Defaults extends { duration: number; node_types
   savedNotice: string;
   /** In the order the card shows them. */
   fields: ReviewField<Defaults>[];
-  read: (signal?: AbortSignal) => Promise<{ defaults: Defaults }>;
-  write: (defaults: Defaults) => Promise<{ defaults: Defaults }>;
+  read: (signal?: AbortSignal) => Promise<SavedDefaults<Defaults>>;
+  /** Refused as a conflict where another administrator changed one since `revision`. */
+  write: (defaults: Defaults, revision: number) => Promise<SavedDefaults<Defaults>>;
   durationProblem: (hours: number) => string | null;
   children: (editor: DefaultsEditor<Defaults>) => ReactNode;
 }) {
   const title = `${name} defaults`;
-  const [saved, setSaved] = useState<Defaults | null>(null);
+  const [saved, setSaved] = useState<SavedDefaults<Defaults> | null>(null);
   const [draft, setDraft] = useState<Defaults | null>(null);
   const [nodeTypes, setNodeTypes] = useState('');
   const [error, setError] = useState<string | null>(null);
+  /** Why the open review cannot be applied: what it shows as current has changed. */
+  const [conflict, setConflict] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const editButton = useRef<HTMLButtonElement>(null);
@@ -90,18 +94,18 @@ export function ProviderDefaults<Defaults extends { duration: number; node_types
     [onAccessDenied],
   );
 
-  const show = useCallback((defaults: Defaults) => {
-    setSaved(defaults);
-    setDraft(defaults);
-    setNodeTypes(defaults.node_types.join('\n'));
+  const show = useCallback((next: SavedDefaults<Defaults>) => {
+    setSaved(next);
+    setDraft(next.defaults);
+    setNodeTypes(next.defaults.node_types.join('\n'));
   }, []);
 
   const load = useCallback(
     async (signal?: AbortSignal) => {
       setError(null);
       try {
-        const { defaults } = await read(signal);
-        if (!signal?.aborted) show(defaults);
+        const next = await read(signal);
+        if (!signal?.aborted) show(next);
       } catch (cause) {
         if (!signal?.aborted) fail(cause);
       }
@@ -117,7 +121,7 @@ export function ProviderDefaults<Defaults extends { duration: number; node_types
 
   const edit = (update: Partial<Defaults>) =>
     setDraft((current) => current && { ...current, ...update });
-  const changes = draft && saved ? changedRows(fields, saved, draft) : [];
+  const changes = draft && saved ? changedRows(fields, saved.defaults, draft) : [];
   useAddressedControl(providerSettingsSection(provider), {
     ready: draft !== null,
     open: () => setEditing(true),
@@ -134,15 +138,43 @@ export function ProviderDefaults<Defaults extends { duration: number; node_types
   function prepare() {
     if (!draft || busy) return;
     const problem = durationProblem(draft.duration);
+    setConflict(null);
     setError(problem);
     if (!problem) review.open(changes, draft);
   }
 
+  /**
+   * Another administrator saved first. What is saved now is read, and of the draft only the fields
+   * this one changed are kept: the rest would undo the other's change.
+   */
+  async function rebase(edited: Defaults, from: SavedDefaults<Defaults>) {
+    const next = await read();
+    const kept = Object.fromEntries(
+      changedRows(fields, from.defaults, edited).map(({ key }) => [
+        key,
+        edited[key as keyof Defaults],
+      ]),
+    ) as Partial<Defaults>;
+    setSaved(next);
+    setDraft({ ...next.defaults, ...kept });
+    if (!kept.node_types) setNodeTypes(next.defaults.node_types.join('\n'));
+    const message = `Another administrator changed the ${title}. What is saved now is shown, with your changes kept. Review them again.`;
+    setConflict(message);
+    setError(message);
+  }
+
   async function save(defaults: Defaults): Promise<ReviewOutcome> {
+    if (!saved) return { saved: false };
     setError(null);
     setNotice(null);
     try {
-      show((await write(defaults)).defaults);
+      try {
+        show(await write(defaults, saved.revision));
+      } catch (cause) {
+        if (!(cause instanceof APIError) || cause.code !== 'revision_conflict') throw cause;
+        await rebase(defaults, saved);
+        return { saved: false };
+      }
       setNotice(savedNotice);
       onSaved?.();
       return { saved: true };
@@ -225,6 +257,7 @@ export function ProviderDefaults<Defaults extends { duration: number; node_types
       <OpenReview
         review={review}
         description={reviewDescription}
+        stale={conflict}
         save={save}
         onSaved={() => setEditing(false)}
         focusAfter={editButton}

@@ -18,7 +18,9 @@ from pydantic import (
 
 from cloud_agent.domain.compute import LastCopyReason, validate_sandbox_storage_path
 from cloud_agent.domain.compute_values import (
+    ChameleonDefaults,
     CloudLabAutoscalingPolicy,
+    CloudLabDefaults,
     RenewalPolicy,
 )
 from cloud_agent.schemas._datetimes import (
@@ -112,6 +114,23 @@ class SignInKey(ComputeRequest):
     """The one saved SSH key every server and Server setup's machine sign in with."""
 
     ssh_connection_id: str = Field(min_length=1, max_length=128)
+
+
+#: The revision of the defaults the administrator reviewed. Without one the save replaces whatever is
+#: saved. It is none of the values, so no dump of them holds it.
+_ReviewedRevision = Annotated[DbBigint | None, Field(ge=0, exclude=True)]
+
+
+class SaveCloudLabDefaults(CloudLabDefaults):
+    """Every CloudLab default, and the revision they were reviewed at."""
+
+    expected_revision: _ReviewedRevision = None
+
+
+class SaveChameleonDefaults(ChameleonDefaults):
+    """Every Chameleon default, and the revision they were reviewed at."""
+
+    expected_revision: _ReviewedRevision = None
 
 
 class AddServerRequest(ComputeRequest):

@@ -32,7 +32,7 @@ const defaults = {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  getDefaults.mockResolvedValue({ defaults });
+  getDefaults.mockResolvedValue({ revision: 3, defaults });
 });
 
 afterEach(() => cleanup());
@@ -77,7 +77,7 @@ describe('admin CloudLab settings', () => {
       node_types: ['r650', 'r6615', 'c6620'],
       node_type_binding: 'hardware',
     };
-    saveDefaults.mockResolvedValue({ defaults: updated });
+    saveDefaults.mockResolvedValue({ revision: 4, defaults: updated });
     render(<CloudLabSettings />);
 
     const preferences = await screen.findByLabelText('Preferred node types (top to bottom)');
@@ -97,7 +97,7 @@ describe('admin CloudLab settings', () => {
     );
     applyChanges(dialog);
 
-    await waitFor(() => expect(saveDefaults).toHaveBeenCalledWith(updated));
+    await waitFor(() => expect(saveDefaults).toHaveBeenCalledWith(updated, 3));
     expect(preferences).toHaveValue('r650\nr6615\nc6620');
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(preferences).toBeDisabled();
@@ -106,7 +106,7 @@ describe('admin CloudLab settings', () => {
 
   it('saves an explicitly cleared preferred list as empty', async () => {
     const updated = { ...defaults, node_types: [] };
-    saveDefaults.mockResolvedValue({ defaults: updated });
+    saveDefaults.mockResolvedValue({ revision: 4, defaults: updated });
     render(<CloudLabSettings />);
 
     const preferences = await screen.findByLabelText('Preferred node types (top to bottom)');
@@ -114,12 +114,12 @@ describe('admin CloudLab settings', () => {
     fireEvent.change(preferences, { target: { value: ' \n ' } });
     expect(reviewAndApply(CARD)).toHaveTextContent(/New value\(empty\)/);
 
-    await waitFor(() => expect(saveDefaults).toHaveBeenCalledWith(updated));
+    await waitFor(() => expect(saveDefaults).toHaveBeenCalledWith(updated, 3));
   });
 
   it('keeps template edits visible and submits them with the allocation defaults', async () => {
     const updated = { ...defaults, profile_name: 'new-template', ssh_username: 'new-user' };
-    saveDefaults.mockResolvedValue({ defaults: updated });
+    saveDefaults.mockResolvedValue({ revision: 4, defaults: updated });
     render(<CloudLabSettings />);
 
     await screen.findByLabelText('CloudLab project');
@@ -135,12 +135,12 @@ describe('admin CloudLab settings', () => {
     expect(template).toHaveValue('new-template');
     reviewAndApply(CARD);
 
-    await waitFor(() => expect(saveDefaults).toHaveBeenCalledWith(updated));
+    await waitFor(() => expect(saveDefaults).toHaveBeenCalledWith(updated, 3));
   });
 
   it('saves edited defaults and uses the returned values', async () => {
     const updated = { ...defaults, project: 'next-project', duration: 12 };
-    saveDefaults.mockResolvedValue({ defaults: updated });
+    saveDefaults.mockResolvedValue({ revision: 4, defaults: updated });
     const onSaved = vi.fn();
     render(<CloudLabSettings onSaved={onSaved} />);
 
@@ -161,7 +161,7 @@ describe('admin CloudLab settings', () => {
     expect(saveDefaults).not.toHaveBeenCalled();
     applyChanges(dialog);
 
-    await waitFor(() => expect(saveDefaults).toHaveBeenCalledWith(updated));
+    await waitFor(() => expect(saveDefaults).toHaveBeenCalledWith(updated, 3));
     expect(await screen.findByRole('status')).toHaveTextContent('CloudLab defaults saved.');
     expect(project).toBeDisabled();
     expect(screen.getByRole('button', { name: `Edit ${CARD}` })).toHaveFocus();
@@ -184,6 +184,68 @@ describe('admin CloudLab settings', () => {
     expect(screen.getByLabelText('Template name')).toHaveValue('new-template');
     expect(screen.getByRole('button', { name: `Review ${CARD} changes` })).toBeEnabled();
     expect(onSaved).not.toHaveBeenCalled();
+  });
+
+  it('shows what another administrator saved meanwhile, and saves only its own changes over it', async () => {
+    const theirs = { ...defaults, project: 'their-project', duration: 8, node_types: ['r650'] };
+    getDefaults
+      .mockResolvedValueOnce({ revision: 3, defaults })
+      .mockResolvedValueOnce({ revision: 5, defaults: theirs });
+    saveDefaults.mockRejectedValueOnce(new APIError('revision_conflict', 'Changed.', 409));
+    render(<CloudLabSettings />);
+
+    const template = await screen.findByLabelText('Template name');
+    startEditing(CARD);
+    fireEvent.change(template, { target: { value: 'new-template' } });
+    fireEvent.change(screen.getByLabelText('Initial duration (hours)'), {
+      target: { value: '12' },
+    });
+    const refused = reviewAndApply(CARD);
+
+    expect(await within(refused).findByRole('alert')).toHaveTextContent(
+      'Another administrator changed the CloudLab defaults.',
+    );
+    // It compares with what is saved no more.
+    expect(within(refused).getByRole('button', { name: 'Apply changes' })).toBeDisabled();
+    fireEvent.click(within(refused).getByRole('button', { name: 'Back to editing' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('with your changes kept');
+    expect(template).toHaveValue('new-template');
+    expect(screen.getByLabelText('CloudLab project')).toHaveValue('their-project');
+    expect(screen.getByLabelText('Preferred node types (top to bottom)')).toHaveValue('r650');
+
+    const mine = { ...theirs, profile_name: 'new-template', duration: 12 };
+    saveDefaults.mockResolvedValueOnce({ revision: 6, defaults: mine });
+    const dialog = reviewChanges(CARD);
+    expect(dialog).toHaveTextContent('2 changes');
+    expect(dialog).toHaveTextContent(/Initial duration \(hours\)Current value8New value12/);
+    applyChanges(dialog);
+
+    await waitFor(() => expect(saveDefaults).toHaveBeenLastCalledWith(mine, 5));
+    expect(await screen.findByRole('status')).toHaveTextContent('CloudLab defaults saved.');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('says why the defaults could not be read again after a conflict, and tries once more', async () => {
+    getDefaults
+      .mockResolvedValueOnce({ revision: 3, defaults })
+      .mockRejectedValueOnce(new Error('Not reachable'))
+      .mockResolvedValueOnce({ revision: 5, defaults: { ...defaults, duration: 8 } });
+    saveDefaults.mockRejectedValue(new APIError('revision_conflict', 'Changed.', 409));
+    render(<CloudLabSettings />);
+
+    const template = await screen.findByLabelText('Template name');
+    startEditing(CARD);
+    fireEvent.change(template, { target: { value: 'new-template' } });
+    const dialog = reviewAndApply(CARD);
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('Not reachable');
+    expect(template).toHaveValue('new-template');
+
+    applyChanges(dialog);
+    await waitFor(() =>
+      expect(within(dialog).getByRole('alert')).toHaveTextContent('Another administrator'),
+    );
+    expect(screen.getByLabelText('Initial duration (hours)')).toHaveValue(8);
+    expect(template).toHaveValue('new-template');
   });
 
   it('keeps template defaults editable after the server returns a validation error', async () => {

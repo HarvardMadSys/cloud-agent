@@ -5638,6 +5638,28 @@ export interface ApiSchemas {
     scope?: 'container';
     source?: 'docker-stats';
   };
+  /** Every Chameleon default, and the revision they were reviewed at. */
+  SaveChameleonDefaults: {
+    duration?: number;
+    expected_revision?: number | null;
+    flavor?: string;
+    image?: string;
+    network?: string;
+    node_types?: string[];
+    public_network?: string;
+    ssh_username?: string;
+  };
+  /** Every CloudLab default, and the revision they were reviewed at. */
+  SaveCloudLabDefaults: {
+    duration?: number;
+    expected_revision?: number | null;
+    node_type_binding?: string;
+    node_types?: string[];
+    profile_name?: string;
+    profile_project?: string;
+    project?: string;
+    ssh_username?: string;
+  };
   /** Changes to one or more documents, saved together or not at all. */
   SaveConfigurationRequest: {
     documents: ApiSchemas['DocumentChanges'][];

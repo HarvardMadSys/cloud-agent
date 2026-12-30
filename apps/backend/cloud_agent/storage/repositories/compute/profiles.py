@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any, override
 
 from cloud_agent.domain.compute_forms import SERVER_SETUP, SSH_KEY, flattened
-from cloud_agent.domain.configuration import Edit, SettingsRefused
+from cloud_agent.domain.configuration import ConfigurationChanged, Edit, SettingsRefused
 from cloud_agent.ports.compute_resources import ComputeResourceRepository
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
 from cloud_agent.storage._sql.compute_admission import lock_compute_entry
@@ -281,14 +281,35 @@ class ProfilesMixin(ComputeRepositoryBase, ComputeResourceRepository):
 
     @override
     async def set_provider_defaults(
-        self, provider_id: str, defaults: dict[str, Any], *, actor_id: str, admin_ip: str
+        self,
+        provider_id: str,
+        defaults: dict[str, Any],
+        *,
+        actor_id: str,
+        admin_ip: str,
+        expected_revision: int | None = None,
     ) -> int:
         values = flattened(defaults, f"{provider_id}.")
-        return await self._save_defaults(values, actor_id=actor_id, admin_ip=admin_ip)
+        return await self._save_defaults(
+            values, reviewed_revision=expected_revision, actor_id=actor_id, admin_ip=admin_ip
+        )
 
-    async def _save_defaults(self, changes: dict[str, Any], *, actor_id: str, admin_ip: str) -> int:
+    async def _save_defaults(
+        self,
+        changes: dict[str, Any],
+        *,
+        actor_id: str,
+        admin_ip: str,
+        reviewed_revision: int | None = None,
+    ) -> int:
         async with self._pool.acquire() as conn, conn.transaction():
-            return await _save(conn, changes, actor_id=actor_id, admin_ip=admin_ip)
+            return await _save(
+                conn,
+                changes,
+                reviewed_revision=reviewed_revision,
+                actor_id=actor_id,
+                admin_ip=admin_ip,
+            )
 
     @override
     async def save_setup_request(
@@ -317,12 +338,22 @@ class ProfilesMixin(ComputeRepositoryBase, ComputeResourceRepository):
             )
 
 
-async def _save(conn: Any, changes: dict[str, Any], *, actor_id: str, admin_ip: str) -> int:
-    """Save compute defaults whatever they were; return their revision."""
+async def _save(
+    conn: Any,
+    changes: dict[str, Any],
+    *,
+    actor_id: str,
+    admin_ip: str,
+    reviewed_revision: int | None = None,
+) -> int:
+    """Save compute defaults, whatever they were unless a revision was reviewed; their revision."""
+    edit = Edit("compute", changes, reviewed_revision=reviewed_revision)
     try:
         [saved] = await save_documents(
-            conn, [ComputeDocument(Edit("compute", changes))], actor_id=actor_id, admin_ip=admin_ip
+            conn, [ComputeDocument(edit)], actor_id=actor_id, admin_ip=admin_ip
         )
+    except ConfigurationChanged:
+        raise StorageConflict(ConflictCode.REVISION_CONFLICT) from None
     except SettingsRefused as exc:
         code = _CONFLICTS.get(exc.refusals[0].reason)
         if code is None:
