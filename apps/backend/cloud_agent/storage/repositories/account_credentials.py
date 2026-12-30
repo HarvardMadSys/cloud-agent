@@ -173,6 +173,18 @@ class CredentialsMixin(LocalAccountRepository):
 
     _pool: asyncpg.Pool
 
+    async def _approve_by_policy(
+        self, conn: Any, account_id: str, *, from_provider: bool = False
+    ) -> None:
+        """Approve the account, if it is verified now and the settings saved approve it.
+
+        Without an administrator, and audited. For the transaction that verifies the account: when
+        the settings cannot be read this raises, which undoes the verification, so that its link
+        works once more and nobody is approved by a guess. ``from_provider`` is a new account of the
+        sign-in provider, which its own setting may approve too.
+        """
+        raise NotImplementedError
+
     @override
     async def issue_email_token(
         self,
@@ -259,6 +271,7 @@ class CredentialsMixin(LocalAccountRepository):
                 return None
             account_id = str(consumed)
             await _prove_email(conn, account_id)
+            await self._approve_by_policy(conn, account_id)
             return account_id
 
     @override
@@ -300,6 +313,7 @@ class CredentialsMixin(LocalAccountRepository):
                 )
                 return "unmatched"
             await _prove_email(conn, account_id)
+            await self._approve_by_policy(conn, account_id)
             return "matched"
 
     @override
@@ -336,6 +350,7 @@ class CredentialsMixin(LocalAccountRepository):
                 await conn.execute(_CONSUME_ALL_OF_SQL, account_id, "reset_password")
                 await conn.execute(_CONSUME_ALL_OF_SQL, account_id, "verify_email")
                 await conn.execute(BUMP_VERSION_SQL, account_id)
+                await self._approve_by_policy(conn, account_id)
                 return EmailBinding(
                     account_id=account_id, previous_email=previous, email=row["pending_email"]
                 )
@@ -381,6 +396,7 @@ class CredentialsMixin(LocalAccountRepository):
             )
             await conn.execute(REVOKE_SESSIONS_SQL, account_id, "password_reset")
             await conn.execute(BUMP_VERSION_SQL, account_id)
+            await self._approve_by_policy(conn, account_id)
             return PasswordReset(
                 account_id=account_id, verified_identity=not was_verified, reclaimed=reclaimed
             )
