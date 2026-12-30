@@ -6,13 +6,11 @@ from typing import TYPE_CHECKING, Any
 
 import asyncpg
 
-from cloud_agent.domain.skills import (
-    SkillConflict,
-    SkillError,
+from cloud_agent.domain.skills import SkillConflict, SkillError, skill_size_label
+from cloud_agent.settings import (
     skill_max_library,
     skill_max_selected,
     skill_max_selection_bytes,
-    skill_size_label,
 )
 
 if TYPE_CHECKING:

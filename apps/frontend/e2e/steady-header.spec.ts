@@ -662,6 +662,30 @@ test.describe('with forced colours', () => {
     await pick(page, 'trajectory');
     await expect.poll(underlined).toEqual(['trajectory']);
   });
+
+  test('Stop has its square, and a run that is live its dots, in the colour of the text', async ({
+    page,
+    request,
+  }) => {
+    await run(request, [], false);
+    await page.goto('/source');
+    await expect(stop(page)).toBeVisible();
+    await pick(page, 'trajectory');
+    // The pill's, and the one of the row that the run is at.
+    await expect(status(page).locator('.ui-pulse')).toHaveCount(1);
+    await expect(page.locator('[data-list-row] .ui-pulse')).not.toHaveCount(0);
+    await expect(stop(page).locator('.bg-current')).toHaveCount(1);
+    const marks = () =>
+      page.locator('.ui-pulse, .bg-current').evaluateAll((all) =>
+        all.map((mark) => {
+          const { backgroundColor } = getComputedStyle(mark);
+          return backgroundColor === getComputedStyle(document.body).color
+            ? 'text'
+            : backgroundColor;
+        }),
+      );
+    await expect.poll(async () => [...new Set(await marks())]).toEqual(['text']);
+  });
 });
 
 /** The most the pill takes of a one-row header, whose least width was measured with it. */

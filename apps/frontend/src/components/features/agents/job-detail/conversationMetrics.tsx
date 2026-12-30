@@ -5,17 +5,15 @@
 // how many steps messages and reasoning make depends on the runtime. The calls are those of every
 // turn, the attempts only those of the turn rows the page has loaded.
 
-import { createContext, useContext, useMemo, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react';
 import type { AgentJobApi } from '@/lib/api/agents';
 import type { Trajectory } from '@/lib/api/agents/spans';
-import {
-  attemptTimings,
-  attemptTotal,
-  leavesOutRuns,
-  type AttemptTiming,
-} from '../trajectory/attemptTimings';
+import { unshared, useShared, useSharedValue, type Shared } from '@/lib/sharedValue';
+import { SteerSteps } from '../steerStep';
+import { attemptTimings, attemptTotal, leavesOutRuns } from '../trajectory/attemptTimings';
+import { ConversationAttempts } from '../trajectory/conversationAttempts';
 import { useLiveAttempts } from '../trajectory/liveAttempts';
-import type { TrajectoryStep } from '../trajectory/trajectorySteps';
+import { createSteerReader } from '../trajectory/steerReader';
 
 export interface ConversationMetrics {
   /** Every attempt's elapsed time summed; null before any has one. */
@@ -26,21 +24,7 @@ export interface ConversationMetrics {
   toolCalls: number;
 }
 
-/** The attempts the elapsed time sums, shared with the trajectory's time breakdown. */
-interface ConversationAttempts {
-  /** The turn rows the attempts are of. */
-  jobs: AgentJobApi[];
-  /** Each attempt, a running one with its time so far. */
-  attempts: AttemptTiming[];
-  /** The trajectory holds turns whose rows are not loaded, so every sum is a floor. */
-  partial: boolean;
-  live: boolean;
-}
-
-const Metrics = createContext<ConversationMetrics | null>(null);
-const Attempts = createContext<ConversationAttempts | null>(null);
-/** Reads the trajectory's steps when asked. Null outside a conversation page. */
-const Steps = createContext<(() => TrajectoryStep[]) | null>(null);
+const Metrics = createContext<Shared<ConversationMetrics | null>>(unshared(null));
 
 function countToolCalls(trajectory: Trajectory): number {
   let calls = 0;
@@ -58,17 +42,15 @@ function holdsUnloadedTurn(trajectory: Trajectory, jobs: AgentJobApi[]): boolean
 export function ConversationMetricsProvider({
   jobs,
   trajectory,
-  getSteps,
   children,
 }: {
   jobs: AgentJobApi[];
   trajectory: Trajectory;
-  /** The trajectory's steps, built when asked. */
-  getSteps: () => TrajectoryStep[];
   children: ReactNode;
 }) {
   const recorded = useMemo(() => attemptTimings(jobs, trajectory), [jobs, trajectory]);
-  // Read again each second while an attempt runs; only the readers of these contexts draw again.
+  // Read again each second while an attempt runs, and with each record: only what shows a figure
+  // draws again (`Shared`).
   const { attempts, live } = useLiveAttempts(jobs, recorded);
   const toolCalls = useMemo(() => countToolCalls(trajectory), [trajectory]);
   const partial = useMemo(() => holdsUnloadedTurn(trajectory, jobs), [trajectory, jobs]);
@@ -80,33 +62,24 @@ export function ConversationMetricsProvider({
     () => ({ jobs, attempts, partial, live }),
     [jobs, attempts, partial, live],
   );
+  const [readSteer] = useState(createSteerReader);
+  const stepOfSteer = useCallback(
+    (spanId: string) => readSteer(trajectory, jobs, spanId),
+    [readSteer, trajectory, jobs],
+  );
+  const sharedMetrics = useShared(value);
+  const sharedAttempts = useShared(timing);
+  const sharedSteers = useShared(stepOfSteer);
   return (
-    <Attempts.Provider value={timing}>
-      <Metrics.Provider value={value}>
-        <Steps.Provider value={getSteps}>{children}</Steps.Provider>
+    <ConversationAttempts.Provider value={sharedAttempts}>
+      <Metrics.Provider value={sharedMetrics}>
+        <SteerSteps.Provider value={sharedSteers}>{children}</SteerSteps.Provider>
       </Metrics.Provider>
-    </Attempts.Provider>
+    </ConversationAttempts.Provider>
   );
 }
 
 /** Null outside a conversation page. */
 export function useConversationMetrics(): ConversationMetrics | null {
-  return useContext(Metrics);
-}
-
-/** Null outside a conversation page. */
-export function useConversationAttempts(): ConversationAttempts | null {
-  return useContext(Attempts);
-}
-
-/**
- * The step a message sent into a running turn arrived during, by the row's `spanId`. Null when the
- * agent had taken no step before it, or no steps are read here.
- */
-export function useSteerStep(spanId: string | undefined): number | null {
-  const getSteps = useContext(Steps);
-  return useMemo(
-    () => getSteps?.().find(({ key }) => key === spanId)?.steer?.duringStep ?? null,
-    [getSteps, spanId],
-  );
+  return useSharedValue(useContext(Metrics));
 }
