@@ -25,7 +25,7 @@ import { labelOf, partOf } from './palette';
 import { PartsBar, barSpans, type BarPart, type BarSpan } from './PartsBar';
 import { requestLedger, type RequestLedger } from './requestLedger';
 import type { LoadedComposition } from './useComposition';
-import { useWidth } from './useWidth';
+import { useWidth } from '@/lib/useWidth';
 
 interface Coverage {
   parts: { key: string; tokens: number; widthPct: number }[];

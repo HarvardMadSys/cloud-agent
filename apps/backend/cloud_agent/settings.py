@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import functools
 import os
 import secrets
 import threading
@@ -323,6 +324,32 @@ def _mounted_file(setting: Setting) -> str | None:
     return path if os.path.isfile(path) else None
 
 
+def has_mounted_secret(setting: Setting) -> bool:
+    """Whether the deployment mounts a secret that can be used, as it is while none is saved."""
+    path = _mounted_file(setting)
+    if path is None:
+        return False
+    try:
+        found = os.stat(path)
+        version = (found.st_ino, found.st_ctime_ns, found.st_size)
+        return _holds_secret(setting.key, path, version)
+    except (OSError, UnicodeDecodeError):
+        return False
+
+
+@functools.lru_cache(maxsize=4)
+def _holds_secret(key: str, path: str, _version: tuple[int, ...]) -> bool:
+    """Checked once for each version of the file, since that takes up to a third of a second."""
+    check = SETTINGS_BY_KEY[key].mounted_check
+    with open(path, encoding="utf-8") as file:
+        return check is not None and check(file.read())
+
+
+def named_ssh_address() -> str:
+    """The address that the deployment names for its own server, used while none is saved."""
+    return os.environ.get("AGENT_CONTROL_PLANE_SSH_HOST", "").strip()
+
+
 def _deployment_value(setting: Setting) -> SettingValue:
     """What the deployment gives a setting: the value in its environment, else the default."""
     raw = os.environ.get(setting.env, "") if setting.env else ""
@@ -446,7 +473,7 @@ def setup_status(values: Mapping[str, SettingValue]) -> dict[str, Any]:
     groups: list[dict[str, Any]] = []
     configured = dict(values)
     for setting in SETTINGS:
-        if (path := _mounted_file(setting)) and os.access(path, os.R_OK):
+        if has_mounted_secret(setting):
             configured[setting.key] = True
     for key, label, required, fields in (
         ("sign_in", "Account mail links", True, ("web_base_url",)),
