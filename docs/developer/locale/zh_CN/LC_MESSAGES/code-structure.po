@@ -852,32 +852,8 @@ msgid "The quota is shown"
 msgstr "额度已经显示"
 
 #: ../developer/code-structure.md
-msgid "`conversation_queries`, `goal_wakeups`, `pending_messages`"
-msgstr "`conversation_queries`、`goal_wakeups`、`pending_messages`"
-
-#: ../developer/code-structure.md
-msgid "The rules for starting a chat's next turn move to one place"
-msgstr "开始对话下一轮次的规则集中到一处"
-
-#: ../developer/code-structure.md
-msgid "They are in one place"
-msgstr "这些规则已集中到一处"
-
-#: ../developer/code-structure.md
-msgid "`metrics`"
-msgstr "`metrics`"
-
-#: ../developer/code-structure.md
-msgid "Every background queue reports how it stands"
-msgstr "每个后台队列都报告自身状况"
-
-#: ../developer/code-structure.md
-msgid "The queue figures are reported"
-msgstr "队列数据已经上报"
-
-#: ../developer/code-structure.md
-msgid "`attempt_commands`, `attempt_summaries`, `command_executions`, `context_queries`, `execution_queries`, `file_activity_queries`"
-msgstr "`attempt_commands`、`attempt_summaries`、`command_executions`、`context_queries`、`execution_queries`、`file_activity_queries`"
+msgid "`attempt_commands`"
+msgstr "`attempt_commands`"
 
 #: ../developer/code-structure.md
 msgid "A run's events give way to its spans"
