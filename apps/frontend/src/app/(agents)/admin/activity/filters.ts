@@ -49,7 +49,7 @@ const WINDOW_DAYS = [1, 7, 30, 90, 365];
 const DEFAULT_DAYS = 7;
 /** Holds every turn that is not over yet: the server reads windows of up to 366 days. */
 const LONGEST_DAYS = 365;
-const UNFINISHED: readonly (string | null)[] = ['queued', 'running'];
+export const UNFINISHED: readonly (string | null)[] = ['queued', 'running'];
 
 /**
  * Re-anchor a window of a given length at an instant.

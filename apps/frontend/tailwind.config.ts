@@ -101,12 +101,6 @@ export default {
       addVariant('compact', `@media ${COMPACT_QUERY}`);
       addVariant('phone', `@media ${PHONE_QUERY}`);
     }),
-    // Windows too low for a sidebar's pages at their full height (`SectionSidebar`). A finger keeps
-    // its larger rows.
-    plugin(({ addVariant }) => {
-      addVariant('low', '@media (max-height: 779px) and (pointer: fine)');
-      addVariant('lower', '@media (max-height: 719px) and (pointer: fine)');
-    }),
     // The width of a list's own column (components/features/admin/list/listFolds.ts): the sidebar
     // beside it can be open, closed or dragged. `list-narrow` is a window of some 1,180px with it.
     plugin(({ addVariant }) => {

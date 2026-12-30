@@ -10,6 +10,8 @@ export interface RowActs {
   /** What the list is held to, with the window it is of. */
   filters: AdminRunFilters;
   change: (change: Partial<AdminRunFilters>) => void;
+  /** The name of each host's server. */
+  servers: ReadonlyMap<string, string>;
 }
 
 /** Holds the list to a value of the row or, where it is held to it, no longer. */
@@ -40,17 +42,25 @@ export function turnMenu(run: AdminRun, acts: RowActs): RowMenuItem[] {
   const { user_id, thread_id, hosts } = run;
   // A turn that moved is on more than one, which only their names tell apart.
   const several = hosts.length > 1;
+  const names = hosts.map((host) => acts.servers.get(host) ?? host);
+  const nameOf = (host: string, at: number) =>
+    names.indexOf(names[at]) === names.lastIndexOf(names[at]) ? names[at] : host;
   const items: RowMenuItem[] = [
     only('user_id', 'user', user_id, acts),
     only('runtime', 'agent', run.runtime, acts),
-    ...hosts.map((host) => only('host', 'server', host, acts, several ? host : undefined)),
+    ...hosts.map((host, at) =>
+      only('host', 'server', host, acts, several ? nameOf(host, at) : undefined),
+    ),
     { label: 'Open user', separated: true, href: adminUserHref(user_id) },
   ];
   if (thread_id) {
     items.push({ label: 'Open task', href: conversationHref(thread_id, acts.filters) });
   }
-  for (const host of hosts) {
-    items.push({ label: several ? `Open ${host}` : 'Open server', href: serverHref(host) });
-  }
+  hosts.forEach((host, at) => {
+    items.push({
+      label: several ? `Open ${nameOf(host, at)}` : 'Open server',
+      href: serverHref(host),
+    });
+  });
   return items;
 }

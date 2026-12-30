@@ -3,7 +3,7 @@ import { useMemo } from 'react';
 import type { AdminSandbox } from '@/lib/api/adminSandboxes';
 
 import { useShownNames } from '../accountNames';
-import type { useServerNames } from '../serverNames';
+import type { useHostServers } from '../serverNames';
 import { inView, viewOf, type SandboxFilters } from './filters';
 import { selectSandboxes } from './inventory';
 import type { SandboxObservation } from './present';
@@ -56,7 +56,7 @@ type Listed = Pick<ReturnType<typeof useSandboxInventory>, 'snapshot' | 'error'>
 export function useElsewhere(
   filters: SandboxFilters,
   listed: Listed,
-  servers: ReturnType<typeof useServerNames>,
+  servers: ReturnType<typeof useHostServers>,
   onDenied: () => void,
 ): { matches: Match[] | null; failed: boolean; refresh: () => void } | null {
   const { search, host, sort } = filters;

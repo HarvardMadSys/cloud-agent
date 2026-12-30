@@ -19,6 +19,7 @@ import { poolHosts } from '../hosts/hostState';
 import { runnerPool } from '../reads/servers';
 import { INPUT } from '../shared';
 import { useAdminRead } from '../useAdminRead';
+import { useDistinctNames } from '../serverNames';
 import type { MeasurementChoice } from './useMeasurementControl';
 
 /** The server field's value for "All servers"; the API takes a null target for it. */
@@ -63,6 +64,7 @@ export function TurnOnDialog({
   const [server, setServer] = useState('');
   const [missing, setMissing] = useState<string | null>(null);
   const { servers, serversError } = useServerChoices(onDenied);
+  const names = useDistinctNames();
 
   function edit(change: () => void) {
     change();
@@ -130,7 +132,7 @@ export function TurnOnDialog({
             options={[
               { value: '', label: 'Choose a server…' },
               { value: ALL_SERVERS, label: 'All servers' },
-              ...servers.map(({ host }) => ({ value: host, label: host })),
+              ...servers.map(({ host }) => ({ value: host, label: names.get(host) ?? host })),
             ]}
           />
         </FormField>

@@ -283,10 +283,9 @@ export function MemoryScopePanel({
                   setEditing(text === null ? null : { id: memory.id, text });
                   if (text === null) refocus(`edit:${memory.id}`);
                 }}
-                onSave={async () => {
-                  if (!editing || pending) return;
-                  const text = editing.text.trim();
-                  if (!(await run((signal) => updateMemory(memory, text, repo, signal)))) return;
+                onSave={async (content) => {
+                  if (pending) return;
+                  if (!(await run((signal) => updateMemory(memory, content, repo, signal)))) return;
                   setEditing(null);
                   refocus(`edit:${memory.id}`);
                 }}
