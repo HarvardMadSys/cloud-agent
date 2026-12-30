@@ -20,6 +20,8 @@ export default defineConfig({
   reporter: [['list'], ['html', { open: 'never' }]],
   use: {
     baseURL: browserTestBaseURL(ports[0]),
+    // Not the machine's, which differs between the servers of CI and moves a time typed in a test.
+    timezoneId: 'UTC',
     // Tracing every test took a quarter of the suite's time in CI, all of it thrown away when the
     // test passed. A local run has no retry to trace.
     trace: process.env.CI ? 'on-first-retry' : 'retain-on-failure',
