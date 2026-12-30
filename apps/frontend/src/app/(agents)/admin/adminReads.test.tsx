@@ -5,7 +5,7 @@ import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { clearAccountResources } from '@/components/features/profile/accountResource';
-import { getAgentAdminSettings, type AgentAdminSettings } from '@/lib/api/adminSettings';
+import { getConfiguration, type Configuration } from '@/lib/api/adminConfiguration';
 import { getAdminQueueStatus } from '@/lib/api/queueStatus';
 import { appQueryClient } from '@/lib/query/appQueryClient';
 import { APIError } from '@/lib/utils/errors';
@@ -37,27 +37,32 @@ vi.mock('@/components/providers/AuthProvider', async (original) => ({
   ...(await original<typeof import('@/components/providers/AuthProvider')>()),
   useSignedInAccount: () => auth.user.id,
 }));
-vi.mock('@/lib/api/adminSettings', () => ({ getAgentAdminSettings: vi.fn() }));
+vi.mock('@/lib/api/adminConfiguration', () => ({ getConfiguration: vi.fn() }));
 
-const readSettings = vi.mocked(getAgentAdminSettings);
+const readSettings = vi.mocked(getConfiguration);
 const readQueue = vi.mocked(getAdminQueueStatus);
 const CHECKED = '2026-01-01T00:00:00Z';
 
+const groupOf = (label: string) => ({
+  key: label,
+  label,
+  required: true,
+  configured: false,
+  needs_setup: true,
+  missing: [],
+});
+
 function settings(
   missing: string | null,
-  over: Partial<AgentAdminSettings> = {},
-): AgentAdminSettings {
+  { revision = 1, ...over }: Partial<Configuration> & { revision?: number } = {},
+): Configuration {
   return {
-    revision: 1,
-    definitions: [],
-    values: {},
-    secret_configured: {},
+    pages: [],
+    documents: { application: { revision, settings: {} } },
     setup: {
       required: missing !== null,
       bootstrap_missing: [],
-      groups: missing
-        ? [{ key: missing, label: missing, required: true, needs_setup: true, missing: [] }]
-        : [],
+      groups: missing === null ? [] : [groupOf(missing)],
     },
     ...over,
   };
@@ -113,7 +118,7 @@ describe('the reads every admin page shares', () => {
   });
 
   it('goes on with a read when its page is left before the answer', async () => {
-    const answer = deferred<AgentAdminSettings>();
+    const answer = deferred<Configuration>();
     readSettings.mockReturnValue(answer.promise);
     const { rerender } = render(admin(activity));
     rerender(admin(users));

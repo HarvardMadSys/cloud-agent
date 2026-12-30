@@ -1,12 +1,10 @@
 import type { MouseEvent } from 'react';
 
 import { Callout } from '@/components/ui/Callout';
-import type { AgentAdminSettings } from '@/lib/api/adminSettings';
-
-export type SetupStatus = NonNullable<AgentAdminSettings['setup']>;
+import type { SetupState } from '@/lib/api/adminConfiguration';
 
 /** The keys of what is left to set up. */
-export const missingIn = (setup: SetupStatus | undefined): ReadonlySet<string> =>
+export const missingIn = (setup: SetupState | undefined): ReadonlySet<string> =>
   new Set(setup?.groups.flatMap((group) => group.missing.map(({ key }) => key)));
 
 /** What has to be set up before parts of the service work, with a link to each setting. */
@@ -15,7 +13,7 @@ export function SetupRequired({
   hrefOf,
   onFollow,
 }: {
-  setup: SetupStatus | undefined;
+  setup: SetupState | undefined;
   hrefOf: (key: string) => string;
   /** For a page that has no address for a setting. */
   onFollow?: (key: string) => void;

@@ -19,7 +19,7 @@ vi.mock('next/navigation', () => ({
   useSearchParams: () => new URLSearchParams(),
 }));
 vi.mock('@/lib/api/session', () => ({ getSessionUser: vi.fn(), endSession: vi.fn() }));
-vi.mock('@/lib/api/adminSettings', () => ({ getAgentAdminSettings: vi.fn() }));
+vi.mock('@/lib/api/adminConfiguration', () => ({ getConfiguration: vi.fn() }));
 
 function renderAt(pathname: string) {
   route.pathname = pathname;

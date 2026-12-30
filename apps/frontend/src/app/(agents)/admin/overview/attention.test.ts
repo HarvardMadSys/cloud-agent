@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { AdminQueueStatus } from '@/lib/api/queueStatus';
-import type { AgentAdminSettings } from '@/lib/api/adminSettings';
+import type { Configuration } from '@/lib/api/adminConfiguration';
 import type { ComputeAllocation, ComputeServerSnapshot } from '@/lib/api/compute';
 import {
   allocation,
@@ -62,12 +62,10 @@ function neverCame(id: string): ComputeAllocation {
   return allocation(id, { state: 'pending', nodes: [], creation });
 }
 
-function settings(setup: Partial<NonNullable<AgentAdminSettings['setup']>>): AgentAdminSettings {
+function settings(setup: Partial<NonNullable<Configuration['setup']>>): Configuration {
   return {
-    revision: 1,
-    definitions: [],
-    values: {},
-    secret_configured: {},
+    pages: [],
+    documents: {},
     setup: { required: true, groups: [], bootstrap_missing: [], ...setup },
   };
 }
@@ -551,6 +549,7 @@ describe('settings, checks and the audit log', () => {
         key: 'execution',
         label: 'Agent execution',
         required: true,
+        configured: false,
         needs_setup: true,
         missing: [{ key: 'control_signing_secret', label: 'Signing key' }],
       },
@@ -558,13 +557,21 @@ describe('settings, checks and the audit log', () => {
         key: 'github',
         label: 'GitHub account connections',
         required: false,
+        configured: false,
         needs_setup: true,
         missing: [
           { key: 'github_app_id', label: 'App ID' },
           { key: 'github_app_private_key', label: 'Private key' },
         ],
       },
-      { key: 'gitlab', label: 'GitLab', required: false, needs_setup: false, missing: [] },
+      {
+        key: 'gitlab',
+        label: 'GitLab',
+        required: false,
+        configured: false,
+        needs_setup: false,
+        missing: [],
+      },
     ];
     const github =
       'warning: Not set up: GitHub account connections | Missing: App ID and Private key';

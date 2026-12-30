@@ -21,8 +21,8 @@ vi.mock('@/components/providers', () => ({
   useAuth: () => ({ state: { user: { id: 'u-me' } } }),
 }));
 vi.mock('@/components/providers/AuthProvider', () => ({ useSignedInAccount: () => 'u-me' }));
-vi.mock('@/lib/api/adminSettings', () => ({
-  getAgentAdminSettings: async () => ({ revision: 1, definitions: [], settings: {} }),
+vi.mock('@/lib/api/adminConfiguration', () => ({
+  getConfiguration: async () => ({ pages: [], documents: {} }),
 }));
 vi.mock('@/lib/api/admin', () => ({ listAdminAuditLog: vi.fn(), getAgentRunnerHosts: vi.fn() }));
 vi.mock('@/lib/api/compute', () => ({

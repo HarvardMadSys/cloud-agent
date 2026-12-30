@@ -27,12 +27,7 @@ import { APIError } from '@/lib/utils/errors';
 
 import { AtFoot } from '../AdminNoticePlace';
 import { AdminPage } from '../AdminPage';
-import {
-  useAdminSetup,
-  useAdminSetupRead,
-  useSettingsRevision,
-  type AdminSetupRead,
-} from '../adminReads';
+import { useSettingsRevision } from '../adminReads';
 import { DETAIL_LINK, HEAD_LINK } from '../console';
 import { Outlined } from '../outlines';
 import { ReadNotice } from '../ReadNotice';
@@ -327,7 +322,7 @@ function SubjectBody({
   servers: ServerChoices;
 }) {
   const { configuration, editor } = settings;
-  const setup = useAdminSetup();
+  const setup = configuration?.setup;
   const tests = useTests((group) =>
     editor.unsaved.some(({ field }) => field.path.join('/') === `${subject.title}/${group}`),
   );
@@ -561,7 +556,6 @@ function Overview({
   subjects,
   settings,
   servers,
-  setupRead,
   left,
   onShowAll,
 }: {
@@ -570,7 +564,6 @@ function Overview({
   subjects: readonly Listed[];
   settings: ConfigurationState;
   servers: ServerChoices;
-  setupRead: AdminSetupRead;
   left: SetupLeft | null;
   onShowAll: () => void;
 }) {
@@ -585,9 +578,8 @@ function Overview({
           search={search}
           hits={hits}
           left={left}
-          setup={setupRead}
           settings={settings}
-          missing={missingIn(setupRead.setup)}
+          missing={missingIn(settings.configuration?.setup)}
           onShowAll={onShowAll}
         />
       ) : (
@@ -619,8 +611,7 @@ function SettingsView({ onDenied }: { onDenied: (unsaved: string[]) => void }) {
   unsaved.current = [...editor.unsaved, ...editor.leftOut].map(({ field }) => field.label);
   useSettingsRevision(configuration?.documents.application?.revision);
 
-  const setupRead = useAdminSetupRead();
-  const left = setupLeft(setupRead.setup);
+  const left = setupLeft(configuration?.setup);
   const subjects = configuration ? catalogue.subjects : EXPECTED_SUBJECTS;
   const { searching } = search;
   const hits = searching && configuration ? found(search, settings, left) : null;
@@ -658,7 +649,6 @@ function SettingsView({ onDenied }: { onDenied: (unsaved: string[]) => void }) {
                 subjects={subjects}
                 settings={settings}
                 servers={servers}
-                setupRead={setupRead}
                 left={left}
                 onShowAll={showAll}
               />

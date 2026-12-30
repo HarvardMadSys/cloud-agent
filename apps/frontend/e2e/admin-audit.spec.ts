@@ -2,6 +2,7 @@ import { type Locator, type Page } from '@playwright/test';
 import { hintRoom } from './hintRoom';
 import { settled } from './motion';
 import { expect, test } from './network-change';
+import { SettingsServer } from './settingsServer';
 
 function entry(id: number, over: Record<string, unknown> = {}) {
   return {
@@ -66,17 +67,7 @@ async function asAdministrator(page: Page, asked: URL[], entries: object[] = ENT
       },
     }),
   );
-  await page.route('**/api/admin/agent/settings', (route) =>
-    route.fulfill({
-      json: {
-        revision: 1,
-        definitions: [],
-        values: {},
-        secret_configured: {},
-        setup: { required: false, groups: [], bootstrap_missing: [] },
-      },
-    }),
-  );
+  await new SettingsServer().route(page);
   await page.route('**/api/admin/agent/runner-hosts', (route) =>
     route.fulfill({
       json: {

@@ -11,7 +11,7 @@ import type { AdminAuditLogEntry, AdminAuditLogResponse } from '@/lib/api/admin'
 import { listAdminAuditLog } from '@/lib/api/admin';
 
 import { useAdminView } from '../adminKept';
-import { useApplicationDefinitions } from '../adminReads';
+import { useApplicationSettings } from '../adminReads';
 import { AdminPage } from '../AdminPage';
 import { LoadMore } from '../CursorList';
 import { auditLog } from '../reads/audit';
@@ -63,7 +63,7 @@ const NO_DEFINITIONS: NamedSetting[] = [];
 function useSettingDefinitions(onDenied: () => void): NamedSetting[] {
   const { data } = useAdminRead(useAdminView(runnerPool), 0, onDenied);
   const servers: NamedSetting[] = data?.pool.host_setting_definitions ?? NO_DEFINITIONS;
-  const application: NamedSetting[] = useApplicationDefinitions() ?? NO_DEFINITIONS;
+  const application: NamedSetting[] = useApplicationSettings() ?? NO_DEFINITIONS;
   return useMemo(() => [...servers, ...application], [servers, application]);
 }
 

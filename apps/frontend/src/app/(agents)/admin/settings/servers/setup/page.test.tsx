@@ -32,8 +32,8 @@ vi.mock('@/lib/api/admin', async (original) => ({
   ...(await original<typeof import('@/lib/api/admin')>()),
   listAdminAuditLog: vi.fn(),
 }));
-vi.mock('@/lib/api/adminSettings', () => ({
-  getAgentAdminSettings: () => new Promise(() => {}),
+vi.mock('@/lib/api/adminConfiguration', () => ({
+  getConfiguration: () => new Promise(() => {}),
 }));
 vi.mock('@/lib/api/compute', async (original) => ({
   ...(await original<typeof import('@/lib/api/compute')>()),

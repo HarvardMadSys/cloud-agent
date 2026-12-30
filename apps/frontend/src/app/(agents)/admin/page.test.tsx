@@ -5,7 +5,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { AdminAuditLogResponse } from '@/lib/api/admin';
-import type { AgentAdminSettings } from '@/lib/api/adminSettings';
+import type { Configuration } from '@/lib/api/adminConfiguration';
 import type { AdminOverview } from '@/lib/api/adminOverview';
 import type { AdminSandboxesPage } from '@/lib/api/adminSandboxes';
 import type { AdminUsage, AdminUsageAggregate, AdminUsageDay } from '@/lib/api/adminUsage';
@@ -36,7 +36,7 @@ vi.mock('@/lib/api/adminOverview', () => ({
   getAdminOverview: vi.fn(),
   getSecurityChecks: vi.fn(),
 }));
-vi.mock('@/lib/api/adminSettings', () => ({ getAgentAdminSettings: vi.fn() }));
+vi.mock('@/lib/api/adminConfiguration', () => ({ getConfiguration: vi.fn() }));
 vi.mock('@/lib/api/adminUsage', () => ({ getAdminUsage: vi.fn() }));
 vi.mock('@/lib/api/adminSandboxes', () => ({ getAdminSandboxes: vi.fn() }));
 vi.mock('@/lib/api/queueStatus', () => ({ getAdminQueueStatus: vi.fn() }));
@@ -53,7 +53,7 @@ import type { AccountEntry } from '@/lib/api/accounts';
 import { getAgentRunnerHosts, listAdminAuditLog } from '@/lib/api/admin';
 import { getAdminOverview, getSecurityChecks } from '@/lib/api/adminOverview';
 import { getAdminSandboxes } from '@/lib/api/adminSandboxes';
-import { getAgentAdminSettings } from '@/lib/api/adminSettings';
+import { getConfiguration } from '@/lib/api/adminConfiguration';
 import { getAdminUsage } from '@/lib/api/adminUsage';
 import {
   getCloudLabAutoscaling,
@@ -63,6 +63,7 @@ import {
 } from '@/lib/api/compute';
 import { getAdminQueueStatus } from '@/lib/api/queueStatus';
 import { appQueryClient } from '@/lib/query/appQueryClient';
+import { SETTINGS_PAGES } from '@/test/settings';
 
 import { adminQueueQuery } from './adminReads';
 import AdminOverviewPage from './page';
@@ -71,11 +72,9 @@ const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 const iso = (time: number) => new Date(time).toISOString();
 
-const SETTINGS: AgentAdminSettings = {
-  revision: 1,
-  definitions: [],
-  values: {},
-  secret_configured: {},
+const SETTINGS: Configuration = {
+  pages: [],
+  documents: {},
   setup: { required: false, groups: [], bootstrap_missing: [] },
 };
 
@@ -221,7 +220,7 @@ beforeEach(() => {
     quietOverview({ turns: { running: 2, waiting: 1 }, sensitive_events: [auditEntry(9)] }),
   );
   vi.mocked(getSecurityChecks).mockResolvedValue(securityChecks());
-  vi.mocked(getAgentAdminSettings).mockResolvedValue(SETTINGS);
+  vi.mocked(getConfiguration).mockResolvedValue(SETTINGS);
   vi.mocked(getAdminQueueStatus).mockResolvedValue(QUEUE);
   answerServers(inventory());
   vi.mocked(getComputeOperations).mockResolvedValue({ operations: [] });
@@ -453,11 +452,9 @@ describe('the admin Overview', () => {
       ...[18, 17, 16, 15, 14].map((id) => auditEntry(id, { outcome: 'refused' })),
     ];
     vi.mocked(getAdminOverview).mockResolvedValue(quietOverview({ sensitive_events: sent }));
-    vi.mocked(getAgentAdminSettings).mockResolvedValue({
+    vi.mocked(getConfiguration).mockResolvedValue({
       ...SETTINGS,
-      definitions: [
-        { key: 'accounts.signup_enabled', label: 'Public sign-up' },
-      ] as AgentAdminSettings['definitions'],
+      pages: SETTINGS_PAGES,
     });
     render(<AdminOverviewPage />);
     const changes = await part('Recent changes');
@@ -726,7 +723,7 @@ describe('the Overview while something is slow or fails', () => {
     for (const read of [
       getAdminOverview,
       getSecurityChecks,
-      getAgentAdminSettings,
+      getConfiguration,
       getAdminQueueStatus,
       getComputeOperations,
       getAdminSandboxes,

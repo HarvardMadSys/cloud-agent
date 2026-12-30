@@ -31,8 +31,8 @@ vi.mock('@/lib/api/accounts', () => ({ listAccounts: vi.fn(), updateAccount: vi.
 vi.mock('next/navigation', () => ({
   useSearchParams: () => new URLSearchParams(window.location.search),
 }));
-vi.mock('@/lib/api/adminSettings', () => ({
-  getAgentAdminSettings: async () => ({ setup: { required: false, groups: [] } }),
+vi.mock('@/lib/api/adminConfiguration', () => ({
+  getConfiguration: async () => ({ setup: { required: false, groups: [] } }),
 }));
 
 // Noon UTC is the same calendar day in every time zone the tests may run in.

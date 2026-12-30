@@ -8,8 +8,8 @@ import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { loadDictionary } from '@/lib/i18n/translate';
 import AccountPolicyPage from './page';
 
-vi.mock('@/lib/api/adminSettings', () => ({
-  getAgentAdminSettings: async () => ({ setup: { required: false, groups: [] } }),
+vi.mock('@/lib/api/adminConfiguration', () => ({
+  getConfiguration: async () => ({ setup: { required: false, groups: [] } }),
 }));
 vi.mock('@/lib/api/accountAdmin', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api/accountAdmin')>()),

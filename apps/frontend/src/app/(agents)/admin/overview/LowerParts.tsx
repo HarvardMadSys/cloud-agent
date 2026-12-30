@@ -5,6 +5,7 @@ import { useEffect } from 'react';
 import type { HostSettingDefinition } from '@/lib/api/admin';
 import { browserFlag } from '@/lib/storedSetting';
 
+import { applicationSettings } from '../adminReads';
 import type { RecordNames } from '../audit/recordNames';
 import { LeasesEnding } from './LeasesEnding';
 import { MostActiveUsers } from './MostActiveUsers';
@@ -37,7 +38,7 @@ export function LowerParts({
   }, [turns, setQuiet]);
   const names = {
     hostSettings,
-    settings: reads.settings.data?.definitions ?? [],
+    settings: reads.settings.data ? applicationSettings(reads.settings.data) : [],
     records,
   };
   return (

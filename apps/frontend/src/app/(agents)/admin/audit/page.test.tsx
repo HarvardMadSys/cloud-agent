@@ -1,24 +1,25 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 
-vi.mock('@/lib/api/adminSettings', () => ({
-  getAgentAdminSettings: async () => ({
-    revision: 1,
-    definitions: [
+vi.mock('@/lib/api/adminConfiguration', () => ({
+  getConfiguration: async () => ({
+    pages: [
       {
-        key: 'accounts.session_ttl_days',
-        label: 'Sign in again after',
-        former_label: 'Session lifetime (days)',
-        unit: 'days',
-        description: '',
-        category: 'Accounts',
-        kind: 'integer',
-        default: 30,
-        secret: false,
+        groups: [
+          {
+            settings: [
+              {
+                document: 'application',
+                key: 'accounts.session_ttl_days',
+                label: 'Sign in again after',
+                unit: 'days',
+              },
+            ],
+          },
+        ],
       },
     ],
-    values: {},
-    secret_configured: {},
+    documents: {},
     setup: { required: false, groups: [], bootstrap_missing: [] },
   }),
 }));

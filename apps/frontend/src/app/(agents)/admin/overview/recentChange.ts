@@ -2,7 +2,6 @@
 // where the audit record has them.
 
 import type { AdminAuditLogEntry, HostSettingDefinition } from '@/lib/api/admin';
-import type { AdminSettingDefinition } from '@/lib/api/adminSettings';
 import { asRecord } from '@/lib/record';
 
 import {
@@ -20,7 +19,7 @@ export interface ChangeNames {
   /** The settings that servers take. */
   hostSettings: HostSettingDefinition[];
   /** The deployment's own settings. */
-  settings: AdminSettingDefinition[];
+  settings: NamedSetting[];
   records: RecordNames;
 }
 

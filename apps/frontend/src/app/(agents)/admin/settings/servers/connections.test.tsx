@@ -25,8 +25,8 @@ vi.mock('next/navigation', () => ({
 }));
 const toast = vi.hoisted(() => ({ success: vi.fn() }));
 vi.mock('react-hot-toast', () => ({ default: toast }));
-vi.mock('@/lib/api/adminSettings', () => ({
-  getAgentAdminSettings: () => new Promise(() => {}),
+vi.mock('@/lib/api/adminConfiguration', () => ({
+  getConfiguration: () => new Promise(() => {}),
 }));
 vi.mock('@/lib/api/compute', async (original) => ({
   ...(await original<typeof import('@/lib/api/compute')>()),

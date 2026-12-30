@@ -1,12 +1,10 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 
-vi.mock('@/lib/api/adminSettings', () => ({
-  getAgentAdminSettings: async () => ({
-    revision: 1,
-    definitions: [],
-    values: {},
-    secret_configured: {},
+vi.mock('@/lib/api/adminConfiguration', () => ({
+  getConfiguration: async () => ({
+    pages: [],
+    documents: {},
     setup: { required: false, groups: [], bootstrap_missing: [] },
   }),
 }));
@@ -41,7 +39,7 @@ import {
   queryDatabase,
   type DatabaseQueryResult,
 } from '@/lib/api/adminDatabase';
-import type { AgentAdminSettings } from '@/lib/api/adminSettings';
+import type { Configuration } from '@/lib/api/adminConfiguration';
 import { appQueryClient } from '@/lib/query/appQueryClient';
 import { openAbout } from '../aboutTestFixtures';
 import { expectReady, expectWaiting, press } from '@/test/heldRequest';
@@ -652,7 +650,7 @@ describe('Admin Database', () => {
     await act(async () => vi.advanceTimersByTimeAsync(1));
     // Read while the server was still at work, so perhaps from before it saved the address.
     const { queryKey } = adminSettingsQuery(undefined);
-    appQueryClient.setQueryData(queryKey, { revision: 1 } as AgentAdminSettings);
+    appQueryClient.setQueryData<Configuration>(queryKey, { pages: [], documents: {} });
     expect(appQueryClient.getQueryState(queryKey)?.isInvalidated).toBe(false);
     await act(async () => vi.advanceTimersByTimeAsync(ADMIN_UNANSWERED_CHANGE_MS));
     expect(appQueryClient.getQueryState(queryKey)?.isInvalidated).toBe(true);

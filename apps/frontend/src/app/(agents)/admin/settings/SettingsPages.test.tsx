@@ -9,7 +9,6 @@ import { openReview, saveBar, saveIn } from '@/components/features/admin/values/
 import { ToastProvider } from '@/components/providers/ToastProvider';
 import { chooseOption, optionNames } from '@/components/ui/__tests__/select';
 import * as api from '@/lib/api/adminConfiguration';
-import { getAgentAdminSettings } from '@/lib/api/adminSettings';
 import { getAgentRunnerHosts } from '@/lib/api/admin';
 import { appQueryClient } from '@/lib/query/appQueryClient';
 import { APIError } from '@/lib/utils/errors';
@@ -31,10 +30,6 @@ vi.mock('@/lib/api/adminConfiguration', async (original) => ({
   saveConfiguration: vi.fn(),
   getRecentSaves: vi.fn(async () => ({ changes: [], next_before: null })),
   sendTestAlert: vi.fn(),
-}));
-vi.mock('@/lib/api/adminSettings', () => ({
-  getAgentAdminSettings: vi.fn(),
-  setAgentAdminSettings: vi.fn(),
 }));
 vi.mock('@/lib/api/compute', async (original) => ({
   ...(await original<typeof import('@/lib/api/compute')>()),
@@ -85,7 +80,6 @@ beforeEach(() => {
   appQueryClient.clear();
   read.mockReset();
   save.mockReset();
-  vi.mocked(getAgentAdminSettings).mockRejectedValue(new Error('not part of this test'));
   vi.mocked(getAgentRunnerHosts).mockResolvedValue(
     runnerPool({ hosts: [runnerHost({ host: 'runner-a' })] }),
   );
@@ -133,6 +127,8 @@ describe('the settings pages', () => {
   it('moves between subjects without losing a change or asking again', async () => {
     await open('/admin/settings/general');
     expect(heading(/^General/)).toBeVisible();
+    // The notices of the admin pages read the settings too.
+    const reads = read.mock.calls.length;
     fireEvent.change(control('site.app_name'), { target: { value: 'Lab Agent' } });
     fireEvent.click(within(rail()).getByRole('link', { name: 'Tasks' }));
     expect(at()).toBe('/admin/settings/tasks');
@@ -140,7 +136,7 @@ describe('the settings pages', () => {
     expect(row('application/site.app_name')).toBeNull();
     fireEvent.click(within(rail()).getByRole('link', { name: /General.*1 not saved/ }));
     expect(control('site.app_name')).toHaveValue('Lab Agent');
-    expect(read).toHaveBeenCalledTimes(1);
+    expect(read).toHaveBeenCalledTimes(reads);
   });
 
   it('opens a link to a setting of another subject, in a folded group too', async () => {

@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 
 import { ValueEditing } from '@/components/features/admin/values/ValueEditing';
 import { Button } from '@/components/ui/Button';
@@ -10,8 +10,7 @@ import { SectionList } from '@/components/ui/SectionList';
 
 import type { ServerChoices } from './catalogue';
 import { IssuerConsequence } from './IssuerChangeImpact';
-import { missingIn, SetupRequired, type SetupStatus } from './SetupRequired';
-import { setupStatus } from './setupReads';
+import { missingIn, SetupRequired } from './SetupRequired';
 import { SubjectGroups } from './SubjectGroups';
 import { useConfiguration } from './useConfiguration';
 
@@ -39,15 +38,7 @@ export function ConfigurationSetup({
     recoveryToken,
   });
   const { configuration, catalogue, editor, failed, reading, retry, reveal } = settings;
-  const [setup, setSetup] = useState<SetupStatus>();
-  const revision = configuration?.documents.application?.revision;
-  const readSetup = useCallback(async () => {
-    const status = await setupStatus(recoveryToken).catch(() => undefined);
-    if (status) setSetup(status);
-  }, [recoveryToken]);
-  useEffect(() => {
-    if (revision !== undefined) void readSetup();
-  }, [revision, readSetup]);
+  const setup = configuration?.setup;
   const missing = useMemo(() => missingIn(setup), [setup]);
 
   const subject = catalogue.subjects.find(({ key }) => key === chosen) ?? catalogue.subjects[0];
