@@ -270,7 +270,9 @@ def test_a_conflict_says_the_value_who_and_when(client, repository) -> None:
                 False,
                 12,
                 destinations=[
-                    RelatedChange("accounts.smtp_host", "other.example.org", "Ben Holt", at)
+                    RelatedChange(
+                        "application", "accounts.smtp_host", "other.example.org", "Ben Holt", at
+                    )
                 ],
             ),
         ]
@@ -299,6 +301,7 @@ def test_a_conflict_says_the_value_who_and_when(client, repository) -> None:
                 "revision": 12,
                 "destinations": [
                     {
+                        "document": "application",
                         "key": "accounts.smtp_host",
                         "value": "other.example.org",
                         "by": "Ben Holt",

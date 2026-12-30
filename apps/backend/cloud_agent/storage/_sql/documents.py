@@ -217,7 +217,8 @@ class ServersDocument(Document):
         # A choice of the server for new sandboxes alone is filed under that server.
         chosen = await conn.fetch(
             """
-            SELECT details::text AS details, COALESCE(actor_label, actor_id) AS by, created_at AS at
+            SELECT action, details::text AS details, COALESCE(actor_label, actor_id) AS by,
+                   created_at AS at
             FROM agent_admin_audit_log
             WHERE target_type = 'host' AND action = $1
             ORDER BY id DESC LIMIT $2
@@ -225,7 +226,7 @@ class ServersDocument(Document):
             self.actions[1],
             self.revision - after,
         )
-        records += [record for record in read_records(chosen) if record.revision > after]
+        records += [record for record in read_records(chosen, {}) if record.revision > after]
         return sorted(records, key=lambda record: record.revision, reverse=True)
 
 

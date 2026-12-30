@@ -899,6 +899,22 @@ msgstr ""
 "认值，之后 `compute` 再改动，它们也保持不变。自动扩缩容关闭时，只有账号或向"
 "它请求的内容有改动才检查账号，只有新选择的服务器配置才会被检查。"
 
+#: ../developer/operations.md:235
+msgid ""
+"A save that stores such a default turns auto-scaling on, changes its "
+"provider or returns one of these settings to its default with `null`. It "
+"names in `defaults_revision` the revision of `compute` that was reviewed."
+" A default that was changed since is a conflict, and `also_changed` names"
+" it with `compute` as its `document`. To take the new ones, send the "
+"`defaults_revision` of the conflict. Without a `defaults_revision` such a"
+" save is a conflict."
+msgstr ""
+"如果一次保存开启自动扩缩容、更换它的服务商，或者用 `null` 把其中一项设置恢"
+"复为默认值，就会存储这样的默认值。这样的保存要在 `defaults_revision` 中写明"
+"审阅时 `compute` 的修订号。此后被改动过的默认值算作冲突，并在 `also_change"
+"d` 下列出，其 `document` 为 `compute`。要采用新的默认值，请发送冲突回答中的"
+" `defaults_revision`。没有 `defaults_revision` 时，这样的保存算作冲突。"
+
 #: ../developer/operations.md:223
 msgid ""
 "`GET /admin/agent/configuration` returns the Settings pages and, for "

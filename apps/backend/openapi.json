@@ -14318,7 +14318,7 @@
                 "type": "null"
               }
             ],
-            "description": "Of auto-scaling that is turned on, its other settings that were changed: it is turned on with all of them. Those that the save sets itself are not among them.",
+            "description": "Of auto-scaling that is turned on, its other settings that were changed: it is turned on with all of them. Also the defaults that the save would store, for auto-scaling that is turned on or changes its provider, and for a setting that returns to its default. Those that the save sets itself are not among them.",
             "title": "Also Changed"
           },
           "at": {
@@ -14344,6 +14344,18 @@
             ],
             "description": "Who changed it. Absent when no record says so, and when only the settings under destinations or also_changed were changed.",
             "title": "By"
+          },
+          "defaults_revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Present where such a default was changed, or no record says whether one was: the revision of the defaults now. A save that takes them names it as defaults_revision.",
+            "title": "Defaults Revision"
           },
           "destinations": {
             "anyOf": [
@@ -19894,6 +19906,20 @@
             },
             "title": "Changes",
             "type": "object"
+          },
+          "defaults_revision": {
+            "anyOf": [
+              {
+                "maximum": 9.223372036854776e+18,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The revision of the document that default_from names, as its values were reviewed. A save that stores one of these defaults without it is a conflict: one that turns auto-scaling on, changes its provider or returns such a setting to its default.",
+            "title": "Defaults Revision"
           },
           "document": {
             "enum": [
@@ -30639,8 +30665,20 @@
             "title": "By",
             "type": "string"
           },
+          "document": {
+            "description": "Another one than the setting's where the default was changed: what the save would store for the setting of the same key.",
+            "enum": [
+              "application",
+              "servers",
+              "server",
+              "sandbox-archive",
+              "compute",
+              "autoscaling"
+            ],
+            "title": "Document",
+            "type": "string"
+          },
           "key": {
-            "description": "In the same document.",
             "title": "Key",
             "type": "string"
           },
@@ -30664,6 +30702,7 @@
           }
         },
         "required": [
+          "document",
           "key",
           "value",
           "by",

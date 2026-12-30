@@ -298,6 +298,14 @@ class DocumentChanges(BaseModel):
         description="The same of single settings of changes, for each that was reviewed at another "
         "revision.",
     )
+    defaults_revision: DbBigint | None = Field(
+        None,
+        ge=0,
+        strict=True,
+        description="The revision of the document that default_from names, as its values were "
+        "reviewed. A save that stores one of these defaults without it is a conflict: one that "
+        "turns auto-scaling on, changes its provider or returns such a setting to its default.",
+    )
     changes: dict[_SettingKey, SettingValue | None] = Field(
         ...,
         min_length=1,
@@ -320,7 +328,14 @@ class DocumentChanges(BaseModel):
 
     def edit(self) -> Edit:
         """The same, as the save takes it."""
-        return Edit(self.document, self.changes, self.host, self.reviewed_revision, self.reviewed)
+        return Edit(
+            self.document,
+            self.changes,
+            self.host,
+            self.reviewed_revision,
+            self.reviewed,
+            self.defaults_revision,
+        )
 
 
 class SaveConfigurationRequest(BaseModel):
@@ -367,7 +382,12 @@ class RefusedSetting(DocumentPlace):
 class RelatedChange(BaseModel):
     """A setting that somebody else changed, and that a setting of the save was reviewed with."""
 
-    key: str = Field(..., description="In the same document.")
+    document: DocumentName = Field(
+        ...,
+        description="Another one than the setting's where the default was changed: what the save "
+        "would store for the setting of the same key.",
+    )
+    key: str
     value: SettingValue = Field(..., description="What it is now: of a secret whether it is set.")
     by: str
     at: datetime
@@ -405,7 +425,14 @@ class ChangedSetting(DocumentPlace):
     also_changed: list[RelatedChange] | None = Field(
         None,
         description="Of auto-scaling that is turned on, its other settings that were changed: it is "
-        "turned on with all of them. Those that the save sets itself are not among them.",
+        "turned on with all of them. Also the defaults that the save would store, for auto-scaling "
+        "that is turned on or changes its provider, and for a setting that returns to its default. "
+        "Those that the save sets itself are not among them.",
+    )
+    defaults_revision: int | None = Field(
+        None,
+        description="Present where such a default was changed, or no record says whether one was: "
+        "the revision of the defaults now. A save that takes them names it as defaults_revision.",
     )
 
 

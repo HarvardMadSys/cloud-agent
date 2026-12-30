@@ -2403,11 +2403,13 @@ export interface ApiSchemas {
    * on when somebody changed any other setting of it.
    */
   ChangedSetting: {
-    /** Of auto-scaling that is turned on, its other settings that were changed: it is turned on with all of them. Those that the save sets itself are not among them. */
+    /** Of auto-scaling that is turned on, its other settings that were changed: it is turned on with all of them. Also the defaults that the save would store, for auto-scaling that is turned on or changes its provider, and for a setting that returns to its default. Those that the save sets itself are not among them. */
     also_changed?: ApiSchemas['RelatedChange'][] | null;
     at?: string | null;
     /** Who changed it. Absent when no record says so, and when only the settings under destinations or also_changed were changed. */
     by?: string | null;
+    /** Present where such a default was changed, or no record says whether one was: the revision of the defaults now. A save that takes them names it as defaults_revision. */
+    defaults_revision?: number | null;
     /** Of a secret, the settings that say where it is sent and that were changed. Those that the save sets itself are not among them. */
     destinations?: ApiSchemas['RelatedChange'][] | null;
     document: 'application' | 'servers' | 'server' | 'sandbox-archive' | 'compute' | 'autoscaling';
@@ -3375,6 +3377,8 @@ export interface ApiSchemas {
   DocumentChanges: {
     /** The new value of each changed setting. null returns one to its default, or on one server to the value for every server. */
     changes: Record<string, unknown>;
+    /** The revision of the document that default_from names, as its values were reviewed. A save that stores one of these defaults without it is a conflict: one that turns auto-scaling on, changes its provider or returns such a setting to its default. */
+    defaults_revision?: number | null;
     document: 'application' | 'servers' | 'server' | 'sandbox-archive' | 'compute' | 'autoscaling';
     /** The server, for the document server and no other. */
     host?: string | null;
@@ -5398,7 +5402,8 @@ export interface ApiSchemas {
   RelatedChange: {
     at: string;
     by: string;
-    /** In the same document. */
+    /** Another one than the setting's where the default was changed: what the save would store for the setting of the same key. */
+    document: 'application' | 'servers' | 'server' | 'sandbox-archive' | 'compute' | 'autoscaling';
     key: string;
     /** What it is now: of a secret whether it is set. */
     value: string | number | boolean;

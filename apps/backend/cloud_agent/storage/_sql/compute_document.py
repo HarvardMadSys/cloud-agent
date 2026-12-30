@@ -200,16 +200,7 @@ class ComputeDocument(Document):
             self.revision - after,
         )
         return [
-            Record(
-                record.revision,
-                {
-                    self.former_names.get((row["action"], key), key): change
-                    for key, change in record.changes.items()
-                },
-                record.by,
-                record.at,
-            )
-            for row in rows
-            for record in read_records([row])
+            record
+            for record in read_records(rows, self.former_names)
             if after < record.revision <= self.revision
         ]

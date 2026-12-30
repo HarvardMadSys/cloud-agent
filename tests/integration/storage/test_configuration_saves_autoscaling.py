@@ -110,11 +110,16 @@ async def _admin(host_pool_db, host_pool_store, hosts, monkeypatch):
         transport=ASGITransport(app=app, raise_app_exceptions=False), base_url="http://test"
     ) as client:
 
-        async def save(**documents: tuple[int, dict[str, Any]]):
+        async def save(defaults: int | None = None, **documents: tuple[int, dict[str, Any]]):
+            """Save, with the defaults of new servers reviewed as they are now, or at ``defaults``."""
             body = [
                 {"document": name, "reviewed_revision": reviewed, "changes": changes}
                 for name, (reviewed, changes) in documents.items()
             ]
+            now = await store.compute_resources.compute_defaults_revision()
+            for one in body:
+                if one["document"] == "autoscaling":
+                    one["defaults_revision"] = now if defaults is None else defaults
             return await client.put(_URL, json={"documents": body})
 
         async def refused(**documents: tuple[int, dict[str, Any]]) -> dict[str, str]:
@@ -280,7 +285,7 @@ async def test_a_policy_saved_during_the_preparation_is_prepared_again(admin):
     assert (calls(), shown["min_hosts"], shown["cooldown_seconds"]) == (2, 1, 60)
 
 
-async def test_defaults_saved_during_the_preparation_are_taken_as_well(admin):
+async def test_defaults_saved_during_the_preparation_are_compared_as_well(admin):
     assert (await admin.save(compute=(0, _CLOUDLAB_DEFAULTS))).status_code == 200
 
     async def somebody_saves(_setups):
@@ -289,8 +294,13 @@ async def test_defaults_saved_during_the_preparation_are_taken_as_well(admin):
 
     calls = _during_the_preparation(admin, somebody_saves)
     answer = await admin.save(autoscaling=(0, _FROM_THE_DEFAULTS))
-    assert answer.status_code == 200, answer.text
-    assert (calls(), (await _configuration(admin))["project"]) == (2, "theirs")
+    assert (answer.status_code, calls()) == (409, 2), answer.text
+    [conflict] = answer.json()["detail"]["error"]["settings"]
+    assert [(one["key"], one["value"]) for one in conflict["also_changed"]] == [
+        ("cloudlab.project", "theirs")
+    ]
+    assert (await admin.save(autoscaling=(0, _FROM_THE_DEFAULTS))).status_code == 200
+    assert (await _configuration(admin))["project"] == "theirs"
 
 
 async def test_pausing_asks_nothing_of_the_account(admin):
@@ -432,6 +442,200 @@ async def test_the_pool_starts_from_defaults_that_the_same_save_sets_first(admin
     assert (await _configuration(admin))["project"] == "newproj"
 
 
+_CHANGED_DEFAULTS = {"cloudlab.duration": 168, "cloudlab.project": "theirs"}
+
+
+async def _by_the_new_save(admin) -> None:
+    answer = await admin.save(compute=(1, _CHANGED_DEFAULTS))
+    assert answer.status_code == 200, answer.text
+
+
+async def _by_the_old_form(admin) -> None:
+    form = "/admin/agent/compute-defaults/cloudlab"
+    defaults = (await admin.client.get(form)).json()["defaults"]
+    changed = {key.partition(".")[2]: value for key, value in _CHANGED_DEFAULTS.items()}
+    answer = await admin.client.put(form, json={**defaults, **changed})
+    assert answer.status_code == 200, answer.text
+
+
+@pytest.mark.parametrize("change_defaults", [_by_the_new_save, _by_the_old_form])
+@pytest.mark.parametrize("saved_before", [False, True])
+async def test_turning_on_with_defaults_that_changed_is_a_conflict(
+    admin, change_defaults, saved_before
+):
+    """Nobody saw the values that the pool would store."""
+    await admin.save(compute=(0, {**_CLOUDLAB_DEFAULTS, "cloudlab.duration": 4}))
+    turned_on, revision = _FROM_THE_DEFAULTS, 0
+    if saved_before:
+        # A pool that was never on has no values of its own yet.
+        await admin.save(autoscaling=(0, {**_FROM_THE_DEFAULTS, "enabled": False}))
+        turned_on, revision = {"enabled": True}, 1
+    await change_defaults(admin)
+
+    answer = await admin.save(autoscaling=(revision, turned_on), defaults=1)
+
+    assert answer.status_code == 409, answer.text
+    [conflict] = answer.json()["detail"]["error"]["settings"]
+    assert (conflict["key"], conflict["value"]) == ("enabled", False)
+    assert [
+        (one["document"], one["key"], one["value"], one["by"]) for one in conflict["also_changed"]
+    ] == [
+        ("compute", "cloudlab.project", "theirs", "admin:ada"),
+        ("compute", "cloudlab.duration", 168, "admin:ada"),
+    ]
+    assert (await admin.shown())["enabled"] is False
+
+    # Reviewed with the values of now.
+    again = conflict["defaults_revision"]
+    answer = await admin.save(autoscaling=(revision, turned_on), defaults=again)
+    assert answer.status_code == 200, answer.text
+    configuration = await _configuration(admin)
+    assert (configuration["duration"], configuration["project"]) == (168, "theirs")
+
+
+async def test_a_default_that_is_not_stored_is_no_conflict(admin):
+    """The pool has a value of its own, the save sends or sets one, or it is again what it was."""
+    await admin.save(compute=(0, {**_CLOUDLAB_DEFAULTS, "cloudlab.duration": 4}))
+    # A pool that was on keeps its values while it is off.
+    await admin.save(autoscaling=(0, {**_FROM_THE_DEFAULTS, "cloudlab.project": "ours"}))
+    await admin.save(autoscaling=(1, {"enabled": False}))
+    await admin.save(compute=(1, {**_CHANGED_DEFAULTS, "cloudlab.node_types": ""}))
+    answer = await admin.save(autoscaling=(2, {"enabled": True}), defaults=1)
+    assert answer.status_code == 200, answer.text
+    configuration = await _configuration(admin)
+    assert (configuration["duration"], configuration["project"]) == (4, "ours")
+
+    # The other provider has none of its own yet.
+    changes = {"provider_id": "chameleon", "connection_id": "chi", "chameleon.duration": 24}
+    await admin.save(compute=(2, {"chameleon.duration": 30, "chameleon.ssh_username": "root"}))
+    await admin.save(compute=(3, {"chameleon.ssh_username": None}))
+    answer = await admin.save(autoscaling=(3, changes), defaults=2)
+    assert answer.status_code == 200, answer.text
+    assert (await _configuration(admin))["duration"] == 24
+
+    # A change of something else, and turning it off, store none.
+    await admin.save(compute=(4, {"chameleon.duration": 60}))
+    for revision, change in ((4, {"cooldown_seconds": 90}), (5, {"enabled": False})):
+        answer = await admin.save(autoscaling=(revision, change), defaults=0)
+        assert answer.status_code == 200, answer.text
+
+
+async def test_a_default_that_the_same_save_sets_is_no_conflict(admin):
+    await admin.save(compute=(0, {**_CLOUDLAB_DEFAULTS, "cloudlab.duration": 4}))
+    await admin.save(compute=(1, {"cloudlab.node_types": "r650"}))
+    # Nobody else changed the duration, and the review of the node types is behind.
+    answer = await admin.save(
+        compute=(1, {"cloudlab.duration": 8}), autoscaling=(0, _FROM_THE_DEFAULTS), defaults=1
+    )
+    [conflict] = answer.json()["detail"]["error"]["settings"]
+    assert [(one["key"], one["value"]) for one in conflict["also_changed"]] == [
+        ("cloudlab.node_types", "r650")
+    ]
+    answer = await admin.save(
+        compute=(1, {"cloudlab.duration": 8, "cloudlab.node_types": "r650"}),
+        autoscaling=(0, _FROM_THE_DEFAULTS),
+        defaults=1,
+    )
+    assert answer.status_code == 200, answer.text
+    assert (await _configuration(admin))["duration"] == 8
+
+
+async def test_another_provider_and_use_default_store_defaults_as_well(admin):
+    await admin.save(autoscaling=(0, {**_POOL, "cloudlab.duration": 100}))
+    await admin.save(compute=(0, {"cloudlab.duration": 168, "chameleon.duration": 30}))
+
+    # Of the provider in use alone, and at the setting itself.
+    answer = await admin.save(
+        autoscaling=(1, {"cloudlab.duration": None, "cooldown_seconds": 90}), defaults=0
+    )
+    assert answer.status_code == 409, answer.text
+    [conflict] = answer.json()["detail"]["error"]["settings"]
+    assert (conflict["key"], conflict["value"]) == ("cloudlab.duration", 100)
+    assert "by" not in conflict
+    [changed] = conflict["also_changed"]
+    assert (changed["document"], changed["key"], changed["value"]) == (
+        "compute",
+        "cloudlab.duration",
+        168,
+    )
+    assert conflict["defaults_revision"] == 1
+
+    changes = {"connection_id": "chi", "provider_id": "chameleon"}
+    answer = await admin.save(autoscaling=(1, changes), defaults=0)
+    assert answer.status_code == 409, answer.text
+    [conflict] = answer.json()["detail"]["error"]["settings"]
+    assert conflict["key"] == "provider_id"
+    assert [(one["key"], one["value"]) for one in conflict["also_changed"]] == [
+        ("chameleon.duration", 30)
+    ]
+
+
+@pytest.mark.parametrize("reviewed", [None, 9])
+async def test_defaults_that_nobody_can_compare_are_a_conflict(admin, reviewed):
+    """The save does not say which defaults it was reviewed with, or names later ones."""
+    await admin.save(compute=(0, _CLOUDLAB_DEFAULTS))
+    body = {
+        "document": "autoscaling",
+        "reviewed_revision": 0,
+        "defaults_revision": reviewed,
+        "changes": _FROM_THE_DEFAULTS,
+    }
+    answer = await admin.client.put(_URL, json={"documents": [body]})
+    assert answer.status_code == 409, answer.text
+    [conflict] = answer.json()["detail"]["error"]["settings"]
+    assert (conflict["key"], conflict["defaults_revision"]) == ("enabled", 1)
+    assert not {"by", "also_changed"} & conflict.keys()
+    # What stores none of them needs no such revision.
+    body["changes"] = {**_FROM_THE_DEFAULTS, "enabled": False}
+    answer = await admin.client.put(_URL, json={"documents": [body]})
+    assert answer.status_code == 200, answer.text
+
+
+async def test_a_default_whose_record_is_missing_is_a_conflict(admin):
+    """The save of the defaults stands when its record could not be written."""
+    await admin.save(compute=(0, _CLOUDLAB_DEFAULTS))
+    await admin.save(compute=(1, {"cloudlab.project": "theirs"}))
+    await admin.db.execute(
+        "DELETE FROM agent_admin_audit_log WHERE (details->>'revision')::int = 2"
+    )
+    answer = await admin.save(autoscaling=(0, _FROM_THE_DEFAULTS), defaults=1)
+    assert answer.status_code == 409, answer.text
+    [conflict] = answer.json()["detail"]["error"]["settings"]
+    assert (conflict["key"], conflict["defaults_revision"]) == ("enabled", 2)
+    assert "also_changed" not in conflict
+
+
+async def test_a_value_that_does_not_fit_is_not_taken_for_the_default(admin):
+    await admin.save(compute=(0, {**_CLOUDLAB_DEFAULTS, "cloudlab.duration": 4}))
+    await admin.save(compute=(1, {"cloudlab.duration": 168}))
+    answer = await admin.save(
+        autoscaling=(0, {**_FROM_THE_DEFAULTS, "cloudlab.duration": 0}), defaults=1
+    )
+    assert answer.status_code == 422, answer.text
+    assert [one["key"] for one in answer.json()["detail"]["error"]["settings"]] == [
+        "cloudlab.duration"
+    ]
+
+
+async def test_a_record_of_an_earlier_release_is_compared_by_the_present_names(admin):
+    """It named the project without its provider. The duration may be of either one."""
+    await admin.save(autoscaling=(0, {**_POOL, "enabled": False}))
+    await admin.save(autoscaling=(1, {"cloudlab.project": "theirs"}))
+    await admin.save(autoscaling=(2, {"cooldown_seconds": 90}))
+    renamed = """UPDATE agent_admin_audit_log SET details =
+        replace(details::text, $1, $2)::jsonb WHERE action = 'agent.compute.cloudlab_autoscaling.set'"""
+    await admin.db.execute(renamed, '"cloudlab.project"', '"configuration.project"')
+
+    assert (await admin.save(autoscaling=(1, {"min_hosts": 1}))).status_code == 200
+    answer = await admin.save(autoscaling=(1, {"cloudlab.project": "ours"}))
+    [conflict] = answer.json()["detail"]["error"]["settings"]
+    assert (answer.status_code, conflict["value"], conflict["by"]) == (409, "theirs", "admin:ada")
+
+    await admin.save(autoscaling=(4, {"cloudlab.duration": 24}))
+    await admin.db.execute(renamed, '"cloudlab.duration"', '"configuration.duration"')
+    assert (await admin.save(autoscaling=(4, {"min_hosts": 0}))).status_code == 409
+
+
 async def test_turning_on_again_after_somebody_turned_it_off_is_a_conflict(admin):
     """The answer to the first request was lost, and the client sends it again."""
     assert (await admin.save(autoscaling=(0, _POOL))).status_code == 200
@@ -460,7 +664,12 @@ async def test_turning_on_is_compared_with_every_setting_of_the_pool(admin):
         ("deployment_profiles", "route-a, route-b", "admin:ada"),
     ]
     # Reviewed with those, and the rest stays independent.
-    body = {"document": "autoscaling", "reviewed_revision": 1, "reviewed": {"enabled": 2}}
+    body = {
+        "document": "autoscaling",
+        "reviewed_revision": 1,
+        "reviewed": {"enabled": 2},
+        "defaults_revision": 0,
+    }
     changes = {"enabled": True, "cooldown_seconds": 60}
     answer = await admin.client.put(_URL, json={"documents": [{**body, "changes": changes}]})
     assert answer.status_code == 200, answer.text

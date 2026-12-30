@@ -72,6 +72,7 @@ class AutoscalingDocument(Document):
         (_SET, f"configuration.{path}"): f"{provider}.{path}"
         for path, provider in _OF_ONE_PROVIDER.items()
     }
+    former_values_fit = True
     unset: ClassVar = flattened_pool(CloudLabAutoscalingPolicy().model_dump(mode="json"))
     #: Saving the same policy again clears what the pool gave up on, for the page of its own form.
     again: ClassVar[bool] = False
@@ -98,6 +99,34 @@ class AutoscalingDocument(Document):
             for one in settings_of("autoscaling")
             if one != key and provider_of(one) in (None, provider)
         ]
+
+    @property
+    @override
+    def defaults(self) -> Document:
+        return self._compute
+
+    @override
+    def takes_defaults(self, key: str) -> Collection[str]:
+        """Those that a pool is given when it is turned on or changes its provider.
+
+        One that the save returns to its default is taken by itself.
+        """
+        if not self.after.get("enabled"):
+            # A pool that is off shows the defaults of now and stores none.
+            return ()
+        provider, sent = self.after.get("provider_id"), self.edit.changes
+        refused = {one.key for one in self.refused}
+        taken = [
+            one
+            for one in ComputeDocument.unset
+            if provider_of(one) == provider
+            and one not in refused
+            and (self.before.get(one) if one not in sent else sent[one]) is None
+        ]
+        if key in taken:
+            return [key]
+        by = next(one for one in ("enabled", "provider_id", *sent) if one in sent)
+        return [one for one in taken if one not in sent] if key == by else ()
 
     @override
     async def load(self, conn: Any, *, lock: bool = False) -> None:
@@ -338,3 +367,8 @@ class ResavedPolicy(AutoscalingDocument):
     """The whole policy as its own form saves it. Every save starts a new revision."""
 
     again = True
+
+    @override
+    def takes_defaults(self, key: str) -> Collection[str]:
+        """None: the form sends the values themselves."""
+        return ()

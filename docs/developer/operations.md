@@ -262,6 +262,13 @@ defaults and keeps them when `compute` changes later. While it is off, its
 account is checked only when that or what it is asked for changes, and a server
 setup only when it is newly chosen.
 
+A save that stores such a default turns auto-scaling on, changes its provider or
+returns one of these settings to its default with `null`. It names in
+`defaults_revision` the revision of `compute` that was reviewed. A default that
+was changed since is a conflict, and `also_changed` names it with `compute` as
+its `document`. To take the new ones, send the `defaults_revision` of the
+conflict. Without a `defaults_revision` such a save is a conflict.
+
 `GET /admin/agent/configuration` returns the Settings pages and, for every
 document but `server`, its revision and the value of each setting, saved or
 default. Of a secret it says only whether it is set, and `read_only` says why a

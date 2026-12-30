@@ -75,6 +75,9 @@ class Edit:
     reviewed_revision: int | None = None
     #: The same of single settings, for those that were reviewed at another revision.
     reviewed: Mapping[str, int] = field(default_factory=dict)
+    #: The revision of the defaults that were reviewed, where another document has them. ``None``
+    #: is not known, so a save that stores one of them is a conflict.
+    defaults_revision: int | None = None
     #: For the document ``autoscaling``, what the save would store.
     pool: PreparedPool | None = None
 
@@ -154,6 +157,8 @@ class SettingRefusal:
 class RelatedChange:
     """A setting that somebody else changed, and that a setting of the save was reviewed with."""
 
+    #: Another one than the conflict's where it is the default of the setting of that key.
+    document: DocumentName
     key: str
     #: What it is now; of a secret only whether it is set.
     value: Any
@@ -179,8 +184,11 @@ class SettingConflict:
     at: datetime | None = None
     #: Of a secret, the settings that say where it is sent and that were changed.
     destinations: Sequence[RelatedChange] = ()
-    #: Of another setting, those of the document that it goes with and that were changed.
+    #: Of another setting, those that it goes with and that were changed, and the defaults that the
+    #: save would store with it.
     also_changed: Sequence[RelatedChange] = ()
+    #: Where such a default was changed, or nobody can tell: the revision of the defaults now.
+    defaults_revision: int | None = None
 
 
 class SettingsRefused(Refused):
