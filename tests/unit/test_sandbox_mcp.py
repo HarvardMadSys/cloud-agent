@@ -33,8 +33,8 @@ from cloud_agent_host.cli_connection import ExactBaseUrl, RuntimeMCPConfig
 from cloud_agent_host.container.chat_sandbox_models import MCP_RUNNER_UID_BASE, MCP_SERVICE_UID
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.launch.facets import ResidentLaunch
-from cloud_agent_host.resident_launch_config import resident_launch
-from cloud_agent_host.resident_transport import ResidentTransport, ResidentTransportFactory
+from cloud_agent_host.resident.resident_launch_config import resident_launch
+from cloud_agent_host.resident.resident_transport import ResidentTransport, ResidentTransportFactory
 from cloud_agent_host.runtimes import ClaudeCodeRuntime, PiRuntime
 from cloud_agent_host.runtimes.base import AgentRuntime
 from cloud_agent_host.runtimes.codex.adapter import CodexRuntime

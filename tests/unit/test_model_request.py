@@ -7,8 +7,8 @@ import json
 
 import pytest
 
-from cloud_agent_host import model_request_log
-from cloud_agent_host.model_request_log import RequestLog
+from cloud_agent_host.loopback import model_request_log
+from cloud_agent_host.loopback.model_request_log import RequestLog
 from cloud_agent_shared.model_request import (
     MAX_REQUEST_LINE_BYTES,
     REQUEST_MARKER,

@@ -13,6 +13,9 @@ from tests.support.services import use_services
 
 from cloud_agent.api import admin_compute
 from cloud_agent.api.deps import verify_admin_access
+from cloud_agent.application.configuration import checked_edits
+from cloud_agent.domain.compute import LEASE_IS_ON_THE_OTHER_NODE
+from cloud_agent.domain.configuration import ConfigurationChanged, Edit, SettingsRefused
 from cloud_agent.schemas.compute import RotateComputeRequest
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
@@ -78,6 +81,8 @@ async def _move(host_pool_db, host_pool_store, hosts, monkeypatch):
         yield SimpleNamespace(
             r=r,
             db=host_pool_db,
+            store=host_pool_store,
+            host=host,
             source=source,
             save=save,
             when=when,
@@ -114,6 +119,7 @@ async def test_a_change_during_the_preparation_goes_along(move):
         "enabled": {"previous": True, "value": False},
         "rotation_enabled": {"previous": True, "value": False},
     }
+    assert (record["host"], record["revision"]) == (move.host, server["policy_revision"])
 
 
 async def test_a_lease_nobody_manages_any_more_stays_so(move):
@@ -167,6 +173,37 @@ async def test_a_change_after_the_switch_stays(move):
     [answer] = refused
     assert answer.status_code == 409
     assert "other node" in answer.text
+
+
+async def test_a_review_from_before_the_switch_changes_neither_node(move):
+    conflicts, refusals = [], []
+
+    async def leave_alone():
+        async def save(allocation_id: str, reviewed: int) -> None:
+            edits, _ = checked_edits([Edit("lease", _LEFT_ALONE, allocation_id, reviewed)])
+            await move.store.configuration.save(edits, actor_id="admin:ada", admin_ip="192.0.2.1")
+
+        reviewed = move.source["policy_revision"]
+        with pytest.raises(SettingsRefused) as refused:
+            await save(move.source["id"], reviewed)
+        refusals.extend(refused.value.refusals)
+        server = (await move.server())["id"]
+        with pytest.raises(ConfigurationChanged) as raised:
+            await save(server, reviewed)
+        conflicts.extend(raised.value.conflicts)
+        await save(server, conflicts[0].revision)
+
+    move.when("deploy", "t1-node", leave_alone)
+
+    assert (await move.run())["state"] == "succeeded"
+
+    server = await move.server()
+    assert server["id"] != move.source["id"]
+    assert server["policy"] == {**move.source["policy"], **_LEFT_ALONE}
+    assert {one.key: one.message for one in refusals} == dict.fromkeys(
+        _LEFT_ALONE, LEASE_IS_ON_THE_OTHER_NODE
+    )
+    assert {one.key: one.value for one in conflicts} == dict.fromkeys(_LEFT_ALONE, True)
 
 
 async def test_the_node_being_prepared_takes_no_change_of_its_own(move):

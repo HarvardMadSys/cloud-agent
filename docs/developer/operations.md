@@ -234,12 +234,12 @@ to its default and removes the saved value. Writes appear in the Audit log.
 none of them: `application`, `servers` (the settings of every server and the
 server for new sandboxes), `sandbox-archive`, `compute` (the SSH key, the
 defaults of new CloudLab and Chameleon servers and the values of Server setup),
-`autoscaling` and `server` (one server's own settings and its turns at once,
-with `host`). Saving the values of Server setup starts nothing: they are what
-its next run starts from. Each names in `reviewed_revision` the revision its
-changes were reviewed against, and in `reviewed` that of each setting that was
-reviewed at another one, such as `{"slots": 9}`. `note` is recorded as the
-reason:
+`autoscaling`, `server` (one server's own settings and its turns at once, with
+its `host`) and `lease` (how one lease is renewed, with its `allocation_id`).
+Saving the values of Server setup starts nothing: they are what its next run
+starts from. Each names in `reviewed_revision` the revision its changes were
+reviewed against, and in `reviewed` that of each setting that was reviewed at
+another one, such as `{"slots": 9}`. `note` is recorded as the reason:
 
 ```json
 {"note": "Builds ran out of memory",
@@ -281,15 +281,16 @@ its `document`. To take the new ones, send the `defaults_revision` of the
 conflict. Without a `defaults_revision` such a save is a conflict.
 
 `GET /admin/agent/configuration` returns the Settings pages and, for every
-document but `server`, its revision and the value of each setting, saved or
-default. Of a secret it says only whether it is set, and `read_only` says why a
-setting cannot be changed. `problem` says why a saved value cannot be used, such
-as a secret that no longer decrypts; the other settings can still be read. An
-application setting is then saved only together with that secret, entered again
-or cleared. `servers` counts the connected servers that use a
+document but `server` and `lease`, its revision and the value of each setting,
+saved or default. Of a secret it says only whether it is set, and `read_only`
+says why a setting cannot be changed. `problem` says why a saved value cannot be
+used, such as a secret that no longer decrypts; the other settings can still be
+read. An application setting is then saved only together with that secret,
+entered again or cleared. `servers` counts the connected servers that use a
 value and names those that do not yet, and those with a value of their own,
-which it answers too. The
-values of one server are in `GET /admin/agent/runner-hosts`.
+which it answers too. The values of one server are in
+`GET /admin/agent/runner-hosts`, and those of its lease in
+`GET /admin/agent/servers`, with `policy_revision`.
 
 `setup` in the same answer names the features that still need settings, and the
 settings they need, never a value. A stored secret that cannot be decrypted
@@ -298,14 +299,14 @@ control plane, which no page can set.
 
 `GET /admin/agent/configuration/history` lists the changes with who made them,
 when and why, newest first, from the audit log: of all documents, of one
-(`document`, and `host` for a server), or of one setting (`key`). Without `key`
-it leaves out what the control plane did by itself, such as auto-scaling;
-`actors=all` adds it. `limit` counts saves, 50 by default, and `next_before`
-leads to older ones. To undo a change, save its `previous` value; to use an
-earlier value again, save its `value`. For a default, save `null`: the setting
-then follows the default of a later release. `final` and `value_final` say where
-that is not possible: a secret is not recorded, and of a text over 4,096
-characters only the start is.
+(`document`, with `host` for a server and `allocation_id` for a lease), or of
+one setting (`key`). Without `key` it leaves out what the control plane did by
+itself, such as auto-scaling; `actors=all` adds it. `limit` counts saves, 50 by
+default, and `next_before` leads to older ones. To undo a change, save its
+`previous` value; to use an earlier value again, save its `value`. For a
+default, save `null`: the setting then follows the default of a later release.
+`final` and `value_final` say where that is not possible: a secret is not
+recorded, and of a text over 4,096 characters only the start is.
 
 In the history of one setting, `in_use` marks the present value. A value without
 a record has no `by` and no `at`: `origin` is `earlier` for one from before the
@@ -1487,15 +1488,15 @@ its target (`target_type`, `target_id`) and the user it affected
 - **Changes.** An opened entry shows a change field by field, before and after,
   with the raw `details` one click away. A change to the configuration
   (application, server and archive settings, the server for new sandboxes, a
-  server's turns at once, compute defaults, the SSH key, the Server setup values
-  and autoscaling) is saved in one transaction with its row, which holds the
+  server's turns at once and lease, compute defaults, the SSH key, the Server
+  setup values and autoscaling) is saved in one transaction with its row, which holds the
   fields that changed as `changes: {field: {previous, value}}` and the new
   `revision` of what was changed. When the row cannot be written, the change
   stands and its revision is missing among the rows. Of a secret it says only
   whether it was set, replaced or cleared, and a text over 4,096 characters is
   cut there, with its length and a hash. A save that changes no value adds no
-  row and raises no revision, except for autoscaling, whose every save starts a
-  new revision.
+  row and raises no revision, except in the forms of autoscaling and of a server's
+  lease, whose every save starts a new revision.
   Values imported from a server's environment at its first contact are recorded
   as a service's change, by `service:host-settings-import`, and the turns at once
   that auto-scaling sets by `service:cloudlab-autoscaling`.
@@ -3719,13 +3720,16 @@ Turns waiting for the limit raise no queue alert, and the time they wait for it
 is in no [queue metric](deployment-reliability.md#metrics).
 
 An administrator can give one account a limit of its own, on the account's page
-in **Admin → Users** under **Running turns limit**. It replaces the setting for
-that account, whether it is higher or lower:
+in **Admin → Users** under **Limits**. It replaces the setting for that account,
+whether it is higher or lower:
 
-- **Use the default** follows the setting, whatever it is changed to.
-- **No limit for this account** lifts the setting's limit.
-- **A limit for this account** is a number from 1 to 10,000. It holds even
-  while the setting is `0`.
+- **Same as every user** follows the setting, whatever it is changed to. A
+  number typed over it is the account's own.
+- An own limit is a number from 1 to 10,000. It holds even while the setting is
+  `0`. **Use here too** goes back to the setting.
+- An own `0` lifts the setting's limit. Where the setting is no limit already,
+  **Keep for this user** makes that the account's own, whatever the setting
+  becomes.
 
 The change is in the audit log and applies to the next claim, as a change of the
 setting does. A deleted account keeps its limit in case it is resumed; erasing

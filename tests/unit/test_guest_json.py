@@ -18,22 +18,22 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from cloud_agent_host import native_memories, retained_workspace, sandbox_incidents, ssh_access
+from cloud_agent_host import native_memories, sandbox_incidents, ssh_access
 from cloud_agent_host.container import member_preparation
 from cloud_agent_host.container.chat_sandbox import ChatSandboxSpec
 from cloud_agent_host.container.chat_sandbox_models import RetainedChatFailStopped
 from cloud_agent_host.driver_errors import DriverError
 from cloud_agent_host.guest_json import load_guest_json
+from cloud_agent_host.manager_api.sandbox_incident_routes import DRAIN_TIMEOUT_S
 from cloud_agent_host.member_setup import other_plugins
 from cloud_agent_host.member_setup.plugins import member_installer
 from cloud_agent_host.network.guest_network_check import GuestNetworkCheckMixin
 from cloud_agent_host.observe import guest_observer
 from cloud_agent_host.observe.member_resources import ExitTracker, parse_window_samples
 from cloud_agent_host.request_meter import MeterRecords
-from cloud_agent_host.resident_transport import ResidentTransportFactory
+from cloud_agent_host.resident.resident_transport import ResidentTransportFactory
 from cloud_agent_host.runtimes.claude import member as claude_member
 from cloud_agent_host.runtimes.codex import member as codex_member
-from cloud_agent_host.sandbox_incident_routes import DRAIN_TIMEOUT_S
 from cloud_agent_host.sandbox_incidents import (
     BROWSER_JOURNAL,
     DRAIN_REPLY_MAX_BYTES,
@@ -43,6 +43,7 @@ from cloud_agent_host.sandbox_incidents import (
     SandboxIncidents,
     slot_journal,
 )
+from cloud_agent_host.workspace import retained_workspace
 from cloud_agent_shared.errors import SandboxError
 from cloud_agent_shared.protocol_compat.messages_chat import _normalize_tool_input
 from cloud_agent_shared.request_prefix import RECORD_MARKER, read_record

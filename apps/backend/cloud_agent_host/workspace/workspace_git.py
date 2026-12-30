@@ -21,9 +21,12 @@ from typing import TYPE_CHECKING, Any
 
 from fastapi import HTTPException
 
-from cloud_agent_host.project_repositories import starting_commits, starting_commits_script
 from cloud_agent_host.refused_call import Refused
-from cloud_agent_host.workspace_commands import (
+from cloud_agent_host.workspace.project_repositories import (
+    starting_commits,
+    starting_commits_script,
+)
+from cloud_agent_host.workspace.workspace_commands import (
     DEFAULT_COMMAND_TIMEOUT_S,
     MAX_COMMAND_OUTPUT_BYTES,
     _run_sandbox,

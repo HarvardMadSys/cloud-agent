@@ -18,6 +18,7 @@ afterEach(() => {
   act(() => toast.remove());
   cleanup();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
   vi.useRealTimers();
 });
 
@@ -124,4 +125,68 @@ it('starts its time again when focus leaves, and does not take focus from elsewh
   pass(2000);
   expect(undo()).toBeNull();
   field.remove();
+});
+
+it('takes focus for a notice that replaces one still on its way out', () => {
+  show({ message: 'Not archived', action: { label: 'Retry', run: vi.fn() } });
+  fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+  show({ takeFocus: true });
+  expect(undo()).toHaveFocus();
+});
+
+/** The tab is hidden, or shown again. */
+function hide(hidden: boolean) {
+  vi.spyOn(document, 'hidden', 'get').mockReturnValue(hidden);
+  fireEvent(document, new Event('visibilitychange'));
+}
+
+it.each(['before it came', 'after it came'])(
+  'waits while the page is hidden, where that was %s',
+  (when) => {
+    if (when === 'before it came') hide(true);
+    show();
+    pass(500);
+    if (when === 'after it came') hide(true);
+    pass(60_000);
+    expect(undo()).toBeInTheDocument();
+    hide(false);
+    pass(7900);
+    expect(undo()).toBeInTheDocument();
+    pass(200);
+    pass(2000);
+    expect(undo()).toBeNull();
+  },
+);
+
+it('does not stay for good where the page is seen just as it comes', () => {
+  hide(true);
+  act(() => {
+    showActionToast({ id: 'one', message: 'Archived', action: { label: 'Undo', run: vi.fn() } });
+    hide(false);
+  });
+  pass(8100);
+  pass(2000);
+  expect(undo()).toBeNull();
+});
+
+it('still waits for its button’s focus as the page is seen again', () => {
+  show({ takeFocus: true });
+  hide(true);
+  hide(false);
+  pass(60_000);
+  expect(undo()).toHaveFocus();
+});
+
+it('stays away where it was dismissed before the page is seen', () => {
+  hide(true);
+  show();
+  act(() => toast.dismiss('one'));
+  pass(2000);
+  hide(false);
+  expect(undo()).toBeNull();
+});
+
+it('says a failure as an alert, which is read out as it enters the page', () => {
+  show({ kind: 'error', message: 'Not archived' });
+  expect(screen.getByRole('alert')).toHaveTextContent('Not archived');
 });

@@ -18,7 +18,7 @@ from cloud_agent.sandbox_manager.sandbox_commands import open_terminal
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerClient
 from cloud_agent_host.action_receipts import ActionReceipts
 from cloud_agent_host.container.sandbox import SandboxError, SandboxProcess
-from cloud_agent_host.environment_preparation import (
+from cloud_agent_host.environment.environment_preparation import (
     EnvironmentPreparation,
     EnvironmentStepFailed,
 )

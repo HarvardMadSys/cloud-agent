@@ -32,7 +32,7 @@ from cloud_agent_host.kept_logins import (
     sync_kept_login,
     take_kept_login,
 )
-from cloud_agent_host.resident_launch_config import resident_launch
+from cloud_agent_host.resident.resident_launch_config import resident_launch
 from cloud_agent_host.session_lifecycle import SessionBusy
 from cloud_agent_host.subscription_sign_in import (
     _MARK_AFTER,

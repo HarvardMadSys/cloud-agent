@@ -35,9 +35,9 @@ from tests.unit.test_protocol_translator import (
     upstream,  # noqa: F401
 )
 
-from cloud_agent_host import model_passthrough
+from cloud_agent_host.loopback import model_passthrough
+from cloud_agent_host.loopback.model_request_log import decoded_start
 from cloud_agent_host.member_setup import mcp_helpers
-from cloud_agent_host.model_request_log import decoded_start
 from cloud_agent_shared.protocol_compat import refusals
 
 _ROOT = Path(__file__).resolve().parents[2]

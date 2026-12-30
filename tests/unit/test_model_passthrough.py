@@ -17,11 +17,11 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from cloud_agent_host import model_passthrough, protocol_translator
-from cloud_agent_host.loopback_service import LaunchError, RecordWriter, closed_while_idle
+from cloud_agent_host.loopback import model_passthrough, protocol_translator
+from cloud_agent_host.loopback.loopback_service import LaunchError, RecordWriter, closed_while_idle
+from cloud_agent_host.loopback.model_passthrough import PassthroughBinding, _PassthroughServer
+from cloud_agent_host.loopback.model_request_log import RequestLog
 from cloud_agent_host.member_setup.compat_helper import helper_archive
-from cloud_agent_host.model_passthrough import PassthroughBinding, _PassthroughServer
-from cloud_agent_host.model_request_log import RequestLog
 from cloud_agent_shared.model_request import read_model_request
 from cloud_agent_shared.protocol_compat import ORIGIN_PLACEHOLDER, TOKEN_PLACEHOLDER
 from cloud_agent_shared.request_prefix import read_record
@@ -350,8 +350,8 @@ _WRAPPER = """\
 import http.client, sys
 zipapp, port = sys.argv[1], int(sys.argv[2])
 sys.path.insert(0, zipapp)
-import cloud_agent_host.model_passthrough as passthrough
-import cloud_agent_host.protocol_translator as launcher
+import cloud_agent_host.loopback.model_passthrough as passthrough
+import cloud_agent_host.loopback.protocol_translator as launcher
 
 def fake_upstream(host, _port, timeout=None, context=None):
     return http.client.HTTPConnection("127.0.0.1", port, timeout=timeout)
@@ -552,8 +552,8 @@ _BROKEN_SERVICE = """\
 import sys
 zipapp = sys.argv[1]
 sys.path.insert(0, zipapp)
-import cloud_agent_host.model_passthrough as passthrough
-import cloud_agent_host.protocol_translator as launcher
+import cloud_agent_host.loopback.model_passthrough as passthrough
+import cloud_agent_host.loopback.protocol_translator as launcher
 
 def broken(self, sock, binding):
     raise RuntimeError("no trust store")
@@ -603,7 +603,7 @@ def test_a_translator_that_fails_after_the_fork_stops_the_launch(tmp_path: Path)
     script.write_text(
         "import sys\n"
         "sys.path.insert(0, sys.argv[1])\n"
-        "import cloud_agent_host.protocol_translator as launcher\n"
+        "import cloud_agent_host.loopback.protocol_translator as launcher\n"
         "def broken(sock):\n"
         "    raise RuntimeError('no trust store')\n"
         "try:\n"

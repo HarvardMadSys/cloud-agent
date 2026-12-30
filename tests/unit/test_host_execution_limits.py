@@ -36,7 +36,7 @@ from cloud_agent_host.container.chat_sandbox import (
 from cloud_agent_host.container.chat_sandbox_models import MemberProcessReceiptMissing
 from cloud_agent_host.container.retained_backend import RetainedChatBackend
 from cloud_agent_host.container.sandbox import ContainerBackend, SandboxError, SandboxSpec
-from cloud_agent_host.workspace_commands import _run_sandbox
+from cloud_agent_host.workspace.workspace_commands import _run_sandbox
 
 
 @pytest.mark.parametrize("failure", ["timeout", "output"])
