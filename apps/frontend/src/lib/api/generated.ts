@@ -2143,6 +2143,7 @@ export interface ApiSchemas {
     dns_server: string;
     protected_cidrs: string[];
     request_id: string;
+    reviewed_revision?: number | null;
     slots?: number;
   };
   /** Bind or change the account's email, confirmed as the account signs in. */
@@ -2625,6 +2626,7 @@ export interface ApiSchemas {
   ComputeAutomaticSetupStatus: {
     available: boolean;
     blocked_reasons: ApiSchemas['ComputeBlockedReason'][];
+    compares_revision?: true;
     defaults?: Record<string, unknown>;
     deployment_sha: string | null;
     finished_request_ids?: string[];

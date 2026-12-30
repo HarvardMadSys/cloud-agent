@@ -239,6 +239,9 @@ class AutomaticDeploymentSetup(_ComputeValues):
     """Generate immutable Host setups from the running release and trusted machines."""
 
     request_id: str = Field(min_length=1, max_length=128)
+    #: The revision of the saved values it was made from. Without it the run replaces them whatever
+    #: they are. It is no input: the run is the same without it.
+    reviewed_revision: int | None = Field(default=None, ge=0, exclude=True)
     control: SetupMachine
     chat_network_pool: str
     dns_server: str
