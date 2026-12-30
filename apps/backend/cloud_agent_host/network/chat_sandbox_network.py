@@ -928,7 +928,8 @@ class ChatSandboxNetwork(GuestNetworkCheckMixin):
         current = self._release_sandbox(spec, container_id)
         if current is None or network_name not in current.networks:
             return False
-        if not network_id or dict(current.network_ids).get(network_name) != network_id:
+        # "" is a record too: Docker fills the id in only when the container starts.
+        if dict(current.network_ids).get(network_name) != network_id:
             raise SandboxError("stopped chat sandbox network identity changed during release")
         return True
 
@@ -987,7 +988,7 @@ class ChatSandboxNetwork(GuestNetworkCheckMixin):
                 )
             return
         network_id = str(network.get("Id") or "")
-        if expected_network_id is not None and network_id != expected_network_id:
+        if expected_network_id and network_id != expected_network_id:
             # Docker reused the old bridge's name: never let stale cleanup mutate the replacement.
             return
         network_ref = network_id or network_name
@@ -1011,11 +1012,13 @@ class ChatSandboxNetwork(GuestNetworkCheckMixin):
             self._network_aliases_for(peers, network_name),
         )
         endpoint_ids = set(map(str, containers))
-        # Network inspect omits stopped containers' saved network intent.
+        # Network inspect omits stopped containers' saved network intent. It must still say what
+        # the caller saw.
+        recorded_id = network_id if expected_network_id is None else expected_network_id
         if (
             expected_container_id is not None
             and not only_if_sandbox_unattached
-            and self._stopped_network_record(spec, network_name, network_id, expected_container_id)
+            and self._stopped_network_record(spec, network_name, recorded_id, expected_container_id)
         ):
             endpoint_ids.add(expected_container_id)
         for container_id in sorted(endpoint_ids):

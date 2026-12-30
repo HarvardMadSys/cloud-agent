@@ -394,16 +394,16 @@ async def _check_failed(
         kind="check_failed",
         detail={"step": step, "error": failure.error},
     )
-    current = await store.ssh_servers.get_ssh_server(user_id=user_id, server_id=row["id"])
-    if current is not None:
-        await store.ssh_servers.update_ssh_server(
-            user_id=user_id,
-            server_id=row["id"],
-            revision=current["revision"],
-            values={"last_check_at": datetime.now(UTC), "last_check_error": failure.error},
-            event="updated",
-            detail={"last_check_error": failure.error},
-        )
+    # Nothing is written if the server changed while it was checked: the failure is about the
+    # values before that.
+    await store.ssh_servers.update_ssh_server(
+        user_id=user_id,
+        server_id=row["id"],
+        revision=row["revision"],
+        values={"last_check_at": datetime.now(UTC), "last_check_error": failure.error},
+        event="updated",
+        detail={"last_check_error": failure.error},
+    )
     return typed_error(422, f"ssh_check_{failure.error}", _CHECK_MESSAGES[failure.error])
 
 

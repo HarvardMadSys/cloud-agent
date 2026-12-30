@@ -116,6 +116,9 @@ _PROGRAM = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9._+-]*$")
 _DURATION = re.compile(r"^[0-9]+(?:\.[0-9]+)?[smhd]?$")
 #: A name made of an expansion cannot be known without running it.
 _EXPANSION = re.compile(r"[$`]")
+#: A redirection operator with its descriptor, and the blanks before its target.
+#: ``<(`` and ``>(`` are process substitutions, not redirections.
+_REDIRECTION = re.compile(r"(?:&>>?|[0-9]*(?:<<<|<<-?|<&|<>|<|>>|>&|>\||>)(?!\())(?:[ \t]|\\\n)*")
 
 
 @dataclass(frozen=True)
@@ -155,6 +158,15 @@ def _separator(command: str, index: int) -> tuple[str, int] | None:
     return char, index + 1
 
 
+def _redirection(command: str, index: int, *, starts_word: bool) -> int | None:
+    """Where the target of a redirection starting at ``index`` begins, if there is one."""
+    # Digits are a descriptor only at the start of a word: ``run2>log`` runs ``run2``.
+    if command[index] not in ("<>&0123456789" if starts_word else "<>&"):
+        return None
+    match = _REDIRECTION.match(command, index)
+    return match.end() if match is not None else None
+
+
 def _starts_comment(command: str, index: int) -> bool:
     """Whether the ``#`` at ``index`` starts a word; a first line's ``#!`` names a program."""
     if index == 0:
@@ -163,16 +175,22 @@ def _starts_comment(command: str, index: int) -> bool:
 
 
 def _tokenize(command: str) -> list[_Token]:
-    """Split a command into words and separators; a quoted word keeps its literal text."""
+    """Split a command into words and separators, without its redirections.
+
+    A quoted word keeps its literal text.
+    """
     tokens: list[_Token] = []
     word: list[str] = []
     index = 0
     length = len(command)
+    redirecting = False
 
     def flush() -> None:
-        if word:
+        nonlocal redirecting
+        if word and not redirecting:
             tokens.append(_Token("".join(word)))
-            word.clear()
+        word.clear()
+        redirecting = False
 
     while index < length:
         char = command[index]
@@ -180,11 +198,9 @@ def _tokenize(command: str) -> list[_Token]:
             index = _quoted(command, index, char, word)
             continue
         if char == "\\" and index + 1 < length:
-            if command[index + 1] == "\n":
-                # A line continuation joins the words either side of it.
-                index += 2
-                continue
-            word.append(command[index + 1])
+            # A line continuation joins the words either side of it.
+            if command[index + 1] != "\n":
+                word.append(command[index + 1])
             index += 2
             continue
         if char == "#" and not word and _starts_comment(command, index):
@@ -194,6 +210,13 @@ def _tokenize(command: str) -> list[_Token]:
         if char in {" ", "\t", "\r"}:
             flush()
             index += 1
+            continue
+        # Before the separators: the ``&`` of ``2>&1`` or ``&>log`` ends no command.
+        target = _redirection(command, index, starts_word=not word)
+        if target is not None:
+            flush()
+            redirecting = True
+            index = target
             continue
         separator = _separator(command, index)
         if separator is not None:

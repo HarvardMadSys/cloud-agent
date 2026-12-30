@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
-import { cleanup, createEvent, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, createEvent, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { jobRow } from '@/test/agentJobs';
 const api = vi.hoisted(() => ({ list: vi.fn(), projects: vi.fn() }));
@@ -23,11 +23,17 @@ vi.mock('@/components/providers', async () => {
 vi.mock('@/lib/api/agents', () => ({
   listAgentConversations: api.list,
   listAgentProjects: api.projects,
+  getAgentConfig: async () => ({ repos: [] }),
   getAgentJob: vi.fn(),
   getAgentJobThread: vi.fn(),
   archiveAgentJob: vi.fn(),
   pinAgentJob: vi.fn(),
   unpinAgentJob: vi.fn(),
+}));
+// The project's settings are then drawn from its folder.
+vi.mock('@/lib/api/projects', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/api/projects')>()),
+  getNamedProject: () => Promise.reject(new Error('down')),
 }));
 vi.mock('@/lib/api/agents/readReceipts', () => ({
   listAgentReadReceipts: vi.fn(async () => ({
@@ -41,6 +47,8 @@ vi.mock('@/lib/api/agents/readReceipts', () => ({
     next_cursor: null,
   })),
 }));
+// Loaded on first use: here before the first test, so that no wait includes it.
+import '../projects/ProjectDialog';
 import { AgentsSidebar } from './AgentsSidebar';
 import { DEFAULT_PREFERENCES, sidebarPreferencesKey } from './sidebarPreferences';
 function row(id: string, repo = 'owner/repo', pinned = false) {
@@ -210,5 +218,37 @@ describe('manual pointer reordering', () => {
       'draggable',
       'false',
     );
+  });
+  it('leaves the keys, presses and drops in a project’s own dialog to its fields', async () => {
+    api.projects.mockResolvedValue([
+      {
+        project_id: 'project-1',
+        repo: 'project:one',
+        project_name: 'One',
+        repositories: [{ repo: 'owner/repo', mount_path: 'repo', ordinal: 0 }],
+        task_count: 0,
+        active_count: 0,
+        last_activity_at: null,
+      },
+      { repo: 'other/project', task_count: 0, active_count: 0, last_activity_at: null },
+    ]);
+    render(<AgentsSidebar />);
+    fireEvent.click(await screen.findByRole('button', { name: 'More actions for One' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Project settings' }));
+    const field = (await screen.findAllByRole('textbox'))[0];
+    const dialog = screen.getByRole('dialog');
+    expect(dialog).toContainElement(field);
+    const stored = () => localStorage.getItem(sidebarPreferencesKey('drag-user'));
+    const before = stored();
+    const other = screen.getByText('project').closest<HTMLElement>('[draggable]')!;
+    const dataTransfer = transfer();
+    // `fireEvent` answers false where the event's own effect was prevented.
+    expect(fireEvent.keyDown(field, { key: 'ArrowDown', altKey: true })).toBe(true);
+    fireEvent.dragStart(other, { dataTransfer });
+    expect(fireEvent.dragOver(field, { dataTransfer })).toBe(true);
+    expect(fireEvent.drop(field, { dataTransfer })).toBe(true);
+    expect(stored()).toBe(before);
+    fireEvent.pointerDown(within(dialog).getAllByRole('button')[0]);
+    expect(fireEvent.dragStart(other, { dataTransfer })).toBe(true);
   });
 });

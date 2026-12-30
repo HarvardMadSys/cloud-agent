@@ -255,7 +255,8 @@ export function AgentsSidebar({
   const guard = useRowGuard(scrollRef);
   const { busyRows, archive, setPinned, requestDelete, deletion } = useConversationActions({
     userId,
-    pathname,
+    route,
+    active,
     activeKey,
     current,
     results: results.rows,

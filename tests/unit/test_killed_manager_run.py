@@ -265,6 +265,11 @@ def test_a_full_disk_is_tried_less_and_less_often_and_reported_once(
 
     # After 2, 4, 8, 16 and 32 seconds, and then once a minute.
     assert disk.writes == 9
+    # Still once a minute after thousands of failures, whose doubled wait overflows a float.
+    failures = host.supervisor._runs._failures
+    failures[_spec().sandbox_id] = (5000, 0.0)
+    host.supervisor._runs.record_changed()
+    assert failures[_spec().sandbox_id] == (5001, now[0] + 60)
     disk.full = False
     now[0] += 60
     host.supervisor._runs.record_changed()

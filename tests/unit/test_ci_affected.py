@@ -8,6 +8,7 @@ pinned beside a case that must not.
 
 from __future__ import annotations
 
+import itertools
 import json
 import os
 import re
@@ -18,6 +19,7 @@ import pytest
 import yaml
 from scripts import ci_affected
 from scripts.ci_affected import Plan, plan, ratchet_changes
+from tests.unit.deploy.test_artifacts_workflow import _classify_paths
 
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOW = ROOT / ".github/workflows/ci.yml"
@@ -30,7 +32,7 @@ def _plan(*paths: str, event: str = "pull_request", status: str = "M", **texts: 
     `texts` gives the `base`/`head` text of a ratchet, and `eslintignore` or
     `prettierignore` the head's ignore file in place of the repository's.
     """
-    web = any(path.startswith(WEB) or path == ci_affected.OPENAPI for path in paths)
+    web = any(path.startswith(WEB) or ci_affected.READ_BY_WEB.search(path) for path in paths)
 
     def read_head(path: str) -> str | None:
         name = path.rpartition("/.")[2]
@@ -412,6 +414,76 @@ def test_vs_code_is_left_out_only_when_the_changed_files_are_known(
     outputs = dict(line.split("=", 1) for line in capsys.readouterr().out.splitlines())
     assert outputs["web_build"] == "true"
     assert outputs["web_vscode"] == vscode
+
+
+#: A path in quotes that climbs, `'../x'`; not a locator's step to its parent.
+CLIMBS = re.compile(r"""(?<!locator\()(['"`])((?:\.\.?/)*\.\.(?:/[^'"`\n]*)?)\1""")
+
+
+def _read_outside_the_web_app() -> dict[str, str]:
+    """Each tracked file outside apps/frontend/ that its code names, and one file that names it.
+
+    A folder stands for the entries of it that the same source names, or else for all it holds.
+    """
+    tracked = subprocess.run(
+        ["git", "ls-files", "-z"], cwd=ROOT, capture_output=True, text=True, check=True
+    ).stdout.split("\0")
+    found: dict[str, str] = {}
+    for path in tracked:
+        code = path.startswith(WEB) and re.search(ci_affected.CODE, path)
+        if not code or ci_affected.CI_ITSELF.search(path) or not (ROOT / path).is_file():
+            continue
+        source = (ROOT / path).read_text()
+        starts = [os.path.dirname(path)] + [WEB] * ("process.cwd()" in source)
+        for start, (_, climb) in itertools.product(starts, CLIMBS.findall(source)):
+            target = os.path.normpath(os.path.join(start, climb))
+            if f"{target}/".startswith(WEB):
+                continue
+            entries = {
+                f"{target}/{name}"
+                for name in re.findall(r"""['"`]([\w.-]+)['"`]""", source)
+                if (ROOT / target / name).exists()
+            }
+            for read in entries or {target}:
+                found |= {file: path for file in tracked if f"{file}/".startswith(f"{read}/")}
+    return found
+
+
+def test_a_change_to_a_file_that_the_web_app_reads_runs_its_checks() -> None:
+    """A new one needs a place in `READ_BY_WEB` and in the `web` filter of ci.yml."""
+    read = _read_outside_the_web_app()
+    assert {ci_affected.OPENAPI, "tests/fixtures/trajectory/subagent.json"} <= read.keys()
+    skipped = {
+        path: source
+        for path, source in read.items()
+        if not ci_affected.READ_BY_WEB.search(path) or _classify_paths([path])["web"] != "true"
+    }
+    assert skipped == {}
+    # And no other file does, so a change to the backend's own costs no web job.
+    others = {
+        path
+        for folder in ("tests/fixtures", "deploy/release")
+        for path in (str(file.relative_to(ROOT)) for file in (ROOT / folder).rglob("*"))
+        if ci_affected.READ_BY_WEB.search(path) and path not in read
+    }
+    assert others == set()
+    assert _classify_paths(["tests/fixtures/file_tool_calls.json"])["web"] == "false"
+
+
+@pytest.mark.parametrize(
+    ("path", "built"),
+    [
+        ("tests/fixtures/trajectory/subagent.json", False),
+        ("deploy/release/artifact_catalog.json", True),
+    ],
+)
+def test_a_file_that_the_web_app_reads_reaches_the_tests_that_read_it(
+    path: str, built: bool
+) -> None:
+    result = _plan(path, f"{WEB}src/lib/trajectory/apply.ts")
+    assert result.web_tests == "affected"
+    assert path in result.web_changed
+    assert _plan(path).web_build == built
 
 
 def test_a_huge_change_runs_the_web_checks_in_full() -> None:

@@ -55,7 +55,7 @@ from cloud_agent.domain.compute import (
     fingerprint,
     refused_for_capacity,
 )
-from cloud_agent.domain.compute_values import RenewalPolicy
+from cloud_agent.domain.compute_values import RenewalPolicy, candidate_configuration
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
 from cloud_agent.ports.external.compute_provider import NodeObservation, ProviderError
@@ -142,40 +142,6 @@ def next_node_type(
         if node_type not in tried:
             return node_type, None
     return None, "candidates_exhausted"
-
-
-#: What identifies a server's own resources, which a replacement must never reuse.
-_OWN_RESOURCE_KEYS = frozenset(
-    {
-        "external_id",
-        "name",
-        "server_id",
-        "host_reservation_id",
-        "floatingip_reservation_id",
-        "public_network_id",
-        "floating_ip",
-        "floating_ip_marker",
-        "image_id",
-        "flavor_id",
-        "network_id",
-        "project_id",
-    }
-)
-
-
-def candidate_configuration(
-    source: dict[str, Any], policy: RenewalPolicy, node_type: str, provider_id: str = "cloudlab"
-) -> dict[str, Any]:
-    """Derive a replacement's provider request from the node it replaces."""
-    configuration = {key: value for key, value in source.items() if key not in _OWN_RESOURCE_KEYS}
-    if provider_id == "chameleon":
-        configuration["node_type"] = node_type
-        return configuration
-    configuration["bindings"] = {
-        **(source.get("bindings") or {}),
-        policy.node_type_binding: node_type,
-    }
-    return configuration
 
 
 async def load_host_release_for_allocations(
@@ -685,7 +651,10 @@ class ComputeRotation:
                 **self.steps.fence(operation),
             )
         except StorageConflict as exc:
-            if exc.code is not ConflictCode.DEPLOYMENT_PROFILE_IN_USE:
+            if exc.code not in {
+                ConflictCode.DEPLOYMENT_PROFILE_IN_USE,
+                ConflictCode.DEPLOYMENT_PROFILE_RESERVED,
+            }:
                 raise
             await self.steps.wait(
                 operation, "selecting_candidate", "Waiting for a free deployment profile."
@@ -702,12 +671,13 @@ class ComputeRotation:
         return current
 
     async def _free_profile(self, *, exclude: dict[str, Any]) -> DeploymentProfile | None:
-        """Pick a deployment profile no live allocation holds; the store rechecks it."""
+        """Pick a profile no live allocation or auto-scaling holds; the store rechecks it."""
         occupied = {
             (row.get("deployment_profile") or {}).get("id")
             for row in await self.repository.list_allocations()
             if row.get("observed_state") not in {"terminated", "absent"}
         }
+        occupied.update(await self.repository.list_reserved_deployment_profiles())
         for profile in (await self.commands.deployment_profiles()).values():
             if (
                 profile.id not in occupied

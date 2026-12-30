@@ -198,6 +198,21 @@ def test_a_failing_probe_backs_off_instead_of_running_on_every_poll(lab, monkeyp
     assert lab.host.verdict() is not None, "a recovered runtime is reused at once"
 
 
+def test_a_probe_that_always_fails_keeps_its_longest_backoff(lab, monkeypatch):
+    """Doubled without a bound, the wait overflows a float after about a thousand failures."""
+    monkeypatch.setattr(qualification.time, "monotonic", lambda: 1000.0)
+
+    def preflight(_backend, *, check_network):
+        raise SandboxError("observer self-test failed")
+
+    monkeypatch.setattr(qualification, "preflight", preflight)
+    lab.host._failures = 5000
+
+    with pytest.raises(SandboxError, match="self-test"):
+        lab.host.refresh()
+    assert lab.host._retry_at == 1000.0 + qualification.LAUNCH_BACKOFF_CAP_S
+
+
 def test_without_an_epoch_or_kata_every_child_probes_for_itself(lab):
     lab.epoch.unlink()
     assert lab.host.refresh() is False
