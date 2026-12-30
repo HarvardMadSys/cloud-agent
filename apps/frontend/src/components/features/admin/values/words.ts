@@ -25,7 +25,8 @@ export function valueInWords(
   value: SettingValue,
   words: ValueWords = ENGLISH_VALUE_WORDS,
 ): string {
-  const { notSet, settings } = words;
+  const { settings } = words;
+  const notSet = field.given?.value ?? words.notSet;
   if (field.kind === 'secret') return value ? settings.set : notSet;
   if (typeof value === 'boolean') return value ? settings.on : settings.off;
   const choice = field.choices?.find((one) => one.value === value);
@@ -36,6 +37,10 @@ export function valueInWords(
   }
   return Array.isArray(value) ? words.list(value) : value;
 }
+
+/** Where the value is set that the deployment has for it, while that one is used. */
+export const sourceOf = ({ given, kind }: SettingField, value: SettingValue) =>
+  (kind === 'secret' ? !value : isEmpty(value)) ? given?.source : undefined;
 
 const lowerFirst = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
 

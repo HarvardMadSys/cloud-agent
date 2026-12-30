@@ -149,6 +149,7 @@ function toField(
     sentTo: given(definition.sent_to),
     appliesTo: given(definition.applies_to),
     consequence: consequenceOf(definition),
+    given: given(state?.deployment),
     readOnly: given(state?.read_only),
     creates: subject.key === KEYS_SUBJECT && definition.secret === true,
     warn: warningOf(definition, servers),

@@ -111,6 +111,11 @@ export interface SettingField extends ValueRef {
    * Its default is `''` then, and so is its value while it has none.
    */
   unset?: string;
+  /**
+   * What the deployment has for it, which is used while nothing is saved: the value, or of a secret
+   * where it is, and a sentence that says where that is set and how to use another one.
+   */
+  given?: { value: string; source: string };
   description?: string;
   /** Its guide, as `page.md#section` under `docs/developer`. */
   guide?: string;
