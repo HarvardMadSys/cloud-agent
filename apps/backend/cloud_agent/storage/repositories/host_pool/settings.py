@@ -4,36 +4,19 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from cloud_agent.domain.configuration import ConfigurationChanged, Edit, SettingsRefused
-from cloud_agent.domain.errors import Refused
-from cloud_agent.sandbox_archive.archive_values import ARCHIVE_SETTINGS
-from cloud_agent.sandbox_archive.sandbox_archive_credentials import (
-    seal_archive_storage,
-    stored_archive_policy,
-)
-from cloud_agent.storage._sql.archive_document import ArchiveDocument
+from cloud_agent.domain.configuration import Edit
+from cloud_agent.sandbox_archive.sandbox_archive_credentials import stored_archive_policy
 from cloud_agent.storage._sql.configuration import save_documents
 from cloud_agent.storage._sql.documents import ServersDocument
 from cloud_agent.storage._sql.rows import load_json
 from cloud_agent.storage._sql.runner_policy import archive_settings
 from cloud_agent.storage.repositories.host_pool._common import HostPoolBase
-from cloud_agent_shared.sandbox_archive_settings import (
-    SandboxArchivePolicy,
-    SandboxArchivePolicyError,
-)
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
     from typing import Any
 
-#: The ``error.type`` of a refused bucket change.
-ARCHIVE_BUCKET_LOCKED = "archive_bucket_locked"
-
-
-_POLICY_SQL = """
-SELECT sandbox_archive_settings, sandbox_archive_revision, sandbox_archive_updated_at
-FROM agent_runner_policy WHERE id
-"""
+    from cloud_agent_shared.sandbox_archive_settings import SandboxArchivePolicy
 
 
 class SettingsMixin(HostPoolBase):
@@ -107,47 +90,3 @@ class SettingsMixin(HostPoolBase):
                 """
             )
         return stored_archive_policy(row)
-
-    async def set_sandbox_archive_settings(
-        self,
-        *,
-        expected_revision: int,
-        settings: Mapping[str, Any],
-        actor_id: str,
-        admin_ip: str,
-    ) -> dict[str, Any] | None:
-        """Atomically replace the archive policy, or return ``None`` on a stale revision.
-
-        A change is recorded in the same transaction, without the access key's
-        secret.
-
-        The bucket is set once. A change raises ``Refused`` (``conflict``,
-        ``archive_bucket_locked``) while the bucket holds a checkpoint of a
-        group that is not lost and whose deletion has not completed, or an
-        environment snapshot that is being built, offered or being deleted.
-        """
-        requested = SandboxArchivePolicy.from_mapping(settings)
-        changes = {key: getattr(requested, key) for key in ARCHIVE_SETTINGS}
-        changes.update(seal_archive_storage(changes))
-        if not requested.aws_secret_access_key:
-            changes["aws_secret_access_key"] = None
-        if not requested.enabled:
-            # The policy calls checkpoints off while archives are; nobody chose that.
-            del changes["checkpoints_enabled"]
-        document = ArchiveDocument(
-            Edit("sandbox-archive", changes, reviewed_revision=expected_revision)
-        )
-        try:
-            async with self._pool.acquire() as conn, conn.transaction():
-                # A form that was filled from a policy nobody can read must not replace it.
-                stored_archive_policy(await conn.fetchrow(_POLICY_SQL))
-                await save_documents(conn, [document], actor_id=actor_id, admin_ip=admin_ip)
-                row = await conn.fetchrow(_POLICY_SQL)
-        except ConfigurationChanged:
-            return None
-        except SettingsRefused as exc:
-            for refusal in exc.refusals:
-                if refusal.reason == "bucket_in_use":
-                    raise Refused("conflict", ARCHIVE_BUCKET_LOCKED, refusal.message) from None
-            raise SandboxArchivePolicyError(str(exc)) from None
-        return archive_settings(row)

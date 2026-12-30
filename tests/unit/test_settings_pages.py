@@ -220,6 +220,11 @@ def test_an_address_that_saved_credentials_go_to_says_how_many() -> None:
     }
 
 
+def test_the_archive_bucket_says_that_it_is_set_once() -> None:
+    [bucket] = [one for one in PLACED if (one.document, one.key) == ("sandbox-archive", "bucket")]
+    assert "Cannot be changed once one is stored there." in bucket.description
+
+
 def test_a_name_says_no_unit_and_an_old_one_finds_its_setting() -> None:
     placed = [
         setting for page in SETTINGS_PAGES for group in page.groups for setting in group.settings
