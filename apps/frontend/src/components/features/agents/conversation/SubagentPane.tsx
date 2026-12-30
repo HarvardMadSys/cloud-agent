@@ -27,8 +27,8 @@ import type { InspectCall } from './steps/types';
 import { subagentNow } from './subagentNow';
 import { DelegationReplyDetails, Status, activityTitle } from './ToolActivityDetails';
 import type { TranscriptPresentation } from './transcriptPresentation';
-import { formatDuration } from '@/lib/metricFormat';
 import { IconButton } from '@/components/ui/IconButton';
+import { Duration } from '@/components/ui/Duration';
 import { useFollowEnd } from '@/lib/useFollowEnd';
 import { SUBAGENT_INK } from '@/design/colors/trajectory';
 
@@ -62,7 +62,6 @@ function SubagentBox({
   const { activity } = agent;
   const title = activity.description ?? activityTitle(t, activity.title);
   const status = subagentStatus(agent);
-  const duration = formatDuration(subagentDurationMs(agent));
   // As in the subagent's own conversation, the reply is shown only when the transcript did not
   // record one.
   const answered = events.some((event) => event.kind === 'message');
@@ -103,7 +102,7 @@ function SubagentBox({
           </h3>
           <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-muted">
             {status ? <Status value={status} /> : null}
-            {duration ? <span className="tabular-nums">{duration}</span> : null}
+            <Duration ms={subagentDurationMs(agent)} className="tabular-nums" />
             {calls ? (
               <span className="tabular-nums">
                 {t(calls === 1 ? 'subagent.calls.one' : 'subagent.calls.other', { count: calls })}

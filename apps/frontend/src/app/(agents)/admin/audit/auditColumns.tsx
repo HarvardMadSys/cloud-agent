@@ -9,7 +9,8 @@ import { AuditResult, plainlyDone } from './AuditResult';
 import type { NamedSetting } from './changes';
 import { ComingName } from './ComingName';
 import { describeRow } from './describe';
-import { isAboutConnection, isNamedByIt, waitsForName, type RecordNames } from './recordNames';
+import { isAboutConnection, isNamedByIt, waitsForName } from './entryNames';
+import type { RecordNames } from './recordNames';
 
 /**
  * What an account's name takes on to be 44px high under a finger, out of the room its row has

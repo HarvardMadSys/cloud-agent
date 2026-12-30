@@ -3271,6 +3271,13 @@ export interface ApiSchemas {
     key: string;
     version_id?: string | null;
   };
+  /** What the deployment itself has for a setting, outside of the saved settings. */
+  DeploymentValue: {
+    /** Where it is set, and how to use another one. */
+    source: string;
+    /** The value, or of a secret where it is. */
+    value: string;
+  };
   /**
    * Where to list model ids, with which key: the form's, before anything is saved.
    *
@@ -5897,6 +5904,8 @@ export interface ApiSchemas {
   SettingState: {
     /** Of a secret, whether it is set. */
     configured?: boolean | null;
+    /** What is used while nothing is saved, where that is not value. */
+    deployment?: ApiSchemas['DeploymentValue'] | null;
     /** Why the stored value cannot be used; value is then the default. */
     problem?: string | null;
     /** Why it cannot be changed now. */
