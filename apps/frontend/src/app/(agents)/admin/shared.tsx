@@ -6,6 +6,11 @@ export function accessDenied(error: unknown): boolean {
   return error instanceof APIError && (error.statusCode === 401 || error.statusCode === 403);
 }
 
+/** The server has no such thing, or no longer has it. */
+export function notFound(error: unknown): boolean {
+  return error instanceof APIError && error.statusCode === 404;
+}
+
 export const BUTTON = 'ui-button ui-button-secondary';
 export const DANGER_BUTTON = 'ui-button ui-button-danger';
 export const TOOLBAR_SELECT = 'ui-input px-3 transition-colors hover:border-accent';

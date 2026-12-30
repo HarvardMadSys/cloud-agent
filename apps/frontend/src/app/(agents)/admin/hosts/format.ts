@@ -8,7 +8,7 @@
 // for.
 
 import type { AgentRunnerHost } from '@/lib/api/admin';
-import type { ComputeServerSnapshot } from '@/lib/api/compute';
+import type { ComputeAllocation, ComputeServerSnapshot } from '@/lib/api/compute';
 
 import { serverName } from '../serverName';
 import { shortAge } from '../shared';
@@ -201,6 +201,16 @@ export const UNAVAILABLE_PLACEMENT = {
   label: 'Selected server unavailable',
   disabled: true,
 };
+
+/** Where SSH reaches a machine, and as whom. Null while its provider has not said. */
+export function addressOf({
+  username,
+  address,
+  port,
+}: ComputeAllocation['nodes'][number]): string | null {
+  if (!address) return null;
+  return `${username ? `${username}@` : ''}${address}${port && port !== 22 ? `:${port}` : ''}`;
+}
 
 /**
  * A placement target by its allocation or server name, with the enrollment
