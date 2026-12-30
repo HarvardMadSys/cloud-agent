@@ -127,6 +127,6 @@ export const settingsZhCN: Record<keyof typeof settingsEn, string> = {
   'settings.gettingStarted.act.model': '连接',
   'settings.gettingStarted.act.enable': '启用',
   'settings.gettingStarted.act.connect': '连接',
-  'settings.gettingStarted.act.repository': '授权',
+  'settings.gettingStarted.act.repository': '选择',
   'settings.gettingStarted.act.task': '开始',
 };

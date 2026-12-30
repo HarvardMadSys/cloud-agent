@@ -37,6 +37,7 @@ if TYPE_CHECKING:
     from cloud_agent.domain.model_sign_in import ModelAccountClaim, SignInProvider
     from cloud_agent.domain.sign_in_provider import IdentityProvider
     from cloud_agent.ports import LocalAccountRepository
+    from cloud_agent.storage.assembly import Storage
 
 logger = get_logger(__name__)
 
@@ -116,9 +117,7 @@ class OwnerLink:
             await self.linked()
 
 
-async def models_of(
-    store: model_sign_in.SignInStorage, *, user_id: str, held: str | None
-) -> Models:
+async def models_of(store: Storage, *, user_id: str, held: str | None) -> Models:
     """Whether the account the owner is linked to serves their models."""
     if held is None or shared_provider() is None:
         return "off"
@@ -126,7 +125,7 @@ async def models_of(
     return "given" if known == held else "needed"
 
 
-async def _claimed(store: model_sign_in.SignInStorage, user_id: str) -> ModelAccountClaim | None:
+async def _claimed(store: Storage, user_id: str) -> ModelAccountClaim | None:
     return await store.model_connections.claim_model_account(
         user_id=user_id,
         handle=secrets.token_urlsafe(32),
@@ -135,7 +134,7 @@ async def _claimed(store: model_sign_in.SignInStorage, user_id: str) -> ModelAcc
 
 
 async def use_linked_account(
-    store: model_sign_in.SignInStorage,
+    store: Storage,
     provider: SharedProvider,
     *,
     user_id: str,
@@ -176,7 +175,7 @@ async def use_linked_account(
 
 
 async def _rekeyed(
-    store: model_sign_in.SignInStorage,
+    store: Storage,
     provider: SignInProvider,
     claim: ModelAccountClaim,
     *,
@@ -201,7 +200,7 @@ async def _rekeyed(
     )
 
 
-async def open_account(store: model_sign_in.SignInStorage, *, user_id: str) -> str:
+async def open_account(store: Storage, *, user_id: str) -> str:
     """Where the owner opens the account their models use.
 
     For an account a setup made, the provider's one-time page where they give it an email

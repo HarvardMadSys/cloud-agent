@@ -237,7 +237,7 @@ function AgentsShell({
   }
 
   // Asked for once here, not by each page, and keyed by account. The phone's open task list hides
-  // the page and any checklist on it.
+  // the page and any guide on it.
   return (
     <FirstRunProvider key={state.user?.id} userId={state.user?.id} pageHidden={mobileSidebarOpen}>
       <AgentReadProvider userId={state.user?.id}>

@@ -33,7 +33,10 @@ if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
     from contextlib import AbstractAsyncContextManager
 
-    from cloud_agent.ports.source_control import GitHubAccountSession, GitLabAccountSession
+    from cloud_agent.source_control.account_sessions import (
+        GitHubAccountSession,
+        GitLabAccountSession,
+    )
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 

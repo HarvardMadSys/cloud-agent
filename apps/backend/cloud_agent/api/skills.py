@@ -38,7 +38,6 @@ from cloud_agent.source_control.source_control import SourceControlError
 from cloud_agent_shared.storable_fields import DbInteger
 
 if TYPE_CHECKING:
-    from cloud_agent.ports.source_control import SourceControlRepository
     from cloud_agent.storage.assembly import Storage
 
 
@@ -109,7 +108,7 @@ def skill_not_found() -> HTTPException:
 
 
 async def _public_read_token(
-    repo: str, *, user_id: str, store: SourceControlRepository, credentials: Any
+    repo: str, *, user_id: str, store: Storage, credentials: Any
 ) -> str | None:
     """The user's GitHub token to read a public repository with, or ``None`` to read as nobody.
 
@@ -120,13 +119,15 @@ async def _public_read_token(
     if credentials is None or not credentials.serves_github_com:
         return None
     try:
-        token = await user_access_token(user_id, store=store, app_credentials=credentials)
+        token = await user_access_token(
+            user_id, store=store.source_control, app_credentials=credentials
+        )
         if token is None:
             return None
         try:
             public = await credentials.is_public_repository(token.value, repo)
         except UserAuthorizationRevoked:
-            await forget_revoked_token(user_id, token, store=store)
+            await forget_revoked_token(user_id, token, store=store.source_control)
             credentials.forget_user(user_id)
             return None
     except (GitHubAppError, SourceControlError, UserTokenUnavailable, httpx.HTTPError):
@@ -152,7 +153,7 @@ async def _github_preview(
         else:
             return await fetch_github_skill(url, credentials=credentials)
     token = await _public_read_token(
-        location.repo, user_id=user_id, store=store.source_control, credentials=credentials
+        location.repo, user_id=user_id, store=store, credentials=credentials
     )
     try:
         return await fetch_github_skill(url, token=token)

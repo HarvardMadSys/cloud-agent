@@ -9,7 +9,7 @@ from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
-from tests.support.storage import OneFake
+from tests.support.storage import OneFake, partial_storage
 
 from cloud_agent.workers.attempts import reap_expired_attempts
 from cloud_agent.workers.environment_maintenance import run_environment_maintenance
@@ -53,8 +53,10 @@ async def test_stalled_environment_maintenance_does_not_delay_attempt_reaping() 
     store = OneFake(inner)
     maintenance = asyncio.create_task(
         run_environment_maintenance(
-            inner.environments,
-            inner.environment_snapshots,
+            partial_storage(
+                environments=inner.environments,
+                environment_snapshots=inner.environment_snapshots,
+            ),
             interval_seconds=0.001,
             deadline_seconds=1,
         ),

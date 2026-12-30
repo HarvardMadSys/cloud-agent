@@ -8,7 +8,8 @@ export const gettingStartedZhCN: Record<keyof typeof gettingStartedEn, string> =
   'gettingStarted.undo': '撤销',
   'gettingStarted.model': '连接模型',
   'gettingStarted.connect': '连接 GitHub',
-  'gettingStarted.repository': '授权一个仓库',
+  'gettingStarted.connectOffer': '连接 GitHub，使用你的代码',
+  'gettingStarted.repository': '选择仓库',
   'gettingStarted.firstTask': '跑第一个任务',
   'gettingStarted.stepDone': '{step}，已完成',
   'gettingStarted.connectAbout':

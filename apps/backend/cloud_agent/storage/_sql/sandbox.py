@@ -6,8 +6,7 @@ import json
 from typing import TYPE_CHECKING, Any
 
 from cloud_agent.domain.host_pool import HOST_ONLINE
-from cloud_agent.domain.sandbox_group import GroupState, sql_list
-from cloud_agent.ports.sandbox import TerminalControlRoute
+from cloud_agent.domain.sandbox_group import GroupState, TerminalControlRoute, sql_list
 from cloud_agent.storage._sql.hosts import (
     JOB_HOST_SQL,
     REVOKED_HOST_SQL,

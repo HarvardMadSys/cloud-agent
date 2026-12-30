@@ -1,6 +1,7 @@
 'use client';
 
 import { useT } from '@/components/providers';
+import { useFirstRun } from '@/components/features/agents/composer/firstRun';
 import type { AgentConfigApi } from '@/lib/api/agents';
 import type { ModelSignInOffer } from '@/lib/api/modelConnections';
 import type { TranslationKey } from '@/lib/i18n/translate';
@@ -20,7 +21,7 @@ interface NoticeCopy {
   signIn: ModelSignInOffer | null;
 }
 
-function noticeCopy(config: AgentConfigApi, t: Translate): NoticeCopy {
+function noticeCopy(config: AgentConfigApi, newcomer: boolean, t: Translate): NoticeCopy {
   if (config.model_connections_enabled !== true) {
     return {
       title: 'modelSource.disabledTitle',
@@ -45,7 +46,7 @@ function noticeCopy(config: AgentConfigApi, t: Translate): NoticeCopy {
       ? t('modelSignIn.setUpNoticeDescription')
       : signIn
         ? t('modelSignIn.noticeDescription', { name: signIn.name })
-        : t('modelSource.setupDescription');
+        : t(newcomer ? 'modelSource.setupDescriptionFirst' : 'modelSource.setupDescription');
   return {
     title: 'modelSource.setupTitle',
     description,
@@ -64,6 +65,7 @@ export function ModelConnectionNotice({
 }) {
   const t = useT();
   const { setup } = useModelSetup();
+  const { newcomer } = useFirstRun();
   if (!config) return null;
   if (setup && (setupStays || config.model_connection_required)) {
     return (
@@ -73,7 +75,7 @@ export function ModelConnectionNotice({
     );
   }
   if (!config.model_connection_required) return null;
-  const copy = noticeCopy(config, t);
+  const copy = noticeCopy(config, newcomer, t);
   return (
     <div role="status" className="my-3 min-w-0 space-y-2 rounded-xl border border-border p-4">
       <p className="text-sm font-medium">{t(copy.title)}</p>

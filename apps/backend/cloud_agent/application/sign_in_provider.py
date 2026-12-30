@@ -61,7 +61,7 @@ if TYPE_CHECKING:
 
     from cloud_agent.application.accounts import LocalAccountFlows
     from cloud_agent.domain.accounts import AccountRecord
-    from cloud_agent.ports import SourceControlRepository
+    from cloud_agent.storage.assembly import Storage
 
 logger = get_logger(__name__)
 
@@ -194,7 +194,7 @@ def _down(provider: IdentityProvider) -> Unavailable:
 
 
 async def begin(
-    store: SourceControlRepository,
+    store: Storage,
     provider: IdentityProvider,
     *,
     callback: str,
@@ -208,7 +208,7 @@ async def begin(
     """
     verifier, challenge = pkce_pair()
     state = await issue_oauth_state(
-        store,
+        store.source_control,
         user_id=binding,
         provider=STATE_PROVIDERS[flow],
         cipher=_verifier_cipher(),
@@ -231,15 +231,15 @@ async def begin(
     return f"{provider.authorize_url}?{query}"
 
 
-async def links_started(store: SourceControlRepository, account_id: str) -> int:
+async def links_started(store: Storage, account_id: str) -> int:
     """How many links the account started in the last hour, finished or not."""
-    return await store.count_recent_oauth_states(
+    return await store.source_control.count_recent_oauth_states(
         user_id=account_id, provider=STATE_PROVIDERS["link"], seconds=_HOUR_SECONDS
     )
 
 
 async def consume(
-    store: SourceControlRepository,
+    store: Storage,
     *,
     state: str,
     browser_value: str | None,
@@ -259,7 +259,7 @@ async def consume(
     for flow, binding in bindings:
         try:
             verifier = await consume_oauth_state(
-                store,
+                store.source_control,
                 state=state,
                 user_id=binding,
                 provider=STATE_PROVIDERS[flow],

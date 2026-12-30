@@ -10,7 +10,12 @@ import {
   useState,
 } from 'react';
 import { ACCOUNT_SWITCHED_EVENT, AUTH_EXPIRED_EVENT, pinAccount } from '@/lib/api/client';
-import { announceSession, listenForSession } from '@/lib/auth/sessionSync';
+import {
+  announceSession,
+  announceSignOut,
+  listenForSession,
+  listenForSignOut,
+} from '@/lib/auth/sessionSync';
 import { sessionIdentity } from '@/lib/auth/sessionUser';
 import { APIError } from '@/lib/utils/errors';
 import {
@@ -93,6 +98,7 @@ export function AuthProvider({
   onSessionChange,
   onExpired,
   onSignOut,
+  onSignOutElsewhere,
 }: {
   children: React.ReactNode;
   /**
@@ -112,6 +118,8 @@ export function AuthProvider({
   onSessionChange?: () => void;
   onExpired?: (accountId?: string) => void;
   onSignOut?: (accountId?: string) => void;
+  /** For each account that signs out in another tab of this browser. */
+  onSignOutElsewhere?: (accountId: string) => void;
 }) {
   const accountId = useRef<string | undefined>(initialUser?.id);
   // Bumped by every session read and sign-out: a reply to an older read is dropped.
@@ -226,6 +234,16 @@ export function AuthProvider({
     [checkSession, refreshUser],
   );
 
+  useEffect(
+    () =>
+      listenForSignOut((userIds) => {
+        for (const id of userIds) onSignOutElsewhere?.(id);
+        // Its page goes at once, so that nothing more is typed in it.
+        if (userIds.some((id) => id === accountId.current)) void refreshUser();
+      }),
+    [refreshUser, onSignOutElsewhere],
+  );
+
   useEffect(() => {
     const onVisible = () => {
       if (document.visibilityState !== 'visible') return;
@@ -265,10 +283,12 @@ export function AuthProvider({
     await endSession();
     sessionEpoch.current += 1;
     reading.current = false;
-    onSignOut?.(state.user?.id);
+    const userId = state.user?.id;
+    onSignOut?.(userId);
     onSessionChange?.();
     accountId.current = undefined;
     setState(SIGNED_OUT);
+    if (userId) announceSignOut([userId]);
     announceSession(null);
   }, [state.user?.id, onSignOut, onSessionChange]);
 
