@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: HybridInference Cloud Agent \n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-29 17:11+0000\n"
+"POT-Creation-Date: 2026-12-30 13:24+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: The HybridInference contributors\n"
 "Language: zh_CN\n"
@@ -336,30 +336,32 @@ msgid ""
 " the line of **Compact** name it by the step's title instead. Otherwise "
 "it reads **Thinking…** or **Receiving LLM response**. A blue dot stands "
 "before the words, and the [mark of reasoning](web-chat-steps.md#the-mark-"
-"of-reasoning) while it reads **Thinking…**. Before the sandbox is ready "
-"it reads **Setting up sandbox…**, and the line is hidden while a setup "
-"row says the same. From there to the agent's first output it names two "
-"steps, described below. From the agent's closing `result` record until "
-"the job ends it reads **Finishing…**, and after Stop **Stopping…**. The "
-"closing record itself, **Agent finished**, is in the Trajectory and not "
-"in Chat. The line's timer counts from the recorded start of the named "
-"call or of the step it names, during setup from the run's start, and "
-"otherwise from when the page first showed the line. The words are a "
-"polite live region; the timer and the output below are not announced. The"
-" Trajectory shows the line as the last row of its step list, Context "
-"above the composer, and Side chat after its turns. In the Trajectory, a "
-"running call or a streaming answer that is already the list's last step "
-"counts the time on its own row instead, so the list does not name it "
-"twice (`TrajectoryLiveRow.tsx`). While the list shows one subagent's "
-"steps, the line is above the composer. The line hides while a retry row "
-"is the last row of Chat, since that row says what is happening."
+"of-reasoning) while it reads **Thinking…**. While a request that the "
+"model provider refused is tried again, it reads **Retrying the model "
+"request…**. Before the sandbox is ready it reads **Setting up sandbox…**,"
+" and the line is hidden while a setup row says the same. From there to "
+"the agent's first output it names two steps, described below. From the "
+"agent's closing `result` record until the job ends it reads "
+"**Finishing…**, and after Stop **Stopping…**. The closing record itself, "
+"**Agent finished**, is in the Trajectory and not in Chat. The line's "
+"timer counts from the recorded start of the named call or of the step it "
+"names, during setup from the run's start, and otherwise from when the "
+"page first showed the line. The words are a polite live region; the timer"
+" and the output below are not announced. The Trajectory shows the line as"
+" the last row of its step list, Context above the composer, and Side chat"
+" after its turns. In the Trajectory, a running call or a streaming answer"
+" that is already the list's last step counts the time on its own row "
+"instead, so the list does not name it twice (`TrajectoryLiveRow.tsx`). "
+"While the list shows one subagent's steps, the line is above the "
+"composer. The line hides while a retry row is the last row of Chat, since"
+" that row says what is happening."
 msgstr ""
 "所选 attempt 运行期间，有一行说明 agent 正在做什么。在 Chat "
 "中，它只在一处说明（`steps/liveSpeaker.ts`）：正在运行的调用自己的行，由这一行计时；在 **Compact** "
 "中，是当前这段工作的那一行；其余情况下单独占一行，位于对话记录的最后。工具调用运行时，这一行写出是哪个调用：命令写出命令本身（**Running**"
 " `npm test`），其他调用写出调用摘要。步骤自己的行和 **Compact** 的那一行则写出步骤的标题。其余时候它显示 "
 "**Thinking…** 或 **Receiving LLM response**。文字前面是一个蓝点；显示 **Thinking…** "
-"时，则是[推理标记](web-chat-steps.md#the-mark-of-reasoning)。沙箱就绪之前，它显示 **Setting "
+"时，则是[推理标记](web-chat-steps.md#the-mark-of-reasoning)。模型提供方拒绝的请求正在重试时，它显示 **Retrying the model request…**。沙箱就绪之前，它显示 **Setting "
 "up sandbox…**；有准备行说明同一件事时，这一行隐藏。从沙箱就绪到 agent 的第一条输出，它写出两个步骤，见下文。从 agent "
 "最后的 `result` 记录到任务结束，它显示 **Finishing…**；按下 Stop 后显示 "
 "**Stopping…**。最后的记录本身，即 **Agent finished**，在 Trajectory 中，不在 Chat "
@@ -369,7 +371,7 @@ msgstr ""
 "中，如果正在运行的调用或正在流式输出的回答已经是列表的最后一步，就由那一步自己的行计时，列表不会把它写两遍（`TrajectoryLiveRow.tsx`）。列表只显示一个"
 " subagent 的步骤时，这一行显示在输入框上方。Chat 的最后一行是重试行时，这一行会隐藏，因为重试行已经说明了正在发生什么。"
 
-#: ../developer/web-chat.md:189
+#: ../developer/web-chat.md:190
 msgid ""
 "Below that line, or with the running call's own row, is a running "
 "command's latest output: its last line that is not empty, cut to the "
@@ -401,7 +403,7 @@ msgstr ""
 "个字符。等待中的内容在大约半秒内保存，命令之后不再打印任何内容时也一样。命令打印的内容超出后，主机不再保存它的输出事件，这一行会说明输出在命令结束时显示（`liveStatus.ts`）。其他"
 " agent 没有这一行的位置，因为在调用结束之前，没有已保存的事件带有调用的输出。"
 
-#: ../developer/web-chat.md:208
+#: ../developer/web-chat.md:209
 msgid ""
 "Between **Sandbox ready** and the agent's first output, the status line "
 "and the header's pill name each step from the attempt's spans, never from"
@@ -410,7 +412,7 @@ msgstr ""
 "从 **Sandbox ready** 到 agent 的第一条输出，状态行和标题行的状态标签按 attempt 的 span "
 "写出每一步，从不靠计时推断（`liveStatus.ts`）："
 
-#: ../developer/web-chat.md:212
+#: ../developer/web-chat.md:213
 msgid ""
 "**Starting Claude Code…**, with the name of the turn's agent, counts from"
 " `workspace_ready`, after which the host starts the agent's CLI. For "
@@ -424,7 +426,7 @@ msgstr ""
 "`turn_started` 时，CLI 可能仍在启动。其他 CLI 这时都已经应答过握手，所以它们的这一步持续到 "
 "`turn_started`。状态标签显示 **Starting agent**。"
 
-#: ../developer/web-chat.md:218
+#: ../developer/web-chat.md:219
 msgid ""
 "**Waiting for the first response…** counts from that record until the "
 "agent's first recorded text, reasoning or tool call. The pill reads "
@@ -436,13 +438,13 @@ msgstr ""
 "的第一段文本、推理或第一次工具调用。状态标签显示 **Awaiting reply**。如果后续轮次的 CLI 进程仍在运行（该 attempt "
 "的 `started` 记录里 `resident_state` 是 `live`），则在 `workspace_ready` 时直接进入这一步。"
 
-#: ../developer/web-chat.md:224
+#: ../developer/web-chat.md:225
 msgid ""
 "The line gives no prompt size, because nothing reports one before the "
 "first response."
 msgstr "这一行不写提示词大小，因为第一个响应之前没有任何内容报告它。"
 
-#: ../developer/web-chat.md:227
+#: ../developer/web-chat.md:228
 msgid ""
 "In the Trajectory, the host's count of failed tool calls is the last step"
 " of its attempt, and it names how the run ended, read from the turn's row"
@@ -463,11 +465,11 @@ msgstr ""
 "如何结束时（轮次仍在收尾，或已被后来的 attempt 取代），这一步显示为灰色的 **Tool "
 "errors**（`runOutcome.ts`）。"
 
-#: ../developer/web-chat.md:237
+#: ../developer/web-chat.md:238
 msgid "The turn footer"
 msgstr "轮次底栏"
 
-#: ../developer/web-chat.md:239
+#: ../developer/web-chat.md:240
 msgid ""
 "Every turn ends with the same row, whether it is stored or the newest and"
 " whatever its state. Once the turn settles, the row has its reply's "
@@ -489,7 +491,7 @@ msgstr ""
 "merge**。说明轮次为何停止或失败、或者提示第一个拉取请求已就绪的卡片位于这一行上方。停止或失败的轮次的卡片有自己的操作，其中包括 "
 "**View changes**，这一行就不再放它（见[停止运行](web-task-control.md#stopping-a-run)）。"
 
-#: ../developer/web-chat.md:251
+#: ../developer/web-chat.md:252
 msgid ""
 "The answer and its files come first, so the row is quiet: muted 12px "
 "words and thin icons at one height, with no border and no fill until the "
@@ -508,7 +510,7 @@ msgstr ""
 "说明有几个文件改动，带灰色底色，**Download** "
 "是一个图标。准备下载期间，转圈图标占用它的图标的位置，在窄窗口里则占用文字的位置，所以这一行里什么都不移动；出错时，错误信息在这一行下面另占一行。"
 
-#: ../developer/web-chat.md:262
+#: ../developer/web-chat.md:263
 msgid ""
 "The reply draws its own Copy and Fork from here, since it knows its text,"
 " and puts them in the row "
@@ -522,7 +524,7 @@ msgstr ""
 "here，因为只有它知道自己的文字，再把它们放进这一行（[`replyActions.tsx`](../../apps/frontend/src/components/features/agents/conversation/replyActions.tsx)）。轮次被存储、由另一行取代这一行时，同样的按钮移到新的一行里，焦点和"
 " Copy 的对勾都保留。没有这一行的回复（例如子 agent 的对话里），这两个操作位于回复下方，在鼠标指针或键盘焦点落到回复上时显示。"
 
-#: ../developer/web-chat.md:270
+#: ../developer/web-chat.md:271
 msgid ""
 "The row says nothing of the host's process figures, and Chat does not "
 "read them. The task's time and tool calls are on the composer's status "
@@ -537,7 +539,7 @@ msgstr ""
 "标签页打开这些详情，其中的 **Measurements** 一节可以打开该标签页。在 **Detailed** 中，这一行还有 "
 "**Measurements** 链接，可以直接打开该标签页。"
 
-#: ../developer/web-chat.md:277
+#: ../developer/web-chat.md:278
 msgid ""
 "The tab lists every attempt of the run, one after another: CPU, peak "
 "memory and network, the share of the run that was sampled when that is "
@@ -547,7 +549,7 @@ msgid ""
 "is listed too."
 msgstr "该标签页依次列出这次运行的每次尝试：CPU、峰值内存和网络，没有全程采样时运行中被采样的比例，工具与其他工作之间的时间划分，调用表，以及这些调用所运行程序的表。各次尝试和它们的调用取自这一轮的轨迹。没有任何记录的尝试也会列出。"
 
-#: ../developer/web-chat.md:283
+#: ../developer/web-chat.md:284
 msgid ""
 "The host reports an attempt's figures when it ends. While it runs, the "
 "tab says that they come then, and lists its calls from the trajectory. "
@@ -562,7 +564,7 @@ msgstr ""
 " **Retry**，同时仍列出各次调用，时间取自它们的记录。只有在读完这一轮的轨迹之后，它才会说没有记录任何调用。一次运行的 token "
 "数在旁边的 **Usage** 标签页中，单次调用自己的计时在它的步骤里。"
 
-#: ../developer/web-chat.md:292
+#: ../developer/web-chat.md:293
 msgid ""
 "A run's reported token counts are in the Context tab, on the **Run N "
 "usage** line above its dashboard. A turn that ran on a model this "
@@ -573,7 +575,7 @@ msgstr ""
 "一次运行上报的 token 数在 Context 标签页中，位于仪表盘上方的 **Run N usage** "
 "一行。使用本部署提供的模型运行的轮次，会在对话中注明这一点。该轮运行期间，这条说明显示在操作行下方，所以运行中途送达的说明不会在调用上方插入任何内容。该轮结束后，说明移到它最新的回复下方。"
 
-#: ../developer/web-chat.md:298
+#: ../developer/web-chat.md:299
 msgid ""
 "The Git view and the download read the conversation's workspace as it is "
 "now, and no earlier version of it is kept, so only the last turn offers "
@@ -589,7 +591,7 @@ msgstr ""
 " Git 标签页提供 Scratch 任务的下载。每一轮自己记录的改动和拉取请求仍在它的记录结果里。Review 和 Watch PR and "
 "merge 会开启新的轮次，所以只有最新的轮次提供它们。这一行的 `data-block-key` 是该轮的任务 ID 加上 `:footer`。"
 
-#: ../developer/web-chat.md:306
+#: ../developer/web-chat.md:307
 msgid ""
 "Sources: "
 "[`TurnActionRow.tsx`](../../apps/frontend/src/components/features/agents/conversation/TurnActionRow.tsx),"
@@ -607,11 +609,11 @@ msgstr ""
 " 和 [`RunOutcome.tsx`](../../apps/frontend/src/components/features/agents"
 "/job-detail/RunOutcome.tsx)。"
 
-#: ../developer/web-chat.md:312
+#: ../developer/web-chat.md:313
 msgid "Turn screenshots and sandbox incidents"
 msgstr "轮次截图和沙箱事件"
 
-#: ../developer/web-chat.md:314
+#: ../developer/web-chat.md:315
 msgid ""
 "After a turn settles, the transcript shows up to six of the latest raster"
 " images written under the workspace artifacts directory between "
@@ -628,7 +630,7 @@ msgstr ""
 "秒读取的，该轮次会重新读取。冷沙箱或已删除的沙箱不显示任何内容。阶段为 `sandbox_incident` 的 `lifecycle` "
 "事件（`out_of_memory`、`container_exited`、`mcp_server_failed`，或某次停止没有留下沙箱的副本）显示为一行提示，不包含限制值或退出码。"
 
-#: ../developer/web-chat.md:323
+#: ../developer/web-chat.md:324
 msgid ""
 "Sources: "
 "[`TurnScreenshots.tsx`](../../apps/frontend/src/components/features/agents/conversation/TurnScreenshots.tsx)"
@@ -639,11 +641,11 @@ msgstr ""
 " 和 "
 "[`sandboxIncidentNotice.ts`](../../apps/frontend/src/components/features/agents/adapt/sandboxIncidentNotice.ts)。"
 
-#: ../developer/web-chat.md:326
+#: ../developer/web-chat.md:327
 msgid "A turn that ends without a reply"
 msgstr "没有回复就结束的轮次"
 
-#: ../developer/web-chat.md:328
+#: ../developer/web-chat.md:329
 msgid ""
 "A turn that completed with no answer, no tool call, no command output and"
 " no pull request keeps its Done state, but says where its reply would be "
@@ -656,7 +658,7 @@ msgstr ""
 "agent finished without a "
 "reply.**。调用了工具但没有写结尾文字的一轮已经完成了它的工作，不显示这句话；只做了推理的一轮仍算作没有回复就结束。失败或被停止的一轮改由它自己的卡片说明。"
 
-#: ../developer/web-chat.md:334
+#: ../developer/web-chat.md:335
 msgid ""
 "Sources: "
 "[`turnReply.ts`](../../apps/frontend/src/components/features/agents/conversation/turnReply.ts)"
@@ -667,11 +669,11 @@ msgstr ""
 " 和 "
 "[`NoReplyNotice.tsx`](../../apps/frontend/src/components/features/agents/conversation/NoReplyNotice.tsx)。"
 
-#: ../developer/web-chat.md:337
+#: ../developer/web-chat.md:338
 msgid "Checking it in a browser"
 msgstr "在浏览器里检查"
 
-#: ../developer/web-chat.md:339
+#: ../developer/web-chat.md:340
 msgid ""
 "Unit and DOM tests (`useConversationScroll.dom.test.tsx`) cover the "
 "navigation data, focus and an injected box model. Reflow, the sticky "
@@ -681,59 +683,59 @@ msgstr ""
 "单元测试和 DOM "
 "测试（`useConversationScroll.dom.test.tsx`）覆盖导航数据、焦点和注入的盒模型。重排、吸附的输入框、尺寸变化的时机和真实像素位置，则需要浏览器和一个有多轮的对话："
 
-#: ../developer/web-chat.md:344
+#: ../developer/web-chat.md:345
 msgid ""
 "Click a middle mark: its question lands about 24px below the top and the "
 "mark becomes current."
 msgstr "点击中间的一个标记：它的问题落在顶部下方约 24px 处，该标记变为当前标记。"
 
-#: ../developer/web-chat.md:346
+#: ../developer/web-chat.md:347
 msgid "Scroll well into a long turn: its mark stays current."
 msgstr "在一个很长的轮次中向下滚动足够远：它的标记仍是当前标记。"
 
-#: ../developer/web-chat.md:347
+#: ../developer/web-chat.md:348
 msgid ""
 "Scroll up while output streams: the text holds its position within a few "
 "pixels and **Back to bottom** appears."
 msgstr "在输出流式到达时向上滚动：文字的位置偏差在几个像素以内，并出现 **Back to bottom**。"
 
-#: ../developer/web-chat.md:349
+#: ../developer/web-chat.md:350
 msgid "Use **Back to bottom** or scroll to the end: following resumes."
 msgstr "使用 **Back to bottom** 或滚动到末尾：恢复跟随。"
 
-#: ../developer/web-chat.md:350
+#: ../developer/web-chat.md:351
 msgid ""
 "Try columns on both sides of 720px, reading areas on both sides of 200px,"
 " and touch input."
 msgstr "分别试试宽于和窄于 720px 的栏、高于和低于 200px 的阅读区，以及触摸输入。"
 
-#: ../developer/web-chat.md:352
+#: ../developer/web-chat.md:353
 msgid ""
 "Open a step, resize the composer, and toggle the workspace while reading "
 "history: the text stays in place."
 msgstr "阅读历史时展开一个步骤、调整输入框大小、开关工作区：文字保持不动。"
 
-#: ../developer/web-chat.md:354
+#: ../developer/web-chat.md:355
 msgid ""
 "With about 100 turns loaded, check mark spacing, rail scrolling and "
 "keyboard access."
 msgstr "加载约 100 轮后，检查标记间距、导轨滚动和键盘访问。"
 
-#: ../developer/web-chat.md:356
+#: ../developer/web-chat.md:357
 msgid "Fork a conversation: the copied turns have marks and previews."
 msgstr "Fork 一个对话：复制过来的轮次有标记和预览。"
 
-#: ../developer/web-chat.md:357
+#: ../developer/web-chat.md:358
 msgid "Switch to Trajectory and back: no rail there, and Chat keeps its position."
 msgstr "切到 Trajectory 再切回来：那里没有导航条，Chat 保持原来的位置。"
 
-#: ../developer/web-chat.md:358
+#: ../developer/web-chat.md:359
 msgid ""
 "Repeat the keyboard checks in both languages and themes, and with reduced"
 " motion."
 msgstr "在两种语言、两种主题以及减少动态效果的设置下重复键盘检查。"
 
-#: ../developer/web-chat.md:361
+#: ../developer/web-chat.md:362
 msgid ""
 "Sources: "
 "[`JobDetail.tsx`](../../apps/frontend/src/components/features/agents/job-"

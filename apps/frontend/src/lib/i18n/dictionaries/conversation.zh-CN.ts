@@ -17,6 +17,7 @@ export const conversationZhCN: Record<keyof typeof conversationEn, string> = {
   'runState.starting': '正在启动 Agent',
   'runState.awaitingFirst': '等待响应',
   'runState.thinking': '正在思考',
+  'runState.retrying': '正在重试',
   'runState.runningTool': '正在运行工具',
   'runState.finishing': '正在收尾',
   'runState.stopping': '正在停止',
