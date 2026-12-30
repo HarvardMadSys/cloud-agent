@@ -11,13 +11,13 @@ import { leaving, useAction } from '@/lib/useAction';
 import { APIError } from '@/lib/utils/errors';
 import { departure } from '@/lib/utils/tripReturn';
 import { leaveFor } from '../agents/githubAccess';
-import { AccountNotice } from './AccountFrame';
+import { ACCOUNT_LINK, AccountNotice } from './AccountFrame';
 import { rememberProviderTrip } from './providerTrip';
 import '@/lib/i18n/dictionaries/providerSignIn';
 
-const TERMS_LINK = 'ui-focus-ring rounded-sm font-medium ui-link';
 /** Beside the deployment's own form: a small link-like line, so the form stays the way in. */
-const QUIET_CHOICE = 'ui-focus-ring rounded-sm text-[13px] font-medium';
+const QUIET_CHOICE =
+  'ui-focus-ring rounded-sm text-[13px] font-medium [@media(pointer:coarse)]:min-h-11';
 
 /** Off to the provider's page, noting where to land once signed in. */
 function useProviderSignInStart(name: string, kind: 'sign_in' | 'again') {
@@ -86,9 +86,10 @@ function ProviderChoice({
       >
         {t(busy ? 'providerSignIn.leaving' : 'providerSignIn.continue', { name })}
       </Button>
-      <p className="text-center text-xs leading-5 text-secondary">
+      {/* Under a finger the link in it reaches up to the button, and not over it. */}
+      <p className="text-center text-xs leading-5 text-secondary [@media(pointer:coarse)]:pt-2.5">
         {t('providerSignIn.termsBefore', { name })}{' '}
-        <Link className={TERMS_LINK} href="/terms">
+        <Link className={ACCOUNT_LINK} href="/terms">
           {t('providerSignIn.termsLink')}
         </Link>
         {t('providerSignIn.termsAfter')}

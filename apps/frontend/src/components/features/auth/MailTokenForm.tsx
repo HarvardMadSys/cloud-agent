@@ -9,7 +9,13 @@ import { resetPassword, verifyAccountEmail } from '@/lib/api/accounts';
 import { announceSession } from '@/lib/auth/sessionSync';
 import { useAction } from '@/lib/useAction';
 import { worded } from '@/lib/utils/errors';
-import { AccountFrame, AccountNotice, BackToLogin } from './AccountFrame';
+import {
+  ACCOUNT_LINK_LINE,
+  AccountFrame,
+  AccountNotice,
+  BackToLogin,
+  ForgotPassword,
+} from './AccountFrame';
 import { EmailCodeForm, wantsPassword } from './EmailCodeForm';
 import { NewPasswordFields } from './NewPasswordFields';
 import { PasswordInput } from './PasswordInput';
@@ -36,17 +42,7 @@ function VerifyFields({
   return (
     <>
       {needsPassword && (
-        <FormField
-          label={t('account.password')}
-          action={
-            <Link
-              className="ui-focus-ring rounded-sm text-[13px] font-medium ui-link"
-              href="/forgot-password"
-            >
-              {t('account.forgot')}
-            </Link>
-          }
-        >
+        <FormField label={t('account.password')} action={<ForgotPassword />}>
           <PasswordInput
             className="ui-input w-full"
             id="verify-password"
@@ -156,7 +152,7 @@ export function MailTokenForm({ purpose }: { purpose: 'reset' | 'verify' }) {
           )}
           <Link
             href={purpose === 'reset' ? '/forgot-password' : '/resend-verification'}
-            className="block text-sm ui-link"
+            className={`block ${ACCOUNT_LINK_LINE}`}
           >
             {t('account.newLink')}
           </Link>
