@@ -1,10 +1,14 @@
 'use client';
 
-import { forwardRef, useImperativeHandle, type ForwardedRef } from 'react';
+import { forwardRef, useEffect, useImperativeHandle, useState, type ForwardedRef } from 'react';
 import { useT } from '@/components/providers';
+import { UI_DURATION_GENTLE_MS } from '@/lib/motion';
 import { NimboArt, type NimboExtras } from './NimboArt';
 import type { NimboWeather } from './NimboWeather';
 import { useNimbo, type NimboRole } from './useNimbo';
+
+/** How long its landing takes, the wait before it included (`ui-nimbo-land` in nimbo.css). */
+export const LANDS_MS = 2 * UI_DURATION_GENTLE_MS;
 
 /**
  * Nimbo, to play with: on the edge of the task box, where it is out of the flow and moves nothing,
@@ -15,12 +19,15 @@ export const Nimbo = forwardRef(NimboImpl);
 function NimboImpl(
   {
     standing = false,
+    lands = false,
     weather: outside,
     talks,
     art,
     ...role
   }: NimboRole & {
     standing?: boolean;
+    /** It drops onto its seat as it appears. */
+    lands?: boolean;
     weather?: NimboWeather;
     /** What the reaction it `feels` adds to its picture, and what it wears. */
     art?: NimboExtras;
@@ -31,6 +38,12 @@ function NimboImpl(
 ) {
   const t = useT();
   const { button, figure, faces, mood, handlers } = useNimbo(role);
+  const [landing, setLanding] = useState(lands);
+  useEffect(() => {
+    if (!landing) return undefined;
+    const timer = window.setTimeout(() => setLanding(false), LANDS_MS);
+    return () => window.clearTimeout(timer);
+  }, [landing]);
   useImperativeHandle(ref, () => button.current!, [button]);
   // The rain and the rainbow of its own making take the sky over.
   const weather = mood === 'stormy' || mood === 'rainbow' ? undefined : outside;
@@ -45,6 +58,7 @@ function NimboImpl(
       aria-expanded={talks}
       data-mood={mood}
       data-sky={weather?.sky}
+      data-flying={landing ? 'in' : undefined}
       className={standing ? 'ui-nimbo ui-nimbo-standing' : 'ui-nimbo'}
       {...handlers}
     >

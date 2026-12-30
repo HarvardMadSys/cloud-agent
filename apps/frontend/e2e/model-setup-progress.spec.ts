@@ -203,6 +203,17 @@ for (const variant of [
     await expect(setup.getByText(text.added, { exact: true })).toBeVisible();
     expect(await size()).toEqual(before);
     await shot('4-done');
+    const nimbo = page.getByRole('button', { name: 'Play with Nimbo' });
+    await expect(nimbo).toHaveCount(0);
     await expect(setup).toHaveCount(0);
+    if (variant.path === '/') {
+      // It drops onto the box in the notice's place, glad and without a word, and is a toy again.
+      await expect(nimbo).toHaveAttribute('data-flying', 'in');
+      await expect(nimbo).toHaveAttribute('data-mood', 'happy');
+      await expect(nimbo).not.toHaveAttribute('data-flying');
+      await expect(nimbo.locator('> span')).toHaveCSS('opacity', '1');
+      await expect(page.locator('.ui-nimbo-line')).toHaveCount(0);
+      await expect(nimbo).toHaveAttribute('data-mood', 'calm');
+    }
   });
 }

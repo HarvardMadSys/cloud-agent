@@ -79,6 +79,10 @@ test('goes back and says so', async ({ page }) => {
   );
   await page.goto(CALLBACK);
   await atNewTask(page);
+  // Nimbo is glad too, and leaves the words to the notice.
+  const nimbo = page.getByRole('button', { name: 'Play with Nimbo' });
+  await expect(nimbo).toHaveAttribute('data-mood', 'happy');
+  await expect(page.locator('.ui-nimbo-line')).toHaveCount(0);
 });
 
 test('goes back when the connection was saved but no answer comes', async ({ page }) => {

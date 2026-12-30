@@ -76,6 +76,15 @@
     opacity: 0.7;
   }
 
+  /*
+   * It drops onto the box where a notice stood over it (`NimboOnBox.tsx`), once the box has moved
+   * into the notice's place. The times are those of `LANDS_MS` in `Nimbo.tsx`.
+   */
+  .ui-nimbo[data-flying='in'] > span {
+    animation: ui-nimbo-land var(--ui-duration-gentle) var(--ui-ease) var(--ui-duration-gentle)
+      backwards;
+  }
+
   /* What Nimbo says, beside it and over the heading. */
   .ui-nimbo-bubble {
     @apply ui-enter absolute z-20 rounded-xl border border-border bg-surface-raised px-3 py-2.5 text-left text-xs leading-5 text-secondary shadow-lg;
@@ -618,6 +627,12 @@
     }
   }
 
+  /* The card it tucks under its scarf (`props/keepsake.tsx`). */
+  .ui-nimbo-keepsake {
+    animation: ui-nimbo-tuck var(--ui-duration-gentle) var(--ui-ease) var(--ui-duration-enter)
+      backwards;
+  }
+
   /* Late at night it blinks slowly under its nightcap (`sources/lateNight.ts`). */
   .ui-nimbo-body:has(.ui-nimbo-nightcap) .ui-nimbo-eyes ellipse {
     animation: ui-nimbo-blink 9.6s linear infinite;
@@ -700,6 +715,38 @@
     }
     to {
       transform: rotate(9deg);
+    }
+  }
+
+  @keyframes ui-nimbo-land {
+    from {
+      opacity: 0;
+      transform: translateY(-26px) scale(0.96, 1.05);
+    }
+    40% {
+      opacity: 1;
+    }
+    55% {
+      transform: none;
+    }
+    72% {
+      transform: scale(1.09, 0.88);
+    }
+  }
+
+  /* Held up for a moment, and pushed down. */
+  @keyframes ui-nimbo-tuck {
+    from {
+      opacity: 0;
+      transform: translateY(-34px);
+    }
+    30%,
+    50% {
+      opacity: 1;
+      transform: translateY(-26px);
+    }
+    85% {
+      transform: translateY(3px);
     }
   }
 

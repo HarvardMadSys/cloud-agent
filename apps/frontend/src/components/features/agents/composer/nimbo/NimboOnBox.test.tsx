@@ -1,15 +1,20 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 import { createRef } from 'react';
-import { cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
+import { setModelSetup, type ModelSetup } from '../../models/modelSetup';
+import { LANDS_MS } from './Nimbo';
 import { NimboOnBox } from './NimboOnBox';
 
 const notice = vi.hoisted(() => ({ shown: false }));
 vi.mock('../SubscriptionMode', () => ({ useModelNotice: () => notice.shown }));
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
 
 it.each([
   ['nothing', {}, false, true],
@@ -32,4 +37,44 @@ it.each([
     </LocaleProvider>,
   );
   expect(screen.queryAllByRole('button', { name: 'Play with Nimbo' })).toHaveLength(there ? 1 : 0);
+});
+
+const SETUP: ModelSetup = {
+  createsAccount: true,
+  progress: { stage: 'models', models: [], saved: ['m1'] },
+  done: false,
+  focus: false,
+};
+
+it.each([
+  ['drops onto its seat once the models are set up', true, 'in'],
+  ['is just there again after a setup that failed', false, null],
+])('%s', (_name, done, flying) => {
+  vi.useFakeTimers();
+  const box = createRef<HTMLTextAreaElement>();
+  const drawn = () => (
+    <LocaleProvider>
+      <NimboOnBox
+        locked={false}
+        noRepositories={false}
+        config={null}
+        modes={{ mode: 'models' }}
+        taskBox={box}
+        cheering={false}
+      />
+    </LocaleProvider>
+  );
+  const nimbo = () => screen.queryByRole('button', { name: 'Play with Nimbo' });
+  notice.shown = true;
+  setModelSetup({ setup: SETUP });
+  const { rerender } = render(drawn());
+  act(() => setModelSetup({ setup: { ...SETUP, done } }));
+  expect(nimbo()).toBeNull();
+  // The notice can stay a moment longer than the setup it tells of.
+  act(() => setModelSetup({}));
+  notice.shown = false;
+  rerender(drawn());
+  expect(nimbo()?.getAttribute('data-flying')).toBe(flying);
+  act(() => void vi.advanceTimersByTime(LANDS_MS));
+  expect(nimbo()).not.toHaveAttribute('data-flying');
 });

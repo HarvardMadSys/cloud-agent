@@ -832,6 +832,20 @@ msgstr ""
 "毫秒内的第二次戳会让它转一圈；按住不动 550 "
 "毫秒会挠它痒痒，最长三秒。被挠痒、飞行和头晕之后，它各会说一句话（`sources/playLines.ts`）。选中模型提供的最高推理级别时，它会读一本书（`sources/deepThought.ts`）；主题切换时它会眨两下眼（`sources/themeChange.ts`）。启用减少动态效果时它不会飞。"
 
+#: ../developer/web-app.md:435
+msgid ""
+"Nimbo shares in good news, and never in trouble. When the notice of a "
+"finished model setup leaves the box, Nimbo lands in its place without a "
+"word (`sources/landing.ts`). A plan sign-in that was just kept makes it "
+"hop and tuck a card under its scarf, with one line the first time for "
+"each plan; a GitHub connection just made gets a hop "
+"(`sources/goodNews.ts`). Such news is told in the memory of the page "
+"(`profile/nimboNews.ts`) and waits there until Nimbo is back on the box: "
+"ten minutes for a plan, 30 seconds for GitHub. With reduced motion only "
+"its face changes and the card is simply there."
+msgstr ""
+"Nimbo 会分享好消息，出了问题时则从不插话。模型设置完成后，提示离开输入框，Nimbo 就落在它原来的位置，不说话（`sources/landing.ts`）。套餐登录刚保存时，它会跳一下，把一张卡片掖进围巾，每种套餐只在第一次说一句话；刚连接 GitHub 时，它只跳一下（`sources/goodNews.ts`）。这类消息只存在页面的内存里（`profile/nimboNews.ts`），等 Nimbo 回到输入框上再用：套餐的消息保留十分钟，GitHub 的保留 30 秒。启用减少动态效果时，只有表情变化，卡片直接出现。"
+
 #: ../developer/web-app.md:415
 msgid ""
 "The keys that run the task describe the box to a screen reader and are "
