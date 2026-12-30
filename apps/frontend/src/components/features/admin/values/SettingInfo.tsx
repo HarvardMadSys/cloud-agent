@@ -83,7 +83,9 @@ function InfoActions({
 }
 
 const canReset = (field: SettingField, saved: Saved) =>
-  field.readOnly === undefined && isChange(field, saved, null);
+  field.readOnly === undefined &&
+  !(field.ownOnly && saved.everyServer === undefined) &&
+  isChange(field, saved, null);
 
 /** Where on the servers the value is used, and what they have instead. */
 function OnServers({ field, saved }: Pick<SettingInfoProps, 'field' | 'saved'>) {
@@ -107,15 +109,34 @@ function OnServers({ field, saved }: Pick<SettingInfoProps, 'field' | 'saved'>) 
   );
 }
 
+function SettingFacts({ field, saved, lastChange }: SettingInfoProps) {
+  const words = useValueWords();
+  const { settings } = words;
+  const allowed = allowedInWords(field, words);
+  return (
+    <Facts look="small">
+      {field.kind === 'secret' || field.ownOnly ? null : (
+        <Fact label={settings.default}>{valueInWords(field, field.default, words)}</Fact>
+      )}
+      <OnServers field={field} saved={saved} />
+      {allowed ? <Fact label={words.allowed}>{allowed}</Fact> : null}
+      {field.appliesTo ? <Fact label={words.appliesTo}>{field.appliesTo}</Fact> : null}
+      {lastChange ? <Fact label={settings.changed}>{lastChange}</Fact> : null}
+      {field.ownOnly ? null : (
+        <Fact label={settings.key}>
+          <code className="font-mono">{field.key}</code>
+        </Fact>
+      )}
+    </Facts>
+  );
+}
+
 /**
  * The (i) beside a setting's name: what it does, what it may be, and what is seldom done with it.
  */
 export function SettingInfo(props: SettingInfoProps) {
-  const { field, saved, link, onKeep, onHistory, lastChange, className } = props;
+  const { field, saved, link, onKeep, onHistory, className } = props;
   const { description, guide } = field;
-  const words = useValueWords();
-  const { settings } = words;
-  const allowed = allowedInWords(field, words);
   const acts = canReset(field, saved) || link || onKeep || onHistory;
   return (
     <About
@@ -130,18 +151,7 @@ export function SettingInfo(props: SettingInfoProps) {
           {guide ? <LearnMore guide={guide} about={field.label} /> : null}
         </p>
       ) : null}
-      <Facts look="small">
-        {field.kind === 'secret' ? null : (
-          <Fact label={settings.default}>{valueInWords(field, field.default, words)}</Fact>
-        )}
-        <OnServers field={field} saved={saved} />
-        {allowed ? <Fact label={words.allowed}>{allowed}</Fact> : null}
-        {field.appliesTo ? <Fact label={words.appliesTo}>{field.appliesTo}</Fact> : null}
-        {lastChange ? <Fact label={settings.changed}>{lastChange}</Fact> : null}
-        <Fact label={settings.key}>
-          <code className="font-mono">{field.key}</code>
-        </Fact>
-      </Facts>
+      <SettingFacts {...props} />
     </About>
   );
 }

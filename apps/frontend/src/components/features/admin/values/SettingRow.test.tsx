@@ -146,6 +146,24 @@ describe('a number that is not known here while there is none', () => {
   });
 });
 
+describe('a value that is no setting', () => {
+  it('has neither key nor default, and goes back only to the value for all', async () => {
+    const own = { ownOnly: true, maximumLength: 2000 };
+    row(field('note', 'longText', { label: 'Note', ...own }), { value: 'Asked twice.' });
+    const notes = await about('Note');
+    expect(within(notes).getByText('Allowed')).toBeVisible();
+    expect(within(notes).queryByText(/^(Default|Key)$/)).not.toBeInTheDocument();
+    expect(within(notes).queryByRole('button')).not.toBeInTheDocument();
+    cleanup();
+    const cap = field('cap', 'number', { label: 'Cap', ...own });
+    const said = row(cap, { value: 5, everyServer: 3, own: true });
+    fireEvent.click(
+      within(await about('Cap')).getByRole('button', { name: 'Use the value for every server' }),
+    );
+    expect(said.onChange).toHaveBeenCalledWith(cap, null);
+  });
+});
+
 describe('a secret', () => {
   const password = field('password', 'secret', { label: 'Mail password' });
 
