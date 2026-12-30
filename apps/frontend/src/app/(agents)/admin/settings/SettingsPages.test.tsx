@@ -6,11 +6,14 @@ import toast from 'react-hot-toast';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { openReview, saveBar, saveIn } from '@/components/features/admin/values/editingTestHelpers';
+import { SiteConfigProvider, useSiteConfig } from '@/components/providers/SiteConfigProvider';
 import { ToastProvider } from '@/components/providers/ToastProvider';
 import { chooseOption, optionNames } from '@/components/ui/__tests__/select';
+import { NEUTRAL_SITE_CONFIG } from '@/config/site';
 import * as api from '@/lib/api/adminConfiguration';
 import { getAgentAdminSettings } from '@/lib/api/adminSettings';
 import { getAgentRunnerHosts } from '@/lib/api/admin';
+import { readAppearance } from '@/lib/api/siteAppearance';
 import { appQueryClient } from '@/lib/query/appQueryClient';
 import { APIError } from '@/lib/utils/errors';
 import { runnerHost } from '@/test/runnerHost';
@@ -35,6 +38,7 @@ vi.mock('@/lib/api/adminConfiguration', async (original) => ({
   getSettingHistory: vi.fn(async () => ({ changes: [], next_before: null })),
   sendTestAlert: vi.fn(),
 }));
+vi.mock('@/lib/api/siteAppearance', () => ({ readAppearance: vi.fn() }));
 vi.mock('@/lib/api/adminSettings', () => ({
   getAgentAdminSettings: vi.fn(),
   setAgentAdminSettings: vi.fn(),
@@ -148,6 +152,30 @@ describe('the settings pages', () => {
     appQueryClient.clear();
     await open('/admin/settings/integrations', settingsServer({ [key]: { deployment } }));
     expect(row(key)).toHaveTextContent(`${source}From a fileReplace`);
+  });
+
+  it('shows a new name of the service beside the page without a reload', async () => {
+    const branding = { ...NEUTRAL_SITE_CONFIG.branding, appName: 'Cloud Agent' };
+    const Name = () => <p data-testid="name">{useSiteConfig().branding.appName}</p>;
+    const beside = (
+      <SiteConfigProvider config={{ branding }}>
+        <Name />
+        <SettingsPages />
+      </SiteConfigProvider>
+    );
+    vi.mocked(readAppearance).mockResolvedValue({
+      branding: { ...branding, appName: 'Lab Agent' },
+    });
+    await open('/admin/settings/general', undefined, beside);
+    fireEvent.change(control('site.app_name'), { target: { value: 'Lab Agent' } });
+    saveIn(await openReview());
+    await waitFor(() => expect(screen.getByTestId('name')).toHaveTextContent('Lab Agent'));
+
+    fireEvent.click(within(rail()).getByRole('link', { name: 'Tasks' }));
+    fireEvent.change(control('turns.max_running_per_user'), { target: { value: '7' } });
+    saveIn(await openReview());
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
+    expect(readAppearance).toHaveBeenCalledTimes(1);
   });
 
   it('moves between subjects without losing a change or asking again', async () => {

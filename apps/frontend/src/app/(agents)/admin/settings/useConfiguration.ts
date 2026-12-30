@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { useSignedInAccount } from '@/components/providers/AuthProvider';
-import type { Change, SettingField } from '@/components/features/admin/values/types';
+import { useReadSiteAgain } from '@/components/providers/SiteConfigProvider';
+import type { Change, Save, SettingField } from '@/components/features/admin/values/types';
 import {
   useValueEditor,
   type ValueReader,
@@ -115,29 +116,34 @@ function useConfigurationRead(
       })),
     [account],
   );
-  const save = useMemo(
-    () =>
-      configurationSave({
-        current: async () => latest.current ?? (await view.read()),
-        readAgain,
-        recorded: recoveryToken ? undefined : recorded,
-        send: async (change) => {
-          // Undo is still on screen after setup is locked, and the token goes with setup.
-          if (recoveryToken && !mounted.current) throw new Error('Setup is locked.');
-          try {
-            const answer = await saveConfiguration(change, recoveryToken);
-            // Whether or not its page is still open.
-            if (!recoveryToken) settingsChanged(account);
-            return answer;
-          } catch (cause) {
-            if (!recoveryToken) settingsChangeFailed(account, cause);
-            if (accessDenied(cause) && mounted.current) onDenied(cause);
-            throw cause;
-          }
-        },
-      }),
-    [account, view, readAgain, recorded, recoveryToken, mounted, onDenied],
-  );
+  const readSiteAgain = useReadSiteAgain();
+  const save = useMemo(() => {
+    const send = configurationSave({
+      current: async () => latest.current ?? (await view.read()),
+      readAgain,
+      recorded: recoveryToken ? undefined : recorded,
+      send: async (change) => {
+        // Undo is still on screen after setup is locked, and the token goes with setup.
+        if (recoveryToken && !mounted.current) throw new Error('Setup is locked.');
+        try {
+          const answer = await saveConfiguration(change, recoveryToken);
+          // Whether or not its page is still open.
+          if (!recoveryToken) settingsChanged(account);
+          return answer;
+        } catch (cause) {
+          if (!recoveryToken) settingsChangeFailed(account, cause);
+          if (accessDenied(cause) && mounted.current) onDenied(cause);
+          throw cause;
+        }
+      },
+    });
+    return async (...args: Parameters<Save>) => {
+      const outcome = await send(...args);
+      // Undo saves on any page. What this cannot read now is there after a reload.
+      if (args[0].some(({ key }) => key.startsWith('site.'))) readSiteAgain().catch(noop);
+      return outcome;
+    };
+  }, [account, view, readAgain, readSiteAgain, recorded, recoveryToken, mounted, onDenied]);
 
   return {
     configuration: shown?.data ?? null,
