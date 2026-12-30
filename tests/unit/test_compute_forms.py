@@ -146,7 +146,7 @@ def test_a_policy_is_the_same_after_it_was_taken_apart() -> None:
     policy = CloudLabAutoscalingPolicy(
         provider_id="chameleon",
         connection_id="chi",
-        configuration={"duration": 5, "node_types": [], "host_key_source": "registration"},
+        configuration={"duration": 5, "node_types": []},
     ).model_dump(mode="json")
     flat = flattened_pool(policy)
     assert (flat["chameleon.duration"], flat["chameleon.node_types"]) == (5, [])
