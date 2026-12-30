@@ -89,32 +89,6 @@ export async function undrainAgentRunnerHost(host: string): Promise<AgentRunnerH
   return requestJson(hostPath(host, '/undrain'), { method: 'POST' });
 }
 
-/** Mirror `HOST_CONCURRENCY_MIN_SLOTS` and `HOST_CONCURRENCY_MAX_SLOTS` on the server. */
-export const MIN_HOST_SLOTS = 2;
-export const MAX_HOST_SLOTS = 128;
-
-/**
- * Saved is not applied: the host takes the number up from its next heartbeat. Running turns always
- * finish.
- */
-export async function setAgentRunnerHostSlots(
-  host: string,
-  slots: number | null,
-): Promise<AgentRunnerHostPool> {
-  return requestJson(hostPath(host, '/slots'), jsonRequest('PUT', { slots }));
-}
-
-/**
- * Null clears a value, unnamed settings keep theirs, and the host applies them from its next
- * heartbeat.
- */
-export async function setAgentRunnerHostSettings(
-  host: string,
-  settings: Record<string, number | null>,
-): Promise<AgentRunnerHostPool> {
-  return requestJson(hostPath(host, '/settings'), jsonRequest('PUT', { settings }));
-}
-
 /** Why a removal does not wait: the host is silent, is being removed, or a deployment holds it. */
 export type ForceReason = 'gone' | 'now' | 'deployment';
 

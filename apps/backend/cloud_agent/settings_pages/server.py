@@ -14,7 +14,7 @@ from cloud_agent_shared.shared_protocol import (
 
 SERVER_GROUPS = (
     SettingGroup(
-        "Turns",
+        "Capacity",
         (
             Setting(
                 "slots",

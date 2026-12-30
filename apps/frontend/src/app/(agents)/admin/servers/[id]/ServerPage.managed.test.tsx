@@ -3,6 +3,7 @@ import '@testing-library/jest-dom/vitest';
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
+import type { AgentRunnerHost } from '@/lib/api/admin';
 import * as api from '@/lib/api/compute';
 import { APIError } from '@/lib/utils/errors';
 import { typeServerName } from '@/test/compute';
@@ -11,18 +12,21 @@ import { expectReady } from '@/test/heldRequest';
 import { catalog, cloudLabSshKey, connections, operation } from '../../hosts/computeTestFixtures';
 import { answerPool, host, managed, mocked, pool, resetCalls } from '../poolTestFixtures';
 import { chooseAction, openServer, serverShown } from './serverPageTestFixtures';
+import { answerSettings } from './serverSettingsTestFixtures';
 
 const router = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn() }));
-const toast = vi.hoisted(() => ({ success: vi.fn() }));
+const toast = vi.hoisted(() => ({ success: vi.fn(), remove: vi.fn() }));
 vi.mock('react-hot-toast', () => ({ default: toast }));
 vi.mock('next/navigation', () => ({ useRouter: () => router }));
-vi.mock('@/components/providers', () => ({
+vi.mock('@/components/providers', async (original) => ({
+  ...(await original<typeof import('@/components/providers')>()),
   useAuth: () => ({ state: { user: { id: 'admin' } } }),
 }));
 vi.mock('@/lib/api/adminSettings', () => ({
   getAgentAdminSettings: async () => ({ setup: { required: false, groups: [] } }),
 }));
 vi.mock('@/lib/api/admin', { spy: true });
+vi.mock('@/lib/api/adminConfiguration', { spy: true });
 vi.mock('@/lib/api/compute', { spy: true });
 
 const NAME = 'CloudLab experiment';
@@ -41,7 +45,7 @@ beforeEach(() => {
     vi.mocked(change).mockReset().mockRejectedValue(new Error('This test answers no such request'));
   vi.mocked(api.getComputeProviders).mockResolvedValue(catalog);
   vi.mocked(api.getComputeConnections).mockResolvedValue({ connections });
-  answerPool(pool([host()]), [managed()]);
+  answerSettings({ hosts: [host() as unknown as AgentRunnerHost], allocations: [managed()] });
 });
 afterEach(cleanup);
 
@@ -69,14 +73,14 @@ describe('a managed server', () => {
     const { showTab } = openServer('resource-a');
     await serverShown(NAME);
     showTab('lease');
-    fireEvent.change(screen.getByLabelText('Renewal reason'), {
+    fireEvent.change(await screen.findByLabelText('Reason given'), {
       target: { value: 'Keep this draft' },
     });
     showTab('overview');
-    expect(screen.queryByRole('textbox', { name: 'Renewal reason' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: 'Reason given' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Pause' })).toBeVisible();
     showTab('lease');
-    expect(screen.getByRole('textbox', { name: 'Renewal reason' })).toHaveValue('Keep this draft');
+    expect(screen.getByRole('textbox', { name: 'Reason given' })).toHaveValue('Keep this draft');
 
     showTab('history');
     expect(screen.queryByText('Other server activity')).not.toBeInTheDocument();
@@ -101,6 +105,25 @@ describe('a managed server', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: 'Release server' }));
     const dialog = within(screen.getByRole('dialog', { name: `Release ${NAME}?` }));
     expect(dialog.getByText('Cloud Agent stops using it.', { exact: false })).toBeInTheDocument();
+  });
+
+  it('says at the address of its Lease tab that it has no lease', async () => {
+    answerPool(pool([]), [
+      managed({ provider_id: 'existing_ssh', allowed_actions: ['retire'], expires_at: null }),
+    ]);
+    openServer('resource-a', 'lease');
+    await serverShown(NAME);
+    expect(screen.getByText('This server has no lease.')).toBeVisible();
+    expect(screen.queryByLabelText('Lease', { selector: 'dl' })).not.toBeInTheDocument();
+  });
+
+  it('says on Settings that no agent reports, where the providers cannot be read either', async () => {
+    vi.mocked(api.getComputeProviders).mockRejectedValue(new Error('Gateway down'));
+    answerPool(pool([]), [managed()]);
+    openServer('resource-a', 'settings');
+    await serverShown(NAME);
+    const said = screen.getAllByText('No agent reports from this server.');
+    expect(said.filter((one) => !one.closest('[hidden]'))).toHaveLength(1);
   });
 
   it('confirms permanent cleanup of a pending server, then leaves for the list', async () => {
@@ -351,7 +374,7 @@ describe('a server whose release is held by a blocked move', () => {
   it.each([
     ['its release has begun', { desired_state: 'absent' as const }],
     ['the server has ended', { state: 'terminated' }],
-    ['nothing moved', { rotation: undefined }],
+    ['nothing moved', { rotation: { ...rotation, last: null } }],
   ])('offers no release when %s', async (_when, change) => {
     answerPool(pool([host()]), [managed({ allowed_actions: ['remove'], rotation, ...change })]);
     openServer('resource-a');
@@ -403,13 +426,16 @@ describe('signing in to a managed server', () => {
     vi.mocked(api.saveComputeConnection).mockResolvedValue({ connection: connections[1] });
     openServer('resource-a', 'settings');
     fireEvent.click(await screen.findByRole('button', { name: 'Edit account' }));
-    expect(screen.getByText(/Used by 2 servers; changes apply to all/)).toBeInTheDocument();
+    const dialog = screen.getByRole('dialog', { name: 'Edit FAST25' });
+    expect(dialog).toHaveTextContent('Used by 2 servers. Changes apply to all of them.');
     expect(screen.getByLabelText('Portal API token')).toHaveValue('');
     fireEvent.change(screen.getByLabelText('Portal API token'), {
       target: { value: 'rotated-token' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
-    await screen.findByText('Access settings saved.');
+    vi.mocked(api.validateComputeConnection).mockResolvedValue({ connection: connections[1] });
+    fireEvent.click(screen.getByRole('button', { name: 'Save and check' }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('FAST25 works'));
+    expect(api.validateComputeConnection).toHaveBeenCalledWith('cloudlab-account');
     expect(api.saveComputeConnection).toHaveBeenCalledWith(
       expect.objectContaining({ expected_revision: 1, secret: 'rotated-token' }),
       'cloudlab-account',
@@ -432,17 +458,16 @@ describe('signing in to a managed server', () => {
     expect(
       await screen.findByText('This server registers its SSH host key at first boot.'),
     ).toBeInTheDocument();
-    expect(
-      screen.queryByText('Validate this connection before deployment.'),
-    ).not.toBeInTheDocument();
-    expect(screen.getAllByRole('button', { name: 'Check' })).toHaveLength(1);
+    expect(screen.queryByText('Not checked')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Check SSH key' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Check account' })).toBeVisible();
 
     fireEvent.click(screen.getByRole('button', { name: 'Edit SSH key' }));
     expect(screen.getByLabelText('SSH private key')).toHaveValue('');
     expect(screen.queryByLabelText('Verified host keys')).not.toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Key name'), { target: { value: 'Rotated key' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
-    await screen.findByText('Access settings saved.');
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Rotated key saved'));
 
     expect(api.saveComputeConnection).toHaveBeenCalledWith(
       expect.objectContaining({ name: 'Rotated key', expected_revision: 1 }),
@@ -460,10 +485,8 @@ describe('signing in to a managed server', () => {
     });
     openServer('resource-a', 'settings');
 
-    expect(
-      await screen.findByText('Validate this connection before deployment.'),
-    ).toBeInTheDocument();
-    expect(screen.getAllByRole('button', { name: 'Check' })).toHaveLength(2);
+    expect(await screen.findByText('Not checked')).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: /^Check / })).toHaveLength(2);
     fireEvent.click(screen.getByRole('button', { name: 'Edit SSH key' }));
     expect(screen.getByLabelText('Verified host keys')).toHaveValue('');
   });

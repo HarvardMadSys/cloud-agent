@@ -13,6 +13,7 @@ import {
   ANSWER_LOST,
   ANSWER_LOST_UNREAD,
   idOf,
+  refOf,
   sameValue,
 } from '@/components/features/admin/values/words';
 import {
@@ -34,7 +35,7 @@ import { valueFrom, valueToSend } from './catalogue';
 export interface ConfigurationStore {
   /** The settings on screen, or those saved now where none are. */
   current: () => Promise<Configuration>;
-  /** Reads them again for the page too. */
+  /** Reads again, for the page too, what it shows of them. */
   readAgain: () => Promise<Configuration>;
   send: (change: ConfigurationChange) => Promise<SavedConfiguration>;
   /** The newest changes of `document`, and whether this administrator made each. Setup has none. */
@@ -44,21 +45,25 @@ export interface ConfigurationStore {
 type Definitions = ReadonlyMap<string, SettingDefinition>;
 type Document = ConfigurationChange['documents'][number] & { reviewed: Record<string, number> };
 
-const definitionsIn = ({ pages }: Configuration): Definitions =>
-  new Map(
-    pages.flatMap(({ groups }) =>
-      groups.flatMap(({ settings }) => settings.map((one) => [idOf(one), one] as const)),
-    ),
-  );
+/** Of every setting, by the id it has without a server: a server's own value is of `servers`. */
+function definitionsIn({ pages, server = [], lease = [] }: Configuration): Definitions {
+  const groups = [...pages.flatMap((page) => page.groups), ...server, ...lease];
+  const known = groups.flatMap(({ settings }) => settings);
+  const own = known.filter(({ document }) => document === 'servers');
+  return new Map([
+    ...known.map((one) => [idOf(one), one] as const),
+    ...own.map((one) => [idOf({ document: 'server', key: one.key }), one] as const),
+  ]);
+}
 
+/** A lease is named by its allocation alone, since its server may be changing. */
 const placeOf = ({
   document,
   host,
-  key,
-}: Pick<RefusedSetting, 'document' | 'host' | 'key'>): ValueRef => ({
+  allocation_id: allocation,
+}: Pick<RefusedSetting, 'document' | 'host' | 'allocation_id'>) => ({
   document,
-  ...(host ? { host } : {}),
-  key,
+  ...(allocation ? { allocation } : host ? { host } : {}),
 });
 
 /**
@@ -67,11 +72,13 @@ const placeOf = ({
  */
 function requestFor(changes: Change[], note: string) {
   const documents = new Map<string, Document>();
-  for (const { document, host, key, to, revision } of changes) {
-    const place = idOf({ document, host, key: '' });
+  for (const change of changes) {
+    const { document, host, allocation, key, to, revision } = change;
+    const place = idOf({ ...refOf(change), key: '' });
     const found = documents.get(place) ?? {
       document: document as Document['document'],
       ...(host ? { host } : {}),
+      ...(allocation ? { allocation_id: allocation } : {}),
       reviewed_revision: revision,
       reviewed: {},
       changes: {},
@@ -91,11 +98,15 @@ const valueIn = (definitions: Definitions, { document, key }: ValueRef, value: u
 };
 
 function conflictOf(changed: ChangedSetting, definitions: Definitions): Conflict {
-  const { value, revision, by, at, destinations } = changed;
-  const place = placeOf(changed);
+  const { document, key: named, value, revision, by, at, destinations } = changed;
   return {
-    ...place,
-    value: valueIn(definitions, place, value),
+    ...placeOf(changed),
+    key: named,
+    // Null on one server is no value of its own, which its default must not hide.
+    value:
+      value === null && document === 'server'
+        ? null
+        : valueIn(definitions, { document, key: named }, value),
     revision,
     by: by ?? undefined,
     at: at ?? undefined,
@@ -109,12 +120,12 @@ function conflictOf(changed: ChangedSetting, definitions: Definitions): Conflict
 }
 
 function savedDocumentOf(
-  { document, host, revision, changes }: SavedConfiguration['documents'][number],
+  saved: SavedConfiguration['documents'][number],
   definitions: Definitions,
 ): SavedDocument {
+  const { document, revision, changes } = saved;
   return {
-    document,
-    ...(host ? { host } : {}),
+    ...placeOf(saved),
     revision,
     // A control plane from before this page says nothing of it, so nothing can be taken back.
     replaced: (changes ?? []).map(
@@ -138,7 +149,7 @@ function refusalOf(cause: unknown, definitions: Definitions): SaveOutcome {
     if (cause.code === SETTINGS_REFUSED) {
       return {
         refused: (settings as RefusedSetting[]).map(
-          (one): Refusal => ({ ...placeOf(one), message: one.message }),
+          (one): Refusal => ({ ...placeOf(one), key: one.key, message: one.message }),
         ),
       };
     }

@@ -3,10 +3,15 @@
 
 export type SettingValue = string | number | boolean | string[];
 
-/** Names one value: its stored document, its key, and the server whose own value it is, if any. */
+/**
+ * Names one value: its stored document, its key, and the server or the lease whose own value it is,
+ * if any.
+ */
 export interface ValueRef {
   document: string;
   host?: string;
+  /** The allocation that a lease is of. It may have no server. */
+  allocation?: string;
   key: string;
 }
 
@@ -114,8 +119,11 @@ export interface SettingField extends ValueRef {
   description?: string;
   /** Its guide, as `page.md#section` under `docs/developer`. */
   guide?: string;
-  /** One that is `disabled` says in its label why it cannot be chosen. */
-  choices?: { value: string; label: string; disabled?: boolean }[];
+  /**
+   * One that is `disabled` says in its label why it cannot be chosen. `consequence` is what follows
+   * from choosing it.
+   */
+  choices?: { value: string; label: string; disabled?: boolean; consequence?: string | null }[];
   /** The unit a number is stored in (`lib/amounts.ts`). */
   unit?: string;
   integer?: boolean;
@@ -163,6 +171,8 @@ export interface Saved {
   everyServer?: SettingValue;
   /** Whether this server has a value of its own in place of `everyServer`. */
   own?: boolean;
+  /** What this server still uses, until it has taken up `value`. */
+  inUse?: SettingValue;
   /** Why the stored value cannot be used. `value` is what is used in its place. */
   problem?: string;
   /** The servers with a value of their own, by name. */

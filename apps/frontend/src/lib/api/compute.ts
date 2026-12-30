@@ -194,21 +194,6 @@ export const importComputeResource = (body: ServerRequest) =>
     connection_id: body.connection_id,
     configuration: body.configuration,
   });
-export const setComputePolicy = (
-  id: string,
-  policy: RenewalPolicy,
-  revision: number,
-  managementMode?: 'observe' | 'manage',
-) =>
-  write<{ allocation: ComputeAllocation }>(
-    `/compute-allocations/${encodeURIComponent(id)}/policy`,
-    {
-      policy,
-      expected_revision: revision,
-      ...(managementMode ? { management_mode: managementMode } : {}),
-    },
-    'PATCH',
-  );
 export const extendComputeAllocation = (id: string, body: ApiSchemas['ExtendComputeRequest']) =>
   write<{ operation: ComputeOperation }>(
     `/compute-allocations/${encodeURIComponent(id)}/extend`,

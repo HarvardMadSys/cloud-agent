@@ -262,6 +262,7 @@ function ReviewedChange({
   const applies = appliesInLine(field);
   const follows = hasConsequence(field, change, after) ? field.consequence : undefined;
   const Count = follows?.count ? counts[follows.count] : undefined;
+  const chosen = field.choices?.find(({ value }) => value === after)?.consequence;
   const warning = change.to === null ? null : (field.warn?.(after) ?? null);
   return (
     <li className="border-b border-border/60 py-3 text-sm leading-5 last:border-b-0">
@@ -291,6 +292,7 @@ function ReviewedChange({
         </Warned>
       ) : null}
       {follows?.text ? <Warned>{follows.text}</Warned> : null}
+      {chosen && !sameValue(change.from, after) ? <Warned>{chosen}</Warned> : null}
       {field.kind === 'secret' && change.to === null ? (
         <Warned>{says.settings.removedWarning}</Warned>
       ) : null}
@@ -372,11 +374,14 @@ export function ValueReview({
   editor,
   counts = {},
   takesNote,
+  remark,
 }: {
   editor: ValueEditor;
   counts?: ConsequenceCounts;
   /** Whether the save keeps a note with the change, for the audit log. */
   takesNote: boolean;
+  /** What the page says of the changes together. */
+  remark?: string | null;
 }) {
   const { unsaved, saving, failure } = editor;
   const words = useValueWords();
@@ -465,6 +470,7 @@ export function ValueReview({
           />
         ))}
       </ul>
+      {remark ? <p className="mb-3 mt-1 text-sm leading-5">{remark}</p> : null}
       {takesNote ? (
         <FormField label={says.note} className="mt-1">
           <input

@@ -66,13 +66,10 @@ export function OverviewTab({
       )}
       {allocation && (
         <ComputeResourcePanel
-          section="details"
           allocation={allocation}
           source={
             inventory.catalog?.providers.find(({ id }) => id === allocation.provider_id)?.label
           }
-          onSaved={() => undefined}
-          onOperation={onOperation}
         />
       )}
     </div>

@@ -32,6 +32,10 @@ vi.mock('@/lib/api/adminSettings', () => ({
   getAgentAdminSettings: async () => ({ setup: { required: false, groups: [] } }),
 }));
 vi.mock('@/lib/api/admin', { spy: true });
+vi.mock('@/lib/api/adminConfiguration', async (original) => ({
+  ...(await original<typeof import('@/lib/api/adminConfiguration')>()),
+  getConfiguration: async () => (await import('@/test/settings')).configurationOf(),
+}));
 vi.mock('@/lib/api/compute', { spy: true });
 
 describe('capacity panel', () => {

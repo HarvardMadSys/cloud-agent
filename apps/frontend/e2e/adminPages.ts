@@ -251,6 +251,7 @@ const servers = (size: Size) => ({
     nodes: [{ id: `node-${index}`, name: `node-${index}`, hosts: [hostId(index)] }],
     management_mode: 'observe',
     policy: leasePolicy,
+    policy_revision: 1,
     rotation: { enabled: false, decide_at: null, replace_after: null, last: null },
   })),
   hosts: rows(size, 1, 8, (index) => ({
