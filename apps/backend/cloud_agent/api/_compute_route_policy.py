@@ -9,7 +9,7 @@ from fastapi.responses import JSONResponse
 from pydantic import ValidationError
 
 from cloud_agent.api._sensitive_routes import SensitiveRoute
-from cloud_agent.domain.compute import ComputeRefusal
+from cloud_agent.domain.compute import LEASE_IS_ON_THE_OTHER_NODE, ComputeRefusal
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
 from cloud_agent.ports.external.compute_provider import ProviderError
 from cloud_agent.providers.compute.compute_secrets import ComputeSecretError
@@ -53,10 +53,7 @@ _STORAGE_ERRORS: dict[ConflictCode, str] = {
     ),
     ConflictCode.RECORD_NOT_FOUND: "The resource no longer exists.",
     ConflictCode.ALLOCATION_NOT_FOUND: "The allocation does not exist.",
-    ConflictCode.ALLOCATION_WITHOUT_ITS_HOST: (
-        "This node belongs to a server that is on its other node. Change the lease there: it goes "
-        "along when the server moves."
-    ),
+    ConflictCode.ALLOCATION_WITHOUT_ITS_HOST: LEASE_IS_ON_THE_OTHER_NODE,
     ConflictCode.OPERATION_NOT_FOUND: "The operation does not exist.",
     ConflictCode.REVISION_CONFLICT: "The resource changed; review its current configuration.",
     ConflictCode.IDEMPOTENCY_CONFLICT: "This request ID belongs to different parameters.",

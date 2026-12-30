@@ -17,7 +17,6 @@ from tests.support.claims import CLAIM_DEFAULTS
 from tests.support.owners import launch_connection
 from tests.support.sandbox_manager_stand_ins import session_descriptor
 
-from cloud_agent_host import resident_transport
 from cloud_agent_host.bounded_output import text_chunks
 from cloud_agent_host.claimed_job import ClaimedJob
 from cloud_agent_host.container.chat_sandbox import (
@@ -30,7 +29,8 @@ from cloud_agent_host.container.sandbox import SandboxProcess
 from cloud_agent_host.drivers import DriverError
 from cloud_agent_host.launch.facets import ResidentLaunch
 from cloud_agent_host.member_setup.plugins import run_plugin_command
-from cloud_agent_host.resident_transport import ResidentTransportFactory
+from cloud_agent_host.resident import resident_transport
+from cloud_agent_host.resident.resident_transport import ResidentTransportFactory
 from cloud_agent_host.runtimes.claude import member as claude_member
 from cloud_agent_host.runtimes.claude.plugins import install_claude_plugins
 from cloud_agent_host.runtimes.codex import member as codex_member

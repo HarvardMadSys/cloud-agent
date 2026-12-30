@@ -43,7 +43,7 @@ if TYPE_CHECKING:
     from cloud_agent_host.observe.guest_observer import GuestObserverCursor
     from cloud_agent_host.observe.member_window_census import MemberWindow
     from cloud_agent_host.observe.tool_windows import ToolMarkReader
-    from cloud_agent_host.resident_transport import ResidentTransport
+    from cloud_agent_host.resident.resident_transport import ResidentTransport
     from cloud_agent_host.supervisor.group_archive_policy import GroupArchivePolicy
     from cloud_agent_host.supervisor.unresumed_writers import UnresumedWriters
     from cloud_agent_host.supervisor.workspace_copy import CopyReceipt

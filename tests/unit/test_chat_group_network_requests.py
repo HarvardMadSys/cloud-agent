@@ -22,7 +22,7 @@ from cloud_agent_host.container.chat_sandbox import (
     ChatSandboxSpec,
 )
 from cloud_agent_host.container.sandbox import KATA_RUNTIME, ContainerBackend
-from cloud_agent_host.environment_preparation import EnvironmentPreparation
+from cloud_agent_host.environment.environment_preparation import EnvironmentPreparation
 from cloud_agent_host.member_manifest import SharedMemberManifest
 from cloud_agent_host.network.guest_network_check import _GUEST_NETWORK_CHECK
 from cloud_agent_host.sandbox_manager import create_app
