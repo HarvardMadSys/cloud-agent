@@ -158,7 +158,7 @@ export function taskColumns(acts: RowActs): ListColumn<AdminConversationMatch>[]
 function RanOn({ names, hosts }: { names: string[]; hosts: string[] }) {
   if (names.length === 0) return <span className="text-muted">None yet</span>;
   return (
-    <span className="line-clamp-2 [overflow-wrap:anywhere]" title={serverTitle(names, hosts)}>
+    <span className="block [overflow-wrap:anywhere]" title={serverTitle(names, hosts)}>
       {names.join(', ')}
     </span>
   );
@@ -246,7 +246,7 @@ const TURN_CELLS: ListColumn<AdminRun>[] = [
     label: 'CPU, memory',
     folds: 'narrow',
     end: true,
-    width: 'w-[6.5rem]',
+    width: 'w-[12%]',
     bones: ['w-16', 'w-12'],
     cell: (run) => <Used of={run.resource_summary} />,
   },

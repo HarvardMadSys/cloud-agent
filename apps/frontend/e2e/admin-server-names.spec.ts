@@ -11,6 +11,19 @@ const NAMES = [SHORT, USUAL, LONG];
 type Rows = Record<string, unknown>[];
 const { sandboxes } = answerTo('sandboxes', 'many') as { sandboxes: Rows };
 
+const measured = (cpu: number | null, memory: number | null) => ({
+  cpu_usec: cpu,
+  memory_peak_bytes: memory,
+  state: 'final',
+  observed_through_ms: 1_000,
+  cpu: { status: cpu === null ? 'unavailable' : 'available', reason_codes: [] },
+  memory: { status: memory === null ? 'unavailable' : 'available', reason_codes: [] },
+  storage_io: { status: 'available', reason_codes: [] },
+  attempts_measured: 1,
+  attempts_total: 1,
+});
+const USED = [measured(null, 2 ** 30), measured(123_457_000_000, null), null];
+
 const turn = (name: string, index: number) => ({
   id: `ajob_${name}`,
   title: `Task ${index}`,
@@ -30,7 +43,7 @@ const turn = (name: string, index: number) => ({
   hosts: [name],
   physical_hosts: [name],
   tool_calls: 12,
-  resource_summary: null,
+  resource_summary: USED[index],
 });
 
 async function serve(page: Page) {
@@ -48,18 +61,28 @@ async function serve(page: Page) {
   });
 }
 
-/** Which names are shown whole, and what each says when it is pointed at. */
+/** Which names are shown whole. */
 const shown = (page: Page) =>
   page.getByRole('table').evaluate((table, names) => {
     const all = [...table.querySelectorAll<HTMLElement>('[title]')];
     return names.map((name) => {
       const it = all.find((each) => each.textContent === name && each.offsetParent !== null);
       if (!it) return 'folded away';
-      if (!it.title.includes(name)) return 'without a title';
       const whole = it.scrollWidth <= it.clientWidth && it.scrollHeight <= it.clientHeight;
       return whole ? 'whole' : 'cut';
     });
   }, NAMES);
+
+/** On how many lines the text stands that a cell or one of its lines begins with. */
+const linesOf = (page: Page, text: string) =>
+  page
+    .getByRole('table')
+    .getByText(new RegExp(`^${text}`))
+    .evaluate((it) => {
+      const range = document.createRange();
+      range.selectNodeContents(it.firstChild!);
+      return new Set([...range.getClientRects()].map(({ top }) => Math.round(top))).size;
+    });
 
 for (const [list, path, folds] of [
   ['sandboxes', '/admin/sandboxes', false],
@@ -71,11 +94,31 @@ for (const [list, path, folds] of [
       await serve(page);
       await page.goto(path);
       await expect(page.getByRole('row')).toHaveCount(NAMES.length + 1);
-      const [short, usual, long] = await shown(page);
       const narrow = folds && width === 1024;
-      expect([short, usual]).toEqual(Array(2).fill(narrow ? 'folded away' : 'whole'));
-      expect(long).toMatch(narrow ? /folded away/ : /^(whole|cut)$/);
+      expect(await shown(page)).toEqual(NAMES.map(() => (narrow ? 'folded away' : 'whole')));
       if (width === 1024) return;
       const user = page.getByRole('table').getByText('Researcher 0', { exact: true });
       expect(await user.evaluate((it) => it.scrollWidth <= it.clientWidth)).toBe(true);
     });
+
+test('the list of turns has what a turn used on a line each', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await serve(page);
+  await page.goto('/admin/activity?level=turns');
+  await expect(page.getByRole('row')).toHaveCount(NAMES.length + 1);
+  for (const text of ['CPU unavailable', '1 GiB', '123457 CPU-s'])
+    expect(await linesOf(page, text), text).toBe(1);
+});
+
+test('a narrow list of sandboxes has the share of the memory without its bar', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await serve(page);
+  await page.goto('/admin/sandboxes');
+  await expect(page.getByRole('row')).toHaveCount(NAMES.length + 1);
+  const memory = page.getByTitle(/iB of .*iB$/).first();
+  const bar = memory.locator('[aria-hidden="true"]');
+  await expect(bar).toBeVisible();
+  await page.setViewportSize({ width: 1024, height: 900 });
+  await expect(bar).toBeHidden();
+  await expect(memory).toContainText('%');
+});

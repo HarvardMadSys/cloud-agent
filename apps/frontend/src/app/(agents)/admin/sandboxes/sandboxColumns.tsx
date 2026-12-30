@@ -116,11 +116,7 @@ export function sandboxColumns({
       sorts: true,
       cell: (row) => (
         <>
-          <HostName
-            host={row.sandbox.host}
-            server={servers.get(row.sandbox.host)}
-            className="line-clamp-2 [overflow-wrap:anywhere]"
-          />
+          <HostName host={row.sandbox.host} server={servers.get(row.sandbox.host)} />
           <SilentServer observation={row} silent={silent} />
         </>
       ),
