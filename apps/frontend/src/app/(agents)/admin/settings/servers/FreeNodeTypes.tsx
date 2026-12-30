@@ -94,7 +94,7 @@ function useColumns(
       {
         key: 'free',
         label: 'Free',
-        width: 'w-[14%] list-phone:w-[32%]',
+        width: 'w-[13%] list-phone:w-[32%]',
         end: true,
         cell: ({ available, total }) => (
           <span className={`whitespace-nowrap ${available ? '' : 'text-muted'}`}>
@@ -102,11 +102,11 @@ function useColumns(
           </span>
         ),
       },
-      column('site', 'Site', 'w-[14%]', ({ site }) => site),
-      column('cores', 'Cores', 'w-[9%]', ({ physical_cores }) => physical_cores),
-      column('threads', 'Threads', 'w-[10%]', ({ logical_threads }) => logical_threads),
-      column('memory', 'Memory', 'w-[12%]', ({ memory_gib }) => `${memory_gib} GiB`),
-      column('year', 'Since', 'w-[9%]', ({ introduced_year }) => introduced_year),
+      column('site', 'Site', 'w-[12.5%]', ({ site }) => site),
+      column('cores', 'Cores', 'w-[8%]', ({ physical_cores }) => physical_cores),
+      column('threads', 'Threads', 'w-[9.5%]', ({ logical_threads }) => logical_threads),
+      column('memory', 'Memory', 'w-[11.5%]', ({ memory_gib }) => `${memory_gib} GiB`),
+      column('year', 'Since', 'w-[8%]', ({ introduced_year }) => introduced_year),
       {
         key: 'actions',
         label: 'Actions',

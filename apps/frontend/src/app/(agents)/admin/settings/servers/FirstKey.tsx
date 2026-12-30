@@ -118,7 +118,10 @@ export function FirstKey({
   else if (keys.length === 1)
     buttons = (
       <Button size="sm" busy={sending} disabled={!usable} onClick={() => take(keys[0])}>
-        Use {keys[0].name}
+        Use{' '}
+        <span title={keys[0].name} className="max-w-[13rem] truncate">
+          {keys[0].name}
+        </span>
       </Button>
     );
   else

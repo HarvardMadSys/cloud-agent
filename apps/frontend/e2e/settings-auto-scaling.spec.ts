@@ -1,4 +1,5 @@
 import { type Page } from '@playwright/test';
+import { connectionFields } from '../src/test/compute';
 import { noUnknownCalls } from './fixture';
 import { heldAdministrator, readsOf } from './adminPages';
 import { expect, test } from './network-change';
@@ -7,13 +8,37 @@ import { SettingsServer } from './settingsServer';
 // A pool that is off follows the defaults of new servers, and stores them as it is turned on.
 
 const LEASE = 'cloudlab.duration';
-/** The control plane's own default is 4. */
-const SAVED = { [`compute/${LEASE}`]: { value: 168 } };
+const SAVED = {
+  // The control plane's own default is 4.
+  [`compute/${LEASE}`]: { value: 168 },
+  // What a pool needs before it can be on.
+  'compute/ssh_connection_id': { value: 'key' },
+  'autoscaling/connection_id': { value: 'lab' },
+  'autoscaling/max_hosts': { value: 1 },
+  'autoscaling/deployment_profiles': { value: 'setup-0' },
+  'autoscaling/cloudlab.project': { value: 'project-a' },
+  'autoscaling/cloudlab.profile_project': { value: 'project-a' },
+  'autoscaling/cloudlab.profile_name': { value: 'profile-a' },
+  'autoscaling/cloudlab.ssh_username': { value: 'ada' },
+};
+const connections = [
+  { id: 'lab', provider_id: 'cloudlab' },
+  { id: 'key', provider_id: 'existing_ssh' },
+].map((one) => ({
+  ...connectionFields,
+  ...one,
+  name: one.id,
+  configuration: {},
+  status: 'verified',
+  masked_summary: '',
+  revision: 1,
+  blocked_reasons: [],
+}));
 
 let server: SettingsServer;
 
 test.beforeEach(async ({ page }) => {
-  const { answer } = await heldAdministrator(page, 'few');
+  const { answer } = await heldAdministrator(page, 'few', { connections: { connections } });
   for (const read of readsOf('/admin/settings/auto-scaling')) await answer(read);
   server = new SettingsServer(SAVED);
   await server.route(page);
@@ -53,3 +78,31 @@ for (const width of [1440, 390])
       [expect.objectContaining({ changes: { enabled: true }, defaults_revision: 2 })],
     ]);
   });
+
+test('the switch says what is missing, and each leads to where it is solved', async ({ page }) => {
+  server = new SettingsServer({ 'servers/active_host': { value: 'compute-000' } });
+  await server.route(page);
+  await page.goto('/admin/settings/auto-scaling');
+  await page.getByRole('switch', { name: 'Auto-scaling' }).click();
+  const needs = row(page, 'enabled').getByRole('alert');
+  await expect(needs.getByRole('button')).toHaveText([
+    'Account',
+    'SSH key',
+    'Most servers',
+    'Server setups',
+    'Project',
+    'Template project',
+    'Template name',
+    'SSH user',
+    'Start on',
+  ]);
+  await needs.getByRole('button', { name: 'Most servers' }).click();
+  await expect(row(page, 'max_hosts').getByRole('textbox')).toBeFocused();
+  // One of another page, which keeps what is entered here.
+  await needs.getByRole('button', { name: 'SSH key' }).click();
+  await expect(page).toHaveURL(/\/admin\/settings\/servers/);
+  await expect(
+    page.locator('[data-setting="compute//ssh_connection_id"]').getByRole('combobox'),
+  ).toBeFocused();
+  await expect(page.getByText('1 unsaved change')).toBeVisible();
+});
