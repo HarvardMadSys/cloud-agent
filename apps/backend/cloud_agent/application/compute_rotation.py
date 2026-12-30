@@ -47,6 +47,7 @@ from cloud_agent.application.compute_setup import load_control_plane_host_releas
 from cloud_agent.application.compute_source_files import containers_to_keep
 from cloud_agent.application.host_commands import HostCommands
 from cloud_agent.domain.compute import (
+    CREDENTIAL_FAILURES,
     SOURCE_ENDED_COPY_KEPT,
     ComputeRefusal,
     bootstrap_reasons,
@@ -99,12 +100,6 @@ _SYSTEMIC_REPEATS = 3
 _DEFAULT_TURN_LIMIT = timedelta(seconds=HOST_SETTINGS_BY_KEY["agent_timeout_s"].default)
 _ACTIVE = {"pending", "running", "waiting", "blocked", "unknown"}
 
-_CREDENTIAL_CODES = {
-    "credential_invalid",
-    "credential_unavailable",
-    "permission_denied",
-    "secret_store_unavailable",
-}
 _CONFIGURATION_CODES = {
     "deployment_profile_invalid",
     "invalid_configuration",
@@ -123,7 +118,7 @@ def classify_candidate_failure(
     """Sort a failed replacement by what can be seen: (failure class, code)."""
     reasons = (operation.get("result") or {}).get("blocked_reasons") or []
     code = str(reasons[0].get("code")) if reasons else str(operation.get("state") or "missing")
-    if code in _CREDENTIAL_CODES:
+    if code in CREDENTIAL_FAILURES:
         return "credentials", code
     if code in _CONFIGURATION_CODES:
         return "configuration", code

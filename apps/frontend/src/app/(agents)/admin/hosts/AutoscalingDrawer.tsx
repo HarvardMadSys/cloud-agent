@@ -13,6 +13,7 @@ import { StatusText } from '@/components/ui/StatusText';
 import type { CloudLabAutoscalingSnapshot } from '@/lib/api/compute';
 import { LiveText } from '@/lib/liveClock';
 
+import { LIST_LINK } from '../console';
 import { ReadNotice } from '../ReadNotice';
 import type { PoolAnswer } from '../reads/servers';
 import { serverHref } from '../serverName';
@@ -30,6 +31,7 @@ import {
   poolReasons,
   poolServers,
   poolState,
+  poolTokenAt,
   serversByState,
   stoppedByFailures,
   turnsTogether,
@@ -107,6 +109,7 @@ function Pool({
   const { tone, state, why } = poolState(pool);
   const reasons = poolReasons(pool);
   if (reasons.length === 0 && why) reasons.push(why);
+  const account = poolTokenAt(pool);
   const servers = poolServers(pool);
   const { pressure_since: since, last_decision_at: decided } = runtime;
   return (
@@ -123,6 +126,13 @@ function Pool({
             {reason}
           </p>
         ))}
+        {account && (
+          <p className="mt-1 text-sm leading-5">
+            <Link href={account} className={LIST_LINK}>
+              Open the account
+            </Link>
+          </p>
+        )}
         <TryAutoscalingAgain pool={pool} onPool={onPool} onAnswered={onAnswered} />
       </div>
       <Facts look="drawer" label="Now">

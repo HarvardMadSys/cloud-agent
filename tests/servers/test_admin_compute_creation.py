@@ -95,6 +95,19 @@ async def test_a_stopped_creation_says_what_to_fix(compute_api):
 
 
 @pytest.mark.asyncio
+async def test_an_account_that_needs_its_token_is_not_said_to_be_refused(compute_api):
+    client, repo, _ = compute_api
+    reasons = [{"code": "credential_address_changed", "message": "Enter the token again."}]
+    row = await creating(client, repo, state="blocked", result={"blocked_reasons": reasons})
+    row.update(connection_status="needs_token", connection_entered_for="https://old.example.org")
+    server = await listed(client)
+    assert server["creation"]["blocked_reasons"] == reasons
+    assert [reason["code"] for reason in server["blocked_reasons"]] == [
+        "credential_address_changed"
+    ]
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(("kind", "said"), [("import", False), ("acquire", True)])
 async def test_an_import_is_over_once_the_server_was_read(compute_api, kind, said):
     """An import only reads the server; one that is set up here is ready before its agent is."""
