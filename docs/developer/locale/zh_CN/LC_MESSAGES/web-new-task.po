@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: HybridInference Cloud Agent \n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-29 17:11+0000\n"
+"POT-Creation-Date: 2026-12-30 13:34+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: The HybridInference contributors\n"
 "Language: zh_CN\n"
@@ -226,11 +226,15 @@ msgid ""
 "Among the agents, the arrow keys move without choosing and Space or Enter"
 " chooses, since choosing an agent can move the composer onto a plan or "
 "drop a reasoning level. Escape closes the panel and gives focus back to "
-"the chip. **Run** with no model opens the panel on the model list. A dot "
-"on the chip says that new models are on offer, which the panel lists "
-"under the models (see [Models and the composer picker](web-composer.md"
-"#models-and-the-composer-picker)). **Improve prompt** and its clarifying "
-"questions are behind **Prompt options**, as in a conversation."
+"the chip. While models are on offer and none is chosen, **Run** waits, a "
+"line under the box says so, and its **Choose model** opens the panel on "
+"the model list. A new task starts on the model of the owner's newest "
+"turn, else on one the deployment provides. The app never picks one of the"
+" owner's own models for them, since the model decides what a task costs. "
+"A dot on the chip says that new models are on offer, which the panel "
+"lists under the models (see [Models and the composer picker](web-"
+"composer.md#models-and-the-composer-picker)). **Improve prompt** and its "
+"clarifying questions are behind **Prompt options**, as in a conversation."
 msgstr ""
 "文本框底部的一行依次是 **+** 菜单、**Prompt options**、一个运行设置按钮和 "
 "**Run**。文本框下方另有一行，左侧是项目和它的分支；提供订阅时，右侧是任务使用的账号（[`TaskRow.tsx`](../../apps/frontend/src/components/features/agents/composer/TaskRow.tsx)）。运行设置按钮写明"
@@ -240,12 +244,13 @@ msgstr ""
 " "
 "排成模型上方的一行，可以横向滚动，这样每个模型的那行数字都能保持在一行内。面板里没有任何控件会再打开一层，所以换模型只需点两下，选好后面板仍然打开。面板打开时焦点在模型列表上；列表有八个或更多模型时，焦点在它的搜索框上；方向键在列表中移动。在"
 " agent 之间，方向键只移动焦点而不选择，按 Space 或 Enter 才选择，因为选择一个 agent "
-"可能让输入框改用套餐运行，或去掉一个推理强度。Escape 关闭面板并把焦点交回这个按钮。还没有模型时点 "
-"**Run**，面板会打开并定位到模型列表。按钮上的圆点表示有新模型可以添加，面板把它们列在模型列表下方（见[模型页面和输入框选择器](web-"
+"可能让输入框改用套餐运行，或去掉一个推理强度。Escape 关闭面板并把焦点交回这个按钮。有模型可用但还没有选择时，"
+"**Run** 会等着，输入框下方有一行字说明这一点，点其中的 **选择模型** 会打开面板并定位到模型列表。"
+"新任务默认用你最近一轮所用的模型，没有时用部署提供的模型。应用从不替你在你自己的模型里挑一个，因为模型决定任务的花费。按钮上的圆点表示有新模型可以添加，面板把它们列在模型列表下方（见[模型页面和输入框选择器](web-"
 "composer.md#models-and-the-composer-picker)）。**改进提示词**和它的澄清问题收在 **Prompt "
 "options** 后面，与对话中一样。"
 
-#: ../developer/web-new-task.md:126
+#: ../developer/web-new-task.md:130
 msgid ""
 "Every control in the box opens its popover the same way "
 "(`useComposerPlacement`), and the project and branch do so from the row "
@@ -261,7 +266,7 @@ msgstr ""
 "的空间，自身高度不足 160px 时只需要自身的高度。在手机上，agent 排成模型上方的一行，运行设置面板需要 302px：模型 "
 "180px，其余各行 122px。"
 
-#: ../developer/web-new-task.md:135
+#: ../developer/web-new-task.md:139
 msgid ""
 "On New task a popover is always under the box. Where the room there is "
 "less than it needs, as in a phone's window, the box and the popover rise "
@@ -278,7 +283,7 @@ msgid ""
 "([`roomUnderBox.ts`](../../apps/frontend/src/components/features/agents/composer/roomUnderBox.ts))."
 msgstr "在新建任务页面上，弹出层始终在输入框下方。如果那里的空间不够，比如在手机的窗口里，输入框会和弹出层一起上移，直到弹出层放得下，或者输入框到达页面顶部。如果窗口连这样也放不下，比如手机的键盘弹出时，输入框会继续上移，直到弹出层有了所需的空间，而控件所在的一行仍在可见区域内。弹出层关闭后，输入框回到原处；指针仍按下时不会移动，所以被按下的控件不会在点击完成之前移开。命令列表可能和另一个弹出层同时打开，这时输入框按需要更多空间的那个上移。窗口大小改变时，会重新计算上移的距离。为此移动的是页面中这一列的偏移量，页面并不滚动，所以不会出现滚动条，页面的滚动位置也保持不变。开启减少动态效果时，输入框立即移动（[`roomUnderBox.ts`](../../apps/frontend/src/components/features/agents/composer/roomUnderBox.ts)）。"
 
-#: ../developer/web-new-task.md:148
+#: ../developer/web-new-task.md:152
 msgid ""
 "On a task page the composer is at the bottom of the window and stays "
 "there. A popover opens above it when there is less room under it than the"
@@ -288,7 +293,7 @@ msgid ""
 "once it is there."
 msgstr "在任务页面上，输入框位于窗口底部，并且停在那里。如果输入框下方的空间少于弹出层所需，而上方的空间更多，弹出层就在上方打开；如果窗口太矮，上下都放不下，就紧贴控件打开，盖住输入框的一部分。打开的弹出层在内容高度变化时保持在原来的一侧；一旦紧贴控件打开，就一直紧贴控件。"
 
-#: ../developer/web-new-task.md:154
+#: ../developer/web-new-task.md:158
 msgid ""
 "When the composer itself moves or changes size while a popover is open, "
 "as when a notice arrives beside it, the popover follows it and is placed "
@@ -317,7 +322,7 @@ msgstr ""
 "popovers.spec.ts) 在 1440 x 900、1084 x "
 "685、手机宽度和较矮的窗口下检查每个弹出层在新建任务页面和任务页面上打开的位置。"
 
-#: ../developer/web-new-task.md:169
+#: ../developer/web-new-task.md:173
 msgid ""
 "The box is four lines high at rest, grows with the task to eight lines "
 "and then scrolls, and has no resize grip; its height eases over 160ms, "
@@ -327,7 +332,7 @@ msgstr ""
 "文本框静止时有四行高，随着任务描述增长到八行，之后滚动，也没有调整大小的拖动角；高度变化用 160ms "
 "过渡，开启减少动态效果时立即变化（[`useAutoGrow.ts`](../../apps/frontend/src/components/features/agents/composer/useAutoGrow.ts)）。"
 
-#: ../developer/web-new-task.md:174
+#: ../developer/web-new-task.md:178
 msgid ""
 "Opened from another page of the app, New task is drawn at once. The "
 "sidebar's link prefetches the page, and the browser shows a payload it "
@@ -352,7 +357,7 @@ msgstr ""
 ")、[`new-task-revisit.spec.ts`](../../apps/frontend/e2e/new-task-"
 "revisit.spec.ts)）。"
 
-#: ../developer/web-new-task.md:186
+#: ../developer/web-new-task.md:190
 msgid ""
 "[`new-task-first-screen.spec.ts`](../../apps/frontend/e2e/new-task-first-"
 "screen.spec.ts) measures the first screen in Chromium, with a first "
@@ -378,11 +383,11 @@ msgstr ""
 " 和 "
 "[`PickerList.tsx`](../../apps/frontend/src/components/features/agents/composer/PickerList.tsx)。"
 
-#: ../developer/web-new-task.md:196
+#: ../developer/web-new-task.md:200
 msgid "Memory, avatars and home suggestions"
 msgstr "记忆、头像和首页建议"
 
-#: ../developer/web-new-task.md:198
+#: ../developer/web-new-task.md:202
 msgid ""
 "Memory holds the lasting rules agents follow for an owner. Avatars and "
 "home suggestions are worked out from recent requests on each read; they "
@@ -391,11 +396,11 @@ msgstr ""
 "记忆保存 agent 为某个所有者长期遵守的规则。头像和首页建议在每次读取时根据最近的请求推算；它们不保存、不提供给 "
 "agent，也不受记忆设置影响。"
 
-#: ../developer/web-new-task.md:202
+#: ../developer/web-new-task.md:206
 msgid "Memory"
 msgstr "记忆"
 
-#: ../developer/web-new-task.md:204
+#: ../developer/web-new-task.md:208
 msgid ""
 "A memory is one English sentence in one of two scopes: user memory "
 "applies to every project, and project memory to one repository, where it "
@@ -410,7 +415,7 @@ msgstr ""
 "`memory_delete`，默认保存到任务所在的仓库，除非被告知这条规则适用于所有项目。更新或删除会把旧记忆归档。每次写入都会检查任务的 "
 "attempt 是否仍是正在运行的那个。"
 
-#: ../developer/web-new-task.md:211
+#: ../developer/web-new-task.md:215
 msgid ""
 "When a task starts, the control plane adds the repository's and the "
 "user's active memories ahead of the request, up to 12,000 characters, "
@@ -431,7 +436,7 @@ msgstr ""
 "天内可以恢复。同一范围不会重复保存同一条规则（不计大小写和末尾标点）：再次添加时返回已保存的那条；会造成重复的编辑、恢复或批准会以 "
 "`memory_exists`（409）拒绝。"
 
-#: ../developer/web-new-task.md:222
+#: ../developer/web-new-task.md:226
 #, python-brace-format
 msgid ""
 "Claude Code also keeps notes of its own in a chat's sandbox, its auto "
@@ -573,7 +578,7 @@ msgstr ""
 msgid "The repositories the owner worked in or keeps memories for"
 msgstr "所有者工作过或保存有记忆的仓库"
 
-#: ../developer/web-new-task.md:259
+#: ../developer/web-new-task.md:263
 msgid ""
 "Refusals: `memory_changed` (409, stale version), `memory_scope_full` "
 "(409), `memory_invalid` (422, whose `reason` is `credential`, `length`, "
@@ -589,11 +594,11 @@ msgstr ""
 "token: use environment variables.”；agent 写的记忆或笔记则不能在凭据名称后面写 `:`、`=` "
 "或“is”。"
 
-#: ../developer/web-new-task.md:266
+#: ../developer/web-new-task.md:270
 msgid "Avatars and home suggestions"
 msgstr "头像和首页建议"
 
-#: ../developer/web-new-task.md:268
+#: ../developer/web-new-task.md:272
 #, python-brace-format
 msgid ""
 "Without a profile photo, an account is shown as one of seven generated "
@@ -614,7 +619,7 @@ msgstr ""
 " /v1/agent/insights` 返回 `{suggestions, avatar}`。所有图形都在本地以 SVG "
 "绘制；不嵌入任何标识或请求文本，也不使用图片服务或模型。"
 
-#: ../developer/web-new-task.md:279
+#: ../developer/web-new-task.md:283
 msgid ""
 "The avatar over New task's heading is a button that opens the seven "
 "companions (`CompanionShelf.tsx`), and on a first visit a line under it "
@@ -634,7 +639,7 @@ msgstr ""
 "/v1/agent/profile/companion` "
 "保存选择：以最后一次为准，个人资料的修订号不变。页面在保存完成之前就显示所选的一只，保存失败时恢复原样。"
 
-#: ../developer/web-new-task.md:288
+#: ../developer/web-new-task.md:292
 msgid ""
 "**How your avatar is generated**, under **My settings → Profile**, "
 "explains the companion, its habitat and the work-area badges "
@@ -643,7 +648,7 @@ msgstr ""
 "**My settings → Profile** 下的 **How your avatar is generated** "
 "介绍宝可梦伙伴、它的栖息地和工作领域徽章（`AvatarGuide.tsx`）。"
 
-#: ../developer/web-new-task.md:291
+#: ../developer/web-new-task.md:295
 msgid ""
 "An owner uploads or removes the photo, with their names, under **My "
 "settings → Profile** (`PATCH /v1/agent/profile`). Refusals: "
@@ -657,7 +662,7 @@ msgstr ""
 "MB 以内的 PNG、JPEG 或 WebP 图片）。其他字段被拒绝时，比如姓名里含有控制字符，返回的 422 "
 "不带类型。无论哪种拒绝，都不会保存任何内容。"
 
-#: ../developer/web-new-task.md:297
+#: ../developer/web-new-task.md:301
 msgid ""
 "The account menu and the header of **Settings → Account** show the same "
 "name and picture: the name saved under **My settings → Profile**, else "

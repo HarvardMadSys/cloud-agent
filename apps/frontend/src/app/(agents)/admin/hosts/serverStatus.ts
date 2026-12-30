@@ -27,7 +27,7 @@ export interface SandboxCount {
   stopped: number;
 }
 
-/** Null while the control plane is of a version that does not count them. */
+/** Null while one of them is known from the pool alone, which does not count them. */
 export function sandboxesOn(hosts: InventoryHost[]): SandboxCount | null {
   const total = { running: 0, stopped: 0 };
   for (const { running_sandboxes: running, stopped_sandboxes: stopped } of hosts) {

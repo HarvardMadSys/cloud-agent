@@ -18,5 +18,6 @@ export const queueStallEn = english({
     'A server could not restore this chat’s sandbox from its saved copy. It is tried again.',
   'jobPage.queueStall.serverRemoved':
     'Its server was removed, so it starts only if an administrator adds that server back.',
+  'jobPage.queueStall.serverFull': 'Waiting for a free place on this task’s server',
   'jobPage.queueStall.newTask': 'To go on now, start a new task.',
 });
