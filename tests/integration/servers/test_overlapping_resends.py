@@ -29,7 +29,8 @@ from tests.integration.servers.test_pending_message_send_now import (
     _steerable,
 )
 
-from cloud_agent.application import conversation_access, send_now
+from cloud_agent.application import conversation_access
+from cloud_agent.application.messages import send_now
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Awaitable, Callable

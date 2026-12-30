@@ -47,8 +47,9 @@ Never name a new field a bare `generation`: say what it counts, as in
 ## The layers
 
 A module imports only from its own layer and the layers below it, and the
-packages of one layer do not import each other in a circle. Imports inside
-functions and for types count too.
+packages of one layer do not import each other in a circle, nor do the packages
+and modules directly in `application/`. Imports inside functions and for types
+count too.
 [`apps/backend/architecture.toml`](../../apps/backend/architecture.toml) names
 the layers. No import breaks these rules, and `tests/unit/test_layers.py`
 refuses one that does. After a change to a layer, run
@@ -180,6 +181,12 @@ a field of their listener's class in `workers/process_services.py`,
 | `mcp/` | MCP hosting, transport, policy, and process-local runtime | Protocol or upstream session behavior changes |
 | `application/compute/` | A server's setup, lease, move and release, the pool's scaling, and the administrators' commands over hosts | A step in a server's life changes |
 | `application/goals/` | Goal orchestration and retry policy | Goal scheduling or progress policy changes |
+| `application/models/` | Connecting models: checking, saving and ending a connection, signing in at a provider, and kept vendor sign-ins | What a model connection or a sign-in for models does changes |
+| `application/integrations/` | Connecting MCP servers and SSH servers, and creating the deployment's GitHub App | What may be connected, or how a connection is checked, changes |
+| `application/workspace/` | Opening a chat's files and terminals for one request of its owner, which repositories the owner may still see, and the incidents of a chat's sandbox | Who may open a workspace or a terminal, or what a chat is told about its sandbox, changes |
+| `application/messages/` | Rewriting a draft, admitting a new task or message, sending waiting messages in order, and delivering one into a running turn | What a sent message must pass, or when it is delivered, changes |
+| `application/turns/` | Starting a chat's next turn, handing a claimed one to its host, stopping it, and native Forks | What starts, or what a turn is given at its claim, changes |
+| `application/accounts/` | Accounts and teams: sign-in, mail to owners, termination and erasure | What an account or a team may do, or what ends with it, changes |
 | `providers/` | External provider implementations, compute adapters in `compute/` | A provider's integration behavior changes |
 
 The other packages each own one feature or concern, which the flows and routes
@@ -252,15 +259,15 @@ repository's method would not take.
 
 `mcp/runtime.py` owns MCP sessions: lazy host construction, fenced reaping,
 maintenance and closing. The relay's handlers and bootstrap both call it
-directly. `application/send_now.py` owns the eager send-now handoff tasks;
+directly. `application/messages/send_now.py` owns the eager send-now handoff tasks;
 crash recovery stays with the durable delivery rows and their recovery worker.
 
-`application/chat_workspace.py` opens a chat's workspace for one request of its
+`application/workspace/chat_workspace.py` opens a chat's workspace for one request of its
 owner. `ChatWorkspace.open` checks the owner's access to the repositories, finds
 the host, registers the chat's group there and hands out a client that takes the
 start fence as it sends the first request that may start the container. The
 routes for files, Git, downloads and restores use it;
-`application/chat_terminals.py` adds what a terminal needs. A new route about a
+`application/workspace/chat_terminals.py` adds what a terminal needs. A new route about a
 chat's workspace starts from one of the two.
 
 `application/conversation_access.py` answers whether a chat may go on for its

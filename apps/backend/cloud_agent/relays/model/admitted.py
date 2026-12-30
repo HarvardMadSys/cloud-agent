@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
-from cloud_agent.application.operator_model_charges import Charge, report, write_charge
+from cloud_agent.application.models.operator_model_charges import Charge, report, write_charge
 from cloud_agent.domain.model_usage import TokenUsage
 from cloud_agent.domain.operator_models import ChargeOutcomeUnknown, request_cost
 from cloud_agent.logging_utils import get_logger
