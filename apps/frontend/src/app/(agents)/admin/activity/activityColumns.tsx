@@ -245,7 +245,6 @@ const TURN_CELLS: ListColumn<AdminRun>[] = [
   {
     key: 'used',
     label: 'CPU, memory',
-    hint: 'CPU time and the peak of memory, of the whole turn',
     folds: 'narrow',
     end: true,
     width: 'w-[12%]',
