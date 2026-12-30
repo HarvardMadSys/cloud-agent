@@ -48,6 +48,8 @@ def _number(value: float) -> str:
 
 
 def _amount(setting: Setting | HostSetting, value: float) -> str:
+    if setting.unit == "port":
+        return f"{value:.0f}"
     counted = setting.unit in {None, "count"}
     return _number(value) if counted else f"{_number(value)} {setting.unit}"
 

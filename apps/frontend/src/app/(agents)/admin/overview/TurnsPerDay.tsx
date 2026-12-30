@@ -3,14 +3,13 @@
 import Link from 'next/link';
 
 import { Bone } from '@/components/ui/Bone';
-import { EmptyState } from '@/components/ui/EmptyState';
 import type { AdminUsageDay } from '@/lib/api/adminUsage';
 import { dayBar } from '@/design/colors/charts';
 
 import { countOf, number } from '../shared';
 import type { PartRead } from '../useAdminRead';
 import { isPartialDay, shortDay } from '../usage/dashboard';
-import { OverviewPart } from './OverviewPart';
+import { NoTurns, NoTurnsOutline, OverviewPart } from './OverviewPart';
 import { dayTurnsHref, USAGE_DAYS, usageHref } from './present';
 import type { UsageRead } from './useOverview';
 
@@ -33,24 +32,23 @@ function DayName({ date, first }: { date: string; first: boolean }) {
   );
 }
 
-export function TurnsPerDay({ read }: { read: PartRead<UsageRead> }) {
+export function TurnsPerDay({
+  read,
+  quiet,
+}: {
+  read: PartRead<UsageRead>;
+  /** The week had no turn when it was last read. */
+  quiet: boolean;
+}) {
   return (
     <OverviewPart
       title="Turns per day"
       href={usageHref(read.data?.filters ?? null)}
       page="Usage"
       read={read}
-      loading={<Outline />}
+      loading={quiet ? <NoTurnsOutline /> : <Outline />}
     >
-      {({ usage }) =>
-        usage.summary.run_count === 0 ? (
-          <EmptyState className="py-2.5 text-sm leading-5">
-            No turns in the last {USAGE_DAYS} days
-          </EmptyState>
-        ) : (
-          <Days days={usage.days} />
-        )
-      }
+      {({ usage }) => (usage.summary.run_count === 0 ? <NoTurns /> : <Days days={usage.days} />)}
     </OverviewPart>
   );
 }

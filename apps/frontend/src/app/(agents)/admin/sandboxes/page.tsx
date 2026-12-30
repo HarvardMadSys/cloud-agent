@@ -308,6 +308,7 @@ function Sandboxes({ onDenied }: { onDenied: () => void }) {
               onChange: (search) => change({ search }),
             }}
             views={{
+              name: 'sandboxes',
               items: [
                 { value: 'running', label: 'Running', count: fleet.counts.running },
                 { value: 'stopped', label: 'Stopped', count: fleet.counts.stopped },

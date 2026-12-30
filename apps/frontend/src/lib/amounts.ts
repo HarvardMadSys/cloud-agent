@@ -34,10 +34,10 @@ const SAME_UNIT = new Map([
 
 /**
  * The sizes in which an amount stored in `unit` can be typed, smallest first. A unit without other
- * sizes, such as "per hour", is the only one, and a plain count has none.
+ * sizes, such as "per hour", is the only one, and a plain count and a port have none.
  */
 export function amountSizes(unit: string | undefined): AmountSize[] {
-  if (!unit || unit === 'count') return [];
+  if (!unit || unit === 'count' || unit === 'port') return [];
   if (unit === 'millicores') return [{ name: 'cores', one: 'core', factor: 1000 }];
   if (unit === 'cores') return [{ name: 'cores', one: 'core', factor: 1 }];
   const name = SAME_UNIT.get(unit) ?? unit;
@@ -66,11 +66,14 @@ export function storedAmount(count: number, size: AmountSize | undefined): numbe
   return Number((count * (size?.factor ?? 1)).toPrecision(15));
 }
 
-/** `4 hours`, `128 MB`, `1,024`. */
+/** `4 hours`, `128 MB`, `1,024`. The digits of a port are a name and stand together. */
 export function amountInWords(value: number, unit: string | undefined): string {
   const size = fittingSize(value, amountSizes(unit));
   const count = amountIn(value, size);
-  const number = count.toLocaleString('en-US', { maximumFractionDigits: 6 });
+  const number = count.toLocaleString('en-US', {
+    maximumFractionDigits: 6,
+    useGrouping: unit !== 'port',
+  });
   if (!size) return number;
   return `${number} ${count === 1 ? size.one : size.name}`;
 }

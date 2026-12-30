@@ -697,6 +697,7 @@ export const PAGES = {
     'servers',
     'hosts',
     'operations',
+    'connections',
     'audit',
     'sandboxes',
     'week',
