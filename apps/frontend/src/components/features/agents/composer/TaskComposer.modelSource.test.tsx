@@ -208,6 +208,14 @@ describe('TaskComposer model sources', () => {
     ['a model is chosen', {}],
     ['the chosen one is unavailable', { default_model: 'retired' }],
     [
+      'the service cannot start a task',
+      {
+        default_model: null,
+        default_model_connection_id: null,
+        github_load_status: 'unavailable' as const,
+      },
+    ],
+    [
       'a connection has to be set up first',
       { default_model: null, model_connections: [], model_connection_required: true },
     ],

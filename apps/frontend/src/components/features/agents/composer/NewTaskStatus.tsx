@@ -26,7 +26,7 @@ export function NewTaskStatus({
   leaving,
   keyboardHintId,
 }: {
-  /** There are models, and none is chosen. The app never picks one: it decides what a task costs. */
+  /** Models are on offer and none is chosen. None is picked: it decides what a task costs. */
   modelToChoose: boolean;
   onChooseModel: () => void;
   /** The plugins chosen stop Run, for `pluginBlockedReason`. */

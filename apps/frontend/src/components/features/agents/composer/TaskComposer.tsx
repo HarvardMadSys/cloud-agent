@@ -700,7 +700,7 @@ function TaskComposerContent({
       />
 
       <NewTaskStatus
-        modelToChoose={!locked && modelToChoose(config, modes, composerModel, provisional)}
+        modelToChoose={modelToChoose(config, modes, composerModel, provisional)}
         onChooseModel={() => popup.open('settings')}
         pluginsBlocked={pluginsBlocked}
         pluginBlockedReason={pluginBlockedReason}

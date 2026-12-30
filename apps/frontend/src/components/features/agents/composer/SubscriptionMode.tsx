@@ -19,8 +19,8 @@ export function useModelNotice(
 
 /**
  * Whether New task says that a model is still to be chosen. Not while something else is said of it,
- * a connection to set up or a pick that cannot run, nor on the last visit's config, which may be
- * from before the owner's first turn.
+ * a connection to set up or a pick that cannot run, nor while the service cannot start a task, nor
+ * on the last visit's config, which may be from before the owner's first turn.
  */
 export function modelToChoose(
   config: AgentConfigApi | null,
@@ -29,6 +29,7 @@ export function modelToChoose(
   provisional: boolean,
 ): boolean {
   if (!model.missingModel || model.unavailableHint || provisional) return false;
+  if (config?.github_load_status === 'unavailable') return false;
   return modes.mode === 'subscription' || config?.model_connection_required !== true;
 }
 
