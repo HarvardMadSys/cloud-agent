@@ -162,7 +162,7 @@ services:
   # credential and not this host's; this relay adds the host's credential to
   # each batch, and the control plane signs only objects the host may touch.
   # Separate from the runner because the runner drains first, and the sandbox
-  # manager still stores final archives while it shuts down. No Docker socket,
+  # manager may still be storing a checkpoint while it shuts down. No Docker socket,
   # no published port and not on the relay network.
   archive-relay:
     build:
@@ -287,7 +287,7 @@ services:
     networks:
       - internal
     depends_on:
-      # Stopped after the sandbox manager, whose shutdown stores final archives
+      # Stopped after the sandbox manager, which may still be storing a checkpoint
       # through it.
       archive-relay:
         condition: service_started

@@ -34,17 +34,21 @@ _SAFE_REASONS = frozenset(
         "sandbox deletion requires an idle group",
         "sandbox discard request identity changed",
         "sandbox discard target is no longer absent",
-        "sandbox lifecycle archive must finish before deletion",
         "shared sandbox container identity was lost",
         "shared sandbox lifecycle check is in progress",
         "shared workspace creation is in progress",
+        "shared workspace snapshot capture is in progress",
+        "shared workspace start is in progress",
+        "shared workspace stop is in progress",
+        "shared workspace stop is not finished",
+        "the sandbox's last operation must finish before deletion",
+        # COMPAT(remove-after=2027-01-31): hosts of earlier releases took a final archive at each
+        # stop.
+        "sandbox lifecycle archive must finish before deletion",
         "shared workspace final archive is blocked by native flush failure",
         "shared workspace final archive retry is pending",
         "shared workspace orphan finalization is pending",
-        "shared workspace snapshot capture is in progress",
         "shared workspace start archive completion is pending",
-        "shared workspace start is in progress",
-        "shared workspace stop is in progress",
     }
 )
 

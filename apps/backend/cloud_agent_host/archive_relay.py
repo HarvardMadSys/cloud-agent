@@ -6,7 +6,7 @@ batch of archive operations, and nothing else the caller sent, under the host cr
 flaw in the sandbox manager cannot claim work or read anything else as the host.
 
 It is a service of its own because a deployment drains the runner before the sandbox manager,
-whose shutdown still stores each retained group's final archive.
+whose shutdown can still store the checkpoint of a sandbox it stops.
 """
 
 from __future__ import annotations

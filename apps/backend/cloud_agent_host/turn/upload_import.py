@@ -44,6 +44,9 @@ def import_uploads(
     with lock_path.open("a+") as lock:
         os.fchmod(lock.fileno(), 0o600)
         fcntl.flock(lock, fcntl.LOCK_EX)
+        if fresh_container:
+            # What an earlier turn confirmed here went with the workspace it had prepared.
+            save_receipt(path, {"container_id": container_id, "files": {}})
         receipt = {} if fresh_container else read_receipt(path, container_id)
         if (
             receipt.get("thread_id") == job.thread_id

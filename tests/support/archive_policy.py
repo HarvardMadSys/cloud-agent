@@ -15,27 +15,26 @@ Hook = Callable[..., Any]
 
 @dataclass(frozen=True)
 class _Hooks:
-    """Each missing hook behaves as that transition has no archive."""
+    """Each missing hook behaves as that transition has no checkpoint."""
 
     on_stopped: Hook | None
-    on_prepare_final: Hook | None
-    on_invalidate_final: Hook | None
-    on_markerless_final: Hook | None
-    on_prepare_start: Hook | None
+    on_owe_checkpoint: Hook | None
+    on_drop_checkpoint: Hook | None
+    on_leave_checkpoint: Hook | None
     on_started: Hook | None
     on_restore_checkpoint: Hook | None
     on_environment_snapshot: Hook | None
     on_checkpoint_seq: Hook | None
     on_forget: Hook | None
 
-    def prepare_final(self, spec, inspection, members, *, start_seq) -> None:
-        if self.on_prepare_final is not None:
-            self.on_prepare_final(spec, inspection)
+    def owe_checkpoint(self, spec, inspection, members, *, start_seq) -> None:
+        if self.on_owe_checkpoint is not None:
+            self.on_owe_checkpoint(spec, inspection)
 
     def record_run(self, spec, inspection, members, *, start_seq) -> bool:
         return True
 
-    def stopped(self, spec, inspection, members, *, start_seq, checkpoint_later) -> None:
+    def take_checkpoint(self, spec, inspection, members, *, start_seq, later) -> None:
         if self.on_stopped is None:
             return
         if "start_seq" in inspect.signature(self.on_stopped).parameters:
@@ -43,23 +42,17 @@ class _Hooks:
         else:
             self.on_stopped(spec, inspection, members)
 
-    def invalidate_final(self, spec, inspection) -> None:
-        if self.on_invalidate_final is None:
-            raise SandboxError("no skipped final can be recorded")
-        self.on_invalidate_final(spec, inspection)
+    def leave_checkpoint(self, spec, inspection) -> None:
+        if self.on_leave_checkpoint is not None:
+            self.on_leave_checkpoint(spec, inspection)
 
-    def markerless_final(self, spec, inspection) -> bool:
-        if self.on_markerless_final is None:
-            return False
-        return self.on_markerless_final(spec, inspection)
+    def drop_checkpoint(self, spec, inspection) -> None:
+        if self.on_drop_checkpoint is not None:
+            self.on_drop_checkpoint(spec, inspection)
 
-    def prepare_start(self, spec, inspection) -> None:
-        if self.on_prepare_start is not None:
-            self.on_prepare_start(spec, inspection)
-
-    def started(self, spec, inspection) -> None:
+    def started(self, sandbox_id) -> None:
         if self.on_started is not None:
-            self.on_started(spec, inspection)
+            self.on_started(sandbox_id)
 
     def restore_checkpoint(self, sandbox_id, restore) -> str:
         if self.on_restore_checkpoint is None:
@@ -76,9 +69,6 @@ class _Hooks:
             return None
         return self.on_checkpoint_seq(spec, inspection)
 
-    def owes_only_checkpoint(self, spec, inspection) -> bool:
-        return False
-
     def checkpoints_due(self) -> list[str]:
         return []
 
@@ -88,45 +78,34 @@ class _Hooks:
     def checkpoint_not_begun(self, spec, container_id, error_type) -> None:
         raise AssertionError("no checkpoint is due")
 
-    def finals_waiting_for_space(self, container_ids) -> frozenset[str]:
-        return frozenset()
-
-    def final_waits_for_space(self, container_id) -> bool:
-        return False
-
-    def forget(self, sandbox_id, *, before=None) -> None:
+    def forget(self, sandbox_id) -> None:
         if self.on_forget is not None:
-            self.on_forget(sandbox_id, before)
+            self.on_forget(sandbox_id)
 
 
 def archives_turned_off() -> _Hooks:
-    """What the archive controller answers while an admin has archives turned off."""
-    return archive_hooks(
-        invalidate_final=lambda _spec, _inspection: None,
-        markerless_final=lambda _spec, _inspection: True,
-    )
+    """What the archive controller does while an admin has archives turned off: nothing."""
+    return archive_hooks()
 
 
 def archive_hooks(
     *,
     stopped: Hook | None = None,
-    prepare_final: Hook | None = None,
-    invalidate_final: Hook | None = None,
-    markerless_final: Hook | None = None,
-    prepare_start: Hook | None = None,
+    owe_checkpoint: Hook | None = None,
+    drop_checkpoint: Hook | None = None,
+    leave_checkpoint: Hook | None = None,
     started: Hook | None = None,
     restore_checkpoint: Hook | None = None,
     environment_snapshot: Hook | None = None,
     checkpoint_seq: Hook | None = None,
     forget: Hook | None = None,
 ) -> _Hooks:
-    """A policy that calls exactly the hooks given, as the supervisor's old keywords did."""
+    """A policy that calls exactly the hooks given; ``stopped`` takes a clean stop's checkpoint."""
     return _Hooks(
         on_stopped=stopped,
-        on_prepare_final=prepare_final,
-        on_invalidate_final=invalidate_final,
-        on_markerless_final=markerless_final,
-        on_prepare_start=prepare_start,
+        on_owe_checkpoint=owe_checkpoint,
+        on_drop_checkpoint=drop_checkpoint,
+        on_leave_checkpoint=leave_checkpoint,
         on_started=started,
         on_restore_checkpoint=restore_checkpoint,
         on_environment_snapshot=environment_snapshot,
@@ -139,10 +118,6 @@ _HOOK_NAMES = frozenset(inspect.signature(archive_hooks).parameters)
 
 
 def hooked_supervisor(manager: Any, **options: Any) -> SharedChatSessionSupervisor:
-    """A supervisor whose policy is the :func:`archive_hooks` named among ``options``.
-
-    With none named its archives are turned off, as an admin can have them.
-    """
+    """A supervisor whose policy is the :func:`archive_hooks` named among ``options``."""
     hooks = {name: options.pop(name) for name in _HOOK_NAMES & options.keys()}
-    policy = archive_hooks(**hooks) if hooks else archives_turned_off()
-    return SharedChatSessionSupervisor(manager, archive_policy=policy, **options)
+    return SharedChatSessionSupervisor(manager, archive_policy=archive_hooks(**hooks), **options)

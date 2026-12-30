@@ -1,4 +1,4 @@
-"""Owned recovery keeps slow final archives off observational request workers."""
+"""Owned recovery keeps a stop that has to be finished off observational request workers."""
 
 from __future__ import annotations
 
@@ -21,14 +21,14 @@ if TYPE_CHECKING:
         _LifecycleCheck,
     )
 
-    #: Recover one reserved group: ``(check, inspection, *, discovered, read_marker)``.
+    #: Recover one reserved group: ``(check, inspection, *, discovered)``.
     RecoverGroup = Callable[..., list[SharedSessionDescriptor]]
 
 logger = logging.getLogger(__name__)
 
 
 class SharedSessionRecovery:
-    """Drain finalization before closing archive services, never on ASGI's pool.
+    """Drain recovery before closing archive services, never on ASGI's pool.
 
     The reconciler reserves each group's lifecycle check before submit, which
     deduplicates listings and fences mutations until recovery finishes.
@@ -62,12 +62,11 @@ class SharedSessionRecovery:
         inspection: ChatSandboxInspection,
         *,
         discovered: bool,
-        read_marker: bool,
         background: bool,
     ) -> list[SharedSessionDescriptor] | None:
         """Run or enqueue one already-reserved group recovery."""
         if not background:
-            return self._recover(check, inspection, discovered, read_marker)
+            return self._recover(check, inspection, discovered)
         try:
             with self._lock:
                 if self._closed:
@@ -76,9 +75,7 @@ class SharedSessionRecovery:
                     self._executor = ThreadPoolExecutor(
                         max_workers=1, thread_name_prefix="shared-sandbox-recovery"
                     )
-                self._executor.submit(
-                    self._recover_background, check, inspection, discovered, read_marker
-                )
+                self._executor.submit(self._recover_background, check, inspection, discovered)
         except BaseException:
             self._finish(check)
             raise
@@ -89,11 +86,10 @@ class SharedSessionRecovery:
         check: _LifecycleCheck,
         inspection: ChatSandboxInspection,
         discovered: bool,
-        read_marker: bool,
     ) -> None:
         with bind(sandbox_id=check.spec.sandbox_id):
             try:
-                self._recover(check, inspection, discovered, read_marker)
+                self._recover(check, inspection, discovered)
             except Exception:
                 logger.exception("shared sandbox background recovery failed")
 
@@ -102,12 +98,9 @@ class SharedSessionRecovery:
         check: _LifecycleCheck,
         inspection: ChatSandboxInspection,
         discovered: bool,
-        read_marker: bool,
     ) -> list[SharedSessionDescriptor] | None:
         try:
-            return self._recover_group(
-                check, inspection, discovered=discovered, read_marker=read_marker
-            )
+            return self._recover_group(check, inspection, discovered=discovered)
         except SandboxError as exc:
             # One changed group must not cost the others their observations.
             logger.warning(

@@ -19,9 +19,6 @@ from cloud_agent.schemas.archive_requests import (
     ArchiveOperation,
     ArchiveRequestsRequest,
 )
-from cloud_agent_host.archive.sandbox_archive_s3 import (
-    lifecycle_object_key,
-)
 from cloud_agent_shared.environment_snapshots import owner_hash, snapshot_object_key
 from cloud_agent_shared.sandbox_archive_keys import checkpoint_object_key
 from cloud_agent_shared.sandbox_archive_settings import MAX_ARCHIVE_BYTES, SandboxArchivePolicy
@@ -52,6 +49,17 @@ ACCESS_KEY_POLICY = SandboxArchivePolicy(
 NAMESPACE = hashlib.sha256(b"cloud-agent-host").hexdigest()
 SANDBOX = "asbx_archive"
 SANDBOX_SHA256 = hashlib.sha256(SANDBOX.encode()).hexdigest()
+
+
+def lifecycle_object_key(
+    *, namespace_sha256: str, sandbox_sha256: str, generation: int, phase: str
+) -> str:
+    """The key under which a host of an earlier release writes a lifecycle archive."""
+    return (
+        f"cloud-agent/sandbox/v1/{namespace_sha256}/{sandbox_sha256}/g{generation}/{phase}.tar.gz"
+    )
+
+
 INITIAL = lifecycle_object_key(
     namespace_sha256=NAMESPACE, sandbox_sha256=SANDBOX_SHA256, generation=2, phase="initial"
 )

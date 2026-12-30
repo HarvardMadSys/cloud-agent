@@ -46,7 +46,6 @@ from cloud_agent_host.archive.sandbox_archive_s3 import (
     _is_not_found,
     _is_precondition_failure,
     is_sandbox_archive_conditional_conflict,
-    lifecycle_object_key,
 )
 from cloud_agent_host.logging_utils import configure_process_logging
 from cloud_agent_shared import sandbox_archive_settings
@@ -56,15 +55,7 @@ from cloud_agent_shared.sandbox_archive_keys import checkpoint_object_key, objec
 BUCKET = POLICY.bucket
 SANDBOX = "asbx_one"
 CHECKPOINT = checkpoint_object_key(sandbox_id=SANDBOX, generation=1, checkpoint_id="c" * 32)
-INITIAL, FINAL = (
-    lifecycle_object_key(
-        namespace_sha256=hashlib.sha256(b"host-namespace").hexdigest(),
-        sandbox_sha256=hashlib.sha256(SANDBOX.encode()).hexdigest(),
-        generation=1,
-        phase=phase,
-    )
-    for phase in ("initial", "final")
-)
+OTHER = checkpoint_object_key(sandbox_id=SANDBOX, generation=1, checkpoint_id="f" * 32)
 SNAPSHOT = snapshot_object_key(owner_hash("user-1"), "d" * 32)
 
 
@@ -86,7 +77,7 @@ def _write(key: str, phase: str, body: bytes) -> dict[str, Any]:
             "archive-sha256": hashlib.sha256(body).hexdigest(),
         },
         "ServerSideEncryption": "AES256",
-        **({"IfNoneMatch": "*"} if phase != "final" else {}),
+        "IfNoneMatch": "*",
         "Body": body,
         "ContentLength": len(body),
         "ChecksumAlgorithm": "SHA256",
@@ -198,7 +189,7 @@ def test_s3s_refusals_read_as_the_uploader_reads_boto3s(chain: Chain) -> None:
     with pytest.raises(S3ArchiveError) as replaced:
         chain.client.put_object(**_write(CHECKPOINT, "checkpoint", b"second"))
     with pytest.raises(S3ArchiveError) as missing:
-        chain.client.head_object(Bucket=BUCKET, Key=INITIAL)
+        chain.client.head_object(Bucket=BUCKET, Key=OTHER)
 
     assert replaced.value.response["Error"]["Code"] == "PreconditionFailed"
     assert replaced.value.response["ResponseMetadata"]["HTTPStatusCode"] == 412
@@ -216,11 +207,11 @@ def test_s3s_refusals_read_as_the_uploader_reads_boto3s(chain: Chain) -> None:
 def test_a_refusal_on_the_way_to_s3_never_reads_as_s3s_answer(chain: Chain) -> None:
     chain.store.holds = False
     with pytest.raises(ArchiveSigningError) as refused:
-        chain.client.put_object(**_write(FINAL, "final", b"stop"))
+        chain.client.put_object(**_write(OTHER, "checkpoint", b"stop"))
     chain.store.holds = True
     chain.store.policy = replace(POLICY, bucket="moved-bucket", revision=5)
     with pytest.raises(ArchiveSigningError) as moved:
-        chain.client.put_object(**_write(FINAL, "final", b"stop"))
+        chain.client.put_object(**_write(OTHER, "checkpoint", b"stop"))
 
     assert (refused.value.status, refused.value.error_type) == (403, "archive_request_refused")
     # 409 is also the status of S3's write conflict, which the uploader retries.
@@ -265,12 +256,12 @@ def test_a_request_signed_ahead_is_signed_again_before_it_could_expire(
 ) -> None:
     monkeypatch.setattr(presigned, "SIGNING_WINDOW", 4)
     chunks = [b"abcd", b"efgh", b"ij"]
-    whole = _write(FINAL, "final", b"".join(chunks))
+    whole = _write(OTHER, "checkpoint", b"".join(chunks))
     created = chain.client.create_multipart_upload(
         **{name: whole[name] for name in ("Bucket", "Key", "ContentType", "Metadata")}
     )
     calls = [
-        ("upload_part", _part(created["UploadId"], FINAL, number, chunk))
+        ("upload_part", _part(created["UploadId"], OTHER, number, chunk))
         for number, chunk in enumerate(chunks, start=1)
     ]
 
@@ -345,18 +336,19 @@ def test_one_snapshot_version_is_deleted(chain: Chain) -> None:
 
 
 def test_an_error_inside_a_completions_200_is_tried_once_more(chain: Chain) -> None:
-    upload_id, parts = chain.multipart(FINAL, "final", [b"abcd", b"ef"])
+    upload_id, parts = chain.multipart(OTHER, "checkpoint", [b"abcd", b"ef"])
     chain.s3.complete_error = "InternalError"
     complete = {
         "Bucket": BUCKET,
-        "Key": FINAL,
+        "Key": OTHER,
         "UploadId": upload_id,
         "MultipartUpload": {"Parts": parts},
+        "IfNoneMatch": "*",
     }
 
     done = chain.client.complete_multipart_upload(**complete)
 
-    assert done["VersionId"] == chain.s3.current(FINAL).version_id
+    assert done["VersionId"] == chain.s3.current(OTHER).version_id
     completions = [entry for entry in chain.s3.served if entry[0] == "complete_multipart_upload"]
     assert len(completions) == 2
     # Both tries were signed once: the URL is still fresh.
@@ -365,7 +357,7 @@ def test_an_error_inside_a_completions_200_is_tried_once_more(chain: Chain) -> N
 
 
 def test_an_error_inside_every_200_reads_as_s3s_server_error(chain: Chain) -> None:
-    upload_id, parts = chain.multipart(FINAL, "final", [b"abcd", b"ef"])
+    upload_id, parts = chain.multipart(OTHER, "checkpoint", [b"abcd", b"ef"])
 
     def failing(request: httpx.Request) -> httpx.Response:
         chain.s3.complete_error = "SlowDown"
@@ -374,12 +366,16 @@ def test_an_error_inside_every_200_reads_as_s3s_server_error(chain: Chain) -> No
     client = chain.with_transport(failing)
     with pytest.raises(S3ArchiveError) as failed:
         client.complete_multipart_upload(
-            Bucket=BUCKET, Key=FINAL, UploadId=upload_id, MultipartUpload={"Parts": parts}
+            Bucket=BUCKET,
+            Key=OTHER,
+            UploadId=upload_id,
+            MultipartUpload={"Parts": parts},
+            IfNoneMatch="*",
         )
 
     assert failed.value.response["Error"]["Code"] == "SlowDown"
     assert failed.value.response["ResponseMetadata"]["HTTPStatusCode"] == 500
-    assert chain.s3.current(FINAL) is None
+    assert chain.s3.current(OTHER) is None
 
 
 def test_s3_is_tried_once_more_after_a_dropped_connection(chain: Chain) -> None:

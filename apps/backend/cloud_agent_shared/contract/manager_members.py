@@ -42,9 +42,7 @@ CHANGED: Final = Refusal("changed", 409, ContainerChange)
 LEASE_LOST: Final = Refusal("lease_lost", 409, ContainerChange)
 #: The manager restarted since it gave out the lease, and did nothing for the request.
 ACTIVATION_UNKNOWN: Final = Refusal("activation_unknown", 409, ContainerChange)
-#: The group's final archive waits for the disk to have room.
-DISK_FULL: Final = Refusal("disk_full", 409, ContainerChange)
-CONFLICTS: Final = (TRANSITION, BUSY, CHANGED, LEASE_LOST, ACTIVATION_UNKNOWN, DISK_FULL)
+CONFLICTS: Final = (TRANSITION, BUSY, CHANGED, LEASE_LOST, ACTIVATION_UNKNOWN)
 #: The chat's sandbox or its agent's session does not exist any more.
 GONE: Final = Refusal("gone", 410)
 #: The host holds no sandbox of the chat, at least until the control plane registers its group.

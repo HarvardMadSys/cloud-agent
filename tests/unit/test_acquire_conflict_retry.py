@@ -61,20 +61,11 @@ if TYPE_CHECKING:
 # ── the sandbox manager names its conflicts ────────────────────────────────
 
 
-def _disk_full(kind: type[SessionBusy]) -> SessionBusy:
-    refusal = kind("shared workspace final archive retry is pending")
-    refusal.disk_full = True
-    return refusal
-
-
 @pytest.mark.parametrize(
     ("error", "kind"),
     [
         (SessionInTransition("shared sandbox lifecycle check is in progress"), "transition"),
         (SessionBusy("chat 'athr_a' already has an active turn"), "busy"),
-        (_disk_full(SessionBusy), "disk_full"),
-        # Over by itself, whatever the disk: the archive may be stored this time.
-        (_disk_full(SessionInTransition), "transition"),
         (SessionChanged("shared sandbox lifecycle changed during activation"), "changed"),
         (SessionLeaseLost("member activation generation is stale"), "lease_lost"),
         (StaleStartFence("start fence is sealed"), "lease_lost"),
@@ -99,11 +90,7 @@ def _group_in(**life) -> SimpleNamespace:
                 "start": None,
                 "stop": None,
                 "container_lost": False,
-                "initial_preservation": False,
-                "final_archive_pending": False,
-                "final_archive_blocked": False,
-                "orphan": None,
-                "start_completion_pending": False,
+                "unfinished_stop": None,
                 "archive_request_id": None,
                 **life,
             }
@@ -127,13 +114,9 @@ _HELD = object()
         (Operation.MUTATION, {"exclusive": _HELD}, SessionInTransition),
         # And what lasts until someone acts.
         (Operation.MANIFEST, {"archive_request_id": "arch_1"}, SessionBusy),
-        (Operation.RUN, {"orphan": _HELD}, SessionBusy),
-        (
-            Operation.START,
-            {"final_archive_pending": True, "final_archive_blocked": True},
-            SessionBusy,
-        ),
-        (Operation.MUTATION, {"start_completion_pending": True}, SessionBusy),
+        (Operation.RUN, {"unfinished_stop": _HELD}, SessionBusy),
+        (Operation.START, {"unfinished_stop": _HELD}, SessionBusy),
+        (Operation.MUTATION, {"unfinished_stop": _HELD}, SessionBusy),
     ],
 )
 def test_only_an_operation_in_progress_refuses_as_a_transition(operation, life, refusal):
@@ -251,7 +234,6 @@ def _refusing_client(status: int, headers: dict[str, str]) -> SandboxManagerClie
     ("status", "headers", "conflict"),
     [
         (409, {CONFLICT_HEADER: "transition"}, "transition"),
-        (409, {CONFLICT_HEADER: "disk_full"}, "disk_full"),
         (409, {CONFLICT_HEADER: "busy"}, "busy"),
         # A 409 naming nothing, or a value this runner does not know, names
         # no conflict.
@@ -397,15 +379,15 @@ def test_a_container_lost_during_activation_is_lost_not_changed(monkeypatch):
     supervisor.register_manifest(_spec(), _members())
     state = supervisor.state
     group = state.members["athr_source"]
-    start_and_prove = supervisor._lifecycle.start_and_prove
+    start_group = supervisor._lifecycle.start_group
 
     def started_then_lost(*args, **kwargs):
-        inspection = start_and_prove(*args, **kwargs)
+        inspection = start_group(*args, **kwargs)
         with state.lock:
             state.mark_container_lost_locked(group)
         return inspection
 
-    monkeypatch.setattr(supervisor._lifecycle, "start_and_prove", started_then_lost)
+    monkeypatch.setattr(supervisor._lifecycle, "start_group", started_then_lost)
     with pytest.raises(RetainedChatLost, match="container identity was lost"):
         _acquire(supervisor)
 
@@ -672,7 +654,6 @@ def test_a_turn_that_meets_a_momentary_conflict_runs_without_going_back_to_the_q
         ("busy", "sandbox_busy"),
         ("lease_lost", "sandbox_busy"),
         (None, "sandbox_busy"),
-        ("disk_full", "sandbox_disk_full"),
     ],
 )
 def test_a_lasting_conflict_a_stale_lease_or_an_unnamed_one_goes_back_at_once(
@@ -863,7 +844,7 @@ def test_a_new_chat_whose_refused_request_created_the_container_skips_the_marker
 
     assert run.result == 0
     assert run.supervisor.acquire_shared.call_count == 2
-    run.supervisor.initial_archive_status.assert_not_called()
+    run.manager.markers.found_workspace.assert_not_called()
 
 
 # ── through a real sandbox manager ─────────────────────────────────────────

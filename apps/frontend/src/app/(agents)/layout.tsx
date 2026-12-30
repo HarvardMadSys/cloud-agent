@@ -28,7 +28,7 @@ import { isUnknownTaskAddress } from '@/components/features/agents/taskAddress';
 import { useAuth, useT } from '@/components/providers';
 import { hasAgentPermission } from '@/components/providers/AuthProvider';
 import { showsAdminSections, sidebarNavigation } from './sidebarNavigation';
-import { AboutProvider } from '@/components/AboutDialog';
+import { AboutProvider } from '@/components/AboutProvider';
 import { AccountMenu } from '@/components/features/agents/sidebar/AccountMenu';
 import { SIDEBAR_ICON_BUTTON } from '@/components/features/agents/sidebar/sidebarIconButton';
 import { useKeyboardShortcuts } from '@/lib/keyboardShortcutPreferences';

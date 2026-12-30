@@ -3,8 +3,9 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import toast from 'react-hot-toast';
-import { useOpenAbout } from '@/components/AboutDialog';
+import { useOpenAbout } from '@/components/AboutProvider';
 import { useAuth, useT } from '@/components/providers';
+import { preloadLandingPage } from '@/components/features/landing/preloadLandingPage';
 import { AvatarImage } from '@/components/features/profile/AvatarImage';
 import { accountDisplayName } from '@/components/features/profile/accountName';
 import { useUserProfile } from '@/components/features/profile/useUserProfile';
@@ -190,6 +191,9 @@ export function AccountMenu({ variant }: { variant: 'sidebar' | 'header' }) {
             menuRef={menu}
             submenuRef={submenu}
             showAbout={showAbout}
+            // Passed from here: the menu's own code has a part of that page, the credit in About.
+            // Asked for there, the file with it would be left out, and come after signing out.
+            preloadLandingPage={preloadLandingPage}
             {...{ style, onKeyDown, signedInAs, close }}
           />,
           document.body,
