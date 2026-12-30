@@ -32,6 +32,18 @@ it('takes the controller to have stopped after ten minutes without a look', () =
   expect(after(10 * 60 + 5)).toBe('Not working');
 });
 
+it('goes by the time of the server in the answer, whatever the clock of the browser says', () => {
+  const pool = autoscalingPool({}, { observed_at: '2026-10-11T12:00:00Z' });
+  const answered = (after: string) => ({ ...pool, observed_at: `2026-10-11T12:${after}:00Z` });
+  // The browser's is far from both.
+  expect(poolState(answered('01')).state).toBe('On');
+  expect(poolReasons(answered('01'))).toEqual([]);
+  expect(poolState(answered('12'))).toMatchObject({
+    state: 'Not working',
+    why: 'Last looked 12m ago',
+  });
+});
+
 describe('a step that was refused', () => {
   it('says each reason in a sentence, and in a few words on the figure', () => {
     for (const code of Object.keys(REFUSED)) {
@@ -59,6 +71,11 @@ describe('a step that was refused', () => {
     expect(poolReasons(pool)).toEqual([GENERAL]);
     expect(lastDecision(pool)).toBe('No new server');
   });
+});
+
+it('marks what waits for an administrator otherwise than what failed', () => {
+  for (const code of ['failed_servers', 'acquire_blocked', 'retire_unknown', 'placement_pinned'])
+    expect(poolState(stopped(code))).toMatchObject({ tone: 'warning', state: 'Stopped' });
 });
 
 describe('a limit that is not confirmed', () => {

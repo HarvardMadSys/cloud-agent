@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { useCallback, useState } from 'react';
 import { useT } from '@/components/providers';
 import { USAGE_PATH } from '@/lib/appPaths';
+import { buttonClass } from '@/components/ui/Button';
 import { DialogFrame } from '@/components/ui/DialogFrame';
 
 const CONTEXT_INSIGHTS_HREF = `${USAGE_PATH}#usage-context-insights`;
@@ -20,11 +21,7 @@ function ContextCommandDialog({ onClose }: { onClose: () => void }) {
       onClose={onClose}
       bodyDescribes
       footer={
-        <Link
-          href={CONTEXT_INSIGHTS_HREF}
-          className="ui-button ui-button-secondary"
-          onClick={onClose}
-        >
+        <Link href={CONTEXT_INSIGHTS_HREF} className={buttonClass('secondary')} onClick={onClose}>
           {t('context.command.openInsights')}
         </Link>
       }

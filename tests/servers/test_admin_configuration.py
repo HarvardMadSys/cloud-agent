@@ -41,6 +41,8 @@ if TYPE_CHECKING:
 
 URL = "/admin/agent/configuration"
 ADMIN = {"Authorization": "Bearer configuration-admin-token"}
+#: What names a document there are several of.
+_NAMELESS = {"host": None, "allocation_id": None}
 
 
 class _Repository:
@@ -71,7 +73,7 @@ class _Repository:
         return [
             SavedDocument(
                 edit.document,
-                edit.host,
+                edit.target,
                 edit.reviewed_revision + 1,
                 edit.changes,
                 self.changes,
@@ -96,6 +98,11 @@ def _client(repository) -> TestClient:
     install_domain_errors(app)
     use_services(app, storage=partial_storage(configuration=repository))
     return TestClient(app, headers=ADMIN)
+
+
+def _lease(**names: str) -> dict[str, Any]:
+    changes = {"reason": "A long evaluation"}
+    return {"document": "lease", **names, "reviewed_revision": 1, "changes": changes}
 
 
 def _application(changes: dict[str, Any], reviewed: Any = 4) -> dict[str, Any]:
@@ -167,6 +174,35 @@ def test_every_published_setting_is_saved_in_its_document(client, repository, pr
     assert application.changes.items() >= limits.items()
 
 
+def test_the_page_of_a_server_has_its_turns_at_once_and_its_lease(client) -> None:
+    answer = client.get(URL).json()
+    [turns] = answer["server"]
+    [slots] = turns["settings"]
+    assert slots == {
+        "document": "server",
+        "key": "slots",
+        "label": "Turns at once",
+        "kind": "integer",
+        "unset": "The number from its installation",
+        "minimum": 2,
+        "maximum": 128,
+        "applies_to": "New turns",
+        "consequence": {"text": "Turns above the new limit finish first.", "when": "lowered"},
+        "comma_separated": False,
+        "ordered": False,
+        "multiline": False,
+        "secret": False,
+    }
+    lease = {one["key"]: one for group in answer["lease"] for one in group["settings"]}
+    assert {
+        one["value"]: bool(one["consequence"]) for one in lease["management_mode"]["choices"]
+    } == {
+        "observe": True,
+        "manage": True,
+    }
+    assert "consequence" not in lease["management_mode"]
+
+
 def test_a_save_answers_each_document_with_its_revision(client, repository) -> None:
     answer = client.put(
         URL,
@@ -187,8 +223,14 @@ def test_a_save_answers_each_document_with_its_revision(client, repository) -> N
         200,
         {
             "documents": [
-                {"document": "application", "host": None, "revision": 5, "changes": []},
-                {"document": "server", "host": "cedar", "revision": 3_000_002, "changes": []},
+                {**_NAMELESS, "document": "application", "revision": 5, "changes": []},
+                {
+                    **_NAMELESS,
+                    "document": "server",
+                    "host": "cedar",
+                    "revision": 3_000_002,
+                    "changes": [],
+                },
             ]
         },
     )
@@ -377,6 +419,11 @@ def test_a_character_that_cannot_be_saved_is_refused_in_plain_words(client, text
         {"documents": [_application({"max_attempts": 3})] * 2},
         {"documents": [{**_application({"max_attempts": 3}), "host": "cedar"}]},
         {"documents": [{**_application({"slots": 3}), "document": "server"}]},
+        {"documents": [_lease()]},
+        {"documents": [_lease(host="cedar")]},
+        {"documents": [_lease(host="cedar", allocation_id="a1")]},
+        {"documents": [{**_server("cedar"), "allocation_id": "a1"}]},
+        {"documents": [_lease(allocation_id="a1"), _lease(allocation_id="a1")]},
         {"documents": [{**_application({"slots": 3}), "document": "nothing"}]},
         {"documents": [_application({"max_attempts\x00": 3})]},
         {"documents": [_application({"max_attempts": {"value": 3}})]},
@@ -609,7 +656,7 @@ def test_a_secret_of_the_archive_needs_the_encryption_key_too(client, repository
 def _recorded(number: int, *changes: RecordedChange) -> RecordedSave:
     at = datetime(2026, 12, 20, tzinfo=UTC)
     actor = {"actor_id": "admin:ben", "actor_type": "admin", "actor_label": "ben"}
-    return RecordedSave(number, "application", None, number, actor, at, "Why", changes)
+    return RecordedSave(number, "application", None, None, number, actor, at, "Why", changes)
 
 
 def test_the_history_says_what_cannot_be_undone(client, repository) -> None:
@@ -651,7 +698,11 @@ def test_the_history_says_what_cannot_be_undone(client, repository) -> None:
     "query",
     [
         {"document": "server"},
+        {"document": "server", "allocation_id": "a1"},
+        {"document": "lease"},
+        {"document": "lease", "host": "cedar"},
         {"document": "servers", "host": "cedar"},
+        {"allocation_id": "a1"},
         {"host": "cedar"},
         {"key": "slots"},
         {"document": "other"},

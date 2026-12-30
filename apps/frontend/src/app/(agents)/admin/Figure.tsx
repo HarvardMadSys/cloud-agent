@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import type { ReactNode, Ref } from 'react';
 
 import { Bone } from '@/components/ui/Bone';
 import { Stat } from '@/components/ui/StatStrip';
@@ -33,17 +33,21 @@ export function Figure<T>({
   label,
   href,
   onOpen,
+  opener,
   read,
   children,
 }: {
   label: string;
   href?: string;
   onOpen?: () => void;
+  /** The button of `onOpen`. */
+  opener?: Ref<HTMLButtonElement>;
   read: PartRead<T>;
   children: (data: T) => Shown;
 }) {
-  if (read.data !== null) return <Stat {...{ label, href, onOpen }} {...children(read.data)} />;
-  if (read.error !== null) return <Stat {...{ label, onOpen }} {...NO_READING} />;
+  if (read.data !== null)
+    return <Stat {...{ label, href, onOpen, opener }} {...children(read.data)} />;
+  if (read.error !== null) return <Stat {...{ label, onOpen, opener }} {...NO_READING} />;
   return (
     <Stat
       label={label}

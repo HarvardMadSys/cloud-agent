@@ -1,6 +1,5 @@
 'use client';
 
-import { lazy } from 'react';
 import { lazyPanel } from '@/components/features/agents/lazyPanel';
 
 // Optional panels, so loading a conversation does not also load them.
@@ -39,9 +38,4 @@ export const RecordedDiffPanel = lazyPanel(
 export const SideChat = lazyPanel(
   () => import('../conversation/SideChat').then((module) => module.SideChat),
   'conversationPage.loadingSideChat',
-);
-export const PluginSelectionDialog = lazy(() =>
-  import('../plugins/PluginSelectionDialog').then((module) => ({
-    default: module.PluginSelectionDialog,
-  })),
 );
