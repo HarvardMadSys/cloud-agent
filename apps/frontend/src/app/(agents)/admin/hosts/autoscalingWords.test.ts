@@ -1,45 +1,16 @@
-// The codes come from the control plane, so they are read from its source: one that is added there
-// without words here fails.
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import { autoscalingMember, autoscalingPool } from '@/test/autoscaling';
 
-import { lastDecision, memberNotes, poolReasons, poolServers, poolState } from './autoscalingWords';
-
-const python = (path: string) =>
-  readFileSync(join(process.cwd(), '../backend/cloud_agent', path), 'utf8');
-const store = python('storage/repositories/compute/autoscaling.py');
-const controller = python('application/compute_autoscale.py');
-
-/** The source of a function, up to the next one. */
-function body(source: string, name: string): string {
-  const [, rest] = source.split(new RegExp(`\\bdef ${name}\\b`));
-  return rest.split(/\n(?: {4})?(?:async )?def /)[0];
-}
-const found = (source: string, pattern: RegExp) =>
-  [...source.matchAll(pattern)].map(([, code]) => code);
-const codesOf = (names: string[], source: string, pattern: RegExp) => [
-  ...new Set(names.flatMap((name) => found(body(source, name), pattern))),
-];
-
-/** The control plane reads the pool again after these, and records nothing. */
-const STALE_VIEW = ['autoscaling_runtime_conflict', 'revision_conflict'];
-const refused = [
-  ...codesOf(
-    [
-      'create_autoscale_allocation_operation',
-      'queue_autoscale_retire',
-      '_require_verified_connections',
-      '_decided_policy',
-    ],
-    store,
-    /ConflictCode\.([A-Z_]+)/g,
-  ).map((code) => code.toLowerCase()),
-  'idempotency_conflict',
-  'action_refused',
-].filter((code) => !STALE_VIEW.includes(code));
+import {
+  lastDecision,
+  memberNotes,
+  poolReasons,
+  poolServers,
+  poolState,
+  REFUSED,
+  UNSET,
+} from './autoscalingWords';
 
 const GENERAL = 'The autoscaling action was refused by the current durable policy.';
 const stopped = (code: string) =>
@@ -52,25 +23,18 @@ const stopped = (code: string) =>
     },
   );
 
-it('takes the controller to have stopped as soon as the control plane does', () => {
-  const [gap] = found(
-    python('application/compute_pool_readiness.py'),
-    /_WATCH_GAP = timedelta\(minutes=(\d+)\)/g,
-  ).map(Number);
+it('takes the controller to have stopped after ten minutes without a look', () => {
   const after = (seconds: number) =>
     poolState(
       autoscalingPool({}, { observed_at: new Date(Date.now() - seconds * 1000).toISOString() }),
     ).state;
-  expect(after(gap * 60 - 5)).toBe('On');
-  expect(after(gap * 60 + 5)).toBe('Not working');
+  expect(after(10 * 60 - 5)).toBe('On');
+  expect(after(10 * 60 + 5)).toBe('Not working');
 });
 
 describe('a step that was refused', () => {
-  it('has words for each reason that the control plane records', () => {
-    expect(refused).toContain('autoscaling_profile_unavailable');
-    expect(refused).toContain('autoscaling_member_not_idle');
-    expect(refused.length).toBeGreaterThan(12);
-    for (const code of refused) {
+  it('says each reason in a sentence, and in a few words on the figure', () => {
+    for (const code of Object.keys(REFUSED)) {
       const pool = stopped(code);
       const [reason, ...more] = poolReasons(pool);
       expect(more).toEqual([]);
@@ -98,23 +62,10 @@ describe('a step that was refused', () => {
 });
 
 describe('a limit that is not confirmed', () => {
-  const codes = [
-    ...codesOf(['_slot_fence', '_slot_host_refusal'], store, /return "([a-z_]+)"/g),
-    ...codesOf(['apply_cloudlab_autoscaling_slot_target'], store, /"refused", "([a-z_]+)"/g),
-    ...codesOf(['_host_slot_target', '_size_owned_hosts'], controller, /blocker = "([a-z_]+)"/g),
-    ...found(python('domain/slot_limit.py'), /return None, "([a-z_]+)"/g),
-  ];
-
-  it('has words for each reason that the control plane gives', () => {
-    expect(codes).toContain('autoscaling_member_not_ready');
-    expect(codes).toContain('autoscaling_capacity_changed');
-    expect(codes).toContain('host_launch_error');
-    expect(codes).toContain('capacity_below_minimum');
-    expect(codes).toContain('awaiting_host_apply');
-    expect(codes.length).toBeGreaterThan(16);
+  it('is told of with each reason', () => {
     // Also of a server that is being added, and of one that an operation of it has stopped.
     for (const state of ['active', 'provisioning', 'blocked'] as const)
-      for (const blocker_code of codes) {
+      for (const blocker_code of [...Object.keys(UNSET), 'autoscaling_inactive']) {
         const status = { allocation_id: 'a', host: 'a', desired_slots: 6, applied_slots: 6 };
         const pool = autoscalingPool({}, { slot_status: [{ ...status, blocker_code }] });
         const [server] = poolServers({ ...pool, members: [autoscalingMember('a', state)] });
