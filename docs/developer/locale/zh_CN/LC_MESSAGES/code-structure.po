@@ -841,8 +841,8 @@ msgid "It can be removed when"
 msgstr "何时可以移除"
 
 #: ../developer/code-structure.md
-msgid "`compute_resources`, `local_accounts`"
-msgstr "`compute_resources`、`local_accounts`"
+msgid "`local_accounts`"
+msgstr "`local_accounts`"
 
 #: ../developer/code-structure.md
 msgid "The administrator settings move into one saved configuration"

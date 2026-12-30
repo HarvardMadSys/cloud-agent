@@ -489,7 +489,9 @@ class World:
                 status="verified",
             )
         await repo.set_sign_in_key("key", **BY_ADMIN)
-        self.commands = ComputeCommands(repository=repo, registry=self.registry, secrets=secrets)
+        self.commands = ComputeCommands(
+            store=partial_storage(compute_resources=repo), registry=self.registry, secrets=secrets
+        )
         routes = [f"slot-{i}" for i in range(policy["max_hosts"])]
         profiles = {
             name: DeploymentProfile(
@@ -579,11 +581,12 @@ class World:
             task.cancel()
         self.runs.clear()
         reconciler = ComputeReconciler(
-            commands=self.commands, store=partial_storage(host_pool=self.hosts), bootstrap=self
+            commands=self.commands,
+            store=partial_storage(compute_resources=self.repo, host_pool=self.hosts),
+            bootstrap=self,
         )
         self.autoscaler = CloudLabAutoscaler(
-            repository=self.repo,
-            store=partial_storage(host_pool=self.hosts),
+            store=partial_storage(compute_resources=self.repo, host_pool=self.hosts),
             expected_deployment_sha="",
             alert=self.alert,
         )

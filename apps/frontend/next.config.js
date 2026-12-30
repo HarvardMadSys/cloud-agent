@@ -224,6 +224,9 @@ const nextConfig = {
       sendLayoutsOnce(config);
       sendVsCodeAsOne(config);
       sendExtensionHostWhole(config);
+      // Next.js names a file that some page loads first with a `-`, and any other with a `.`. The
+      // list of the files that load later is on every page, and had a line for each of the first.
+      config.output.chunkFilename = config.output.filename;
     }
     config.module.rules.push(AGENT_API_RULE);
     config.module.rules.push(SVG_NAMES_RULE);
