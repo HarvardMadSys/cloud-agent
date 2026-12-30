@@ -207,18 +207,37 @@ export function useValueEditor(options: ValueEditorOptions) {
   const [lost, setLost] = useState<LostSave | null>(null);
   const sending = useAction();
   const sentNow = useRef<Unsaved[] | null>(null);
-  const latest = useRef({ options, unsaved: [] as Unsaved[], onlyLeftOut: false });
+
+  /**
+   * Whether `to` changes what is saved, with the defaults of now or with those that the drafts
+   * would leave. A value that is no change with one of them stays: the other one can still come.
+   */
+  const isNew = useCallback(
+    (all: Drafts, field: SettingField, to: SettingValue | null) =>
+      [{}, all].some((entered) => {
+        const { fieldOf: now } = resolvedWith(fields, savedOf, entered, resolve);
+        return isChange(now(field) ?? field, savedOf(field), to);
+      }),
+    [fields, savedOf, resolve],
+  );
+  const latest = useRef({ options, isNew, unsaved: [] as Unsaved[], onlyLeftOut: false });
 
   // A draft that is saved has done its work, whoever saved it. Kept, it would come back as a change
-  // once somebody saves another value, with a revision at which the server sees no conflict.
+  // once somebody saves another value, with a revision at which the server sees no conflict. So it
+  // goes with the first reading that it is no change of, or was none of until then. An edit takes
+  // away no other draft: a default that is being typed may be the saved one on the way.
   useEffect(() => {
-    const done = fields.filter((field) => {
-      const draft = drafts[idOf(field)];
-      if (!draft || isOpened(field, draft.to)) return false;
-      return !isChange(field, savedOf(field), draft.to);
-    });
-    if (done.length) setDrafts((all) => without(all, done.map(idOf)));
-  }, [fields, savedOf, drafts]);
+    const drop = () =>
+      setDrafts((all) => {
+        const done = fields.filter((field) => {
+          const draft = all[idOf(field)];
+          return draft && !isOpened(field, draft.to) && !isNew(all, field, draft.to);
+        });
+        return without(all, done.map(idOf));
+      });
+    drop();
+    return drop;
+  }, [fields, isNew]);
 
   const { fieldOf, valueOf } = useMemo(
     () => resolvedWith(fields, savedOf, drafts, resolve),
@@ -295,7 +314,7 @@ export function useValueEditor(options: ValueEditorOptions) {
   const notSaved = [...idle, ...gone];
   const { unsaved, leftOut } = shownWhile(sending.busy && sentNow.current, waiting, notSaved);
   const onlyLeftOut = !waiting.length && notSaved.length > 0;
-  latest.current = { options, unsaved, onlyLeftOut };
+  latest.current = { options, isNew, unsaved, onlyLeftOut };
 
   /** Every setting a rule refuses, one that is not changed itself included. */
   const refusalAt = (field: SettingField): string | undefined => {
@@ -357,16 +376,16 @@ export function useValueEditor(options: ValueEditorOptions) {
   const enter = useCallback(
     (field: SettingField, to: SettingValue | null) => {
       const id = idOf(field);
-      const saved = latest.current.options.savedOf(field);
-      // What every server has, entered again, leaves the server with that. `keepHere` does not.
-      const isNew = (value: SettingValue | null) =>
-        isChange(field, saved, value) && !isShared(saved, value);
-      const keep = isNew(to) || isOpened(field, to);
+      const { options: now, isNew: differs } = latest.current;
+      const saved = now.savedOf(field);
       setDrafts((all) => {
-        if (!keep) return without(all, [id]);
+        // What every server has, entered again, leaves the server with that. `keepHere` does not.
+        const stays = (value: SettingValue | null) =>
+          differs(all, field, value) && !isShared(saved, value);
+        if (!stays(to) && !isOpened(field, to)) return without(all, [id]);
         const draft = all[id];
         // One that somebody else has saved meanwhile is no change, and this starts from theirs.
-        const goesOn = draft && (field.kind === 'secret' || isNew(draft.to));
+        const goesOn = draft && (field.kind === 'secret' || stays(draft.to));
         const { revision, defaults } = saved;
         const start = goesOn ? draft : { from: valueNow(field, saved), revision, defaults };
         return { ...all, [id]: { ...start, field, to } };

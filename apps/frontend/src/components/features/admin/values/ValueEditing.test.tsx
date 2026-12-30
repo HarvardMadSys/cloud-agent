@@ -116,6 +116,19 @@ describe('unsaved changes', () => {
     ]);
   });
 
+  it('do not come back after Discard where they were saved meanwhile', async () => {
+    editor();
+    type('Running turns', '12');
+    fireEvent.click(within(saveBar()).getByRole('button', { name: 'Discard' }));
+    fireEvent.click(screen.getByText('Somebody else saves'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+    expect(screen.getByRole('textbox', { name: 'Running turns' })).toHaveValue('12');
+    expect(saveBar()).toHaveAttribute('inert');
+    // What I enter next, I enter over theirs.
+    type('Running turns', '9');
+    expect(await openReview()).toHaveTextContent('From12to9');
+  });
+
   it('are not offered back once their editor is gone', async () => {
     const { unmount } = render(<Editor fields={FIELDS} initial={INITIAL} server={saver()} />);
     type('Running turns', '8');

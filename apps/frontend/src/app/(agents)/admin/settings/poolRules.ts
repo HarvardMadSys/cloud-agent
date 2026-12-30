@@ -123,6 +123,9 @@ export function keepTheirs(
   { fields }: Catalogue,
   followsDefault: (field: SettingField) => boolean | undefined,
 ): string | null {
+  // COMPAT(remove-after=2027-01-31): a control plane of before 2026-12-30 does not say which ones
+  // follow. A later one always has some: those of the provider that is not chosen.
+  const isTold = fields.some(followsDefault);
   const changed = new Set(changes.map(idOf));
   const starts = fields.filter((one) => one.appliesTo === 'New servers' && changed.has(idOf(one)));
   if (!starts.length) return null;
@@ -130,7 +133,7 @@ export function keepTheirs(
     const twin = fields.find((one) => idOf(one) === idOf(pool(key)));
     return document !== POOL && twin && !changed.has(idOf(twin)) && !followsDefault(twin);
   });
-  return `Servers already added keep theirs${poolKeeps ? ', and so does auto-scaling' : ''}.`;
+  return `Servers already added keep theirs${isTold && poolKeeps ? ', and so does auto-scaling' : ''}.`;
 }
 
 /** What does not fit together, each at the setting to correct. */

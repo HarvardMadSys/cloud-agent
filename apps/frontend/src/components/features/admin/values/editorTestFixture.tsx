@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { vi } from 'vitest';
 
 import { ToastProvider } from '@/components/providers/ToastProvider';
@@ -40,12 +40,14 @@ export function saver(answers: SaveOutcome[] = []) {
   return { save, sent, store, answers };
 }
 
+const NONE: Values = {};
+
 /** An editor of `fields` with everything a page of settings gives it. */
 export function Editor({
   fields,
   initial,
   server,
-  everyServer = {},
+  everyServer = NONE,
   counts,
   takesNote,
   theirs = { turns: 12 },
@@ -67,14 +69,18 @@ export function Editor({
   const [{ values, revision }, setSaved] = useState({ values: initial, revision: 1 });
   const setValues = (next: (all: Values) => Values) =>
     setSaved((all) => ({ values: next(all.values), revision: all.revision + 1 }));
-  const savedOf = (one: SettingField) => ({
-    value: values[one.key] ?? everyServer[one.key] ?? one.default,
-    revision,
-    everyServer: everyServer[one.key],
-    own: values[one.key] !== undefined,
-    followsDefault: (one.defaultOf && values[one.key] === undefined) || undefined,
-    defaults,
-  });
+  // The same until something is saved, as the pages have it.
+  const savedOf = useCallback(
+    (one: SettingField) => ({
+      value: values[one.key] ?? everyServer[one.key] ?? one.default,
+      revision,
+      everyServer: everyServer[one.key],
+      own: values[one.key] !== undefined,
+      followsDefault: (one.defaultOf && values[one.key] === undefined) || undefined,
+      defaults,
+    }),
+    [values, revision, everyServer, defaults],
+  );
   server.store.set = (changes) => {
     setValues((all) => ({
       ...all,
