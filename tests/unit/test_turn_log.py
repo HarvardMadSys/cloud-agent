@@ -1,7 +1,7 @@
 """The log that a host writes of its turn, and what it makes of what cannot be kept as it came.
 
 That it reads whole turns as the control plane does is shown in
-``tests/integration/storage/test_turn_log.py``.
+``tests/integration/storage/test_logs_by_hosts.py``.
 """
 
 from __future__ import annotations
