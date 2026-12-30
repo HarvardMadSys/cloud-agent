@@ -68,9 +68,12 @@ export async function listAgentConversations(
 export type AgentProjectApi = ApiSchemas['AgentProject'];
 
 /** Separate from the job list, whose newest-first window leaves out dormant projects. */
-export async function listAgentProjects(archived = false): Promise<AgentProjectApi[]> {
+export async function listAgentProjects(
+  archived = false,
+  signal?: AbortSignal,
+): Promise<AgentProjectApi[]> {
   const path = `/v1/agent/projects${archived ? '?archived=true' : ''}`;
-  return (await requestJson<{ projects: AgentProjectApi[] }>(path)).projects;
+  return (await requestJson<{ projects: AgentProjectApi[] }>(path, { signal })).projects;
 }
 
 export interface ThreadHistoryOptions {

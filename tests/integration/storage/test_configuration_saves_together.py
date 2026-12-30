@@ -16,6 +16,7 @@ from tests.support.compute_resources import SLOT_CAPACITY, autoscaling_slot_memb
 from tests.support.db import wait_for_lock_wait
 from tests.support.host_pool import claim_job, create_job, enrol
 
+from cloud_agent.domain.audit import SENSITIVE_ACTIONS
 from cloud_agent.domain.configuration import ConfigurationChanged, Edit
 from cloud_agent.storage._sql.runner_policy import lock_runner_policy
 
@@ -226,3 +227,29 @@ async def test_servers_are_locked_by_name_whatever_the_request_says(
         await wait_for_lock_wait(host_pool_db, "agent_runner_hosts")
         await other.fetchrow(hold, "cedar")
     assert [one.host for one in await asyncio.wait_for(save, 10)] == ["cedar", "birch"]
+
+
+@pytest.mark.parametrize(
+    "edit",
+    [
+        Edit("application", {"site.app_name": "Example"}),
+        Edit("servers", {"sandbox_memory_mib": 8192}),
+        Edit("servers", {"active_host": "birch"}),
+        Edit("server", {"agent_timeout_s": 600}, "birch"),
+        Edit("server", {"slots": 3}, "birch"),
+        Edit("sandbox-archive", {"max_archive_bytes": 4 * 1024**3}),
+    ],
+    ids=lambda edit: f"{edit.document}: {', '.join(edit.changes)}",
+)
+async def test_the_overview_lists_each_save_of_one_setting_by_a_person(
+    host_pool_db, host_pool_store, hosts, edit
+):
+    """A save of one setting alone can be recorded under an action of its own."""
+    await enrol(host_pool_store, "birch", hosts, slots_total=4)
+    await host_pool_store.settings.seed_settings({"site.app_name": "Before"})
+    await host_pool_store.configuration.save([edit], **BY_ADMIN)
+
+    action = await host_pool_db.fetchval(
+        "SELECT action FROM agent_admin_audit_log ORDER BY id DESC LIMIT 1"
+    )
+    assert action in SENSITIVE_ACTIONS

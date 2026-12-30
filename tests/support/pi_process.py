@@ -93,8 +93,18 @@ class PiProcess:
             self.say(pi_answer("prompt", command["id"]))
 
     def lines(self) -> Iterator[str]:
-        while (line := self._stdout.get()) is not None:
-            yield line
+        while True:
+            line = self._stdout.get()
+            if line is not None:
+                yield line  # Goes on once the reader has kept the line.
+            self._stdout.task_done()
+            if line is None:
+                return
+
+    @property
+    def delivered(self) -> bool:
+        """Whether the reader of ``lines`` has kept every line written so far."""
+        return not self._stdout.unfinished_tasks
 
     def close_stdin(self) -> None:
         self.stdin_closed = True

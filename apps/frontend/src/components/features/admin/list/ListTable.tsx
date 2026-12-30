@@ -13,7 +13,13 @@ import { SortMark } from '@/components/ui/SortMark';
 import { FOLDS, type ListFold } from './listFolds';
 import { ROW_OPENER, useRowKeys, useRowWalk } from './listKeyboard';
 import { useListWords } from './listWords';
-import { openedRow, rememberRow, useReturnToRow } from './openedRow';
+import {
+  rememberRow,
+  rowToReturnTo,
+  useOpenedRow,
+  useReturnToRow,
+  type OpenedRow,
+} from './openedRow';
 import { RowRoom, useRowSteps } from './rowSteps';
 
 export interface ListColumn<Row> {
@@ -56,9 +62,9 @@ export interface TickedRows<Row> {
   busy?: boolean;
 }
 
-/** The interactive parts of a row, whose clicks are their own, and a card that opens over it. */
+/** The interactive parts of a row, whose clicks are their own, and what opens over it. */
 const OWN_CLICKS =
-  'a, button, input, textarea, select, label, [role="combobox"], [role="dialog"], [data-account-card]';
+  'a, button, input, textarea, select, label, [role="combobox"], [role="menu"], [role="dialog"], [data-account-card]';
 
 const EDGES = '[&>*:first-child]:pl-0 [&>*:last-child]:pr-0';
 const FIRST_LINE = 'flex h-5 items-center';
@@ -253,6 +259,8 @@ interface TableProps<Row> {
   onWalk?: (key: string) => void;
   sort?: ListSort;
   ticks?: TickedRows<Row>;
+  /** For rows read page by page: how many pages there are after the first, and if more follow. */
+  pages?: { later: number; hasMore: boolean };
 }
 
 function Head<Row>({
@@ -310,18 +318,22 @@ function Rows<Row>({
   onWalk,
   sort,
   ticks,
+  pages,
+  opened,
   waiting,
 }: TableProps<Row> & {
+  name: string;
+  /** The row to return to. */
+  opened: OpenedRow | null;
   rows: Row[];
   /** Other rows are on their way. */
   waiting: boolean;
 }) {
   const words = useListWords();
   const table = useRef<HTMLTableElement>(null);
-  const [opened] = useState(openedRow);
-  const returned = opened ? rows.findIndex((row) => rowKey(row) === opened.key) : -1;
+  const returned = rowToReturnTo(rows.map(rowKey), opened, !pages?.hasMore);
   const drawn = useRowSteps(rows.length, useRowSet(rows, rowKey), returned);
-  useReturnToRow(table, opened);
+  useReturnToRow(table, opened, !pages?.hasMore);
   useRowKeys(table);
   useRowWalk(rows.map(rowKey), open, onWalk);
   return (
@@ -334,7 +346,10 @@ function Rows<Row>({
     >
       <Head columns={columns} rows={rows} rowKey={rowKey} sort={sort} ticks={ticks} />
       {/* The row's name is the control; a press on the row beside it does the same. */}
-      <tbody onClickCapture={rememberRow} onClick={openRow}>
+      <tbody
+        onClickCapture={(event) => rememberRow(event, { list: name, later: pages?.later ?? 0 })}
+        onClick={openRow}
+      >
         {rows.map((row, at) => {
           const key = rowKey(row);
           return (
@@ -394,15 +409,23 @@ function NoRows({
   filtered,
   onClearFilters,
   empty,
-}: Pick<ListTableProps<never>, 'what' | 'filtered' | 'onClearFilters' | 'empty'>) {
+  opened,
+}: Pick<ListTableProps<never>, 'what' | 'filtered' | 'onClearFilters' | 'empty'> & {
+  /** The row that was the only one. */
+  opened: OpenedRow | null;
+}) {
   const words = useListWords();
+  const place = useRef<HTMLDivElement>(null);
+  useReturnToRow(place, opened, true);
   return (
-    <EmptyState as="div" className="flex flex-col items-center gap-3 py-10 text-sm">
-      {filtered ? <p role="status">{words.noMatch(what)}</p> : empty}
-      {filtered && onClearFilters ? (
-        <Button onClick={onClearFilters}>{words.clearFilters}</Button>
-      ) : null}
-    </EmptyState>
+    <div ref={place}>
+      <EmptyState as="div" className="flex flex-col items-center gap-3 py-10 text-sm">
+        {filtered ? <p role="status">{words.noMatch(what)}</p> : empty}
+        {filtered && onClearFilters ? (
+          <Button onClick={onClearFilters}>{words.clearFilters}</Button>
+        ) : null}
+      </EmptyState>
+    </div>
   );
 }
 
@@ -426,6 +449,7 @@ export function ListTable<Row>({
   ...table
 }: ListTableProps<Row>) {
   const words = useListWords();
+  const opened = useOpenedRow(name);
   const [last, setLast] = useState(rows);
   if (rows && rows !== last) setLast(rows);
   const waiting = rows === null && loading && Boolean(last?.length);
@@ -439,10 +463,10 @@ export function ListTable<Row>({
             {words.loading(what)}
           </p>
         ) : null}
-        <Rows {...table} name={name} rows={shown} waiting={waiting} />
+        <Rows {...table} {...{ name, opened, waiting }} rows={shown} />
       </>
     );
-  else if (shown) body = <NoRows {...{ what, filtered, onClearFilters, empty }} />;
+  else if (shown) body = <NoRows {...{ what, filtered, onClearFilters, empty, opened }} />;
   const reading = loading && shown === null;
   const list = (
     <Outlined

@@ -5,52 +5,59 @@ import Link from 'next/link';
 import { Bone } from '@/components/ui/Bone';
 import { EmptyState } from '@/components/ui/EmptyState';
 import type { AdminAuditLogEntry } from '@/lib/api/admin';
+import type { AdminOverview } from '@/lib/api/adminOverview';
 
 import { auditOutcome, describeActor } from '../audit/describe';
-import { RECENT_CHANGES } from '../reads/overview';
 import { timeTitle } from '../shared';
+import type { PartRead } from '../useAdminRead';
 import { OverviewPart } from './OverviewPart';
 import { AUDIT_HREF, auditEventHref, dayTime } from './present';
 import { recentChange, type ChangeNames } from './recentChange';
-import type { OverviewReads } from './useOverview';
 
 const ROW =
   'flex min-h-[3.8125rem] items-center justify-between gap-6 border-b border-border/60 py-2 text-sm leading-5';
 const TONE = { alert: 'font-medium text-status-error', quiet: '' };
 
-/** The newest changes that people made. What they only looked at is in the Audit log. */
+/** How many the server sends. */
+const ROWS = 6;
+
+/** The newest changes by people to access, settings and servers: its `SENSITIVE_ACTIONS`. */
 export function RecentChanges({
   read,
   names,
   userId,
 }: {
-  read: OverviewReads['audit'];
+  read: PartRead<AdminOverview>;
   names: ChangeNames;
   userId: string | null;
 }) {
   return (
     <OverviewPart
       title="Recent changes"
+      about={
+        <p>
+          What people changed in who may use this service (accounts, roles, teams, sign-up domains,
+          admin tokens), in the settings, and in what is rented (cloud accounts and SSH keys,
+          leases, servers added or removed). Daily work, such as pausing a server or stopping a
+          sandbox, is only in the Audit log.
+        </p>
+      }
       href={AUDIT_HREF}
-      page="Audit log"
+      page="All changes"
       read={read}
       loading={<Outline />}
     >
-      {({ entries }) => {
-        // The release before does not know the filter, and sends the reads among them too.
-        const changes = entries.filter(({ kind }) => kind === 'change');
-        return changes.length === 0 ? (
-          <EmptyState className="py-2.5 text-sm leading-5">
-            {entries.length === 0 ? 'No changes recorded' : 'No changes in the newest records'}
-          </EmptyState>
+      {({ sensitive_events: changes }) =>
+        changes.length === 0 ? (
+          <EmptyState className="py-2.5 text-sm leading-5">None of these changes yet</EmptyState>
         ) : (
           <ul>
             {changes.map((entry) => (
               <Change key={entry.id} entry={entry} names={names} userId={userId} />
             ))}
           </ul>
-        );
-      }}
+        )
+      }
     </OverviewPart>
   );
 }
@@ -112,7 +119,7 @@ function Change({
 function Outline() {
   return (
     <div>
-      {Array.from({ length: RECENT_CHANGES }, (_, row) => (
+      {Array.from({ length: ROWS }, (_, row) => (
         <div key={row} className={ROW}>
           <Bone className="h-2.5 w-40" />
           <Bone className="h-2.5 w-20" />

@@ -1,22 +1,33 @@
 'use client';
 
 import { useCallback, useMemo } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, type QueryKey } from '@tanstack/react-query';
 import { failure } from '@/lib/i18n/translate';
 import { listSkills, type SkillSummaryApi } from '@/lib/api/skills';
 import { appQueryClient } from '@/lib/query/appQueryClient';
 
 const NONE: SkillSummaryApi[] = [];
 
+const answers = (queryKey: QueryKey) =>
+  appQueryClient.getQueryState(queryKey)?.dataUpdateCount ?? 0;
+
 /**
  * The account's skills. A view that mounts shows the last answer and reads again behind it, which
  * is also how a change made in another tab arrives. A change made in this one goes through
  * `setSkills`. A failed read shows its error and no skills, and the next one starts as the first
- * did.
+ * did. Skills read since the view opened stay: a read that fails after that is one of the skill
+ * picker's, which says so itself.
  */
 export function useSkillLibrary(account: string | undefined) {
   const queryKey = useMemo(() => ['skills', account ?? null], [account]);
-  const { data, error, isPending, isFetching, refetch } = useQuery(
+  const before = useMemo(() => answers(queryKey), [queryKey]);
+  const {
+    data,
+    error: failed,
+    isPending,
+    isFetching,
+    refetch,
+  } = useQuery(
     // Kept for the visit: nothing shows the skills between two New task pages.
     { queryKey, queryFn: listSkills, gcTime: Infinity },
     appQueryClient,
@@ -33,6 +44,7 @@ export function useSkillLibrary(account: string | undefined) {
   const reload = useCallback(async () => {
     await refetch();
   }, [refetch]);
+  const error = answers(queryKey) > before ? null : failed;
   const loading = isPending || (error !== null && isFetching);
   return {
     skills: error ? NONE : (data ?? NONE),

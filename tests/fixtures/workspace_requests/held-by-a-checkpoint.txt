@@ -129,6 +129,7 @@ answer 200 {"binding_id":"bind","required":true,"steps":[{"phase":"start","state
 == stop the turn
 store conversation_queries.get_job
 store attempt_commands.request_cancel
+store goal_wakeups.claim_wakeups
 store pending_messages.settle_queue
 store sandbox.terminal_control_route
 log warning agent_terminal_settled_resume_failed

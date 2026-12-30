@@ -1,5 +1,6 @@
 'use client';
 
+import '@/lib/i18n/dictionaries/metrics';
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 
 import type { AgentJobUsageApi } from '@/lib/api/agents';

@@ -465,8 +465,16 @@ class _TerminalManager:
                 ) from exc
         return {"ok": True, "suspended": len(sessions)}
 
-    def resume(self, workspace_id: str, *, job_id: str) -> dict[str, Any]:
-        """Release one turn token and resume PTYs only after the last release."""
+    def resume(
+        self, workspace_id: str, *, job_id: str, go_on: Callable[[], bool] | None = None
+    ) -> dict[str, Any]:
+        """Release one turn token and resume PTYs only after the last release.
+
+        ``go_on`` comes from a caller that knows of no work the suspension still protects. It is
+        asked before each PTY. Once it says no, or a PTY fails, those already resumed stay so, the
+        token stays, and a repeated request does the rest. Suspending them again would take an
+        exec for each while somebody waits for the workspace.
+        """
         with self._serialized(workspace_id):
             with self._lock:
                 suspensions = self._workspace_suspensions.get(workspace_id)
@@ -479,13 +487,18 @@ class _TerminalManager:
             attempted: list[_TerminalSession] = []
             try:
                 for session in sessions:
+                    if go_on is not None and not go_on():
+                        with self._lock:
+                            suspensions.add(job_id)
+                        return {"ok": False, "resumed": len(attempted)}
                     attempted.append(session)
                     session.resume()
             except (SandboxError, OSError) as exc:
                 # Suspend every PTY already resumed: one shell could otherwise mutate the
                 # shared tree inside a quiescent capture.
-                with _input_hurried(attempted):
-                    for session in attempted:
+                again = attempted if go_on is None else []
+                with _input_hurried(again):
+                    for session in again:
                         with contextlib.suppress(SandboxError, OSError):
                             session.suspend()
                 with self._lock:

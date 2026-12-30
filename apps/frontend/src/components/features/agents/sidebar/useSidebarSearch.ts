@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type RefObject } from 'react';
 import { matchesShortcut, type KeyboardShortcuts } from '@/lib/keyboardShortcuts';
 import { useSearchText } from '@/lib/useSearchText';
+import type { ConversationReader } from './sidebarReadQueue';
 import { useConversationList } from './useConversationList';
 
 /**
@@ -41,12 +42,14 @@ export function useSearchResults(
     userId,
     refresh,
     activityMoved,
+    readPage,
   }: {
     active: boolean;
     activeRepo: string | null;
     userId: string | undefined;
     refresh: number;
     activityMoved: number;
+    readPage: ConversationReader;
   },
 ) {
   const search = useConversationList({
@@ -57,6 +60,7 @@ export function useSearchResults(
     userId,
     refresh,
     reorder: activityMoved,
+    readPage,
   });
   useEffect(() => {
     if (!activeRepo) setScope('all');

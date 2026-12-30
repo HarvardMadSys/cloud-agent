@@ -1,6 +1,7 @@
 'use client';
 
 import '@/design/styles/terminal.css';
+import '@/lib/i18n/dictionaries/workspacePanes';
 
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 

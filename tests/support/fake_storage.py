@@ -194,6 +194,9 @@ class FakeGoals:
             for job in self._store.jobs.values()
         )
 
+    async def has_due_message(self, *, thread_id: str, conn: Any) -> bool:
+        return False
+
     # -- owner writes -------------------------------------------------------
     def create_with_job(self, thread_id: str, goal: Any) -> None:
         """The goal a job-creating request writes, in the same transaction."""

@@ -47,7 +47,6 @@ from cloud_agent_host.runtime_downloads import (
     ENV_RUNTIME_REGISTRY_URL,
     RuntimeDownloads,
 )
-from cloud_agent_host.runtime_qualification import HostQualification
 from cloud_agent_host.sandbox_manager_client import (
     SandboxManagerClient,
     SandboxManagerError,
@@ -91,6 +90,7 @@ from cloud_agent_host.service.runner_stop import (
     drain_on_sigterm as _drain_on_sigterm,
     stay_down as _stay_down,
 )
+from cloud_agent_host.service.runtime_qualification import HostQualification
 from cloud_agent_host.service.runtime_settings import RuntimeSettings, SandboxArchiveRuntimeSettings
 from cloud_agent_host.service.turn_launch import CLAIM_KEY, TurnSpare, spawn_turn
 from cloud_agent_shared import operation_profiling

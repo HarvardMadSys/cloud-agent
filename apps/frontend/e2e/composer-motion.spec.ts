@@ -248,7 +248,6 @@ test('changing the agent fades one model list into the next and keeps the search
 });
 
 test('the Skills dialog keeps its size and place as its list arrives', async ({ page }) => {
-  await newTask(page);
   let answer = () => {};
   const held = new Promise<void>((resolve) => (answer = resolve));
   await page.route('**/api/v1/agent/skills', async (route) => {
@@ -267,6 +266,8 @@ test('the Skills dialog keeps its size and place as its list arrives', async ({ 
       },
     });
   });
+  // Held from the start: New task reads the skills too, and the dialog shows the ones it has.
+  await newTask(page);
   await page.getByRole('button', { name: 'Add to message' }).click();
   await page.getByRole('menuitem', { name: /^Skills/ }).click();
   const dialog = page.getByRole('dialog', { name: 'Skills' });

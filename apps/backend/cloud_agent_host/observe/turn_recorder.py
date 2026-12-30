@@ -11,6 +11,7 @@ says so.
 from __future__ import annotations
 
 import time
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from cloud_agent_host.logging_utils import get_logger
@@ -26,9 +27,19 @@ from cloud_agent_host.observe.turn_clock import TurnClock
 
 if TYPE_CHECKING:
     from cloud_agent_host.harness_event import HarnessEvent
-    from cloud_agent_host.supervisor.member_sessions import SharedTurnTelemetry
+    from cloud_agent_host.observe.tool_windows import ToolMark
 
 logger = get_logger("cloud_agent_host.sandbox_manager")
+
+
+@dataclass(frozen=True)
+class SharedTurnTelemetry:
+    """Kernel process events and exact hook marks closed at one turn boundary."""
+
+    observation: GuestObservation
+    tool_marks: tuple[ToolMark, ...] = ()
+    #: The whole-turn member execution window; None is "not measured here", never a zero.
+    turn_resources: dict[str, Any] | None = None
 
 
 class TurnRecorder:

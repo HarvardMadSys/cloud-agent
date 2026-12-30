@@ -33,7 +33,7 @@ export function LowerParts({
       <TurnsPerDay read={reads.week} />
       <MostActiveUsers read={reads.week} />
       <LeasesEnding read={reads.servers} operations={reads.operations} />
-      <RecentChanges read={reads.audit} names={names} userId={userId} />
+      <RecentChanges read={reads.overview} names={names} userId={userId} />
     </div>
   );
 }

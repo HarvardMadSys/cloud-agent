@@ -95,6 +95,37 @@ export function overviewAnswers(now = Date.now()) {
         most_on: { host: 'compute-maple', name: 'node-0', count: 2 },
       },
       unfinished_deletions: { count: 0, oldest: [] },
+      sensitive_events: [
+        event(9, 0, 5, setting('accounts.signup_enabled', false, true)),
+        event(8, 1, 27, {
+          action: 'agent.runner_host.remove',
+          target_type: 'host',
+          target_id: 'compute-hazel',
+          details: { host: 'compute-hazel' },
+        }),
+        event(7, 0, 50, {
+          action: 'agent.local_account.suspend',
+          target_type: 'account',
+          target_id: 'acct-kit',
+          target_user_id: 'acct-kit',
+          subject_label: 'Kit Rowan',
+        }),
+        event(6, 0, 51, setting('compute.max_servers', 4, 6)),
+        event(5, 1, 215, {
+          action: 'agent.host_settings.set',
+          target_type: 'host_settings',
+          details: {
+            changes: { sandbox_memory_mib: 8192 },
+            old_values: { sandbox_memory_mib: 4096 },
+          },
+        }),
+        event(4, 0, 230, {
+          action: 'agent.local_signup_domain.add',
+          target_type: 'signup_domain',
+          target_id: 'example.test',
+          details: { domain: 'example.test' },
+        }),
+      ],
     },
     '/admin/agent/runs': { runs: [], next_cursor: null, since: iso(now - DAY), until: iso(now) },
     '/admin/agent/runs/counts': {
@@ -201,31 +232,7 @@ export function overviewAnswers(now = Date.now()) {
       ].map((definition) => ({ ...definition, kind: 'string', default: '', secret: false })),
     },
     '/admin/agent/audit-log': {
-      entries: [
-        event(9, 0, 5, setting('accounts.signup_enabled', false, true)),
-        event(8, 1, 27, {
-          action: 'agent.runner_host.drain',
-          target_type: 'host',
-          target_id: 'compute-hazel',
-          details: { host: 'compute-hazel' },
-        }),
-        event(7, 0, 50, {
-          action: 'agent.local_account.approve',
-          target_type: 'account',
-          target_id: 'acct-kit',
-          target_user_id: 'acct-kit',
-          subject_label: 'Kit Rowan',
-        }),
-        event(6, 0, 51, setting('compute.max_servers', 4, 6)),
-        event(5, 1, 215, {
-          action: 'agent.host_settings.set',
-          target_type: 'host_settings',
-          details: {
-            changes: { sandbox_memory_mib: 8192 },
-            old_values: { sandbox_memory_mib: 4096 },
-          },
-        }),
-      ],
+      entries: [],
       next_before: null,
       write_failures: { count: 0, latest_at: null },
     },

@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from tests.integration.servers.test_pending_message_queue import api as api
 
+from cloud_agent.application.detached_work import finish_detached_work
 from cloud_agent.application.goals.controller import run_goal_wakeups
 from cloud_agent.settings import number_setting
 
@@ -21,6 +22,7 @@ _OBJECTIVE = "the export works"
 async def _stop(api: Api, job_id: str) -> None:
     response = await api.client.post(f"/v1/agent/jobs/{job_id}/cancel")
     assert response.status_code == 200, response.text
+    await finish_detached_work(30)
 
 
 async def _goal(api: Api, thread_id: str) -> tuple[str, str | None]:

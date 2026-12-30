@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import * as api from '@/lib/api/compute';
+import { contractValues } from '@/lib/api/__tests__/contract';
 import type { ComputeAllocation, RetirementImpact } from '@/lib/api/compute';
 import { APIError } from '@/lib/utils/errors';
 import { typeServerName } from '@/test/compute';
@@ -13,6 +14,7 @@ import { emptyAdminAnswers } from '../../adminKept';
 import { operation } from '../../hosts/computeTestFixtures';
 import { managed } from '../poolTestFixtures';
 import { ReleaseServer } from './ReleaseServer';
+import { WAITS } from './releaseWaits';
 
 vi.mock('@/lib/api/compute', { spy: true });
 vi.mock('@/components/providers/AuthProvider', async (importOriginal) => ({
@@ -75,7 +77,7 @@ describe('the release of a server', () => {
     await waitFor(() => expect(button()).toBeEnabled());
     expect(screen.getByText('1, waited for')).toBeInTheDocument();
     expect(screen.getByText('2, have to go first')).toBeInTheDocument();
-    expect(screen.queryByText(/unverified/)).not.toBeInTheDocument();
+    expect(screen.getByText(/first searches it for sandboxes/)).toBeInTheDocument();
     fireEvent.click(button());
     await waitFor(() => expect(onOperation).toHaveBeenCalledWith(asked));
     expect(retire).toHaveBeenCalledExactlyOnceWith('resource-a', {
@@ -118,6 +120,21 @@ describe('the release of a server', () => {
     expect(screen.getByText(/new sandboxes start on runner-a/)).toBeInTheDocument();
     expect(screen.getByText(/A Fork from one of its sandboxes/)).toBeInTheDocument();
     expect(button()).toBeDisabled();
+  });
+
+  it('has words for every code that the server can send', () => {
+    expect(Object.keys(WAITS).sort()).toEqual(contractValues('ComputeReleaseBlock', 'code').sort());
+  });
+
+  it('names a code that it does not know', async () => {
+    const reasons = [
+      { code: 'moon_phase', message: 'moon phase' },
+      { code: 'observation_stale', message: 'observation stale' },
+    ] as RetirementImpact['blocked_reasons'];
+    read.mockResolvedValue(impact({ blocked_reasons: reasons }));
+    open();
+    expect(await screen.findByText(/cannot name.* calls it moon_phase\.$/)).toBeInTheDocument();
+    expect(screen.getByText(/not read in the last 5 minutes/)).toBeInTheDocument();
   });
 
   it('can be read again when what is on it could not be', async () => {
