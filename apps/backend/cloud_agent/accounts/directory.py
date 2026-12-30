@@ -25,6 +25,12 @@ class OwnerDirectoryError(Exception):
     """The account store could not answer, or holds no such account; no verdict on access."""
 
 
+def access_of(record: AccountRecord | None) -> AgentAccess:
+    """The permissions an account as just read holds; an unknown account holds none."""
+    permissions = permissions_for(record) if record is not None else []
+    return AgentAccess.model_validate({"allowed": bool(permissions), "permissions": permissions})
+
+
 class LocalOwnerDirectory:
     """Identity and admission for accounts, read fresh from the database."""
 
@@ -45,11 +51,7 @@ class LocalOwnerDirectory:
 
     async def agent_access(self, user_id: str) -> AgentAccess:
         """The account's current permissions; an unknown account holds none."""
-        record = await self._read(self._accounts.get_account(user_id))
-        permissions = permissions_for(record) if record is not None else []
-        return AgentAccess.model_validate(
-            {"allowed": bool(permissions), "permissions": permissions}
-        )
+        return access_of(await self._read(self._accounts.get_account(user_id)))
 
     async def user_email(self, user_id: str) -> str:
         """The account's email, for Profile and team rosters."""

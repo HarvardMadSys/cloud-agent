@@ -54,6 +54,9 @@ _MANIFEST_TYPES: Final = frozenset(
 # what closing the archive adds.
 _ENTRY_OVERHEAD_BYTES: Final = 3 * tarfile.BLOCKSIZE
 _ARCHIVE_TRAILER_BYTES: Final = 2 * tarfile.BLOCKSIZE + tarfile.RECORDSIZE
+# How much an export copies and writes at a time. Its output looks for room on the disk at each
+# write, so tarfile's own 10 KiB cost a third more time; 1 MiB was slower than this.
+_EXPORT_BLOCK_BYTES: Final = 256 * 1024
 
 
 @dataclass(frozen=True)
@@ -284,6 +287,21 @@ def read_base_layers(save_stream: IO[bytes]) -> frozenset[str]:
     return frozenset(layers)
 
 
+def _export_target(output: BinaryIO) -> tarfile.TarFile:
+    """The archive an export writes, in large blocks.
+
+    Not for a restore, which bounds its output by what was written, without what is buffered.
+    """
+    # The type stubs of a stream know no copybufsize.
+    return tarfile.open(  # type: ignore[call-overload]
+        fileobj=output,
+        mode="w|",
+        bufsize=_EXPORT_BLOCK_BYTES,
+        copybufsize=_EXPORT_BLOCK_BYTES,
+        format=tarfile.PAX_FORMAT,
+    )
+
+
 def export_checkpoint_archive(
     save_stream: IO[bytes],
     output: BinaryIO,
@@ -302,7 +320,7 @@ def export_checkpoint_archive(
     large_blob_bytes: dict[str, int] = {}
     with (
         tarfile.open(fileobj=save_stream, mode="r|") as source,
-        tarfile.open(fileobj=output, mode="w|", format=tarfile.PAX_FORMAT) as target,
+        _export_target(output) as target,
     ):
         for member in source:
             kind, name = _member_kind(member)
@@ -648,7 +666,7 @@ def export_from_content_store(
         projected += _entry_bytes(size)
     if projected > max_bytes:
         raise CheckpointTooLarge
-    with tarfile.open(fileobj=output, mode="w|", format=tarfile.PAX_FORMAT) as target:
+    with _export_target(output) as target:
         for directory in ("blobs", "blobs/sha256"):
             _add_directory(target, directory)
 

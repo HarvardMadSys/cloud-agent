@@ -284,14 +284,6 @@ class UsageReader:
         )
 
     @property
-    def complete(self) -> bool:
-        """Whether the answer was read to its end and named what it used.
-
-        A Messages stream cut short still names its input.
-        """
-        return self.usage() is not None and self._ended
-
-    @property
     def refused(self) -> bool:
         """Whether the answer holds the provider's error and nothing it served.
 

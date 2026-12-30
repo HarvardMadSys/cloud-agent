@@ -239,6 +239,14 @@ async def access_for_job(
     ``job`` is a job row, never a request. ``member`` is the thread whose process will
     hold the access, when that is not the job's own (a Fork's new member).
     """
+    access, _row = await _access_and_row(store, job, member=member)
+    return access
+
+
+async def _access_and_row(
+    store: Storage, job: Mapping[str, Any], *, member: str | None = None
+) -> tuple[ModelConnectionAccess, dict[str, Any]]:
+    """What :func:`access_for_job` answers, and the connection row it was made from."""
     connection_id = job.get("model_connection_id")
     if not connection_id:
         raise ModelConnectionUnusable("no_connection")
@@ -252,8 +260,8 @@ async def access_for_job(
     )
     if row.get("subscription"):
         # The member's CLI holds the only credential, its owner's own sign-in.
-        return subscription_access(str(connection_id), plan)
-    return connection_access(
+        return subscription_access(str(connection_id), plan), row
+    access = connection_access(
         row,
         plan,
         _turn_cipher(str(connection_id)),
@@ -261,6 +269,7 @@ async def access_for_job(
         thread_id=member or str(job["thread_id"]),
         model=str(job["model"]),
     )
+    return access, row
 
 
 async def bind_residency_access(
@@ -316,25 +325,20 @@ def unusable_error(exc: ModelConnectionUnusable, *, kind: RefusalKind) -> Refuse
     return Refused(kind, "model_connection_unusable", str(exc), details={"reason": exc.reason})
 
 
-async def _context_length(
-    store: Storage, claim: Mapping[str, Any], connection_id: str
-) -> int | None:
-    """The context size in tokens the provider lists for the claimed turn's model, if any.
+async def _context_length(store: Storage, row: dict[str, Any], model: str) -> int | None:
+    """The context size in tokens the provider lists for ``model`` on ``row``, if any.
 
     Every CLI on a connection is told it. pi, Codex and Claude Code compact a chat by it, and
     assume one for a model they do not know: 128,000 tokens in pi, 272,000 in Codex and 200,000
     in Claude Code. For OpenCode and Kilo it settles how long an answer to ask for, and Kilo also
     plans the summary of a full chat by it.
     """
-    model = str(claim["model"])
+    connection_id = str(row["id"])
     if is_operator_connection_id(connection_id):
         return await store.model_connections.operator_context_length(
             connection_id=connection_id, model=model
         )
-    row = await store.model_connections.get_model_connection(
-        user_id=str(claim["user_id"]), connection_id=connection_id
-    )
-    return None if row is None else stored_context_length(row, model)
+    return stored_context_length(row, model)
 
 
 async def claim_model_connection(
@@ -352,12 +356,12 @@ async def claim_model_connection(
     }
     waiting = Unavailable(None, "Waiting for a host with the model relay or available encryption")
     try:
-        access = await access_for_job(store, claim)
+        access, row = await _access_and_row(store, claim)
         if access.relayed and MODEL_RELAY_CAPABILITY not in capabilities:
             await store.attempt_commands.release_claim(**fence)
             raise waiting
         if MODEL_CONTEXT_CAPABILITY in capabilities and not access.subscription:
-            length = await _context_length(store, claim, access.connection_id)
+            length = await _context_length(store, row, str(claim["model"]))
             return access.model_copy(update={"context_length": length})
         return access
     except CredentialCipherError:

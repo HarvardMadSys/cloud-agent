@@ -19,6 +19,7 @@ from typing import Any
 import pytest
 
 from cloud_agent_host.archive import sandbox_archives
+from cloud_agent_host.archive.sandbox_archive_bundle import BoundedDigestWriter
 from cloud_agent_host.archive.sandbox_archive_s3 import SandboxArchiveReceipt
 from cloud_agent_host.archive.sandbox_archives import SCRATCH_DISK_RESERVE_BYTES, ArchiveNoSpace
 from cloud_agent_host.archive.sandbox_checkpoint_oci import (
@@ -882,6 +883,56 @@ def test_content_store_export_copies_only_the_new_layer_in_docker_save_layout(tm
         base_layers=frozenset(_digest(layer) for layer in BASE),
         max_bytes=10**6,
     ).new_layers == (_digest(NEW),)
+
+
+@pytest.mark.parametrize("source", ["image save", "content store"])
+def test_an_export_writes_large_blocks_and_the_same_archive(tmp_path, monkeypatch, source) -> None:
+    large = bytes(range(256)) * (8 * 4096)
+    base, committed = _Image(list(BASE)), _Image([*BASE, large])
+    store = ContainerdContentStore(_content_store(tmp_path, base, committed))
+
+    def exported() -> tuple[str, int]:
+        """The archive's digest, and how often its writer looked for room."""
+        checks: list[None] = []
+        output = BoundedDigestWriter(
+            io.BytesIO(),
+            limits=(),
+            what="a checkpoint",
+            source="export",
+            check=lambda: checks.append(None),
+        )
+        if source == "image save":
+            export_checkpoint_archive(
+                committed.stream(),
+                output,  # type: ignore[arg-type]
+                base_layers=frozenset(_digest(layer) for layer in BASE),
+                max_bytes=10**8,
+            )
+        else:
+            export_from_content_store(
+                store,
+                output,  # type: ignore[arg-type]
+                image=_descriptor(committed.manifest(), _MANIFEST),
+                base=_descriptor(base.manifest(), _MANIFEST),
+                reference="checkpoint/abc:def",
+                max_bytes=10**8,
+            )
+        return output.sha256, len(checks)
+
+    digest, checks = exported()
+    opened = tarfile.open
+
+    def with_default_blocks(**options: Any) -> tarfile.TarFile:
+        options.pop("bufsize", None)
+        options.pop("copybufsize", None)
+        return opened(**options)
+
+    monkeypatch.setattr(tarfile, "open", with_default_blocks)
+    default_digest, default_checks = exported()
+
+    assert digest == default_digest
+    # Two for each 256 KiB of the 8 MiB, and a few for the rest and the end.
+    assert checks <= 2 * 32 + 8 < default_checks
 
 
 def test_a_layer_the_image_lists_twice_is_stored_once_and_restores(tmp_path) -> None:
