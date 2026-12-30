@@ -6920,16 +6920,16 @@ msgstr ""
 "`servers`。保存时写明要更改的键（`null` 清除该键）以及读取到的修订版："
 
 #: ../developer/operations.md:2964
-#, python-brace-format
 msgid ""
 "A key that somebody else changed since that revision is answered with "
-"409, and nothing is saved. One server's own values are saved with `PUT "
-"/admin/agent/runner-hosts/<host>/settings` and `{\"settings\": "
-"{\"<key>\": N}}`, where `null` clears a key too."
+"409, and nothing is saved. One server's own values are saved in the same "
+"way, with the document `server` and the server's name as `host`. Its "
+"revision is `settings_revision` in `GET /admin/agent/runner-hosts`, and "
+"`null` returns a key to the value for every server."
 msgstr ""
-"如果某个键在该修订版之后被别人更改过，请求会得到 409，并且什么都不会保存。单台服务器自己的值用 `PUT /admin/agent"
-"/runner-hosts/<host>/settings` 保存，请求体为 `{\"settings\": {\"<key>\": "
-"N}}`，其中 `null` 同样清除该键。"
+"如果某个键在该修订版之后被别人更改过，请求会得到 409，并且什么都不会保存。单台服务器自己的值用同样的方式保存，文档为 "
+"`server`，`host` 填写服务器的名称。它的修订版是 `GET /admin/agent/runner-hosts` 中的 "
+"`settings_revision`；`null` 让该键恢复为适用于所有服务器的值。"
 
 #: ../developer/operations.md:2976
 msgid ""
