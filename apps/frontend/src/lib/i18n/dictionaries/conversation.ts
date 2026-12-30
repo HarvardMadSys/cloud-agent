@@ -15,6 +15,7 @@ export const conversationEn = {
   'runState.starting': 'Starting agent',
   'runState.awaitingFirst': 'Awaiting reply',
   'runState.thinking': 'Thinking',
+  'runState.retrying': 'Retrying',
   'runState.runningTool': 'Running tool',
   'runState.finishing': 'Finishing',
   'runState.stopping': 'Stopping',

@@ -146,6 +146,14 @@ describe('the settings pages', () => {
       expect([...seen].sort()).toEqual(published.sort());
     });
 
+  it("names the subject in the browser's tab before the settings, and only them over all of them", async () => {
+    await open('/admin/settings/sign-in');
+    expect(document.title).toMatch(/^Sign-in · Settings · Admin/);
+    cleanup();
+    await open('/admin/settings');
+    expect(document.title).toMatch(/^Settings · Admin/);
+  });
+
   it('says where a key is that the deployment mounts, and that it stays without the saved one', async () => {
     const source = "Set by this deployment's key file. Change it there, or save another one here.";
     const deployment = { value: 'From a file', source };
@@ -262,20 +270,6 @@ describe('the settings pages', () => {
     view.unmount();
     await open('/admin/settings/servers');
     expect(back()).toHaveLength(0);
-  });
-
-  it('says that nothing could be read from a control plane without the settings', async () => {
-    const actual: typeof api = await vi.importActual('@/lib/api/adminConfiguration');
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () => new Response(JSON.stringify({ settings: [] }), { status: 200 })),
-    );
-    read.mockImplementation(() => actual.getConfiguration());
-    window.history.replaceState(null, '', '/admin/settings/tasks');
-    render(<SettingsPages />);
-    expect(await screen.findByText(/The control plane sent no settings/)).toBeVisible();
-    expect(heading(/^Tasks/)).toBeVisible();
-    vi.unstubAllGlobals();
   });
 
   it('answers an address of no subject', async () => {

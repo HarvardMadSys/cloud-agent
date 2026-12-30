@@ -233,7 +233,7 @@ function Teams() {
   const more = useMoreWords(t(view.what));
   if (denied) return <AdminRequired />;
   return (
-    <AdminPage section="users" translated>
+    <AdminPage section="users" page={t('adminAccounts.view.teams')} translated>
       <ListWordsProvider value={words}>
         <ListHead title={t('adminAccounts.section')} tabs={tabs} />
         <ListArea>

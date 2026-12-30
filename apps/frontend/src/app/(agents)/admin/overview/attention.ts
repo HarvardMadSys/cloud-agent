@@ -1,6 +1,7 @@
 // "Needs attention": every thing on the console that waits for an administrator, each said once,
 // the most serious first. Nothing is decided here that the page a line leads to does not decide.
 
+import { timeTitle, windowTitle } from '@/components/features/admin/dates';
 import type { AdminAuditLogResponse } from '@/lib/api/admin';
 import type { AdminOverview, AdminSecurityChecks, SecurityCheck } from '@/lib/api/adminOverview';
 import type { Configuration } from '@/lib/api/adminConfiguration';
@@ -11,7 +12,7 @@ import { queueNoticeText } from '../AdminQueueNotice';
 import { listed } from '../settings/catalogue';
 import { settingHref } from '../settings/subjects';
 import { number } from '../shared';
-import { countedOver, namesOf, whenExactly, type AttentionItem } from './attentionItem';
+import { namesOf, saidOnce, type AttentionItem } from './attentionItem';
 import { AUDIT_HREF, failedTurnsHref, PENDING_HREF, sandboxHref, spanSince } from './present';
 import { checkRow } from './security';
 import { poolItems, serverItems } from './serverAttention';
@@ -65,15 +66,15 @@ function waitingItems(
   if (pending.count === 0) return [];
   const waited = spanSince(pending.oldest_submitted_at, now);
   const one = pending.count === 1;
-  const names = pending.names?.length ? namesOf(pending.names, pending.count) : null;
-  const applied = whenExactly(pending.oldest_submitted_at);
+  const names = pending.names.length ? namesOf(pending.names, pending.count) : null;
+  const applied = timeTitle(pending.oldest_submitted_at);
   return [
     {
       key: 'people',
       tone: 'info',
       text: `${number(pending.count)} ${one ? 'person is' : 'people are'} waiting for approval`,
       detail: joined(names, waited && `${one ? 'has' : 'the first has'} waited ${waited}`),
-      hint: applied ? `${one ? 'Applied' : 'The first applied'} ${applied}` : undefined,
+      hint: applied ? `${one ? 'Applied' : 'The first applied'} ${saidOnce(applied)}` : undefined,
       action: 'Review',
       href: PENDING_HREF,
     },
@@ -102,7 +103,7 @@ function failedItems(
       tone: 'error',
       text: `${number(failed.count)} ${failed.count === 1 ? 'turn' : 'turns'} failed in the last 24 hours`,
       detail: whereMost(failed, servers),
-      hint: `Turns created ${countedOver(failed)}`,
+      hint: `Turns created from ${saidOnce(windowTitle(failed))}`,
       action: 'Open',
       href: failedTurnsHref(failed),
     },
@@ -171,7 +172,7 @@ function setupItems({ setup }: Configuration, queue: AdminQueueStatus | null): A
 
 /** The server names the oldest few. A line below them counts the rest, which come up in turn. */
 function deletionItems(
-  { count, oldest }: NonNullable<AdminOverview['unfinished_deletions']>,
+  { count, oldest }: AdminOverview['unfinished_deletions'],
   now: number,
 ): AttentionItem[] {
   const items: AttentionItem[] = oldest.map(({ sandbox_id: id, requested_at: requested }) => ({
@@ -223,7 +224,7 @@ export function attentionItems(read: AttentionReads, now: number = Date.now()): 
     ...(overview ? failedItems(overview, servers) : []),
     ...(security ? securityItems(security, now) : []),
     ...(settings ? setupItems(settings, queue) : []),
-    ...(overview?.unfinished_deletions ? deletionItems(overview.unfinished_deletions, now) : []),
+    ...(overview ? deletionItems(overview.unfinished_deletions, now) : []),
     ...(audit ? lostWriteItems(audit) : []),
   ];
   return [

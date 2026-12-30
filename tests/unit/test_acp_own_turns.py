@@ -24,8 +24,14 @@ from tests.unit.test_acp_session import (
     _update,
 )
 
+from cloud_agent_host.cli_events.normalized_event import (
+    ERROR,
+    MESSAGE,
+    TOOL_RESULT,
+    TOOL_USE,
+    cut_once_masked,
+)
 from cloud_agent_host.drivers import TurnInput
-from cloud_agent_host.normalized_event import ERROR, MESSAGE, TOOL_RESULT, TOOL_USE, cut_once_masked
 from cloud_agent_host.runtimes.acp import own_turns, session as acp
 from cloud_agent_shared.secret_redaction import SecretRedactor
 

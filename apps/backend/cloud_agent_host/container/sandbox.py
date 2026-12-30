@@ -25,13 +25,13 @@ from cloud_agent_host.bounded_output import (
     protocol_lines,
     text_chunks,
 )
+from cloud_agent_host.cli_events.request_meter import MeterRecord, MeterRecords
 from cloud_agent_host.container.docker_engine import DockerEngine, engine_from_env
 from cloud_agent_host.container.runtime_epoch import check_runtime_state
 from cloud_agent_host.container.runtime_images import DownloadedVersions
 from cloud_agent_host.logging_utils import get_logger
 from cloud_agent_host.network import network_guard_helper
 from cloud_agent_host.network.network_guard import VERIFICATION_KEY, HostNetworkGuard
-from cloud_agent_host.request_meter import MeterRecord, MeterRecords
 from cloud_agent_shared.egress import SandboxNetwork, network_from_env
 from cloud_agent_shared.errors import SandboxError
 from cloud_agent_shared.shared_protocol import HOST_VERSION_MENU_MAX_ITEMS

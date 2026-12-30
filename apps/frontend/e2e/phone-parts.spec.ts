@@ -91,6 +91,22 @@ test('the chat stays where it was read, and its draft is kept, under a part', as
   expect(await scroller.evaluate((element) => element.scrollTop)).toBe(read);
 });
 
+test('no step shows between the page’s bar and the toolbar of the trajectory', async ({
+  page,
+  request,
+}) => {
+  const said = Array.from({ length: 40 }, (_, n) => text(`Line ${n} of the answer.`));
+  await configure(request, { attempts: [attempt(said)] });
+  await page.goto('/source');
+  await openView(page, 'trajectory');
+  await settled(page.locator('body'));
+  const scroller = trajectory(page).getByRole('region', { name: 'Trajectory' }).first();
+  await scroller.evaluate((node) => node.scrollTo(0, 400));
+  await expect.poll(() => scroller.evaluate((node) => node.scrollTop)).toBe(400);
+  const toolbar = page.getByTestId('trajectory-overview-toolbar');
+  expect((await box(toolbar)).y).toBeCloseTo((await box(scroller)).y, 0);
+});
+
 test('one part takes the place of another, and Back goes to the chat', async ({ page }) => {
   await page.goto('/');
   await page.goto('/source');

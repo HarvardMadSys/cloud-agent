@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
 import type { AdminUsageDay, AdminUsageDayCost } from '@/lib/api/adminUsage';
+import { inYear } from '@/test/inYear';
 
 import { chartDays, latestDay, partDay, type ChartDay } from './chartDays';
+
+inYear(2026);
 
 const READ_AT = Date.parse('2026-09-10T15:00:00Z');
 
@@ -37,19 +40,19 @@ describe('the estimated cost of a day', () => {
   it('is of the whole UTC day, also where the window starts or ends within it', () => {
     const cost = costing('2026-09-03', 7_133_250, 88);
     expect(costOf(day('2026-09-03'), cost)).toEqual({
-      name: 'Sep 3',
+      name: '3 Sep',
       turns: 1,
       value: 7_133_250,
       partial: false,
       full: '$7.13',
       short: '$7.13',
       exact: '$7.13325 estimated',
-      reading: 'Sep 3 · $7.13 estimated · 88 requests',
+      reading: '3 Sep · $7.13 estimated · 88 requests',
     });
     for (const cut of [day('2026-09-03', 0, 15), day('2026-09-03', 4, 0, 15)]) {
       const shown = costOf(cut, cost);
       expect(shown.partial).toBe(false);
-      expect(shown.reading).toBe('Sep 3 (whole UTC day) · $7.13 estimated · 88 requests');
+      expect(shown.reading).toBe('3 Sep (whole UTC day) · $7.13 estimated · 88 requests');
       // Its turns are those of the window.
       expect(chartDays([cut], 'turns', null, READ_AT)[0].partial).toBe(true);
     }
@@ -60,7 +63,7 @@ describe('the estimated cost of a day', () => {
     const cost = costing('2026-09-10', 1_000_000);
     expect(costOf(today, cost)).toMatchObject({
       partial: true,
-      reading: 'Sep 10 (part of the day) · $1.00 estimated · 1 request',
+      reading: '10 Sep (part of the day) · $1.00 estimated · 1 request',
     });
     // A window that ends on an earlier day, read later.
     expect(costOf(today, cost, READ_AT + 86_400_000).partial).toBe(false);
@@ -69,10 +72,10 @@ describe('the estimated cost of a day', () => {
   it('tells a day without requests from one of free models', () => {
     const date = '2026-09-03';
     expect(costOf(day(date), costing(date, 0, 0)).reading).toBe(
-      'Sep 3 · no requests to provided models',
+      '3 Sep · no requests to provided models',
     );
     expect(costOf(day(date), costing(date, 0, 2_210)).reading).toBe(
-      'Sep 3 · $0.00 estimated · 2,210 requests',
+      '3 Sep · $0.00 estimated · 2,210 requests',
     );
   });
 
@@ -84,11 +87,11 @@ describe('the estimated cost of a day', () => {
       full: '—',
       short: '—',
       exact: null,
-      reading: 'Sep 3 · 7 requests, no price',
+      reading: '3 Sep · 7 requests, no price',
     });
     expect(costOf(day(date), costing(date, 1_200_000, 1_210, 1_003))).toMatchObject({
       value: 1_200_000,
-      reading: 'Sep 3 · $1.20 estimated · 1,210 requests, 1,003 with no price',
+      reading: '3 Sep · $1.20 estimated · 1,210 requests, 1,003 with no price',
     });
   });
 
@@ -130,9 +133,9 @@ describe('a window that ends after the day it was read on', () => {
       const [before, today, ...rest] = chartDays(days, measure, costs, READ_AT);
       expect(before.partial).toBe(false);
       expect(today.partial).toBe(true);
-      expect(today.reading).toMatch(/^Sep 10 \(part of the day\) · /);
+      expect(today.reading).toMatch(/^10 Sep \(part of the day\) · /);
       expect(rest).toEqual(
-        ['Sep 11', 'Sep 12'].map((reading) => ({
+        ['11 Sep', '12 Sep'].map((reading) => ({
           name: reading,
           turns: 0,
           value: 0,
@@ -156,27 +159,27 @@ describe('a window that ends after the day it was read on', () => {
 
 describe('one user’s part of a day', () => {
   const chartDay = (value: number | null, turns: number): ChartDay => ({
-    name: 'Sep 3',
+    name: '3 Sep',
     turns,
     value,
     partial: false,
     full: String(value),
     short: String(value),
     exact: `${value} in full`,
-    reading: `Sep 3 · ${turns} turns`,
+    reading: `3 Sep · ${turns} turns`,
   });
 
   it('is told beside all of the day', () => {
     expect(partDay(chartDay(168, 168), chartDay(42, 42), 'turns')).toEqual({
       share: 0.25,
       exact: '42 in full of 168 in full',
-      reading: 'Sep 3 · 42 of 168 turns',
+      reading: '3 Sep · 42 of 168 turns',
     });
     expect(partDay(chartDay(900, 168), chartDay(90, 42), 'tokens_in').reading).toBe(
-      'Sep 3 · 90 of 900 · 42 of 168 turns',
+      '3 Sep · 90 of 900 · 42 of 168 turns',
     );
     expect(partDay(chartDay(8, 168), chartDay(2, 42), 'cost').reading).toBe(
-      'Sep 3 · 2 of 8 estimated',
+      '3 Sep · 2 of 8 estimated',
     );
   });
 
@@ -184,39 +187,39 @@ describe('one user’s part of a day', () => {
     // A turn can start between the two reads.
     expect(partDay(chartDay(3, 3), chartDay(4, 4), 'turns')).toMatchObject({
       share: 1,
-      reading: 'Sep 3 · 4 of 4 turns',
+      reading: '3 Sep · 4 of 4 turns',
     });
     expect(partDay(chartDay(8, 9), undefined, 'cost')).toEqual({
       share: null,
       exact: null,
-      reading: 'All turns, Sep 3 · 9 turns',
+      reading: 'All turns, 3 Sep · 9 turns',
     });
     expect(partDay(chartDay(8, 9), chartDay(null, 2), 'tokens_out')).toMatchObject({
       share: null,
       exact: null,
-      reading: 'Sep 3 · 2 of 9 turns, no usage reported yet',
+      reading: '3 Sep · 2 of 9 turns, no usage reported yet',
     });
     // Nobody reported any: the turns are still theirs.
     expect(partDay({ ...chartDay(0, 9), value: null }, chartDay(null, 0), 'tokens_out')).toEqual({
       share: null,
       exact: null,
-      reading: 'Sep 3 · 0 of 9 turns, no usage reported yet',
+      reading: '3 Sep · 0 of 9 turns, no usage reported yet',
     });
   });
 
   it('tells what the cost of the part leaves out', () => {
     expect(partDay(chartDay(8, 9), { ...chartDay(2, 3), unpriced: 1 }, 'cost').reading).toBe(
-      'Sep 3 · 2 of 8 estimated, 1 request with no price',
+      '3 Sep · 2 of 8 estimated, 1 request with no price',
     );
-    const unpriced = { ...chartDay(null, 3), reading: 'Sep 3 · 4 requests, no price' };
+    const unpriced = { ...chartDay(null, 3), reading: '3 Sep · 4 requests, no price' };
     expect(partDay(chartDay(8, 9), unpriced, 'cost')).toEqual({
       share: null,
       exact: null,
-      reading: 'Sep 3 · 4 requests, no price',
+      reading: '3 Sep · 4 requests, no price',
     });
     // The relay's whole day can have a cost where the window has no turns of it.
     expect(partDay(chartDay(8, 0), chartDay(2, 0), 'cost').reading).toBe(
-      'Sep 3 · 2 of 8 estimated',
+      '3 Sep · 2 of 8 estimated',
     );
   });
 });

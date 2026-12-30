@@ -6,11 +6,14 @@ from typing import TYPE_CHECKING, Any
 
 import httpx
 import pytest
+from tests.support.record_plane import client_of
 
-from cloud_agent_host.control_plane_client import ControlPlane, LeaseLost
+from cloud_agent_host.claimed_job import LeaseLost
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+
+    from cloud_agent_host.control_plane_client import ControlPlane
 
 _REPORTS: dict[str, Callable[[ControlPlane], None]] = {
     "continuity": lambda c: c.report_continuity("hot", "live"),
@@ -18,17 +21,7 @@ _REPORTS: dict[str, Callable[[ControlPlane], None]] = {
     "environment_snapshot": lambda c: c.report_environment_snapshot(
         snapshot_id="snap_1", outcome="restored", base_sha="abc"
     ),
-    "resources": lambda c: c.report_resources({"attempt": 1}),
-    "turn_resources": lambda c: c.report_turn_resources({"state": "final", "report_seq": 1}),
 }
-
-
-def _control(answer: Callable[[httpx.Request], httpx.Response]) -> ControlPlane:
-    control = ControlPlane("https://control.test", "test-token")
-    control.close()
-    control.job_id = "ajob_1"
-    control._client = httpx.Client(timeout=30, transport=httpx.MockTransport(answer))
-    return control
 
 
 def _status(code: int) -> Callable[[httpx.Request], httpx.Response]:
@@ -43,38 +36,26 @@ def _unreachable(request: httpx.Request) -> Any:
 @pytest.mark.parametrize(
     "answer", [_status(500), _status(422), _unreachable], ids=["500", "422", "unreachable"]
 )
-def test_a_failed_report_is_swallowed(
-    report: str, answer: Callable[[httpx.Request], httpx.Response]
+def test_a_failed_report_is_only_logged(
+    report: str,
+    answer: Callable[[httpx.Request], httpx.Response],
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
-    control = _control(answer)
+    control = client_of(answer)
     try:
         _REPORTS[report](control)
     finally:
         control.close()
 
+    (record,) = caplog.records
+    assert "agent_control_failure" in record.getMessage()
+
 
 @pytest.mark.parametrize("report", list(_REPORTS))
 def test_a_lost_lease_still_escapes_a_report(report: str) -> None:
-    control = _control(_status(409))
+    control = client_of(_status(409))
     try:
         with pytest.raises(LeaseLost):
             _REPORTS[report](control)
     finally:
         control.close()
-
-
-def test_a_refused_resource_report_is_still_logged(caplog: pytest.LogCaptureFixture) -> None:
-    def refuse(_request: httpx.Request) -> httpx.Response:
-        return httpx.Response(
-            422, json={"detail": [{"loc": ["body", "extra"], "type": "extra_forbidden"}]}
-        )
-
-    control = _control(refuse)
-    try:
-        with caplog.at_level("WARNING"):
-            control.report_resources({"extra": 1})
-    finally:
-        control.close()
-
-    assert "agent_control_failure operation=report_resources" in caplog.text
-    assert "first_error=body.extra:extra_forbidden" in caplog.text

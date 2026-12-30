@@ -1406,8 +1406,8 @@ can override who controls it. The view uses
 ### The stages of every startup
 
 Every turn records the stages of its startup, whether or not measurement is on.
-A runner reports them as events of the type `stage`, if the claim says that the
-control plane reads them:
+In its log they are spans of the kind `stage`. The runner makes these of events of
+the type `stage`, which a runner of an earlier release uploads as they are:
 
 | Field | Meaning |
 |---|---|
@@ -1423,8 +1423,8 @@ sandbox manager's, also those of a call that failed. A stage holds no output, no
 error text and no container id. One that began and never ended is where the
 turn's process died.
 
-These events bring no upload before the prompt, and nothing waits for them: they
-go with the turn's next event, or by themselves after five seconds. The names
+The stages bring no upload before the prompt, and nothing waits for them: they
+go with the turn's next upload, or by themselves after five seconds. The names
 are in `cloud_agent_shared/trajectory/stages.py`.
 
 **Admin → Measurements → Startup** shows the startups of a period, on one server
@@ -1975,7 +1975,7 @@ The owner's Stop reaches the turn without waiting for the runner. The cancel
 request records it, then asks the sandbox manager of the attempt's host to
 interrupt that attempt's turn (`POST /shared-sandboxes/{thread_id}/stop-turn`
 with owner `attempt:<id>`, so a later attempt's turn is never stopped). The
-runner, which learns of the Stop from its next event upload or heartbeat, also
+runner, which learns of the Stop from its next upload or heartbeat, also
 sends its own interrupt, and sends it again every 5 seconds while the sandbox
 manager does not take it. Either request is best effort: a host that cannot be
 reached does not fail the Stop. The pinned Claude Code ends an interrupted turn
@@ -3065,9 +3065,9 @@ curl -fsS -X PUT -H "$auth" -H "Content-Type: application/json" "$api" -d '{
 ```
 
 A key that somebody else changed since that revision is answered with 409, and
-nothing is saved. One server's own values are saved with
-`PUT /admin/agent/runner-hosts/<host>/settings` and `{"settings": {"<key>": N}}`,
-where `null` clears a key too.
+nothing is saved. One server's own values are saved in the same way, with the document
+`server` and the server's name as `host`. Its revision is `settings_revision` in
+`GET /admin/agent/runner-hosts`, and `null` returns a key to the value for every server.
 
 Settings travel in the heartbeat answer. Until every online server uses the saved
 values, the page says how many do. Nothing running is cut short: a turn keeps its time limit,
@@ -4351,7 +4351,9 @@ pauses it or puts it back to work, sends new sandboxes to it, releases it or rem
 its own page does. The
 **New sandbox location** selector over the list, which is **Start on** in **Admin →
 Settings → Sandboxes**, picks where a chat with no sandbox is
-created; the default, **Any server**, lets whichever host polls first take it.
+created; the default, **Any server**, offers it first to the waiting server with
+the most CPUs for each turn it would run, and then to the others
+([how](deployment-reliability.md#empty-queue-waits-and-ci-evidence)).
 Once a group exists, only its owning host can claim its turns. Runners pull work,
 so placement is enforced when a runner claims a job:
 

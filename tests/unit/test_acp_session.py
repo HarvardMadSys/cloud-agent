@@ -10,17 +10,8 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from cloud_agent_host.cli_connection import SubscriptionBaseUrl
-from cloud_agent_host.driver_errors import NativeSessionGone
-from cloud_agent_host.drivers import (
-    TURN_COMPLETED,
-    TURN_FAILED,
-    TURN_STARTED,
-    DriverError,
-    LaunchContext,
-    TurnInput,
-)
-from cloud_agent_host.harness_event import LINE, HarnessEvent
-from cloud_agent_host.normalized_event import (
+from cloud_agent_host.cli_events.harness_event import LINE, HarnessEvent
+from cloud_agent_host.cli_events.normalized_event import (
     ERROR,
     LIFECYCLE,
     MESSAGE,
@@ -30,6 +21,15 @@ from cloud_agent_host.normalized_event import (
     TOOL_RESULT,
     TOOL_USE,
     cut_once_masked,
+)
+from cloud_agent_host.driver_errors import NativeSessionGone
+from cloud_agent_host.drivers import (
+    TURN_COMPLETED,
+    TURN_FAILED,
+    TURN_STARTED,
+    DriverError,
+    LaunchContext,
+    TurnInput,
 )
 from cloud_agent_host.runtimes.acp.session import CANCEL_READ, CLIENT_CAPABILITIES, AcpSession
 from cloud_agent_host.runtimes.live import get_driver

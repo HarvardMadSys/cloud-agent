@@ -13,6 +13,7 @@ import { APIError } from '@/lib/utils/errors';
 import { LanguageMenu } from '@/test/locale';
 import { configurationOf } from '@/test/settings';
 import * as usage from '@/lib/api/adminUsage';
+import { dateTime } from '@/components/features/admin/dates';
 import { openReview } from '@/components/features/admin/values/editingTestHelpers';
 import { deferred } from '@/test/deferred';
 import { openAbout } from '../../aboutTestFixtures';
@@ -144,6 +145,8 @@ describe('the page of one user', () => {
     vi.mocked(usage.getAdminUsage).mockResolvedValue(used(1234, 5_600_000));
     open();
     await heading('Former Member');
+    // The browser's history keeps the title, so it does not say whose page it is.
+    expect(document.title).toMatch(/^User · Users · Admin/);
     expect(admin.getAccount).toHaveBeenCalledWith('01WITHDRAWN', expect.any(AbortSignal));
     expect(screen.getByRole('link', { name: 'Users' })).toHaveAttribute('href', '/admin/users');
     // Under the name: whether it has access, and how it signs in. That it is active goes unsaid.
@@ -162,6 +165,10 @@ describe('the page of one user', () => {
     expect(time('Joined')).toHaveAttribute('dateTime', '2026-10-01T12:00:00Z');
     expect(time('Last sign-in')).toHaveAttribute('dateTime', '2026-12-11T12:00:00Z');
     expect(time('Last active')).toHaveAttribute('dateTime', NOON);
+    // In full, as facts are.
+    expect(time('Joined')).toHaveTextContent(/^1 Oct 2026, \d\d:00$/);
+    expect(time('Last sign-in')).toHaveTextContent(/^11 Dec 2026, \d\d:00$/);
+    expect(time('Last active')).toHaveTextContent(dateTime(NOON));
     expect(openAbout('Last active')).toHaveTextContent(
       /^When this account last signed in, .*started a run/,
     );

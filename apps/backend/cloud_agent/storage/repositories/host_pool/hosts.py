@@ -41,7 +41,7 @@ from cloud_agent.storage._sql.runner_policy import lock_runner_policy
 from cloud_agent.storage.repositories.host_pool._common import HostPoolBase, logger
 
 if TYPE_CHECKING:
-    from collections.abc import Collection, Mapping
+    from collections.abc import Collection
     from typing import Any
     from uuid import UUID
 
@@ -225,28 +225,6 @@ class HostAdminMixin(HostPoolBase):
         if reason == "unknown_server":
             return "unknown"
         return "ok" if reason is None else "autoscaling_managed"
-
-    async def set_runner_host_settings(
-        self, *, host: str, changes: Mapping[str, int | None], actor_id: str, admin_ip: str
-    ) -> bool:
-        """Set or clear runtime settings for one server, over the global values.
-
-        ``changes`` names only the settings to change, and ``None`` clears one
-        so the global value, or the built-in default, applies again. Settings it does
-        not name keep their values. The host applies the result from its next
-        heartbeat answer.
-
-        Like ``slots_desired``, the values survive heartbeats and
-        re-enrollment: they are a decision about the named machine. Validation
-        is the caller's (``cloud_agent_shared.host_settings``). The row is
-        locked for the read-modify-write, so two admins changing different
-        settings on the same server both land. A change is recorded in the
-        same transaction, with the values it replaced.
-
-        Returns ``False`` for an unknown host.
-        """
-        document = ServerDocument(Edit("server", changes, host))
-        return await self._save(document, actor_id, admin_ip) is None
 
     @staticmethod
     async def _remove_now(conn: Any, host: str, *, changing_node: bool) -> None:

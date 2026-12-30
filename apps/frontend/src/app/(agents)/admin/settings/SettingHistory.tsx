@@ -11,7 +11,7 @@ import {
   type ReactNode,
 } from 'react';
 
-import { listTime } from '@/components/features/admin/list/listTime';
+import { listTime } from '@/components/features/admin/dates';
 import type {
   Saved,
   SavedAt,

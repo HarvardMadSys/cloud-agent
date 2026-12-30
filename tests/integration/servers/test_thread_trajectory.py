@@ -182,7 +182,9 @@ async def test_the_log_is_read_as_it_is_stored(reads: Api) -> None:
     more = True
     while more:
         after = records[-1]["seq"] if records else 0
-        page = (await reads.client.get(url, params={"limit": 3, "after": after})).json()
+        answer = await reads.client.get(url, params={"limit": 3, "after": after})
+        assert answer.headers["cache-control"] == "no-store"
+        page = answer.json()
         assert AgentAttemptRecords.model_validate(page)
         records += page["records"]
         more = page["has_more"]

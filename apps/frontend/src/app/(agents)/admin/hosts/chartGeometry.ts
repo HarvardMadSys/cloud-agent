@@ -2,9 +2,10 @@
 // it with, as pure functions that are tested directly instead of through a
 // rendered chart.
 
+import { utcTime } from '@/components/features/admin/dates';
 import type { AgentHostCapacityPoint } from '@/lib/api/admin';
 
-import { formatGibPair, formatPercentTenth, formatUtcTimestamp } from './capacity';
+import { formatGibPair, formatPercentTenth } from './capacity';
 
 // ── Series ─────────────────────────────────────────────────────────────
 
@@ -62,14 +63,14 @@ function isObservedPoint(point: CapacitySeriesPoint): boolean {
 }
 
 /**
- * The tooltip for one observed point: `2026-09-11 12:34 UTC · CPU 37.2%`.
+ * The tooltip for one observed point: `11 Sep 2026, 12:34 UTC · CPU 37.2%`.
  *
  * The instant shown is the observation's own, not the bucket's: the server
  * keeps the real sampled time so that a minute's number is never presented as
  * having been taken exactly on the minute.
  */
 export function formatPointTooltip(metric: CapacityMetric, point: CapacitySeriesPoint): string {
-  const stamp = formatUtcTimestamp(point.sampledAt ?? point.bucketAt);
+  const stamp = utcTime(point.sampledAt ?? point.bucketAt);
   const label = metric === 'cpu' ? 'CPU' : 'Memory';
   const value = formatPercentTenth(point.value) ?? '';
   const detail = metric === 'memory' && point.detail ? ` · ${point.detail}` : '';
@@ -345,7 +346,7 @@ export function chartSummaryText(
   untilIso: string,
 ): string {
   const label = metric === 'cpu' ? 'CPU usage' : 'Memory usage';
-  const window = `${formatUtcTimestamp(sinceIso)} to ${formatUtcTimestamp(untilIso)}`;
+  const window = `${utcTime(sinceIso)} to ${utcTime(untilIso)}`;
   const observed = observedPointCount(series);
   if (observed === 0) return `${label} from ${window}: no observations in this range.`;
   const parts = [`${observed} of ${series.length} minutes observed`];

@@ -14,7 +14,7 @@ import { EMPTY_DRAFT, type Draft } from './message';
  * whatever is changed in the message meanwhile.
  * - `repeatable`: one may have gone, and all that may have carried the draft's key, so the server
  *   does not send it a second time.
- * - `unsure`: one may have gone without a key.
+ * - `unsure`: one may have gone without a key, which only a page of an earlier release sent.
  * - `gone`: one has, with other content than the draft has now.
  */
 export type Doubt = 'repeatable' | 'unsure' | 'gone' | null;
@@ -49,8 +49,10 @@ const newKey = () =>
 const isText = (value: unknown): value is string => typeof value === 'string';
 const isTexts = (value: unknown) => Array.isArray(value) && value.every(isText);
 
-/** A doubt as it was kept. The release before kept a yes or a no, and sent no keys. */
+/** A doubt as it was kept. */
 function doubtOf(value: unknown): Doubt {
+  // COMPAT(remove-after=2027-01-31): a page of before 2026-12-30 kept a yes or a no, and sent no
+  // keys. A draft lasts as long as its tab. `unsure` goes too.
   if (value === true) return 'unsure';
   return value === 'repeatable' || value === 'unsure' || value === 'gone' ? value : null;
 }
@@ -108,13 +110,13 @@ export function useDraft() {
       [],
     ),
     /**
-     * As a request to send goes out, for the page may be left, or closed, before its answer. The
-     * key to send with, or null where the server takes none.
+     * As a request to send goes out, for the page may be left, or closed, before its answer: the
+     * key to send with, and the doubt that is left without an answer.
      */
-    attempt: (takesKey: boolean): { key: string | null; ifUnanswered: Doubt } => {
-      const key = takesKey ? (written.key ?? newKey()) : null;
-      const ifUnanswered = key === null || written.doubt === 'unsure' ? 'unsure' : 'repeatable';
-      const next = { ...written, key: key ?? written.key, pending: ifUnanswered } as const;
+    attempt: (): { key: string; ifUnanswered: Doubt } => {
+      const key = written.key ?? newKey();
+      const ifUnanswered = written.doubt === 'unsure' ? 'unsure' : 'repeatable';
+      const next = { ...written, key, pending: ifUnanswered } as const;
       setWritten(next);
       keepAnnouncementDraft(account, next);
       return { key, ifUnanswered };
