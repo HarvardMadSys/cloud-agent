@@ -20,6 +20,7 @@ import { useSearchText } from '@/lib/useSearchText';
 import { RetryNotice } from '@/components/ui/RetryNotice';
 import { SCROLL_AREA } from '@/components/ui/ScrollArea';
 import { ShowMore } from '@/components/ui/ShowMore';
+import { Button } from '@/components/ui/Button';
 import type { OpenPoint, OpenTurn } from '../ContextSections';
 import { DashCard } from '../dashboard/DashCard';
 import { CommandRow } from './CommandRow';
@@ -103,15 +104,15 @@ export function CommandExecutions({
             </FilterChip>
           ))}
         </div>
-        <button
-          type="button"
+        <Button
+          size="compact"
           aria-expanded={railOpen}
           aria-controls="command-executions-rail"
           onClick={() => setRailOpen((open) => !open)}
-          className="ui-button ui-button-secondary ui-button-compact ml-auto shrink-0 lg:hidden"
+          className="ml-auto shrink-0 lg:hidden"
         >
           {railOpen ? t('executions.rail.hide') : t('executions.rail.show')}
-        </button>
+        </Button>
       </div>
       {/* A bounded body: the list scrolls inside it rather than growing the page. */}
       <div
@@ -159,13 +160,13 @@ export function CommandExecutions({
               />
             </div>
             {page && query.program ? (
-              <button
-                type="button"
+              <Button
+                look="link"
                 onClick={() => update({ program: null })}
-                className="ui-focus-ring mt-1 w-fit rounded px-1 text-left text-[12px] ui-link"
+                className="ui-focus-ring mt-1 w-fit rounded px-1 text-left text-[12px]"
               >
                 {t('executions.rail.programTipOn', { name: query.program })}
-              </button>
+              </Button>
             ) : null}
             <CommandList
               page={page}
@@ -261,13 +262,7 @@ function CommandList({
           {moreError ? (
             <span className="text-[12px] text-secondary">{t('files.moreError')}</span>
           ) : null}
-          <ShowMore
-            look="button"
-            busy={loading}
-            list={rows}
-            onClick={onShowMore}
-            className="ui-button-compact"
-          >
+          <ShowMore look="compact" busy={loading} list={rows} onClick={onShowMore}>
             {t(moreError ? 'common.retry' : 'executions.page.showMore')}
           </ShowMore>
         </li>

@@ -8,7 +8,14 @@ import pytest
 from fastapi import FastAPI, Request
 from httpx import ASGITransport, AsyncClient
 
-from cloud_agent.api import environments, host_profiling, hosts, worker, worker_events
+from cloud_agent.api import (
+    environments,
+    host_profiling,
+    hosts,
+    worker,
+    worker_events,
+    worker_records,
+)
 from cloud_agent.api.deps import get_storage
 from cloud_agent_shared.shared_protocol import HOST_REQUEST_BODY_MAX_BYTES
 
@@ -87,6 +94,7 @@ def _host_app():
     app = FastAPI()
     app.include_router(worker.router)
     app.include_router(worker_events.router)
+    app.include_router(worker_records.router)
     app.include_router(hosts.router)
     app.include_router(host_profiling.router)
     app.include_router(environments.router)
@@ -100,6 +108,7 @@ def _host_app():
         # One route of each router whose route class sets the ceiling.
         "/v1/agent/worker/environment-runs/claim",
         "/v1/agent/worker/jobs/job-body-limit/events:batch",
+        "/v1/agent/worker/jobs/job-body-limit/records",
         "/v1/agent/worker/claim",
         "/v1/agent/host/heartbeat",
         "/v1/agent/hosts/profiling-policy",

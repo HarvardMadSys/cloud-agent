@@ -4,7 +4,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { Dispatch, KeyboardEvent, SetStateAction } from 'react';
 import { useT } from '@/components/providers';
 import { failure, say } from '@/lib/i18n/translate';
-import { isPlainEnter } from '../composer/composerKeys';
+import { isPlainEnter } from './composerKeys';
 import {
   ACTION_COMMANDS,
   actionCommandName,
@@ -16,7 +16,7 @@ import {
   withGoalCommand,
   type ActionCommandName,
   type ComposerCommand,
-} from '../composer/composerCommands';
+} from './composerCommands';
 import { isComposingText } from '@/lib/keyboardShortcuts';
 import { useAction } from '@/lib/useAction';
 import { stepTarget } from '@/components/ui/listKeys';

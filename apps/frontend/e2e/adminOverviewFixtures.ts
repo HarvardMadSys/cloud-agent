@@ -2,7 +2,7 @@
 // answer, failed turns, a lease whose renewal was refused and a setting that is missing.
 import { type Page } from '@playwright/test';
 import { host } from '../src/app/(agents)/admin/hosts/capacityTestFixtures';
-import { account, settings } from './adminPages';
+import { account, answerTo, leasePolicy, settings } from './adminPages';
 import { routeAdmin } from './adminTabFixtures';
 
 const HOUR = 3_600_000;
@@ -46,7 +46,11 @@ export function overviewAnswers(now = Date.now()) {
     { name: 'cedar', status: 'online', left: 16 * DAY + HOUR },
     { name: 'rowan', status: 'online', left: null },
   ];
-  const renewed = { management_mode: 'manage', policy: { enabled: true }, rotation: {} };
+  const renewed = {
+    management_mode: 'manage',
+    policy: { ...leasePolicy, enabled: true, reason: 'Course project' },
+    rotation: { enabled: false, decide_at: null, replace_after: null, last: null },
+  };
   const event = (id: number, by: number, hours: number, over: object) => ({
     id,
     category: 'settings',
@@ -200,6 +204,8 @@ export function overviewAnswers(now = Date.now()) {
       active_host: null,
       observed_at: iso(now),
     },
+    // The page of the server that a line leads to.
+    '/admin/agent/runner-hosts/compute-maple/capacity-history': answerTo('capacityHistory', 'many'),
     '/admin/agent/runner-hosts': {
       hosts: servers.map(({ name, status }) =>
         host({

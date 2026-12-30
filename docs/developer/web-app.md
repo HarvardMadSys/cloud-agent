@@ -1624,7 +1624,7 @@ with its reason, and choosing it shows the reason under the box until the
 reason changes or the owner types.
 
 Sources: [`useJobRunActions.ts`](../../apps/frontend/src/components/features/agents/job-detail/useJobRunActions.ts),
-[`escapeStopsRun.ts`](../../apps/frontend/src/components/features/agents/job-detail/escapeStopsRun.ts),
+[`escapeStopsRun.ts`](../../apps/frontend/src/components/features/agents/composer/escapeStopsRun.ts),
 [`runRecovery.ts`](../../apps/frontend/src/components/features/agents/job-detail/runRecovery.ts),
 [`savedEdits.ts`](../../apps/frontend/src/components/features/agents/job-detail/savedEdits.ts)
 and [`useJobCommandActions.ts`](../../apps/frontend/src/components/features/agents/job-detail/useJobCommandActions.ts).

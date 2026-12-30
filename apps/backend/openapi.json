@@ -38678,6 +38678,12 @@
             "pattern": "^[^\\x00]*$",
             "title": "Worker Id",
             "type": "string"
+          },
+          "writes_records": {
+            "default": false,
+            "description": "The host tells of the turn in records. One that does not sends events.",
+            "title": "Writes Records",
+            "type": "boolean"
           }
         },
         "required": [
@@ -39147,6 +39153,20 @@
             "description": "succeeded|failed|cancelled",
             "title": "State",
             "type": "string"
+          },
+          "uploads": {
+            "anyOf": [
+              {
+                "maximum": 2147483647.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The number of the host's last upload of records, whether or not it arrived.",
+            "title": "Uploads"
           }
         },
         "required": [
@@ -39253,6 +39273,27 @@
           "kept"
         ],
         "title": "WorkerKeepLoginResponse",
+        "type": "object"
+      },
+      "WorkerListedModels": {
+        "description": "The models a subscription offers, as its agent listed them.",
+        "properties": {
+          "models": {
+            "items": {},
+            "title": "Models",
+            "type": "array"
+          },
+          "runtime": {
+            "maxLength": 64,
+            "title": "Runtime",
+            "type": "string"
+          }
+        },
+        "required": [
+          "runtime",
+          "models"
+        ],
+        "title": "WorkerListedModels",
         "type": "object"
       },
       "WorkerNativeMemoriesRequest": {
@@ -39546,6 +39587,51 @@
           "started_offset_ms"
         ],
         "title": "WorkerProcessObservation",
+        "type": "object"
+      },
+      "WorkerRecordsRequest": {
+        "description": "The next records of a turn's log, in the order they were made.",
+        "properties": {
+          "number": {
+            "description": "Counts the uploads of an attempt. One sent again is stored once.",
+            "maximum": 2147483647.0,
+            "minimum": 1.0,
+            "title": "Number",
+            "type": "integer"
+          },
+          "records": {
+            "description": "One that cannot be read is noted in the log, and the others are stored.",
+            "items": {},
+            "maxItems": 1000,
+            "title": "Records",
+            "type": "array"
+          },
+          "turn": {
+            "$ref": "#/components/schemas/WorkerTurnNews",
+            "default": {
+              "prompt_delivered": false
+            }
+          }
+        },
+        "required": [
+          "number"
+        ],
+        "title": "WorkerRecordsRequest",
+        "type": "object"
+      },
+      "WorkerRecordsResponse": {
+        "description": "The upload is stored.",
+        "properties": {
+          "cancel_requested": {
+            "description": "Whether the turn's owner asked it to stop, so the host learns before its heartbeat.",
+            "title": "Cancel Requested",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "cancel_requested"
+        ],
+        "title": "WorkerRecordsResponse",
         "type": "object"
       },
       "WorkerReleaseRequest": {
@@ -40821,6 +40907,66 @@
           "tool_name"
         ],
         "title": "WorkerToolCallResources",
+        "type": "object"
+      },
+      "WorkerTurnNews": {
+        "description": "What the host knows of its turn and the control plane acts on.\n\nNo record says it: records tell what an agent did, which it can make up.",
+        "properties": {
+          "environment": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The receipt of the environment's preparation.",
+            "title": "Environment"
+          },
+          "listed_models": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorkerListedModels"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "prompt_delivered": {
+            "default": false,
+            "description": "The prompt was handed to the agent.",
+            "title": "Prompt Delivered",
+            "type": "boolean"
+          },
+          "session_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The name the agent gave its session.",
+            "title": "Session Title"
+          },
+          "waiting_for_sign_in": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether the turn waits for its owner to sign in. Null: as before.",
+            "title": "Waiting For Sign In"
+          }
+        },
+        "title": "WorkerTurnNews",
         "type": "object"
       },
       "WorkerTurnResourcesRequest": {
@@ -66899,6 +67045,72 @@
           }
         },
         "summary": "Worker Notify Question Change"
+      }
+    },
+    "/v1/agent/worker/jobs/{job_id}/records": {
+      "post": {
+        "description": "Store the next records of a turn, and act on what its host says beside them.\n\nAn upload sent again succeeds. The answer says whether the owner asked to stop.",
+        "operationId": "worker_store_records_v1_agent_worker_jobs__job_id__records_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkerRecordsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkerRecordsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Worker Store Records"
       }
     },
     "/v1/agent/worker/jobs/{job_id}/release": {
