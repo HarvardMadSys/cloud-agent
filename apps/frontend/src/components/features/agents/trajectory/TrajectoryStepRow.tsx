@@ -3,6 +3,7 @@
 import { memo } from 'react';
 
 import { useT } from '@/components/providers';
+import { LiveDot } from '@/components/ui/LiveDot';
 import { ACTOR_INK, SUBAGENT_INK, TOOL_INK } from '@/design/colors/trajectory';
 import { formatDuration } from '@/lib/metricFormat';
 import type { Translator } from '@/lib/i18n/translate';
@@ -13,7 +14,6 @@ import { SetupDuration } from './SetupStepDetails';
 import { SteerBadge } from './SteerBadge';
 import { taskStepText } from './taskStepText';
 import { rowResultText, rowShowsResult, stepReading } from './toolStepReading';
-import { RunningDot } from './TrajectoryLiveRow';
 import type { TrajectoryRow } from './trajectoryRows';
 import type { TrajectoryStep } from './trajectorySteps';
 import { isProse, stepDetail, stepLabel } from './trajectoryStepText';
@@ -276,7 +276,7 @@ function StepRowView({
             // The list's status line reads the time to screen readers: here it would change the
             // button's name every second.
             <span aria-hidden="true" className="flex shrink-0 items-center gap-1.5 text-muted">
-              <RunningDot />
+              <LiveDot size="sm" />
               <ActivityTimer key={running.startedAt} startedAt={running.startedAt} />
             </span>
           ) : null}

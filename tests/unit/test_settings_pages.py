@@ -23,6 +23,8 @@ from cloud_agent.schemas.configuration import settings_pages
 from cloud_agent.setting_definition import Setting, SettingGroup
 from cloud_agent.settings import SettingsEncryptionError
 from cloud_agent.settings_pages import SETTINGS_PAGES
+from cloud_agent.settings_pages.lease import LEASE_GROUPS
+from cloud_agent.settings_pages.server import SERVER_GROUPS
 from cloud_agent.storage._sql.archive_document import ArchiveDocument
 from cloud_agent.storage._sql.documents import ACTIVE_HOST
 from cloud_agent_shared.host_settings import HOST_SETTINGS, validate_admin_change
@@ -33,6 +35,9 @@ WEB = REPO / "apps/frontend/src"
 
 GROUPS: list[SettingGroup] = [group for page in SETTINGS_PAGES for group in page.groups]
 PLACED = [setting for group in GROUPS for setting in group.settings]
+#: With those of one server and of a lease, which are on the page of the server.
+ALL_GROUPS = [*GROUPS, *SERVER_GROUPS, *LEASE_GROUPS]
+ALL_SETTINGS = [setting for group in ALL_GROUPS for setting in group.settings]
 
 #: The declarations themselves, which do not count as readers.
 DECLARED_IN = {
@@ -160,8 +165,8 @@ def test_groups_of_one_title_follow_each_other_and_only_their_conditions_differ(
 
 
 def test_a_condition_names_a_setting_and_a_value_it_can_have() -> None:
-    placed = {(setting.document, setting.key): setting for setting in PLACED}
-    for group in GROUPS:
+    placed = {(setting.document, setting.key): setting for setting in ALL_SETTINGS}
+    for group in ALL_GROUPS:
         for alternative in group.when:
             [document] = {setting.document for setting in group.settings}
             assert alternative, group.title
@@ -174,8 +179,8 @@ def test_a_condition_names_a_setting_and_a_value_it_can_have() -> None:
 
 
 def test_every_default_obeys_its_own_rules_and_every_pair() -> None:
-    for setting in PLACED:
-        if isinstance(setting, Setting):
+    for setting in ALL_SETTINGS:
+        if isinstance(setting, Setting) and not setting.unset:
             assert setting.validate(setting.default) == setting.default
     for setting in HOST_SETTINGS:
         assert setting.accepts(setting.default)
@@ -187,7 +192,7 @@ def test_every_default_obeys_its_own_rules_and_every_pair() -> None:
 
 
 def test_the_words_of_a_setting_fit_its_kind() -> None:
-    for setting in PLACED:
+    for setting in ALL_SETTINGS:
         number = not isinstance(setting, Setting) or setting.kind in {"integer", "number"}
         if setting.unit or setting.zero:
             assert number, setting.key
@@ -201,6 +206,8 @@ def test_the_words_of_a_setting_fit_its_kind() -> None:
             assert consequence.when != "set" or not number, setting.key
             if consequence.to is not None:
                 assert setting.validate(consequence.to) == consequence.to
+        if isinstance(setting, Setting) and setting.on_choice:
+            assert setting.on_choice.keys() <= setting.choices.keys() and not consequence
         if isinstance(setting, Setting) and (setting.comma_separated or setting.multiline):
             assert setting.kind == "string" and not setting.choices and not setting.secret
         if isinstance(setting, Setting) and setting.ordered:

@@ -13,7 +13,7 @@ from cloud_agent_host.drivers import CommandsLeft
 if TYPE_CHECKING:
     from cloud_agent_host.container.chat_sandbox import ChatSandboxManager
     from cloud_agent_host.drivers import DialectRuntime
-    from cloud_agent_host.resident_transport import ResidentTransport
+    from cloud_agent_host.resident.resident_transport import ResidentTransport
     from cloud_agent_host.supervisor.shared_session_state import _Group
 
 logger = logging.getLogger("cloud_agent_host.shared_session_supervisor")

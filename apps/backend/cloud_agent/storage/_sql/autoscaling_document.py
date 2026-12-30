@@ -173,7 +173,7 @@ class AutoscalingDocument(Document):
             PoolMoved: The policy, or what new servers start from, was saved after the
                 preparation read it.
         """
-        beside = self.beside.get("compute")
+        beside = self.beside.get(("compute", None))
         if isinstance(beside, ComputeDocument):
             # It is held before this one, and not written yet.
             self._compute = beside
@@ -254,7 +254,7 @@ class AutoscalingDocument(Document):
         return refusals
 
     async def _pinned(self, conn: Any) -> bool:
-        servers = self.beside.get("servers")
+        servers = self.beside.get(("servers", None))
         if servers is not None:
             return bool(servers.after.get("active_host"))
         return bool(await conn.fetchval("SELECT active_host FROM agent_runner_policy WHERE id"))
@@ -376,7 +376,8 @@ class AutoscalingDocument(Document):
         """Give each server of the pool the renewal policy, and let decisions start anew."""
         await conn.execute(
             """UPDATE agent_compute_allocations a
-               SET policy=$1::jsonb,revision=a.revision+1,updated_at=NOW()
+               SET policy=$1::jsonb,policy_revision=a.policy_revision+1,
+                   revision=a.revision+1,updated_at=NOW()
                FROM agent_cloudlab_autoscaling_members m
                WHERE m.allocation_id=a.id
                  AND m.state<>'released'

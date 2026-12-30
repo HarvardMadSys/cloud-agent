@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from cloud_agent_host.launch.facets import ResidentLaunch
-    from cloud_agent_host.resident_transport import ResidentTransport
+    from cloud_agent_host.resident.resident_transport import ResidentTransport
 
 
 def differing_fields(

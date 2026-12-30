@@ -1,3 +1,4 @@
+import { LiveDot } from '@/components/ui/LiveDot';
 import type { TranslationKey } from '@/lib/i18n/translate';
 import { ReasoningMark } from './ReasoningMark';
 
@@ -9,7 +10,5 @@ export function LiveMark({ said }: { said?: TranslationKey }) {
   if (said === 'liveStatus.waiting') {
     return <ReasoningMark thinking className="ui-icon-in text-accent" />;
   }
-  return (
-    <span className="h-2 w-2 shrink-0 ui-pulse rounded-full bg-status-info motion-reduce:animate-none" />
-  );
+  return <LiveDot />;
 }

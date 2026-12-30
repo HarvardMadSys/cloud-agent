@@ -7,6 +7,7 @@
 import type { RefObject } from 'react';
 import { useLocale } from '@/components/providers';
 import { TERM_CLASS } from '@/components/ui/Term';
+import { Button } from '@/components/ui/Button';
 import type { MeasuredPrefixApi } from '@/lib/api/agents';
 import { formatTokens } from '@/lib/metricFormat';
 import { useLoadWhen } from '@/lib/onDemand';
@@ -99,14 +100,14 @@ function ToolPermissions({ open, button }: PermissionsLink) {
   const { t } = useLocale();
   useLoadWhen(true, DeferredMcpSessionPanel);
   return (
-    <button
+    <Button
+      look="link"
       ref={button}
-      type="button"
       onClick={open}
-      className="ui-focus-ring rounded ui-link [@media(pointer:coarse)]:min-h-11"
+      className="ui-focus-ring rounded [@media(pointer:coarse)]:min-h-11"
     >
       {t('attach.mcpPermissions')}
-    </button>
+    </Button>
   );
 }
 

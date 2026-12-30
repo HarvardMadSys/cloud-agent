@@ -320,8 +320,10 @@ selectable once all its slots finish. If a request fails or the browser closes, 
 and choose **Try again**; it reuses its credentials and routes. **Start over** keeps the
 infrastructure inputs and creates a new request, leaving an unfinished setup unavailable. When the
 settings changed since a request that never reached the control plane, the form starts from the saved
-settings, and **Use that run's values** takes the values of that request instead. A setup's
-tunnel credentials, install directory and enrollment stay fixed.
+settings, and **Use that run's values** takes the values of that request instead. When somebody
+else saves one of the values while the form is open, the request is refused before anything is saved,
+and the form asks which value to use. A setup's tunnel credentials, install directory and enrollment
+stay fixed.
 
 A control-plane release rolls forward every host it installed once it runs:
 managed servers, and attached SSH servers too, whose machine lifecycle it only
@@ -784,8 +786,8 @@ read the control plane's log, where each look that fails is a `compute_autoscale
   if the records show that the server never took work. After three in a row it adds no more,
   though it still releases idle servers; **Auto-scaling** says so and why the last
   one failed, and `compute_pool_failed_servers` alerts once. Check the account, the
-  node types and the profile at the provider, then let the pool try again: call
-  `POST /admin/agent/compute-autoscaling/retry` or save a change to its settings.
+  node types and the profile at the provider, then choose **Try again** in
+  **Auto-scaling** on the **Servers** page, or save a change to its settings.
   To look into a server that does not boot or register, add one with the same
   settings under **Add server**: that one is kept. A server that becomes ready
   starts the count again. One that got no node, usually because none was free,

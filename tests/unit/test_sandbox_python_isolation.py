@@ -20,8 +20,8 @@ from tests.unit.test_member_preparation import (
 )
 from tests.unit.test_shared_session_supervisor import _launch, _Manager, _spec
 
-from cloud_agent_host import resident_transport
-from cloud_agent_host.resident_transport import ResidentTransportFactory
+from cloud_agent_host.resident import resident_transport
+from cloud_agent_host.resident.resident_transport import ResidentTransportFactory
 from cloud_agent_host.runtimes import member_launch
 from cloud_agent_host.runtimes.claude import member as claude_member
 

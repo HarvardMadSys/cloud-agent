@@ -2143,6 +2143,7 @@ export interface ApiSchemas {
     dns_server: string;
     protected_cidrs: string[];
     request_id: string;
+    reviewed_revision?: number | null;
     slots?: number;
   };
   /** Bind or change the account's email, confirmed as the account signs in. */
@@ -2341,6 +2342,8 @@ export interface ApiSchemas {
    * on has one when somebody changed any other setting of auto-scaling.
    */
   ChangedSetting: {
+    /** The allocation, for the document lease. */
+    allocation_id?: string | null;
     /** Of a save that leaves auto-scaling on, the other settings of auto-scaling that were changed, whether it is on first. They are named once, at the changed setting that was reviewed longest ago: at enabled, or else the first, among several. Also the defaults that the save would store, for auto-scaling that is turned on or changes its provider, and for a setting that returns to its default. Those that the save sets itself are not among them. */
     also_changed?: ApiSchemas['RelatedChange'][] | null;
     at?: string | null;
@@ -2350,8 +2353,8 @@ export interface ApiSchemas {
     defaults_revision?: number | null;
     /** Of a secret, the settings that say where it is sent and that were changed. Those that the save sets itself are not among them. */
     destinations?: ApiSchemas['RelatedChange'][] | null;
-    document: 'application' | 'servers' | 'server' | 'sandbox-archive' | 'compute' | 'autoscaling';
-    /** The server, for the document server. */
+    document: 'application' | 'servers' | 'server' | 'sandbox-archive' | 'compute' | 'autoscaling' | 'lease';
+    /** The server, for the document server. In a history also that of a lease, where the record names one. */
     host?: string | null;
     key: string;
     /** The revision of the document that has this value: a save that keeps its own value names it for this setting under reviewed. The save's other settings of this document were compared up to it as well, so it holds for each that is not in this answer. */
@@ -2586,6 +2589,8 @@ export interface ApiSchemas {
     nodes: ApiSchemas['ComputeNode'][];
     observed_at: string | null;
     policy: ApiSchemas['RenewalPolicy'];
+    /** Of the document lease: it counts the changes of policy and mode alone. */
+    policy_revision: number;
     predecessor_id: string | null;
     provider_id: string;
     revision: number;
@@ -2625,6 +2630,7 @@ export interface ApiSchemas {
   ComputeAutomaticSetupStatus: {
     available: boolean;
     blocked_reasons: ApiSchemas['ComputeBlockedReason'][];
+    compares_revision?: true;
     defaults?: Record<string, unknown>;
     deployment_sha: string | null;
     finished_request_ids?: string[];
@@ -2903,9 +2909,13 @@ export interface ApiSchemas {
   };
   /** What administrators can configure, in the order the admin pages show it, and its values. */
   ConfigurationResponse: {
-    /** All but server: one server's values are in the answer of the pool. */
-    documents: Partial<Record<'application' | 'servers' | 'server' | 'sandbox-archive' | 'compute' | 'autoscaling', ApiSchemas['DocumentState']>>;
+    /** All but server and lease: one server's values are in the answer of its pool, and those of its lease in the answer of the compute servers. */
+    documents: Partial<Record<'application' | 'servers' | 'server' | 'sandbox-archive' | 'compute' | 'autoscaling' | 'lease', ApiSchemas['DocumentState']>>;
+    /** What the document lease has, for the page of its server. */
+    lease: ApiSchemas['SettingGroupView'][];
     pages: ApiSchemas['SettingsPageView'][];
+    /** What the document server has besides a value of its own for each setting of every server, for the page of the server. */
+    server: ApiSchemas['SettingGroupView'][];
     setup: ApiSchemas['SetupState'];
   };
   /** The state of an authorization whose connect answer did not arrive. */
@@ -3290,11 +3300,13 @@ export interface ApiSchemas {
   };
   /** What a save changes in one document. */
   DocumentChanges: {
-    /** The new value of each changed setting. null returns one to its default, or on one server to the value for every server. */
+    /** The allocation, for the document lease and no other. It may have no server. */
+    allocation_id?: string | null;
+    /** The new value of each changed setting. null returns one to its default, or on one server to the value for every server, and its turns at once to what unset says. */
     changes: Record<string, unknown>;
     /** The revision of the document that default_from names, as its values were reviewed: the oldest, where that was at several. A save that stores one of these defaults without it is a conflict: one that turns auto-scaling on, changes its provider or returns such a setting to its default. */
     defaults_revision?: number | null;
-    document: 'application' | 'servers' | 'server' | 'sandbox-archive' | 'compute' | 'autoscaling';
+    document: 'application' | 'servers' | 'server' | 'sandbox-archive' | 'compute' | 'autoscaling' | 'lease';
     /** The server, for the document server and no other. */
     host?: string | null;
     /** The same of single settings of changes, for each that was reviewed at another revision. */
@@ -5270,7 +5282,7 @@ export interface ApiSchemas {
     /** Why previous cannot be saved again. null when it can. */
     final?: string | null;
     key: string;
-    /** null is the default, on one server the value for every server, or a value that was not recorded, as final says. */
+    /** null is no value: the default, or on one server the value for every server and for its turns at once what unset of their definition says. It is also a value that was not recorded, as final says. */
     previous: string | number | boolean | null;
     /** Where only the start of previous was recorded: by this, whoever still has the whole text can tell that it is that one. */
     previous_cut?: ApiSchemas['CutText'] | null;
@@ -5300,8 +5312,10 @@ export interface ApiSchemas {
   };
   /** A setting whose value cannot be saved, or the other half of a pair that does not fit. */
   RefusedSetting: {
-    document: 'application' | 'servers' | 'server' | 'sandbox-archive' | 'compute' | 'autoscaling';
-    /** The server, for the document server. */
+    /** The allocation, for the document lease. */
+    allocation_id?: string | null;
+    document: 'application' | 'servers' | 'server' | 'sandbox-archive' | 'compute' | 'autoscaling' | 'lease';
+    /** The server, for the document server. In a history also that of a lease, where the record names one. */
     host?: string | null;
     key: string;
     message: string;
@@ -5311,7 +5325,7 @@ export interface ApiSchemas {
     at: string;
     by: string;
     /** Another one than the setting's where the default was changed: what the save would store for the setting of the same key. */
-    document: 'application' | 'servers' | 'server' | 'sandbox-archive' | 'compute' | 'autoscaling';
+    document: 'application' | 'servers' | 'server' | 'sandbox-archive' | 'compute' | 'autoscaling' | 'lease';
     key: string;
     /** What it was when it was reviewed: of a secret whether it was set. */
     previous?: string | number | boolean | null;
@@ -5655,10 +5669,12 @@ export interface ApiSchemas {
   };
   /** A document after a save. */
   SavedDocumentView: {
+    /** The allocation, for the document lease. */
+    allocation_id?: string | null;
     /** What the save changed. A setting that already was what the save makes it is not among them: there is nothing to take back. */
     changes: ApiSchemas['RecordedSetting'][];
-    document: 'application' | 'servers' | 'server' | 'sandbox-archive' | 'compute' | 'autoscaling';
-    /** The server, for the document server. */
+    document: 'application' | 'servers' | 'server' | 'sandbox-archive' | 'compute' | 'autoscaling' | 'lease';
+    /** The server, for the document server. In a history also that of a lease, where the record names one. */
     host?: string | null;
     revision: number;
   };
@@ -5762,12 +5778,14 @@ export interface ApiSchemas {
   };
   /** A value that one setting got, and who gave it, from the audit trail. */
   SettingChange: {
+    /** The allocation, for the document lease. */
+    allocation_id?: string | null;
     at?: string | null;
     by?: ApiSchemas['AdminAuditActor'] | null;
-    document: 'application' | 'servers' | 'server' | 'sandbox-archive' | 'compute' | 'autoscaling';
+    document: 'application' | 'servers' | 'server' | 'sandbox-archive' | 'compute' | 'autoscaling' | 'lease';
     /** Why previous cannot be saved again. null when it can. */
     final?: string | null;
-    /** The server, for the document server. */
+    /** The server, for the document server. In a history also that of a lease, where the record names one. */
     host?: string | null;
     /** Of the record, which all changes of a save share. */
     id?: number | null;
@@ -5777,7 +5795,7 @@ export interface ApiSchemas {
     note?: string | null;
     /** save has a record, which says who and when. In the history of one setting, two values may have none. earlier was there before the first record: it was saved before changes were recorded, or came from the environment. unrecorded is in use although the last record says another value: its record was lost, or it came with an update or from the site files. */
     origin?: 'save' | 'earlier' | 'unrecorded';
-    /** null is the default, on one server the value for every server, or a value that was not recorded, as final says. */
+    /** null is no value: the default, or on one server the value for every server and for its turns at once what unset of their definition says. It is also a value that was not recorded, as final says. */
     previous: string | number | boolean | null;
     /** Where only the start of previous was recorded: by this, whoever still has the whole text can tell that it is that one. */
     previous_cut?: ApiSchemas['CutText'] | null;
@@ -5793,6 +5811,8 @@ export interface ApiSchemas {
   };
   /** One text a setting takes, and its name on the admin pages. */
   SettingChoice: {
+    /** What follows from choosing it, said before it is saved. */
+    consequence?: string | null;
     label: string;
     value: string;
   };
@@ -5816,13 +5836,13 @@ export interface ApiSchemas {
     /** A text of entries separated by commas. */
     comma_separated?: boolean;
     consequence?: ApiSchemas['SettingConsequence'] | null;
-    /** What it is now, where default_from has a value. */
-    default: string | number | boolean;
+    /** What it is now, where default_from has a value. Absent where unset says what no value means. */
+    default?: string | number | boolean | null;
     /** The document whose setting of the same key the default is. A save that changes both takes the new value. The default is stored when a save uses it, and stays then. */
     default_from?: 'compute' | null;
     description?: string | null;
     /** The settings that are stored and saved together with it. */
-    document: 'application' | 'servers' | 'sandbox-archive' | 'compute' | 'autoscaling';
+    document: 'application' | 'servers' | 'server' | 'sandbox-archive' | 'compute' | 'autoscaling' | 'lease';
     /** The name the admin pages showed before, a search word. */
     former_label?: string | null;
     /** The guide section that explains the setting, as page.md#section. */
@@ -5851,6 +5871,8 @@ export interface ApiSchemas {
     sent_to?: string[] | null;
     /** The unit an amount is stored in; a plain count has none. */
     unit?: 'seconds' | 'hours' | 'days' | 'bytes' | 'KiB' | 'MiB' | 'millicores' | 'per 15 minutes' | 'per hour' | 'per day' | 'port' | null;
+    /** What no value means where the service does not know the value, such as the number from the installation of a server. */
+    unset?: string | null;
     /** What 0 means where it is not an amount, such as "No limit". */
     zero?: string | null;
   };

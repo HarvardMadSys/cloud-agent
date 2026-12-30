@@ -15,6 +15,7 @@ import { relativeTime } from '@/lib/api/usagePresent';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import { formatTokens } from '@/lib/metricFormat';
 import { Callout } from '@/components/ui/Callout';
+import { Button } from '@/components/ui/Button';
 import type { CardNote } from '../CardInfo';
 import { useLateContent } from '../lateContent';
 import { DashCard, shareText } from './DashCard';
@@ -190,13 +191,13 @@ export function WindowCard({
       aside={
         <span className="flex flex-wrap items-baseline gap-x-3 text-[13px] text-secondary">
           {!reading.latest && latest ? (
-            <button
-              type="button"
+            <Button
+              look="link"
               onClick={() => onSelect(latest.point.index)}
-              className="ui-focus-ring rounded ui-link [@media(pointer:coarse)]:min-h-11"
+              className="ui-focus-ring rounded [@media(pointer:coarse)]:min-h-11"
             >
               {t('dashboard.window.showLatest')}
-            </button>
+            </Button>
           ) : null}
           <span>{meta.filter(Boolean).join(' · ')}</span>
         </span>

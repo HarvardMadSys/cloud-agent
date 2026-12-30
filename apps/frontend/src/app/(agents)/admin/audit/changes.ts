@@ -9,12 +9,28 @@ import type { RecordNames } from './recordNames';
 
 type Details = Record<string, unknown>;
 
-/** What the audit log says about a setting: a definition of any document has it. */
+/** What the audit log says about a setting. The definitions that the server publishes have it. */
 export interface NamedSetting {
+  document?: string;
   key: string;
   label: string;
-  unit?: string;
+  unit?: string | null;
+  /** What 0 means where it is not an amount. */
+  zero?: string | null;
+  choices?: { value: string; label: string }[] | null;
+  /** What a text is the ID of. Without one it is any of them. */
+  refers_to?: string | null;
 }
+
+/** Saves of settings, which are named by what they changed: what a cleared value is, and where. */
+export const SETTING_SAVES: Record<string, { cleared: string; where: (host: string) => string }> = {
+  'agent.settings.update': { cleared: 'Not set', where: () => '' },
+  'agent.host_settings.set': { cleared: 'Default', where: () => ' for all servers' },
+  'agent.runner_host.set_settings': {
+    cleared: 'Settings value',
+    where: (host) => ` on ${host}`,
+  },
+};
 
 export interface AuditChange {
   field: string;
@@ -99,6 +115,16 @@ export function changeField(field: string, definitions: NamedSetting[]): string 
   return shared ? `${label} (${field})` : label;
 }
 
+/** What a value of a setting is called on its page, where that is not the value itself. */
+function settingValue(value: unknown, setting: NamedSetting): string | undefined {
+  if (value === 0 && setting.zero) return setting.zero;
+  if (typeof value === 'number') {
+    return formatSettingValue({ unit: setting.unit ?? undefined }, value);
+  }
+  if (value === '' && setting.refers_to === 'server') return 'Any server';
+  return setting.choices?.find((choice) => choice.value === value)?.label;
+}
+
 /** A recorded text, which may be the ID of something that has a name. */
 function textValue(value: string, field: string, names?: RecordNames): string {
   const name = names?.known.get(value)?.name;
@@ -115,7 +141,8 @@ export function changeValue(
   if (value === undefined) return 'Not recorded';
   if (value === null) return 'Not set';
   const definition = definitions.find((item) => item.key === field);
-  if (definition && typeof value === 'number') return formatSettingValue(definition, value);
+  const said = definition && settingValue(value, definition);
+  if (said !== undefined) return said;
   if (typeof value === 'string') return value === '' ? 'Empty' : textValue(value, field, names);
   if (typeof value === 'boolean') return value ? 'On' : 'Off';
   if (typeof value === 'number') return String(value);

@@ -1,4 +1,5 @@
 import type { Page } from '@playwright/test';
+import { autoscalingPool } from '../src/test/autoscaling';
 import { routeAdmin } from './adminTabFixtures';
 import { expect, test } from './network-change';
 
@@ -32,8 +33,77 @@ test('each figure leads to what it counts, and auto-scaling opens what it does',
   await expect(page.locator('#compute-setting-autoscaling')).toBeInViewport();
 });
 
+/** Three servers in a row failed, until the button is chosen. */
+async function routeStoppedPool(page: Page) {
+  let pool = autoscalingPool(
+    {},
+    {
+      blocker_code: 'failed_servers',
+      blocker_message:
+        '3 servers in a row failed before they were ready, and the pool adds no more. Why the last one failed: No SSH host keys. Check its account, node types and profile at the provider. Then choose Try again.',
+      last_decision: {
+        action: 'blocked',
+        failed_servers: { count: 3, reason: 'No SSH host keys.' },
+      },
+    },
+  );
+  await page.route('**/compute-autoscaling/cloudlab', (route) => route.fulfill({ json: pool }));
+  await page.route('**/compute-autoscaling/retry', (route) => {
+    expect(route.request().method()).toBe('POST');
+    pool = autoscalingPool();
+    return route.fulfill({ json: pool });
+  });
+}
+
+test('a pool that failed servers have stopped is started again', async ({ page }) => {
+  await routeAdmin(page);
+  await routeStoppedPool(page);
+  await page.goto('/admin/servers');
+  await strip(page).getByRole('button', { name: 'Auto-scaling Stopped' }).click();
+  const drawer = page.getByRole('dialog', { name: 'Auto-scaling' });
+  await expect(drawer).toContainText('3 servers in a row failed');
+  await drawer.getByRole('button', { name: 'Try again' }).press('Enter');
+  await expect(page.getByText('Auto-scaling can add servers again')).toBeVisible();
+  await expect(drawer).not.toContainText('Stopped');
+  await expect(drawer.getByRole('button', { name: 'Try again' })).toBeHidden();
+  // The keyboard goes on in the drawer, and the figure under it has the same answer.
+  await page.keyboard.press('Escape');
+  await expect(drawer).toBeHidden();
+  await expect(strip(page).getByRole('button', { name: 'Auto-scaling On' })).toBeFocused();
+});
+
+test('the Overview says that the pool is stopped, and leads to what starts it again', async ({
+  page,
+}) => {
+  await routeAdmin(page);
+  await routeStoppedPool(page);
+  await page.goto('/admin');
+  const line = 'Auto-scaling is stopped: 3 servers failed';
+  const waits = page.getByRole('region', { name: 'Needs attention' });
+  await expect(waits.getByRole('listitem').filter({ hasText: line })).toContainText(
+    'No SSH host keys.',
+  );
+  await waits.getByRole('link', { name: `Open: ${line}` }).click();
+  const drawer = page.getByRole('dialog', { name: 'Auto-scaling' });
+  await expect(drawer.getByRole('button', { name: 'Try again' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(drawer).toBeHidden();
+  await expect(page).toHaveURL(/\/admin\/servers$/);
+  await expect(strip(page).getByRole('button', { name: 'Auto-scaling Stopped' })).toBeFocused();
+});
+
 test.describe('on a phone', () => {
   test.use({ viewport: { width: 360, height: 760 }, isMobile: true, hasTouch: true });
+
+  test('Try again has room for a finger', async ({ page }) => {
+    await routeAdmin(page);
+    await routeStoppedPool(page);
+    await page.goto('/admin/servers');
+    await strip(page).getByRole('button', { name: 'Auto-scaling Stopped' }).tap();
+    const button = page.getByRole('dialog').getByRole('button', { name: 'Try again' });
+    await expect(button).toBeInViewport({ ratio: 1 });
+    expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  });
 
   test('the figures fill two rows, each note on one line', async ({ page }) => {
     await routeAdmin(page);
