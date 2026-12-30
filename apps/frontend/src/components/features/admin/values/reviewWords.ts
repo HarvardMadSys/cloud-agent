@@ -16,7 +16,14 @@ export interface ReviewSettingWords {
   secretChanged: (did: 'set' | 'removed', name?: string, at?: string) => string;
   keepOf: (name: string) => string;
   /** They changed where a secret is sent. */
-  destination: (label: string, value: string, name?: string, at?: string) => string;
+  destination: (
+    label: string,
+    /** Null where it is not told. */
+    value: string | null,
+    name?: string,
+    at?: string,
+    previous?: string,
+  ) => string;
   anotherOne: string;
   sentThere: (label: string) => string;
   sendItThere: string;
@@ -29,6 +36,10 @@ export interface ReviewSettingWords {
   keeps: (whose: string | undefined) => string;
   /** They changed another setting that the value was reviewed with. */
   besideOf: (label: string) => string;
+  /** Over several of them by one person, then each, and what shows the rest of a long list. */
+  changedThese: (name?: string, at?: string) => string;
+  oneOfThese: (label: string, value: string | null, previous?: string) => string;
+  moreOfThese: (count: number) => string;
   saveWithThese: string;
 }
 
@@ -61,6 +72,10 @@ const firstName = (name: string) => name.trim().split(/\s+/)[0];
 const inSentence = (label: string) =>
   /^[A-Z][a-z]+\b/.test(label) ? label.charAt(0).toLowerCase() + label.slice(1) : label;
 
+/** `is now On`, or `went from 16 hours to 2 days` where what it was is told. */
+const became = (value: string, previous?: string) =>
+  previous === undefined ? `is now ${value}` : `went from ${previous} to ${value}`;
+
 const when = (at: string | undefined) => (at ? `, ${agoInWords(at)}` : '');
 
 export const ENGLISH_REVIEW_WORDS: ReviewWords = {
@@ -91,8 +106,11 @@ export const ENGLISH_REVIEW_WORDS: ReviewWords = {
       name ? `${name} ${did} this${when(at)}.` : `This was ${did} meanwhile.`,
     keepOf: (name) => `Keep ${firstName(name)}’s`,
     // `SMTP host is now mail.example.org, changed by Ben Holt, 2 minutes ago.`
-    destination: (label, value, name, at) =>
-      `${label} is now ${value}${name ? `, changed by ${name}${when(at)}` : ''}.`,
+    destination: (label, value, name, at, previous) => {
+      const who = name ? `changed by ${name}${when(at)}` : '';
+      if (value === null) return `${label} was ${who || 'changed'}.`;
+      return `${label} ${became(value, previous)}${who ? `, ${who}` : ''}.`;
+    },
     anotherOne: 'another one',
     sentThere: (label) => `Your new ${inSentence(label)} would be sent there.`,
     sendItThere: 'Send it there',
@@ -102,6 +120,10 @@ export const ENGLISH_REVIEW_WORDS: ReviewWords = {
     untoldOf: (label) => `${label}: settings were changed meanwhile`,
     keeps: (whose) => `Takes ${whose ? `the values of ${whose}` : 'the defaults of now'}`,
     besideOf: (label) => `${label}: values it was reviewed with were changed meanwhile`,
+    changedThese: (name, at) => (name ? `Changed by ${name}${when(at)}:` : 'Changed meanwhile:'),
+    oneOfThese: (label, value, previous) =>
+      `${label} ${value === null ? 'was changed' : became(value, previous)}`,
+    moreOfThese: (count) => `Show ${count} more`,
     saveWithThese: 'Save with these',
   },
 };

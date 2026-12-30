@@ -257,6 +257,25 @@ describe('saving settings', () => {
     expect(await save([MINE], '')).toHaveProperty('conflicts');
   });
 
+  it('reads what else was changed, with what it was where that is told', async () => {
+    const { send, save } = store();
+    const who = { by: 'Ada Marsh', at: '2026-12-29T10:00:00Z' };
+    const types = { document: 'compute', key: 'cloudlab.node_types' };
+    const also_changed = [
+      { ...types, value: 'd430, d710', previous: 'd430', ...who },
+      { document: 'autoscaling', key: 'enabled', value: true, previous: null, ...who },
+    ];
+    const settings = [
+      { document: 'autoscaling', key: 'max_hosts', value: 2, revision: 4, also_changed },
+    ];
+    send.mockRejectedValueOnce(new APIError(CONFIGURATION_CHANGED, 'Changed.', 409, { settings }));
+    const mine = { ...MINE, document: 'autoscaling', key: 'max_hosts', to: 3 };
+    expect(await save([mine], '')).toHaveProperty('conflicts.0.beside', [
+      { ...types, value: ['d430', 'd710'], previous: ['d430'], ...who },
+      { document: 'autoscaling', key: 'enabled', value: true, previous: undefined, ...who },
+    ]);
+  });
+
   it('says to save again after the update where a conflict has no revision', async () => {
     const { send, save } = store();
     const settings = [{ document: 'application', key: HOST, value: 'theirs' }];

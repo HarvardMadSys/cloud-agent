@@ -103,9 +103,19 @@ const valueIn = (definitions: Definitions, { document, key }: ValueRef, value: u
   return definition ? valueFrom(definition, value) : (value as SettingValue);
 };
 
+type Related = NonNullable<ChangedSetting['also_changed']>[number];
+
 function conflictOf(changed: ChangedSetting, definitions: Definitions): Conflict {
   const { document, key: named, value, revision, by, at, destinations } = changed;
   const { also_changed: besides, defaults_revision: defaults } = changed;
+  /** `previous` is left out by a control plane from before it, and null where it is not known. */
+  const related = (one: Related & { previous?: ChangedSetting['value'] }) => ({
+    key: one.key,
+    value: valueIn(definitions, one, one.value),
+    previous: one.previous == null ? undefined : valueIn(definitions, one, one.previous),
+    by: one.by,
+    at: one.at,
+  });
   return {
     ...placeOf(changed),
     key: named,
@@ -117,19 +127,8 @@ function conflictOf(changed: ChangedSetting, definitions: Definitions): Conflict
     revision,
     by: by ?? undefined,
     at: at ?? undefined,
-    destinations: destinations?.map((one) => ({
-      key: one.key,
-      value: valueIn(definitions, one, one.value),
-      by: one.by,
-      at: one.at,
-    })),
-    beside: besides?.map(({ document: place, key, value: now, by: who, at: when }) => ({
-      document: place,
-      key,
-      value: valueIn(definitions, { document: place, key }, now),
-      by: who,
-      at: when,
-    })),
+    destinations: destinations?.map(related),
+    beside: besides?.map((one) => ({ document: one.document, ...related(one) })),
     defaults: defaults ?? undefined,
   };
 }

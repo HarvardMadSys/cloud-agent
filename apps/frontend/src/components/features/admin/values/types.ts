@@ -60,6 +60,8 @@ export interface ChangedDestination {
   /** In the document of the secret. */
   key: string;
   value: SettingValue;
+  /** What it was as the person saw it, where that is told. */
+  previous?: SettingValue;
   by?: string;
   at?: string;
 }

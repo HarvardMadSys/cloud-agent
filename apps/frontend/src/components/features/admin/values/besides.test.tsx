@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { openReview } from './editingTestHelpers';
 import { Editor, field, saver, type Values } from './editorTestFixture';
-import type { Needed, SaveOutcome, SettingField } from './types';
+import type { ChangedBeside, Needed, SaveOutcome, SettingField } from './types';
 import type { ValueEditorOptions } from './useValueEditor';
 
 afterEach(() => {
@@ -68,6 +68,10 @@ const enter = (key: string, value: string) =>
   fireEvent.change(document.getElementById(`control-${key}`)!, { target: { value } });
 const turnOn = () => fireEvent.click(document.getElementById('control-enabled')!);
 const review = async () => within(await openReview());
+const lines = (list: HTMLElement) =>
+  within(list)
+    .getAllByRole('listitem')
+    .map((line) => line.textContent);
 
 describe('A setting that follows the default of another', () => {
   it('shows that value, and says whose it is', () => {
@@ -165,6 +169,71 @@ describe('A change that keeps the defaults of now', () => {
       ['enabled', 5],
       ['user', 5],
     ]);
+  });
+
+  describe('names what others changed', () => {
+    const at = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+    const pool = (key: string) => ({ document: 'pool', key });
+    const ON = { ...pool('enabled'), value: true, previous: false };
+    const ada = { by: 'Ada Marsh', at: at(2) };
+    const ask = async (beside: ChangedBeside[], more = {}) => {
+      editor([{ conflicts: [{ ...pool('user'), value: '', revision: 2, beside }] }], {}, more);
+      enter('user', 'ada');
+      const dialog = await review();
+      fireEvent.click(dialog.getByRole('button', { name: 'Save' }));
+      return dialog.findByRole('group', { name: /^SSH user: values/ });
+    };
+
+    it('with what it was, where that is told', async () => {
+      const question = await ask([{ ...pool('hours'), value: 48, previous: 16, ...ada }]);
+      expect(question).toHaveTextContent(
+        'Pool › Pool lease went from 16 hours to 2 days, changed by Ada Marsh, 2 minutes ago.',
+      );
+    });
+
+    it('by person, each with their own', async () => {
+      const question = await ask([
+        { ...ON, ...ada },
+        { ...pool('hours'), value: 48, previous: 16, by: 'Ben Holt', at: at(5) },
+        { ...pool('account'), value: 'lab', ...ada, at: at(1) },
+      ]);
+      const [first, second] = within(question).getAllByRole('list');
+      expect(first.previousSibling).toHaveTextContent('Changed by Ada Marsh, 1 minute ago:');
+      expect(lines(first)).toEqual([
+        'Pool › Auto-scaling went from off to on',
+        'Pool › Account is now Lab',
+      ]);
+      expect(second.previousSibling).toHaveTextContent('Changed by Ben Holt, 5 minutes ago:');
+      expect(lines(second)).toEqual(['Pool › Pool lease went from 16 hours to 2 days']);
+    });
+
+    it('the first of many, and the rest on request', async () => {
+      const others = ['a', 'b', 'c', 'd'].map((key) => ({ ...pool(key), value: 1, ...ada }));
+      const question = await ask([{ ...ON, ...ada }, ...others]);
+      const list = within(question).getByRole('list');
+      expect(lines(list)).toEqual([
+        'Pool › Auto-scaling went from off to on',
+        'a is now 1',
+        'b is now 1',
+      ]);
+      fireEvent.click(within(question).getByRole('button', { name: 'Show 2 more' }));
+      expect(lines(within(question).getByRole('list'))).toHaveLength(5);
+      fireEvent.click(within(question).getByRole('button', { name: 'Show less' }));
+      expect(lines(within(question).getByRole('list'))).toHaveLength(3);
+    });
+
+    it('without the value of a text that is only said to be set', async () => {
+      const text = field('bindings', 'longText', {
+        document: 'pool',
+        label: 'Parameters',
+        path: ['Pool'],
+      });
+      const said = { ...pool('bindings'), value: true, previous: true, ...ada };
+      const question = await ask([said], { fields: [...FIELDS, text] });
+      expect(question).toHaveTextContent(
+        'Pool › Parameters was changed by Ada Marsh, 2 minutes ago.',
+      );
+    });
   });
 
   it('asks also where nobody can tell which was changed', async () => {

@@ -21,6 +21,7 @@ import { ShowMore } from '@/components/ui/ShowMore';
 import { hasPrimaryModifier } from '@/lib/keyboardShortcuts';
 import { useAction } from '@/lib/useAction';
 
+import { ChangedBesides, changeOf } from './ChangedBesides';
 import type { Question } from './conflicts';
 import { NeededSettings } from './NeededSettings';
 import type { Change, ChangedDestination, SettingField, SettingValue } from './types';
@@ -123,13 +124,11 @@ interface Said {
   says: ReviewWords;
 }
 
-function destinationInWords(
-  { by, at, value }: ChangedDestination,
-  field: SettingField,
-  { words, says: { settings } }: Said,
-) {
-  const now = field.kind === 'secret' ? settings.anotherOne : valueInLine(field, value, words);
-  return settings.destination(field.label, now, by, at);
+function destinationInWords(one: ChangedDestination, field: SettingField, { words, says }: Said) {
+  const { anotherOne, destination } = says.settings;
+  const secret = field.kind === 'secret';
+  const { now, before } = secret ? { now: anotherOne } : changeOf(one, field, words);
+  return destination(field.label, now, one.by, one.at, before);
 }
 
 function changeInWords(
@@ -178,20 +177,6 @@ function KeptDefaults({ of }: { of: Unsaved['keeps'] }) {
       </Facts>
     </div>
   );
-}
-
-/** What somebody else changed that the value was reviewed with, by its place in the settings. */
-function ChangedBesides({ of, editor }: { of: Question['beside']; editor: ValueEditor }) {
-  const words = useValueWords();
-  const says = useReviewWords();
-  return of?.map(({ value, by, at, ...place }) => {
-    const field = editor.fieldOf(place);
-    const name = field ? [...field.path, field.label].join(' › ') : place.key;
-    const now = field ? valueInLine(field, value, words) : String(value);
-    return (
-      <p key={`${place.document}/${place.key}`}>{says.settings.destination(name, now, by, at)}</p>
-    );
-  });
 }
 
 /** Where a secret is sent, whether or not that was changed. */
@@ -287,7 +272,7 @@ function ConflictQuestion({
           ) : null;
         })}
         {destinations.length ? <p>{says.settings.sentThere(field.label)}</p> : null}
-        <ChangedBesides of={conflict.beside} editor={editor} />
+        {conflict.beside?.length ? <ChangedBesides of={conflict.beside} editor={editor} /> : null}
       </div>
       <span className="ml-auto flex flex-wrap justify-end gap-1.5">
         <Button data-answer="" held={reading.busy !== false} onClick={mine}>
