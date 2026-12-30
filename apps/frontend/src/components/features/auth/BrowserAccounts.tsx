@@ -12,7 +12,7 @@ import {
   switchAccount,
   type BrowserAccounts as Accounts,
 } from '@/lib/api/accounts';
-import { announceSession, listenForSession } from '@/lib/auth/sessionSync';
+import { announceSession, announceSignOut, listenForSession } from '@/lib/auth/sessionSync';
 import { leaving, useAction } from '@/lib/useAction';
 import { clearAccountDrafts } from './accountDrafts';
 import { AccountFrame, AccountNotice } from './AccountFrame';
@@ -101,6 +101,7 @@ export function BrowserAccounts() {
                     void run(async () => {
                       await removeBrowserAccount(account.id);
                       clearAccountDrafts(account.id);
+                      announceSignOut([account.id]);
                       if (account.active) announceSession(null);
                       void load();
                     })
@@ -129,7 +130,9 @@ export function BrowserAccounts() {
             onClick={() =>
               void run(async () => {
                 await signOutEverywhereHere();
-                for (const { id } of accounts.accounts) clearAccountDrafts(id);
+                const ids = accounts.accounts.map(({ id }) => id);
+                ids.forEach(clearAccountDrafts);
+                announceSignOut(ids);
                 announceSession(null);
                 window.location.assign('/login');
                 await leaving();

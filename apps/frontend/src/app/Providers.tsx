@@ -6,7 +6,7 @@
 import { useEffect } from 'react';
 import type { RuntimeSiteConfig } from '@/config/site';
 import { clearSideChatDrafts } from '@/components/features/agents/conversation/sideChatStorage';
-import { clearAccountDrafts } from '@/components/features/auth/accountDrafts';
+import { clearAccountDrafts, clearTabDrafts } from '@/components/features/auth/accountDrafts';
 import { clearAccountResources } from '@/components/features/profile/accountResource';
 import { AccountLocaleSync } from '@/components/providers/AccountLocaleSync';
 import { AuthProvider } from '@/components/providers/AuthProvider';
@@ -44,6 +44,7 @@ export function Providers({
             onSessionChange={clearAccountResources}
             onExpired={clearDraftsOfExpired}
             onSignOut={clearAccountDrafts}
+            onSignOutElsewhere={clearTabDrafts}
           >
             {children}
             <AccountLocaleSync />
