@@ -6,9 +6,10 @@ import type {
   SavedAt,
   SettingField,
   SettingValue,
+  ValueRef,
 } from '@/components/features/admin/values/types';
 import type { ValueReader } from '@/components/features/admin/values/useValueEditor';
-import { idOf, sameValue } from '@/components/features/admin/values/words';
+import { idOf, refOf, sameValue } from '@/components/features/admin/values/words';
 import type { Configuration, SettingDefinition, SettingState } from '@/lib/api/adminConfiguration';
 
 import { SETTINGS, subjectHref } from './subjects';
@@ -38,7 +39,7 @@ export interface ServerChoices {
   available: readonly string[] | null;
 }
 
-type When = Record<string, SettingValue>[];
+export type When = Record<string, SettingValue>[];
 
 /**
  * Stored documents whose settings still have forms of their own, under Servers and Auto-scaling.
@@ -232,22 +233,30 @@ export function savedIn(
 }
 
 /** The settings of its own document that say whether `field` applies. */
-const governorsOf = ({ when }: Catalogue, field: SettingField) =>
+const governorsOf = ({ when }: Pick<Catalogue, 'when'>, field: SettingField) =>
   (when.get(idOf(field)) ?? []).map((all) =>
-    Object.entries(all).map(([key, value]) => ({ document: field.document, key, value })),
+    Object.entries(all).map(([key, value]) => ({ ...refOf(field), key, value })),
   );
 
 /** Whether `field` applies while others have the values `valueOf` reads. */
-export function appliesIn(catalogue: Catalogue, field: SettingField, valueOf: ValueReader) {
+export function appliesIn(
+  catalogue: Pick<Catalogue, 'when'>,
+  field: SettingField,
+  valueOf: ValueReader,
+) {
   const alternatives = governorsOf(catalogue, field);
   // One that this page does not know hides nothing.
-  const holds = (governor: { document: string; key: string; value: SettingValue }) =>
+  const holds = (governor: ValueRef & { value: SettingValue }) =>
     (valueOf(governor) ?? governor.value) === governor.value;
   return !alternatives.length || alternatives.some((all) => all.every(holds));
 }
 
 /** The first setting that keeps `field` from applying, which is where a link to it leads. */
-export function governorOf(catalogue: Catalogue, field: SettingField, valueOf: ValueReader) {
+export function governorOf(
+  catalogue: Pick<Catalogue, 'when' | 'fields'>,
+  field: SettingField,
+  valueOf: ValueReader,
+) {
   if (appliesIn(catalogue, field, valueOf)) return null;
   const unmet = governorsOf(catalogue, field)
     .flat()
