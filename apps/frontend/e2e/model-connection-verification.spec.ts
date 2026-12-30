@@ -1,5 +1,6 @@
 import { noUnknownCalls } from './fixture';
 import { expect, test } from './network-change';
+import { SettingsServer } from './settingsServer';
 
 import {
   agentConfig,
@@ -290,17 +291,7 @@ test.describe('verification without a protocol menu', () => {
         },
       }),
     );
-    await page.route('**/api/admin/agent/settings', (route) =>
-      route.fulfill({
-        json: {
-          revision: 1,
-          definitions: [],
-          values: {},
-          secret_configured: {},
-          setup: { required: false, groups: [], bootstrap_missing: [] },
-        },
-      }),
-    );
+    await new SettingsServer().route(page);
   });
 
   for (const variant of [

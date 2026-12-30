@@ -21,9 +21,6 @@ vi.mock('@/lib/api/adminConfiguration', async (original) => ({
   getConfiguration: vi.fn(),
   saveConfiguration: vi.fn(),
 }));
-vi.mock('@/lib/api/adminSettings', () => ({
-  getAgentAdminSettings: vi.fn(async () => Promise.reject(new Error('not part of this test'))),
-}));
 vi.mock('@/lib/api/admin', async (original) => ({
   ...(await original<typeof import('@/lib/api/admin')>()),
   getAgentRunnerHosts: vi.fn(async () => Promise.reject(new Error('not part of this test'))),

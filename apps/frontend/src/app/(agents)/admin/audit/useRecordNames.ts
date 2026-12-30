@@ -8,17 +8,14 @@ import { pause } from '@/lib/api/reconnect';
 import type { ServerName } from '@/lib/api/serverNames';
 import { serverNames } from '@/lib/api/serverNames';
 
-import { useAdminView } from '../adminKept';
+import { useAdminSettings } from '../adminReads';
 import { computeConnections, computeServers } from '../reads/servers';
 import { configuration, settingsOfOneServer } from '../reads/settings';
-import { useAdminRead } from '../useAdminRead';
 import type { NamedSetting } from './changes';
 import { connectionsOf, unnamedIn } from './entryNames';
 import { recordNames, type RecordNames } from './recordNames';
 import { useNamesFor } from './useNamesFor';
 
-/** The page's own reads say so. */
-const ignoreDenied = () => {};
 const NO_DEFINITIONS: NamedSetting[] = [];
 
 function definitionsIn(answer: Configuration | null): NamedSetting[] {
@@ -33,7 +30,7 @@ export function useRecordNames(
   entries: AdminAuditLogEntry[],
   refreshKey = 0,
 ) {
-  const settings = useAdminRead(useAdminView(configuration), refreshKey, ignoreDenied);
+  const settings = useAdminSettings();
   const readingSettings = settings.loading && settings.data === null;
   const ids = useMemo(() => entries.flatMap(connectionsOf), [entries]);
   return {
