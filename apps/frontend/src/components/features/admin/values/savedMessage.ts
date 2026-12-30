@@ -4,6 +4,7 @@ import { showActionToast } from '@/components/ui/ActionToast';
 import { getErrorMessage } from '@/lib/utils/errors';
 
 import { focusAfterToast } from './focusSetting';
+import { inPlaceOfLast, sayWithWarning } from './saveWarning';
 import type { Change, Replaced, Save, SavedDocument, SettingValue } from './types';
 import type { Unsaved } from './useValueEditor';
 import type { ValueWords } from './valueWords';
@@ -48,12 +49,6 @@ function failureOf(
   }
   return '';
 }
-
-/** One message at a time says how the last save went. */
-const id = 'settings-saved';
-
-/** Says what is wrong after a save that was made. It names something to do, so it stays longer. */
-export const sayWithWarning = (warning: string) => toast.error(warning, { id, duration: 20_000 });
 
 /** What a save changed of a document besides what was sent, such as the defaults that it stored. */
 function changedBeside(sent: Unsaved[], document: SavedDocument): Change[] | null {
@@ -103,23 +98,25 @@ export function sayItIsSaved(
   // Not without a secret that is lost: a server that was changed with its password goes back only
   // with the password.
   if (!back.length || texts.length < lost.length || beside.includes(null)) {
-    toast.success(texts.length ? words.cannotGoBack(saved, names(texts)) : saved, { id });
+    const said = texts.length ? words.cannotGoBack(saved, names(texts)) : saved;
+    toast.success(said, { id: inPlaceOfLast() });
     return;
   }
   const kept = sent.filter((one) => others.includes(one) || lost.includes(one));
   const message = kept.length ? words.undoLeavesOut(saved, names(kept)) : saved;
+  const refused = (why: string) => toast.error(words.notChangedBack(why), { id: inPlaceOfLast() });
   const undo = async () => {
     const focusBack = focusAfterToast(sent[0].id);
     try {
       const outcome = await save(back, '');
-      if ('saved' in outcome) {
-        if (outcome.warning === undefined) toast.success(words.changedBack, { id });
-        else sayWithWarning(outcome.warning);
-      } else toast.error(words.notChangedBack(failureOf(outcome, sent, words)), { id });
+      if (!('saved' in outcome)) refused(failureOf(outcome, sent, words));
+      else if (outcome.warning !== undefined) sayWithWarning(outcome.warning);
+      else toast.success(words.changedBack, { id: inPlaceOfLast() });
     } catch (cause) {
-      toast.error(words.notChangedBack(getErrorMessage(cause)), { id });
+      refused(getErrorMessage(cause));
     }
     focusBack();
   };
+  const id = inPlaceOfLast();
   showActionToast({ id, message, action: { label: words.undo, run: () => void undo() } });
 }

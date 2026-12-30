@@ -20,7 +20,7 @@
     "apps/backend/cloud_agent_host/observe/guest_observer.py": 2,
     "apps/backend/cloud_agent_host/observe/member_resources.py": 1,
     "apps/backend/cloud_agent_host/observe/tool_windows.py": 1,
-    "apps/backend/cloud_agent_host/resident_transport.py": 2,
+    "apps/backend/cloud_agent_host/resident/resident_transport.py": 2,
     "apps/backend/cloud_agent_host/runtimes/claude/plugins.py": 1,
     "apps/backend/cloud_agent_host/runtimes/codex/member.py": 1,
     "apps/backend/cloud_agent_host/runtimes/codex/plugins.py": 2,

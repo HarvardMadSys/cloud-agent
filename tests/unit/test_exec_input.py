@@ -239,5 +239,5 @@ def test_only_known_places_attach_a_live_input():
         "container/sandbox_terminals.py",
         # These never run on Kata.
         "network/network_guard.py",
-        "runtime_probe.py",
+        "cli_versions/runtime_probe.py",
     }

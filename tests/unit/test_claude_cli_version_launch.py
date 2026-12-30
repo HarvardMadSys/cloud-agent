@@ -10,11 +10,11 @@ from tests.support.member_loopback import HELPER_IN_PLACE
 from tests.support.model_urls import connection_url
 from tests.support.owners import launch_connection
 
-from cloud_agent_host import runtime_probe
+from cloud_agent_host.cli_versions import runtime_probe
 from cloud_agent_host.container.chat_sandbox import ChatSandboxSpec
 from cloud_agent_host.drivers import DriverError, LaunchContext
 from cloud_agent_host.launch.facets import ResidentLaunch
-from cloud_agent_host.resident_transport import ResidentTransportFactory
+from cloud_agent_host.resident.resident_transport import ResidentTransportFactory
 from cloud_agent_host.runtimes.claude.adapter import ClaudeCodeRuntime
 from cloud_agent_host.runtimes.live import get_driver
 

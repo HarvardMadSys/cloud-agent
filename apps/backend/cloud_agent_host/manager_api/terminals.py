@@ -19,8 +19,8 @@ from cloud_agent_host.manager_api.context import (
     supervisor_error,
     terminal_error_detail,
 )
+from cloud_agent_host.manager_api.operation_call import open_call
 from cloud_agent_host.manager_api.routing import serves, streams
-from cloud_agent_host.operation_call import open_call
 from cloud_agent_host.refused_call import Refused
 from cloud_agent_shared.contract.call import INVALID
 from cloud_agent_shared.contract.manager_terminals import (

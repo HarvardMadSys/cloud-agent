@@ -219,7 +219,9 @@ function useBothUpToDate(
   }: { place: SettingPlace } & Pick<SavedAt, 'revision'> & Pick<PageRead, 'readAgain'>,
 ) {
   const account = useSignedInAccount();
-  const recorded = changes.find((change) => change.revision !== null)?.revision ?? 0;
+  // What a lease had on an earlier node of its server counts the revisions of another document.
+  const ofThis = changes.filter((one) => (one.allocation_id ?? undefined) === place.allocation_id);
+  const recorded = ofThis.find((change) => change.revision !== null)?.revision ?? 0;
   /** The record since which the page has been read, whichever revision it then had. */
   const [readSince, setReadSince] = useState(0);
   const behind = recorded > Math.max(revision, readSince);

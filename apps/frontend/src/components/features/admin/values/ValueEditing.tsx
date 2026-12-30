@@ -33,7 +33,11 @@ function ReviewWaiting({ onClose, waiting }: { onClose: () => void; waiting: Wai
 }
 
 const ValueReview = onDemand(
-  () => import('./ValueReview').then((module) => module.ValueReview),
+  () =>
+    // With what says that it is saved, so that no save waits for that or goes without Undo.
+    Promise.all([import('./ValueReview'), import('./savedMessage')]).then(
+      ([module]) => module.ValueReview,
+    ),
   ({ editor }, waiting) => <ReviewWaiting onClose={editor.closeReview} waiting={waiting} />,
 );
 

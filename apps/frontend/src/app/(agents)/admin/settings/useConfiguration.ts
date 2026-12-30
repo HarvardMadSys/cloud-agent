@@ -3,10 +3,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { useSignedInAccount } from '@/components/providers/AuthProvider';
-import type { Change, SettingField } from '@/components/features/admin/values/types';
+import type { Change, Save, SettingField } from '@/components/features/admin/values/types';
 import { useValueEditor } from '@/components/features/admin/values/useValueEditor';
 import { idOf } from '@/components/features/admin/values/words';
 import { saveConfiguration, type Configuration } from '@/lib/api/adminConfiguration';
+import { useLoadWhen } from '@/lib/onDemand';
 import { useMountedRef } from '@/lib/useMountedRef';
 import { usePoll } from '@/lib/usePoll';
 import { getErrorMessage } from '@/lib/utils/errors';
@@ -26,7 +27,7 @@ import {
   type ServerChoices,
   type Subject,
 } from './catalogue';
-import { configurationSave } from './configurationSave';
+import type { ConfigurationStore } from './configurationSave';
 import { accountWith, keepsDefaults, poolField, unfitPool } from './poolRules';
 import { setupConfiguration } from './setupReads';
 
@@ -41,6 +42,20 @@ const NOTHING: Catalogue = {
   when: new Map(),
   defaultsIn: new Map(),
 };
+
+/** What sends a save and reads its answer. It comes with the first change, as the review does. */
+const saving = () => import('./configurationSave');
+const SAVING = { load: () => saving().then(noop) };
+const NOT_SENT =
+  'Nothing was saved, because a part of this page could not be loaded. ' +
+  'Check your connection, or reload the page.';
+
+function saveIn(store: ConfigurationStore): Save {
+  return async (changes, note) => {
+    const code = await saving().catch(() => null);
+    return code ? code.configurationSave(store)(changes, note) : { failed: NOT_SENT };
+  };
+}
 
 /** What a recovery token reads is kept nowhere: it goes with the page. */
 function setupView(token: string): AdminView<Configuration> {
@@ -116,7 +131,7 @@ function useConfigurationRead(
   );
   const save = useMemo(
     () =>
-      configurationSave({
+      saveIn({
         current: async () => latest.current ?? (await view.read()),
         readAgain,
         recorded: recoveryToken ? undefined : recorded,
@@ -220,6 +235,7 @@ export function useConfiguration({
     }),
     onShow: show,
   });
+  useLoadWhen(editor.unsaved.length > 0, SAVING);
 
   /**
    * Shows the setting `key`, or what it depends on where it does not apply. Auto-scaling has some

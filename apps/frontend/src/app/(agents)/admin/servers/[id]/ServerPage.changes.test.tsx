@@ -2,7 +2,7 @@
 import '@testing-library/jest-dom/vitest';
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import toast from 'react-hot-toast';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { listTime } from '@/components/features/admin/list/listTime';
 import { openReview, saveIn } from '@/components/features/admin/values/editingTestHelpers';
@@ -13,6 +13,7 @@ import { renewalPolicy } from '@/test/compute';
 import { ADA } from '@/test/settings';
 
 import { openAbout } from '../../aboutTestFixtures';
+import { SERVERS_REFRESH_MS } from '../../hosts/useServerInventory';
 // Loaded on first use: here before the first test, so that no wait includes it.
 import '../../settings/SettingHistory';
 import { managed, resetCalls } from '../poolTestFixtures';
@@ -84,9 +85,10 @@ async function openTurns() {
 async function openLease() {
   const policy = renewalPolicy({ enabled: true, reason: 'Evaluation', node_types: ['r6615'] });
   const allocation = managed({ management_mode: 'manage', policy_revision: 5, policy });
-  answerSettings({ allocations: [allocation] });
+  const servers = answerSettings({ allocations: [allocation] });
   openServer('resource-a', 'lease');
   await screen.findByRole('region', { name: 'Renewal' });
+  return servers;
 }
 
 beforeEach(() => resetCalls());
@@ -202,6 +204,24 @@ describe('an earlier value of a server', () => {
     const later = await openHistory('Turns at once');
     await within(later).findByText('10');
     expect(within(later).queryByText(/^Could not read the settings/)).toBeNull();
+  });
+
+  it('is read again after a save of the lease, whose earlier node was saved more often', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    onTestFinished(() => void vi.useRealTimers());
+    const { allocations } = await openLease();
+    const onEarlierNode = { ...ofLease('renew_before_seconds'), allocation_id: 'resource-old' };
+    const before = savesOf(onEarlierNode, [7200, 3600], 12);
+    answerHistory(before);
+    const drawer = await openHistory('Ask before the end');
+    await within(drawer).findByText('In use');
+    const [lease] = allocations;
+    const policy = { ...lease.policy!, renew_before_seconds: 14_400 };
+    answerSettings({ allocations: [{ ...lease, policy, policy_revision: 6 }] });
+    const [now] = savesOf(ofLease('renew_before_seconds'), [14_400, 7200], 6);
+    answerHistory([now, { ...before[0], in_use: false }]);
+    await act(() => vi.advanceTimersByTimeAsync(SERVERS_REFRESH_MS));
+    await waitFor(() => expect(values(drawer)[0]).toMatch(/^4 hoursIn use/));
   });
 
   it.each([
