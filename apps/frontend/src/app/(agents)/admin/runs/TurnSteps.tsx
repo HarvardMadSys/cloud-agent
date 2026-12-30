@@ -1,11 +1,9 @@
-import Link from 'next/link';
-
-import { BackIcon, ForwardIcon } from '@/components/ui/icons';
 import type { AdminRunFilters } from '@/lib/api/adminRuns';
 import { conversationQuery, type AdminConversationDetail } from '@/lib/api/adminConversations';
 
 import { useAdminView } from '../adminKept';
 import { session } from '../reads/activity';
+import { StepLink } from '../StepLink';
 import { useAdminRead } from '../useAdminRead';
 
 /** The most turns the server gives at once. */
@@ -20,25 +18,6 @@ function around({ conversation, turns, next_cursor }: AdminConversationDetail, j
   if (at < 0 || (next_cursor && at === turns.length - 1)) return null;
   const total = conversation.turn_count;
   return { place: total - at, total, previous: turns[at + 1]?.id, next: turns[at - 1]?.id };
-}
-
-function Step({ label, id, context }: { label: string; id: string | undefined; context: string }) {
-  const Icon = label === 'Previous turn' ? BackIcon : ForwardIcon;
-  const icon = <Icon size={16} aria-hidden />;
-  return id ? (
-    <Link
-      href={`/admin/runs/${encodeURIComponent(id)}${context}`}
-      aria-label={label}
-      title={label}
-      className="ui-icon-button ui-button-ghost"
-    >
-      {icon}
-    </Link>
-  ) : (
-    <span aria-hidden className="ui-icon-button pointer-events-none opacity-40">
-      {icon}
-    </span>
-  );
 }
 
 /**
@@ -72,13 +51,15 @@ export function TurnSteps({
   const found = far ? more && around(more, jobId) : near;
   if (!found || found.total < 2) return null;
   const context = conversationQuery(filters);
+  const page = (id: string | undefined) =>
+    id ? `/admin/runs/${encodeURIComponent(id)}${context}` : null;
   return (
     <nav aria-label="Turns of this task" className="flex items-center gap-1">
       <span className="px-1 text-[13px] tabular-nums text-muted">
         {found.place} of {found.total}
       </span>
-      <Step label="Previous turn" id={found.previous} context={context} />
-      <Step label="Next turn" id={found.next} context={context} />
+      <StepLink back label="Previous turn" href={page(found.previous)} />
+      <StepLink label="Next turn" href={page(found.next)} />
     </nav>
   );
 }

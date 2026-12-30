@@ -7,14 +7,8 @@ import json
 from tests.unit.test_live_sessions import _LiveProcess, _protocol_context, _turn_lines
 
 from cloud_agent_host.drivers import TurnInput
-from cloud_agent_host.runtimes import (
-    TEXT_LIMITS,
-    ClaudeCodeRuntime,
-    KiloRuntime,
-    OpencodeRuntime,
-    PiRuntime,
-    cut_once_masked,
-)
+from cloud_agent_host.normalized_event import TEXT_LIMITS, cut_once_masked
+from cloud_agent_host.runtimes import ClaudeCodeRuntime, KiloRuntime, OpencodeRuntime, PiRuntime
 from cloud_agent_host.runtimes.live import driver_for
 from cloud_agent_shared.secret_redaction import SecretRedactor
 

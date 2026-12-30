@@ -7,9 +7,8 @@ from typing import TYPE_CHECKING, Any, ClassVar
 from urllib.parse import urlsplit
 
 from cloud_agent_host.cli_connection import ExactBaseUrl, RuntimeMCPConfig, openai_base_url
+from cloud_agent_host.normalized_event import RAW, NormalizedEvent, raw_payload
 from cloud_agent_shared.sandbox_mcp import SANDBOX_MCP_SERVER_NAME, SANDBOX_MCP_URL
-
-from .events import RAW, NormalizedEvent, raw_payload
 
 if TYPE_CHECKING:
     from cloud_agent_host.shortened_record import ShortenedRecord

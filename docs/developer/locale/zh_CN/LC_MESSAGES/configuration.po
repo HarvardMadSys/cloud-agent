@@ -1049,6 +1049,14 @@ msgid "Keep a sandbox reserved for"
 msgstr "沙箱保留时长"
 
 #: ../developer/configuration.md:1
+msgid "1,800 seconds"
+msgstr "1,800 秒"
+
+#: ../developer/configuration.md:1
+msgid "120 to 86,400 seconds"
+msgstr "120 至 86,400 秒"
+
+#: ../developer/configuration.md:1
 msgid "`AGENT_COMPUTE_SECRET_KEY`"
 msgstr ""
 
@@ -2425,11 +2433,16 @@ msgstr ""
 msgid ""
 "*Bootstrap.* Path inside the container to a read-only PEM key; the "
 "supported Compose file mounts it at `/etc/cloud-agent/github-app.pem`. A "
-"key saved in Admin Settings takes precedence. Keep private keys out of "
-"environment variables, `docker inspect` output and logs."
+"key saved in Admin Settings takes precedence, and a change of the GitHub "
+"API address there needs one ([where a saved credential "
+"goes](docs/developer/operations.md#editing-settings)). Keep private keys "
+"out of environment variables, `docker inspect` output and logs."
 msgstr ""
-"*初始化配置*。容器内只读 PEM 密钥的路径；官方 Compose 文件把它挂载在 `/etc/cloud-agent/github-"
-"app.pem`。Admin Settings 中保存的密钥优先。不要让私钥出现在环境变量、`docker inspect` 输出或日志里。"
+"*引导变量。* 容器内只读 PEM 私钥的路径；受支持的 Compose 文件把它挂载到 `/"
+"etc/cloud-agent/github-app.pem`。在 Admin Settings 中保存的私钥优先，并且在"
+"那里修改 GitHub API 地址时必须同时输入私钥（[已保存凭据的去向](docs/develo"
+"per/operations.md#editing-settings)）。不要让私钥出现在环境变量、`docker i"
+"nspect` 输出和日志中。"
 
 #: ../developer/configuration.md:1
 msgid "`AGENT_GITHUB_APP_PRIVATE_KEY_FILE`"
@@ -2933,14 +2946,6 @@ msgstr ""
 #: ../developer/configuration.md:1
 msgid "Stop an idle sandbox after"
 msgstr "沙箱空闲多久后停止"
-
-#: ../developer/configuration.md:1
-msgid "1,800 seconds"
-msgstr "1,800 秒"
-
-#: ../developer/configuration.md:1
-msgid "120 to 86,400 seconds"
-msgstr "120 至 86,400 秒"
 
 #: ../developer/configuration.md:1
 msgid "60 to 604,800 seconds"

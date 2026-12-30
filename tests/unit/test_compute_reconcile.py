@@ -13,6 +13,7 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 from tests.support.compute_snapshot import snapshot_repository
 from tests.support.saved_settings import adopt_settings
+from tests.support.storage import partial_storage
 
 from cloud_agent.application import (
     compute_acquisition,
@@ -260,7 +261,9 @@ def harness(monkeypatch, *, kind="acquire", identified=False):
     sandbox_manager = SimpleNamespace(health=AsyncMock(), list_sandboxes=AsyncMock(return_value=[]))
     for module in (compute_reconcile, compute_retirement):
         monkeypatch.setattr(module, "sandbox_manager_for_host", lambda _host: sandbox_manager)
-    reconciler = ComputeReconciler(commands=commands, host_pool=host_pool, bootstrap=bootstrap)
+    reconciler = ComputeReconciler(
+        commands=commands, store=partial_storage(host_pool=host_pool), bootstrap=bootstrap
+    )
     return SimpleNamespace(
         operation=operation,
         allocation=allocation,

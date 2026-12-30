@@ -18,7 +18,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
     from datetime import datetime
 
-    from cloud_agent_host.runtimes import NormalizedEvent
+    from cloud_agent_host.normalized_event import NormalizedEvent
 
 
 class Row(NamedTuple):

@@ -199,7 +199,7 @@ class EnvironmentPreparation:
         cancel: threading.Event | None = None,
     ) -> dict[str, Any]:
         """Run installation once and startup once per actual Docker boot."""
-        from cloud_agent_host.environment_process import prepare_tool_home
+        from cloud_agent_host.container.environment_process import prepare_tool_home
 
         prepare_tool_home(backend.manager, backend.spec, 30000)
         inspection = backend.manager.inspect(backend.spec.container_name)

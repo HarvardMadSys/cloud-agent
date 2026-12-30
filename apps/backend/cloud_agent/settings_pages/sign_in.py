@@ -66,6 +66,7 @@ PAGE = SettingsPage(
                     "accounts.require_email_verification",
                     "Verify email addresses",
                     former_label="Require email verification",
+                    search_words="SMTP",
                     default=True,
                     applies_to="New sign-ups",
                     env="AGENT_LOCAL_SIGNUP_REQUIRE_EMAIL_VERIFICATION",
@@ -193,6 +194,7 @@ PAGE = SettingsPage(
                 Setting(
                     "accounts.sms_enabled",
                     "Phone sign-in",
+                    search_words="SMS text message Tencent SMS",
                     default=False,
                     env="AGENT_LOCAL_SMS_ENABLED",
                     description=(

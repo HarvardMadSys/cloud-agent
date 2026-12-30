@@ -22,7 +22,7 @@ from cloud_agent.context.context_insights import (
 )
 from cloud_agent.domain.agent_access import AgentAccess
 from cloud_agent.domain.cursors import encode_cursor
-from cloud_agent.ports.admin_queries import UsageQueryUnavailable, UsageSelection
+from cloud_agent.domain.usage_sums import UsageQueryUnavailable, UsageSelection
 
 NOW = datetime(2026, 10, 15, 12, tzinfo=UTC)
 _SUMMARY = {

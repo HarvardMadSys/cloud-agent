@@ -53,7 +53,8 @@ const SINGLE_KEYS = [
 /** A comma-joined value would name one operation that does not exist. */
 const REPEATED_KEYS = ['operation', 'request_kind', 'coverage_scope'] as const;
 
-const QUERY_KEYS: readonly string[] = [...SINGLE_KEYS, ...REPEATED_KEYS];
+/** The parameters of an address that is for the samples. */
+export const SAMPLE_KEYS: readonly string[] = [...SINGLE_KEYS, ...REPEATED_KEYS];
 
 /**
  * An unparseable value dropped on the way out would read every attempt while the address bar still
@@ -81,7 +82,7 @@ export function selectionFromQuery(query: string): {
   error: string | null;
 } {
   const params = new URLSearchParams(query);
-  const unknown = [...params.keys()].filter((key) => !QUERY_KEYS.includes(key));
+  const unknown = [...params.keys()].filter((key) => !SAMPLE_KEYS.includes(key));
   if (unknown.length) {
     return { selection: EMPTY_SELECTION, error: `Unsupported filter: ${unknown[0]}.` };
   }
@@ -131,9 +132,6 @@ export function selectionQuery(selection: MeasurementSelection): string {
   return params.toString();
 }
 
-/**
- * The pathname is passed so that a base path keeps its prefix, which native history does not add.
- */
 /** What the samples of a selection are read with. */
 export function sampleFilters(
   selection: MeasurementSelection,
@@ -153,11 +151,6 @@ export function sampleFilters(
     attempt_id: parseAttemptId(selection.attempt_id ?? '').attemptId ?? undefined,
     interaction_id: selection.interaction_id ?? undefined,
   };
-}
-
-export function selectionHref(pathname: string, selection: MeasurementSelection): string {
-  const query = selectionQuery(selection);
-  return query ? `${pathname}?${query}` : pathname;
 }
 
 /** Such a link is read across every run, not only the newest. */

@@ -25,7 +25,8 @@ from tests.support.process_backend import ProcessBackend
 import cloud_agent_host.drivers as drivers
 import cloud_agent_host.runtimes.claude.session as claude_session
 from cloud_agent_host.container.sandbox import SandboxSpec
-from cloud_agent_host.runtimes import ERROR, ClaudeCodeRuntime
+from cloud_agent_host.normalized_event import ERROR
+from cloud_agent_host.runtimes import ClaudeCodeRuntime
 from cloud_agent_host.runtimes.live import driver_for
 from cloud_agent_shared.fork_prompt import fork_prompt
 

@@ -25,7 +25,6 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Container, Iterator, Mapping, Sequence
     from typing import IO
 
-    from cloud_agent_host.container.sandbox import SandboxProcess
 
 OUTPUT_CHUNK_BYTES = 64 * 1024
 MAX_PROTOCOL_LINE_BYTES = 8 * 1024 * 1024
@@ -501,14 +500,3 @@ class OutputPump(Generic[_T]):
         if drain:
             self.drain.set()
         self.stop.set()
-
-
-def pump_process(
-    process: SandboxProcess, values: Iterator[_T], *, name: str, log_ids: LogIds | None = None
-) -> OutputPump[_T]:
-    """Read ``process`` through an :class:`OutputPump`, stopping it if none can start."""
-    try:
-        return OutputPump(values, name=name, log_ids=log_ids)
-    except BaseException:
-        process.abandon()
-        raise

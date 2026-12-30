@@ -31,11 +31,10 @@ from tests.unit.test_shared_session_supervisor import (
     _TransportFactory,
 )
 
-from cloud_agent_host import resident_probe
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.sandbox_manager_client import SandboxManagerError
 from cloud_agent_host.session_lifecycle import SessionLeaseLost
-from cloud_agent_host.turn import shared_live_attempt
+from cloud_agent_host.turn import live_resident, shared_live_attempt
 from cloud_agent_shared import operation_profiling
 from cloud_agent_shared.model_connections import ModelConnectionAccess
 from cloud_agent_shared.profiling.schema import ENV_PROFILING_SINK
@@ -252,9 +251,9 @@ def test_an_accepted_probe_is_recorded_as_accepted(monkeypatch, tmp_path):
 
 
 def test_probe_lease_state_keeps_to_a_known_vocabulary():
-    assert resident_probe.probe_lease_state("restarting") == "restarting"
-    assert resident_probe.probe_lease_state(None) == "absent"
-    assert resident_probe.probe_lease_state("x" * 50) == "other"
+    assert live_resident.probe_lease_state("restarting") == "restarting"
+    assert live_resident.probe_lease_state(None) == "absent"
+    assert live_resident.probe_lease_state("x" * 50) == "other"
 
 
 def test_a_probe_reaches_the_supervisor_as_one_that_may_only_borrow():

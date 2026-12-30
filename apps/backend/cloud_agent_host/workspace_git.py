@@ -21,14 +21,14 @@ from typing import TYPE_CHECKING, Any
 
 from fastapi import HTTPException
 
-from cloud_agent_host.manager_api.workspace_commands import (
+from cloud_agent_host.project_repositories import starting_commits, starting_commits_script
+from cloud_agent_host.refused_call import Refused
+from cloud_agent_host.workspace_commands import (
     DEFAULT_COMMAND_TIMEOUT_S,
     MAX_COMMAND_OUTPUT_BYTES,
     _run_sandbox,
     log_command_failure,
 )
-from cloud_agent_host.project_repositories import starting_commits, starting_commits_script
-from cloud_agent_host.refused_call import Refused
 from cloud_agent_shared.contract.manager_workspaces import (
     FAILED,
     MALFORMED,

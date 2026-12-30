@@ -95,7 +95,7 @@ KEPT: dict[str, dict[str, set[str]]] = {
     },
     "the agent of a request, or of an environment's container, that names none": {
         "cloud_agent/schemas/jobs.py": {CLAUDE},
-        "cloud_agent_host/environment_tests.py": {CLAUDE},
+        "cloud_agent_host/environment_run.py": {CLAUDE},
     },
     "names the image's program that forks a Claude Code session": {
         "cloud_agent_shared/shared_protocol.py": {CLAUDE},

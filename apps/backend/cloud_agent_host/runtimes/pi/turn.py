@@ -7,8 +7,15 @@ from typing import TYPE_CHECKING, Any
 
 from cloud_agent_host.drivers import JsonResidentTurn
 from cloud_agent_host.harness_event import HarnessEvent
-from cloud_agent_host.runtimes import ERROR, LIFECYCLE, PiRuntime, cut_by_runner, one_of
-from cloud_agent_host.runtimes.events import RAW, raw_payload
+from cloud_agent_host.normalized_event import (
+    ERROR,
+    LIFECYCLE,
+    RAW,
+    cut_by_runner,
+    one_of,
+    raw_payload,
+)
+from cloud_agent_host.runtimes import PiRuntime
 from cloud_agent_host.unreadable_fields import OPTIONAL_FLAG, OPTIONAL_TEXT, require
 
 if TYPE_CHECKING:

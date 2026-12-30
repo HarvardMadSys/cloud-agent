@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any
 
 from fastapi import Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
@@ -27,19 +27,13 @@ from cloud_agent_shared.storable_fields import DbBigint
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-    from cloud_agent.ports import LocalAccountRepository, SettingsRepository
+    from cloud_agent.ports import LocalAccountRepository
     from cloud_agent.storage.assembly import Storage
 
 #: Test alerts allowed in each window, in seconds; a window starts at a multiple of its length.
 #: They count for the whole deployment, whoever sends them and whatever address is saved, so that
 #: none can be flooded.
 _TEST_ALERT_LIMITS = ((600, 5), (86400, 30))
-
-
-class _SettingsStorage(Protocol):
-    """The settings capability, which records each accepted change."""
-
-    settings: SettingsRepository
 
 
 class AlertTestResult(BaseModel):
@@ -119,7 +113,7 @@ router = admin_router("/admin/agent/settings")
 
 @router.get("")
 async def read_settings(
-    store: _SettingsStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> dict[str, Any]:
     """Return editable setting definitions and values without exposing secrets."""
     revision, encoded = await require_store(store).settings.read_settings()
@@ -136,7 +130,7 @@ async def read_settings(
 async def update_settings(
     payload: UpdateSettingsRequest,
     request: Request,
-    store: _SettingsStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
     admin_id: str = Depends(verify_admin_access),
 ) -> dict[str, Any]:
     """Validate the submitted settings, then persist and record them in one transaction."""

@@ -1,29 +1,36 @@
 'use client';
 
-import Link from 'next/link';
-import { useMemo, type ReactNode } from 'react';
+import { useMemo } from 'react';
 
 import { rowOpener } from '@/components/features/admin/list/listKeyboard';
 import { listTime } from '@/components/features/admin/list/listTime';
-import { Bone } from '@/components/ui/Bone';
 import { Button } from '@/components/ui/Button';
 import { Callout } from '@/components/ui/Callout';
-import { CodeBox } from '@/components/ui/CodeBox';
-import { Disclosure } from '@/components/ui/Disclosure';
 import { Drawer } from '@/components/ui/Drawer';
 import { Fact, Facts } from '@/components/ui/Facts';
 import { Section } from '@/components/ui/Section';
-import type { MeasurementDetail, MeasurementSummary } from '@/lib/api/adminMeasurements';
+import type {
+  MeasurementDetail,
+  MeasurementRecord,
+  MeasurementSummary,
+} from '@/lib/api/adminMeasurements';
 
 import { useAdminView } from '../adminKept';
-import { ID_LINK } from '../console';
 import { ReadNotice } from '../ReadNotice';
 import { sampleDetail } from '../reads/measurements';
 import { Time, TimeWithUtc } from '../shared';
 import { useAdminRead } from '../useAdminRead';
-import { coverageLine, measuredBetween, operationLabel, partialReasons } from './present';
+import { DrawerOutline, RawRecord, To } from './drawerParts';
+import {
+  coverageLine,
+  duration,
+  measuredBetween,
+  operationLabel,
+  partialReasons,
+  timelineRows,
+} from './present';
 import { SampleDuration, SampleResult } from './sampleParts';
-import { Timeline } from './Timeline';
+import { Timeline, TIMELINE_LABEL } from './Timeline';
 
 /** The list that it opens over, and the heading of its section. */
 export const SAMPLES = { list: 'admin:measurements:samples', heading: 'samples-heading' };
@@ -66,7 +73,9 @@ export function SampleDrawer({
         {data ? <PartialReasons of={data} /> : null}
         {sample ? <SampleFacts of={sample} onOpening={onOpening} /> : null}
         {data ? <Breakdown of={data} /> : null}
-        {loading && !data ? <Outline facts={!sample} /> : null}
+        {loading && !data ? (
+          <DrawerOutline rows={sample ? 4 : 8} label="Loading the sample…" />
+        ) : null}
       </div>
     </Drawer>
   );
@@ -83,18 +92,6 @@ function PartialReasons({ of: { record } }: { of: MeasurementDetail }) {
         ))}
       </ul>
     </Callout>
-  );
-}
-
-/** A link to what the sample is of, 44px high under a finger. */
-function To({ href, children }: { href: string; children: ReactNode }) {
-  return (
-    <Link
-      href={href}
-      className={`${ID_LINK} [overflow-wrap:anywhere] [@media(pointer:coarse)]:-my-3.5 [@media(pointer:coarse)]:inline-block [@media(pointer:coarse)]:py-3.5`}
-    >
-      {children}
-    </Link>
   );
 }
 
@@ -155,50 +152,32 @@ function SampleFacts({
   );
 }
 
+function SampleTimeline({ record }: { record: MeasurementRecord }) {
+  const rows = timelineRows(record);
+  if (rows.length === 0)
+    return (
+      <p className="mt-2 text-[13px] text-secondary">
+        Total {duration(record.duration_us).display}. This record has no stages, so there is no
+        breakdown.
+      </p>
+    );
+  return <Timeline rows={rows} totalUs={record.duration_us} sums />;
+}
+
 function Breakdown({ of: detail }: { of: MeasurementDetail }) {
   const { record } = detail;
   return (
     <>
       <Section
         level={3}
-        title="Where the time went"
+        title={TIMELINE_LABEL}
         about={coverageLine(record.coverage_scope)}
         description={measuredBetween(record)}
         ruled={false}
       >
-        <Timeline record={record} />
+        <SampleTimeline record={record} />
       </Section>
-      <Disclosure
-        summary={
-          <>
-            <span className="font-medium text-foreground">Raw record</span>
-            <span className="ml-auto text-xs text-muted">JSON</span>
-          </>
-        }
-        className="border-y border-border/60"
-        summaryClassName="!w-full py-3 text-sm"
-        bodyClassName="pb-3"
-      >
-        <CodeBox label="Raw record">{JSON.stringify(detail, null, 2)}</CodeBox>
-      </Disclosure>
-    </>
-  );
-}
-
-function Outline({ facts }: { facts: boolean }) {
-  return (
-    <>
-      <p role="status" className="sr-only">
-        Loading the sample…
-      </p>
-      <div aria-hidden="true">
-        {Array.from({ length: facts ? 8 : 4 }, (_, row) => (
-          <div key={row} className="flex h-10 items-center justify-between gap-6">
-            <Bone className="h-2.5 w-32" />
-            <Bone className="h-2.5 w-14" />
-          </div>
-        ))}
-      </div>
+      <RawRecord of={detail} />
     </>
   );
 }

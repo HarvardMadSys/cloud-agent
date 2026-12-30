@@ -20,8 +20,8 @@ from tests.unit.test_acp_session import (
 )
 
 from cloud_agent_host.drivers import TurnInput
+from cloud_agent_host.normalized_event import ERROR, LIFECYCLE, MESSAGE
 from cloud_agent_host.runtimes.acp import session as acp
-from cloud_agent_host.runtimes.events import ERROR, LIFECYCLE, MESSAGE
 
 if TYPE_CHECKING:
     from collections.abc import Iterator

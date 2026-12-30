@@ -6,6 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 from tests.support.compute_workflow import rig, run_next
+from tests.support.storage import partial_storage
 
 from cloud_agent.application.compute_autoscale import CloudLabAutoscaler
 from cloud_agent.ports.external.compute_provider import ProviderError, ProviderReceipt
@@ -66,7 +67,9 @@ async def _in_the_pool(r, db) -> None:
 
 
 async def _pool_blocker(r, hosts) -> str | None:
-    autoscaler = CloudLabAutoscaler(repository=r.repo, host_pool=hosts, expected_deployment_sha="")
+    autoscaler = CloudLabAutoscaler(
+        repository=r.repo, store=partial_storage(host_pool=hosts), expected_deployment_sha=""
+    )
     await autoscaler.reconcile()
     return (await r.repo.get_cloudlab_autoscaling())["runtime"]["blocker_code"]
 

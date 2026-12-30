@@ -102,6 +102,7 @@ PAGE = SettingsPage(
                     "database_backup_download",
                     "Backup download",
                     former_label="Allow database backup download",
+                    search_words="pg_dump",
                     default=False,
                     description=(
                         "Lets administrators download a full database backup from Admin → "
@@ -113,6 +114,7 @@ PAGE = SettingsPage(
                     "pgadmin_url",
                     "pgAdmin, private address",
                     former_label="Private pgAdmin URL",
+                    search_words="AGENT_PGADMIN_BOOTSTRAP_URL",
                     default="",
                     url=True,
                     env="AGENT_PGADMIN_URL",

@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 from tests.support.background_loops import end_loops, start_loop
+from tests.support.storage import partial_storage
 
 from cloud_agent import settings
 from cloud_agent.application.owner_termination import (
@@ -338,7 +339,9 @@ def _queue_monitor(work: Callable[[], Awaitable[None]]) -> Coroutine[Any, Any, N
         return {}
 
     store: Any = SimpleNamespace(queue_health=health)
-    return operational_health.monitor_queue(store, interval_seconds=0.001)
+    return operational_health.monitor_queue(
+        partial_storage(host_pool=store), interval_seconds=0.001
+    )
 
 
 def _profiling(work: Callable[[], Awaitable[None]]) -> Coroutine[Any, Any, None]:

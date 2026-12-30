@@ -14,7 +14,9 @@ from cloud_agent.application.configuration import checked_edits, is_setting, use
 from cloud_agent.application.configuration_view import (
     document_states,
     recorded_changes,
+    recorded_settings,
     setting_history,
+    setup_state,
     value_now,
 )
 from cloud_agent.domain.audit import PEOPLE
@@ -59,7 +61,9 @@ async def read_configuration(
     states = document_states(documents, servers)
     for key, value in terms_from_site_files().items():
         states["application"].settings[key] = SettingState(value=value, read_only=_SITE_FILES)
-    return ConfigurationResponse(pages=settings_pages(), documents=states)
+    return ConfigurationResponse(
+        pages=settings_pages(), documents=states, setup=setup_state(documents)
+    )
 
 
 @router.get(
@@ -147,7 +151,7 @@ async def _refused_by_the_deployment(
 @router.put(
     "",
     response_model=SaveConfigurationResponse,
-    response_model_exclude_none=True,
+    response_model_exclude_none=False,
     responses={
         409: {
             "model": ConfigurationChangedAnswer,
@@ -195,7 +199,12 @@ async def save_configuration(
             use_saved_settings(document.revision, document.values)
     return SaveConfigurationResponse(
         documents=[
-            SavedDocumentView(document=one.document, host=one.host, revision=one.revision)
+            SavedDocumentView(
+                document=one.document,
+                host=one.host,
+                revision=one.revision,
+                changes=recorded_settings(one.document, one.changes),
+            )
             for one in saved
         ]
     )

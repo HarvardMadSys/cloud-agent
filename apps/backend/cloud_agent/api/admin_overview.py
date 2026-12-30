@@ -13,8 +13,8 @@ from cloud_agent.api.deps import get_required_storage, verify_admin_access
 from cloud_agent.api.owner_usage import usage_error
 from cloud_agent.domain.admin_tokens import is_named_token
 from cloud_agent.domain.audit import PEOPLE, SENSITIVE_ACTIONS
+from cloud_agent.domain.usage_sums import UsageQueryUnavailable, UsageSelection
 from cloud_agent.logging_utils import get_logger
-from cloud_agent.ports.admin_queries import UsageQueryUnavailable, UsageSelection
 from cloud_agent.schemas.admin_overview import (
     AdminOverview,
     OverviewFailedTurns,

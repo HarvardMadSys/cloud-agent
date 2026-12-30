@@ -20,8 +20,10 @@ from cloud_agent_host.control_plane_answers import (
 from cloud_agent_host.event_sender import OrderedSender
 from cloud_agent_host.logging_utils import get_logger
 from cloud_agent_host.measurement_delivery import DELIVERY_TIMEOUT_S
+from cloud_agent_host.normalized_event import (
+    NormalizedEvent,  # noqa: TC001 — Public method introspection.
+)
 from cloud_agent_host.observe.tool_windows import MAX_TOOL_NAME
-from cloud_agent_host.runtimes import NormalizedEvent  # noqa: TC001 — Public method introspection.
 from cloud_agent_host.shared_client import SharedClient
 from cloud_agent_host.stream_redaction import StreamRedactors
 from cloud_agent_shared.event_payloads import (

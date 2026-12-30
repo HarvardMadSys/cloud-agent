@@ -18,7 +18,7 @@ from cloud_agent.settings import integer_setting, number_setting
 from cloud_agent.tokens import ENV_SIGNING_SECRET, signing_key_configured
 
 if TYPE_CHECKING:
-    from cloud_agent.ports import HostPoolRepository
+    from cloud_agent.storage.assembly import Storage
 
 logger = logging.getLogger(__name__)
 
@@ -119,7 +119,7 @@ class QueueStatusReader:
         self._refusing_seen: tuple[str, ...] = ()
         self._asking: asyncio.Task[None] | None = None
 
-    async def status(self, store: HostPoolRepository | None) -> QueueStatus:
+    async def status(self, store: Storage | None) -> QueueStatus:
         """The last look if it is younger than the TTL, otherwise a new one."""
         async with self._lock:
             due = self._status is None or time.monotonic() - self._read_at >= self._ttl
@@ -131,15 +131,13 @@ class QueueStatusReader:
                 self._read_at = time.monotonic()
             return self._status
 
-    async def _ask(self, store: HostPoolRepository) -> None:
+    async def _ask(self, store: Storage) -> None:
         self._refusing = await _refusing_hosts(store)
 
 
-async def _queue_health(
-    store: HostPoolRepository, refusing_hosts: tuple[str, ...]
-) -> dict[str, int]:
+async def _queue_health(store: Storage, refusing_hosts: tuple[str, ...]) -> dict[str, int]:
     async with asyncio.timeout(15):
-        return await store.queue_health(
+        return await store.host_pool.queue_health(
             expected_deployment_sha=os.environ.get("AGENT_DEPLOYMENT_SHA", ""),
             queue_alert_after_s=number_setting("queue_alert_after_s"),
             max_running_turns_per_user=integer_setting("turns.max_running_per_user"),
@@ -148,14 +146,14 @@ async def _queue_health(
         )
 
 
-async def _refusing_hosts(store: HostPoolRepository) -> tuple[str, ...]:
+async def _refusing_hosts(store: Storage) -> tuple[str, ...]:
     """The servers turns wait for that refuse our credential; none when that cannot be read.
 
     Such a server is online and takes no turn until it is updated, however many run elsewhere.
     """
     try:
         async with asyncio.timeout(15):
-            hosts = await store.hosts_waited_for()
+            hosts = await store.host_pool.hosts_waited_for()
             refused = await asyncio.gather(*(refuses_our_credential(host) for host in hosts))
     except Exception:
         logger.warning("queue_servers_read_failed", exc_info=True)
@@ -163,14 +161,14 @@ async def _refusing_hosts(store: HostPoolRepository) -> tuple[str, ...]:
     return tuple(str(h["host"]) for h, refuses in zip(hosts, refused, strict=True) if refuses)
 
 
-async def _removed_hosts(store: HostPoolRepository, snapshot: dict[str, int]) -> tuple[str, ...]:
+async def _removed_hosts(store: Storage, snapshot: dict[str, int]) -> tuple[str, ...]:
     """The removed servers that the counted turns wait for; none when they cannot be read."""
     if not snapshot.get("host_removed"):
         return ()
     try:
         async with asyncio.timeout(15):
             return tuple(
-                await store.removed_hosts_waited_for(
+                await store.host_pool.removed_hosts_waited_for(
                     queue_alert_after_s=number_setting("queue_alert_after_s")
                 )
             )
@@ -179,7 +177,7 @@ async def _removed_hosts(store: HostPoolRepository, snapshot: dict[str, int]) ->
         return ()
 
 
-async def _look(store: HostPoolRepository | None, refusing_hosts: tuple[str, ...]) -> QueueStatus:
+async def _look(store: Storage | None, refusing_hosts: tuple[str, ...]) -> QueueStatus:
     configuration = execution_configuration()
     try:
         counts = await _queue_health(store, refusing_hosts) if store is not None else {}
@@ -199,9 +197,7 @@ async def _look(store: HostPoolRepository | None, refusing_hosts: tuple[str, ...
     )
 
 
-async def monitor_queue(
-    store: HostPoolRepository, *, interval_seconds: float | None = None
-) -> None:
+async def monitor_queue(store: Storage, *, interval_seconds: float | None = None) -> None:
     """Report persistent failures, recovery and a bounded reminder.
 
     Two consecutive observations suppress one transient database failure. A failed delivery

@@ -14,7 +14,7 @@ if TYPE_CHECKING:
     from uuid import UUID
 
     from cloud_agent.domain.host_pool import ForceReason
-    from cloud_agent.ports.host_pool import HostPoolRepository
+    from cloud_agent.storage.assembly import Storage
 
 
 class HostCommandError(Exception):
@@ -47,15 +47,15 @@ _FORCE_REFUSALS: dict[str, tuple[str, str]] = {
 class SandboxPlacement:
     """One global destination for new sandbox groups; existing owners stay fixed."""
 
-    def __init__(self, repository: HostPoolRepository) -> None:
-        self.repository = repository
+    def __init__(self, store: Storage) -> None:
+        self._store = store
 
     async def set_active(self, host: str | None, *, actor_id: str, admin_ip: str) -> None:
         """Validate and change placement atomically through the pool contract."""
-        if not await self.repository.set_active_runner_host(
+        if not await self._store.host_pool.set_active_runner_host(
             host=host, actor_id=actor_id, admin_ip=admin_ip
         ):
-            current = await self.repository.get_host(host=host) if host else None
+            current = await self._store.host_pool.get_host(host=host) if host else None
             if current is not None:
                 raise HostCommandError(
                     409,
@@ -71,15 +71,15 @@ class SandboxPlacement:
 class HostCommands:
     """Run existing Host use cases independently of an HTTP request."""
 
-    def __init__(self, repository: HostPoolRepository) -> None:
-        self.repository = repository
+    def __init__(self, store: Storage) -> None:
+        self._store = store
 
     async def enroll_token(
         self, *, host: str, ttl_seconds: float, actor: str | None
     ) -> tuple[str, dict[str, Any]]:
         """Issue a Host-bound token; only the caller receives its plaintext."""
         token = new_enroll_token()
-        issued = await self.repository.issue_enroll_token(
+        issued = await self._store.host_pool.issue_enroll_token(
             token_hash=hash_secret(token), host=host, ttl_seconds=ttl_seconds, issued_by=actor
         )
         return token, issued
@@ -88,7 +88,7 @@ class HostCommands:
         self, *, runtime: str, version: str | None, actor_id: str, admin_ip: str
     ) -> None:
         """Select only an installed runtime."""
-        if not await self.repository.set_runtime_version(
+        if not await self._store.host_pool.set_runtime_version(
             runtime=runtime, version=version, actor_id=actor_id, admin_ip=admin_ip
         ):
             if runtime in downloadable_runtimes():
@@ -106,7 +106,7 @@ class HostCommands:
 
     async def forget(self, host: str) -> None:
         """Forget administrative history only when no retained dependencies remain."""
-        outcome = await self.repository.forget_runner_host(host=host)
+        outcome = await self._store.host_pool.forget_runner_host(host=host)
         if outcome == "active":
             raise HostCommandError(
                 409,
@@ -131,7 +131,7 @@ class HostCommands:
 
     async def set_status(self, *, host: str, status: str, force: bool = False) -> None:
         """Apply the existing drain/undrain transition table."""
-        outcome = await self.repository.set_host_status(host=host, status=status, force=force)
+        outcome = await self._store.host_pool.set_host_status(host=host, status=status, force=force)
         if outcome == "unknown":
             raise HostCommandError(404, f"Unknown runner host: {host}")
         if outcome == "fenced":
@@ -140,7 +140,7 @@ class HostCommands:
                 f"{host!r} is held by an automated deployment drain; use its fenced release or repeat with force=true.",
             )
         if outcome == "invalid":
-            current = await self.repository.get_host(host=host)
+            current = await self._store.host_pool.get_host(host=host)
             raise HostCommandError(
                 409,
                 f"{host!r} is {current['status'] if current else 'unknown'!r} and cannot become {status!r}.",
@@ -155,7 +155,11 @@ class HostCommands:
         fence_token: UUID,
     ) -> tuple[str, UUID]:
         """Acquire or idempotently confirm one deployment-owned drain."""
-        outcome, status_before, drain_fence_epoch = await self.repository.acquire_host_drain_fence(
+        (
+            outcome,
+            status_before,
+            drain_fence_epoch,
+        ) = await self._store.host_pool.acquire_host_drain_fence(
             host=host,
             expected_fence_token=expected_fence_token,
             expected_fence_epoch=expected_fence_epoch,
@@ -171,7 +175,7 @@ class HostCommands:
         if outcome in ("stale", "released"):
             raise HostCommandError(409, f"The deployment drain ownership for {host!r} changed.")
         if outcome == "invalid":
-            current = await self.repository.get_host(host=host)
+            current = await self._store.host_pool.get_host(host=host)
             raise HostCommandError(
                 409,
                 f"{host!r} is {current['status'] if current else 'unknown'!r} and cannot be fenced.",
@@ -184,7 +188,7 @@ class HostCommands:
 
     async def release_drain_fence(self, *, host: str, fence_token: UUID) -> UUID:
         """Release or idempotently confirm the exact deployment-owned drain."""
-        outcome, drain_fence_epoch = await self.repository.release_host_drain_fence(
+        outcome, drain_fence_epoch = await self._store.host_pool.release_host_drain_fence(
             host=host, fence_token=fence_token
         )
         if outcome == "unknown":
@@ -192,7 +196,7 @@ class HostCommands:
         if outcome == "stale":
             raise HostCommandError(409, f"The deployment drain ownership for {host!r} changed.")
         if outcome == "invalid":
-            current = await self.repository.get_host(host=host)
+            current = await self._store.host_pool.get_host(host=host)
             raise HostCommandError(
                 409,
                 f"{host!r} is {current['status'] if current else 'unknown'!r} and cannot be released.",
@@ -214,7 +218,7 @@ class HostCommands:
         Returns whether the removal was deferred, until its sandboxes have moved and
         its running turns and environment runs end.
         """
-        outcome = await self.repository.remove_host(
+        outcome = await self._store.host_pool.remove_host(
             host=host, force=force, reason=reason, allow_unmoved=allow_unmoved
         )
         if outcome == "unknown":
@@ -282,14 +286,14 @@ class HostCommands:
         self, *, host: str, changes: Mapping[str, int | None], actor_id: str, admin_ip: str
     ) -> None:
         """Change one server's runtime settings."""
-        if not await self.repository.set_runner_host_settings(
+        if not await self._store.host_pool.set_runner_host_settings(
             host=host, changes=changes, actor_id=actor_id, admin_ip=admin_ip
         ):
             raise HostCommandError(404, f"Unknown runner host: {host}")
 
     async def slots(self, *, host: str, slots: int | None, actor_id: str, admin_ip: str) -> None:
         """Save the number of turns one server is asked to run at once."""
-        outcome = await self.repository.set_host_slots_desired(
+        outcome = await self._store.host_pool.set_host_slots_desired(
             host=host, slots=slots, actor_id=actor_id, admin_ip=admin_ip
         )
         if outcome == "unknown":

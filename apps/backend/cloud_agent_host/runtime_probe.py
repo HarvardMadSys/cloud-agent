@@ -31,7 +31,7 @@ from cloud_agent_host.container.sandbox import (
     runtime_bin_dir,
 )
 from cloud_agent_host.drivers import DriverError, LaunchContext, TurnInput
-from cloud_agent_host.runtimes.events import MESSAGE, RAW
+from cloud_agent_host.normalized_event import MESSAGE, RAW
 from cloud_agent_host.runtimes.live import get_driver
 from cloud_agent_host.subscription_sign_in import SubscriptionSignInRequired, login_env
 from cloud_agent_shared.model_connections import runtime_protocol
