@@ -9,6 +9,7 @@ import { ShowMore } from '@/components/ui/ShowMore';
 import { highlightFence } from '@/lib/codeHighlight';
 import { LOCALE_HTML_LANG } from '@/lib/i18n/locales';
 
+import { DrawingFrame, emptyDrawing } from './DrawingFrame';
 import type { Notebook, NotebookCell, NotebookOutput } from './notebook';
 import { MAX_PREVIEW_LINES, PreviewLimit, TokenLine } from './WorkspaceCode';
 import { WorkspaceMarkdown } from './WorkspaceMarkdown';
@@ -61,6 +62,21 @@ function OutputImage({ url, vector }: { url: string; vector: boolean }) {
   const t = useT();
   const [failed, setFailed] = useState(false);
   if (failed) return <p className="text-[12px] text-secondary">{t('notebook.imageFailed')}</p>;
+  if (vector)
+    return (
+      <div className="relative">
+        {/* Gives the frame, which cannot say how tall its drawing is, the height it takes. */}
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={emptyDrawing(url)} alt="" className="invisible h-auto max-w-full" />
+        <DrawingFrame
+          url={url}
+          name={t('notebook.outputImage')}
+          layout="flow"
+          onError={() => setFailed(true)}
+          className="absolute inset-0 h-full w-full"
+        />
+      </div>
+    );
   return (
     // Bytes of the notebook itself, on the white a plot is drawn for.
     // eslint-disable-next-line @next/next/no-img-element
@@ -68,7 +84,7 @@ function OutputImage({ url, vector }: { url: string; vector: boolean }) {
       src={url}
       alt={t('notebook.outputImage')}
       onError={() => setFailed(true)}
-      className={`max-w-full rounded bg-white dark:bg-white ${vector ? 'h-auto' : ''}`}
+      className="max-w-full rounded bg-white dark:bg-white"
     />
   );
 }

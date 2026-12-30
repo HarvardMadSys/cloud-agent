@@ -148,6 +148,10 @@ the bytes the pane already read
 - An **SVG** is drawn by an `<img>` from a `data:` address, so its scripts never
   run and nothing it names is loaded. A `blob:` address would belong to the
   app's origin, where opening the picture in a tab of its own could run them.
+  The `<img>` is in a sandboxed frame
+  ([`DrawingFrame.tsx`](../../apps/frontend/src/components/features/agents/workspace/DrawingFrame.tsx)),
+  which desktop Chromium draws in another process, so the page answers while a
+  costly drawing is drawn. Notebooks and **Diff** show theirs the same way.
   Each reference in it, such as a `<use>`, draws what it names once more. Where
   that adds more than about 50,000 elements, the file shows as its source
   ([`svgReferences.ts`](../../apps/frontend/src/components/features/agents/workspace/svgReferences.ts)).
