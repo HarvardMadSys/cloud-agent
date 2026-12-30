@@ -46,7 +46,7 @@ from cloud_agent.providers.compute.host_bootstrap import (
 from cloud_agent.providers.compute.sandbox_image import pin_sandbox_image
 from cloud_agent.providers.compute.sandbox_provenance import ProvenanceRefused, SandboxProvenance
 from cloud_agent.tokens import ENV_SIGNING_SECRET, sandbox_manager_token
-from cloud_agent_host.runtime_images import (
+from cloud_agent_host.container.runtime_images import (
     NAMESPACE_LABEL,
     RUNTIME_LABEL,
     VERSION_LABEL,

@@ -50,7 +50,7 @@ if TYPE_CHECKING:
     import subprocess
     from collections.abc import Iterator, Sequence
 
-    from cloud_agent_host.container.chat_sandbox_listing import SandboxListing
+    from cloud_agent_host.container.chat_sandbox_models import SandboxListing
     from cloud_agent_host.container.exact_container import ExactContainer
     from cloud_agent_host.container.sandbox import ContainerBackend
     from cloud_agent_host.network.network_guard import HeldExceptions
