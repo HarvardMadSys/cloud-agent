@@ -18,7 +18,7 @@ from tests.servers.test_model_connections_api import (  # noqa: F401 -- autouse 
     _Store,
 )
 
-from cloud_agent.application import (
+from cloud_agent.application.models import (
     kept_models,
     model_connection_check as check,
     model_sign_in_secret as secret,

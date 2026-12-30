@@ -20,7 +20,7 @@ from tests.support.saved_settings import adopt_settings
 
 from cloud_agent import settings
 from cloud_agent.api.deps import get_owner_directory
-from cloud_agent.application import model_sign_in_secret as secret
+from cloud_agent.application.models import model_sign_in_secret as secret
 from cloud_agent.application.weather import WEATHER_SETTING
 from cloud_agent.domain.model_sign_in import KEY_BASE_URL, KEY_SECRET
 from cloud_agent.domain.subscriptions import enabled_key

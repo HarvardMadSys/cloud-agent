@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from functools import partial
 from typing import TYPE_CHECKING, Any, Literal, NoReturn
 
-from cloud_agent.application.model_connections import (
+from cloud_agent.application.models.model_connections import (
     access_for_job,
     connection_residency_credential,
     unusable_error,

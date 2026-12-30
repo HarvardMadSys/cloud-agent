@@ -6,7 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('@/lib/api/agents', () => ({ getAgentJobImage: vi.fn() }));
 
 import { getAgentJobImage } from '@/lib/api/agents';
-import { LargeFilePreview, looksLikeImage } from './WorkspaceImage';
+import { LargeFilePreview } from './FittedImage';
+import { looksLikeImage } from './WorkspaceImage';
 
 beforeEach(() => {
   vi.mocked(getAgentJobImage).mockReset();
