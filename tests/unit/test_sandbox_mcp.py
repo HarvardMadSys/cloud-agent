@@ -120,6 +120,8 @@ def test_a_runner_may_be_given_options_that_leave_the_package_as_it_is(command, 
         ("npx", ("-yc", "pkg@1.2.3"), "-yc"),
         # npx reads each as an option with a value, and takes the next argument for it.
         ("npx", ("--no-install", "pkg@1.2.3"), "--no-install"),
+        ("npx", ("--no-audit", "pkg@1.2.3"), "--no-audit"),
+        ("npx", ("--no-fund", "pkg@1.2.3"), "--no-fund"),
         ("uvx", ("--from=other==1.2.3", "pkg==1.2.3"), "--from"),
         ("uvx", ("--with=other", "pkg==1.2.3"), "--with"),
         ("uvx", ("--from", "pkg==1.2.3", "--with", "other", "server"), "--with"),

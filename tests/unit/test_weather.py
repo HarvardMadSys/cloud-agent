@@ -25,23 +25,36 @@ if TYPE_CHECKING:
 PLACE = (12.3, -45.6)
 SUNNY = Weather(sky="clear", heavy=False, is_day=True, temperature_c=20, wind_kmh=5)
 
-#: A code of Open-Meteo for each sky, light and heavy, with what is shown for it.
+#: Every code Open-Meteo documents, with what is shown for it.
 CODES = {
     0: ("clear", False),
+    1: ("clear", False),
     2: ("partly_cloudy", False),
     3: ("cloudy", False),
     45: ("fog", False),
+    48: ("fog", False),
     51: ("drizzle", False),
+    53: ("drizzle", False),
     55: ("drizzle", True),
+    56: ("drizzle", False),
+    57: ("drizzle", True),
     61: ("rain", False),
+    63: ("rain", False),
     65: ("rain", True),
+    66: ("rain", False),
+    67: ("rain", True),
     71: ("snow", False),
+    73: ("snow", False),
     75: ("snow", True),
+    77: ("snow", False),
     80: ("rain", False),
+    81: ("rain", False),
     82: ("rain", True),
     85: ("snow", False),
     86: ("snow", True),
     95: ("thunder", False),
+    96: ("thunder", False),
+    97: ("thunder", True),
     99: ("thunder", True),
 }
 
@@ -96,10 +109,12 @@ async def test_a_call_sends_the_place_and_nothing_about_the_reader() -> None:
     assert not {"authorization", "cookie", "referer", "x-forwarded-for"} & set(request.headers)
 
 
-@pytest.mark.parametrize(("code", "shown"), CODES.items())
-async def test_each_code_has_its_sky(code: int, shown: tuple[str, bool]) -> None:
-    weather, _ = await _ask(httpx.Response(200, json=_answer(weather_code=code)))
-    assert (weather.sky, weather.heavy) == shown
+async def test_each_code_has_its_sky() -> None:
+    shown = {}
+    for code in CODES:
+        weather, _ = await _ask(httpx.Response(200, json=_answer(weather_code=code)))
+        shown[code] = (weather.sky, weather.heavy)
+    assert shown == CODES
 
 
 async def test_an_answer_that_names_no_compression_is_read() -> None:

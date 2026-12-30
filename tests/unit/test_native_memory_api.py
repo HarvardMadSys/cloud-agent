@@ -85,6 +85,7 @@ def test_a_long_paragraph_gives_its_first_sentence_then_the_description() -> Non
     "secret",
     [
         "token=privatevalue",
+        "ghp_" + "A" * 36,
         "https://user:pass@example.com/repo.git",
     ],
 )

@@ -73,13 +73,7 @@ def _retry_after(bridge, status: int = 429, **changes: Any) -> str | None:
     return response.getheader("retry-after")
 
 
-@pytest.mark.parametrize(
-    "status",
-    [
-        400,
-        413,
-    ],
-)
+@pytest.mark.parametrize("status", [400, 413, 422])
 def test_a_full_context_reaches_the_cli_in_its_own_words(upstream, bridge, status):  # noqa: F811
     upstream.respond = _refuse(status, _FULL)
     answered, text = _ask(bridge)

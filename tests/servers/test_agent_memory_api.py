@@ -219,6 +219,7 @@ async def test_a_refused_memory_says_which_rule_it_broke(app, content, reason, w
     assert (error["type"], error["reason"]) == ("memory_invalid", reason)
     assert words in error["message"]
     assert not content.strip() or content not in response.text
+    assert "privatevalue" not in response.text
 
 
 @pytest.mark.parametrize(
