@@ -7,11 +7,11 @@ import '@testing-library/jest-dom/vitest';
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { NEUTRAL_SITE_CONFIG, type PublicAppearance, type RuntimeSiteConfig } from '@/config/site';
-import { readAppearance } from '@/lib/api/siteAppearance';
+import { NEUTRAL_SITE_CONFIG, type RuntimeSiteConfig } from '@/config/site';
+import { getJson } from '@/lib/api/request';
 import { SiteConfigProvider, useReadSiteAgain, useSiteConfig } from './SiteConfigProvider';
 
-vi.mock('@/lib/api/siteAppearance', () => ({ readAppearance: vi.fn() }));
+vi.mock('@/lib/api/request', () => ({ getJson: vi.fn() }));
 
 function Probe() {
   const { branding } = useSiteConfig();
@@ -63,13 +63,13 @@ describe('SiteConfigProvider', () => {
       </SiteConfigProvider>,
     );
     const named = (orgName: string) => ({ branding: { ...CONFIG.branding, orgName } });
-    let first = (_: PublicAppearance) => {};
-    vi.mocked(readAppearance)
+    let first = (_: unknown) => {};
+    vi.mocked(getJson)
       .mockReturnValueOnce(new Promise((resolve) => (first = resolve)))
       .mockResolvedValueOnce(named('Example Lab'))
       .mockResolvedValueOnce(null);
     const older = readAgain();
-    await waitFor(() => expect(readAppearance).toHaveBeenCalledOnce());
+    await waitFor(() => expect(getJson).toHaveBeenCalledOnce());
     await act(() => readAgain());
     await act(async () => {
       first(named('Earlier Lab'));
@@ -96,14 +96,14 @@ describe('SiteConfigProvider', () => {
       </SiteConfigProvider>
     );
     const { rerender } = render(page(CONFIG));
-    let first = (_: PublicAppearance) => {};
-    vi.mocked(readAppearance)
+    let first = (_: unknown) => {};
+    vi.mocked(getJson)
       .mockReturnValueOnce(new Promise((resolve) => (first = resolve)))
       .mockRejectedValueOnce(new Error('No answer'))
       .mockResolvedValueOnce(named('Last Lab'));
-    vi.mocked(readAppearance).mockClear();
+    vi.mocked(getJson).mockClear();
     const older = readAgain();
-    await waitFor(() => expect(readAppearance).toHaveBeenCalledOnce());
+    await waitFor(() => expect(getJson).toHaveBeenCalledOnce());
     await expect(readAgain()).rejects.toThrow('No answer');
     await act(async () => {
       first(named('Example Lab'));
