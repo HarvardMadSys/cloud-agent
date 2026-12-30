@@ -120,10 +120,10 @@ max_exceptions = 78
 layers = [
     { name = "programs", holds = "The runner and the Sandbox Manager: their commands, routes, claims and turns", modules = [
         "archive_relay", "candidate_check", "claimed_job", "control_plane_answers", "control_plane_client",
-        "environment_tests", "ephemeral_sign_in", "event_sender", "manager_api", "question_change_signals", "runner",
+        "environment_tests", "ephemeral_sign_in", "manager_api", "ordered_sender", "question_change_signals", "runner",
         "runtime_downloads", "runtime_probe", "runtime_probe_model", "runtime_qualification",
         "sandbox_incident_routes", "sandbox_manager", "sandbox_manager_client",
-        "sandbox_manager_profiling_policy", "service", "terminal_session", "turn",
+        "sandbox_manager_profiling_policy", "service", "terminal_session", "turn", "turn_log",
     ] },
     { name = "supervisor", holds = "The life of a sandbox group, with its archives and checkpoints", modules = ["archive", "supervisor"] },
     { name = "sessions", holds = "Live CLI sessions, the adapter of each CLI, and what a member gets before and beside its CLI", modules = [

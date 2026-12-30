@@ -113,12 +113,12 @@ def test_an_idle_client_closes_at_once() -> None:
     assert entered.is_closed and client.is_closed
 
 
-def test_a_turn_that_ends_during_an_event_upload_leaves_its_request_alone(server) -> None:
+def test_a_turn_that_ends_during_an_upload_of_its_log_leaves_its_request_alone(server) -> None:
     control = ControlPlane(server.url, "ajt.turn")
     control.job_id = "ajob_1"
     control.append_event(NormalizedEvent("assistant", {"text": "hello"}))
     assert server.reached.wait(10)
-    [sender] = [each for each in threading.enumerate() if each.name == "agent-event-sender"]
+    [sender] = [each for each in threading.enumerate() if each.name == "agent-record-sender"]
     control.close()
     assert not control._client.is_closed
     _finish(server, sender)

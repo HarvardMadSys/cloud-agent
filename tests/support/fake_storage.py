@@ -354,6 +354,8 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
         self.events: list[dict[str, Any]] = []
         #: What the hosts of turns that write records sent, each once.
         self.uploads: list[RecordUpload] = []
+        self.recorded_listed_models: list[tuple[str, str, tuple[str, ...]]] = []
+        self.adopted_agent_titles: list[tuple[str, str]] = []
         self.messages: list[dict[str, Any]] = []
         self.archived_threads: dict[str, datetime] = {}
         self.pinned_threads: dict[str, datetime] = {}

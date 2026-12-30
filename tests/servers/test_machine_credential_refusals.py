@@ -116,6 +116,7 @@ JOB_ROUTES: tuple[tuple[str, str, dict[str, Any] | None], ...] = (
     ("POST", "finish", {"state": "succeeded"}),
     ("POST", "questions:changed", None),
     ("POST", "events:batch", {"events": [{"event_type": "lifecycle", "event_seq": 1}]}),
+    ("POST", "records", {"number": 1}),
     ("POST", "subscription-login", {"runtime": "codex", "content": "e30="}),
     ("POST", "native-memories", {"runtime": "claude-code", "notes": []}),
 )

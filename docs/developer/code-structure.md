@@ -79,11 +79,11 @@ CONTROL PLANE  cloud_agent/
 
 HOST  cloud_agent_host/
   programs      archive_relay  candidate_check  claimed_job  control_plane_answers
-                control_plane_client  environment_tests  ephemeral_sign_in  event_sender
-                manager_api  question_change_signals  runner  runtime_downloads  runtime_probe
-                runtime_probe_model  runtime_qualification  sandbox_incident_routes
-                sandbox_manager  sandbox_manager_client  sandbox_manager_profiling_policy
-                service  terminal_session  turn
+                control_plane_client  environment_tests  ephemeral_sign_in  manager_api
+                ordered_sender  question_change_signals  runner  runtime_downloads
+                runtime_probe  runtime_probe_model  runtime_qualification
+                sandbox_incident_routes  sandbox_manager  sandbox_manager_client
+                sandbox_manager_profiling_policy  service  terminal_session  turn  turn_log
   supervisor    archive  supervisor
   sessions      drivers  environment_preparation  environment_process  github_relay_trust
                 kept_logins  launch  member_setup  model_passthrough  model_request_log

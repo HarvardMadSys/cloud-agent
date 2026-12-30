@@ -62,8 +62,9 @@ def test_a_host_logs_a_turn_as_the_control_plane_reads_its_events(path: Path) ->
 
 def test_what_a_sandbox_measured_belongs_to_the_calls_that_the_log_has() -> None:
     log = TurnLog("claude-code")
-    calls = (Row("tool_use", {"id": name, "name": "Bash", "input": {}}, NOON) for name in "ab")
-    written = [record for call in calls for record in log.event(call)]
+    told = [Row("tool_use", {"id": name, "name": "Bash"}, NOON) for name in "ab"]
+    told += [Row("tool_result", {"tool_use_id": name, "content": ""}, NOON) for name in "ba"]
+    written = [record for row in told for record in log.event(row)]
     measured = {
         "tool_calls": [
             {
@@ -161,13 +162,12 @@ def test_a_measurement_without_a_value_that_json_has_is_still_logged() -> None:
 @pytest.mark.parametrize(
     "tell",
     [
-        lambda log: log.event(Row("lifecycle", {"phase": "broken"}, "yesterday")),
         lambda log: log.resources({"tool_calls": 7}),
         lambda log: log.member_window({"value": object()}),
     ],
-    ids=["event", "resources", "window"],
+    ids=["resources", "window"],
 )
-def test_what_cannot_be_logged_is_left_out_and_the_log_goes_on(
+def test_a_measurement_that_cannot_be_logged_is_left_out_and_the_log_goes_on(
     tell: Any, caplog: pytest.LogCaptureFixture
 ) -> None:
     log = TurnLog("claude-code")
@@ -175,3 +175,12 @@ def test_what_cannot_be_logged_is_left_out_and_the_log_goes_on(
     assert "left out of its log" in caplog.text
     (record,) = _read(log.event(Row("lifecycle", {"phase": "after"}, NOON)))
     assert record.name == "after"
+
+
+def test_an_event_that_cannot_be_read_is_kept_as_it_was_told(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(EventReader, "read", lambda *_args, **_kwargs: 1 / 0)
+    record = _one("lifecycle", {"phase": "broken"})
+    assert (record.name, record.state) == ("unread", "failed")
+    assert record.data == {"event_type": "lifecycle", "payload": {"phase": "broken"}}

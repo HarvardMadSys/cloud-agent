@@ -15,7 +15,6 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 from tests.integration.servers.test_pending_message_queue import api as api
-from tests.support.event_uploads import event_json
 
 from cloud_agent.application.sandbox_incidents import BROWSER_NOTE
 from cloud_agent_host.runtimes.claude.adapter import ClaudeCodeRuntime
@@ -38,7 +37,9 @@ async def _report_cli_lines(api: Api, turn: dict[str, Any], lines: list[str]) ->
     events = [event for event in map(runtime.parse_event, lines) if event is not None]
     first_seq = turn.get("event_seq", 0) + 1
     body = b",".join(
-        event_json(event.event_type, event.payload, seq)
+        json.dumps(
+            {"event_type": event.event_type, "payload": event.payload, "event_seq": seq}
+        ).encode()
         for seq, event in enumerate(events, start=first_seq)
     )
     turn["event_seq"] = first_seq + len(events) - 1
