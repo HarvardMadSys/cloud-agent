@@ -1,5 +1,5 @@
 import { type APIRequestContext, type Locator, type Page } from '@playwright/test';
-import { configure, noUnknownCalls } from './fixture';
+import { configure, noUnknownCalls, openTaskSheet, openWorkspace, taskActions } from './fixture';
 import { expect, test } from './network-change';
 import { routeSettings } from './settingsFixtures';
 
@@ -82,6 +82,81 @@ const hold = (button: Locator) =>
     element.setAttribute('aria-disabled', 'true');
   });
 
+/** As a control marks itself while it waits, with the classes it has. */
+const wait = (control: Locator) =>
+  control.evaluate((element) => element.setAttribute('aria-disabled', 'true'));
+
+/** A running task with a message in line and a side chat. */
+async function runningTask(page: Page, request: APIRequestContext) {
+  await configure(request, {
+    jobs: { source: { state: 'running', conversation_state: 'running', finished_at: null } },
+  });
+  const thread = { thread_id: 'thread-source', latest_job_id: 'source', latest_turn_no: 1 };
+  const message = {
+    id: 'apmsg_1',
+    position: 1,
+    state: 'queued',
+    revision: 1,
+    prompt: 'Then lint.',
+  };
+  await page.route('**/api/v1/agent/threads/thread-source/messages', (route) =>
+    route.fulfill({
+      json: {
+        ...thread,
+        pending_messages: [{ thread_id: 'thread-source', ...message }],
+        queue_paused_reason: null,
+        latest_job_state: 'running',
+        mid_turn_input_supported: true,
+      },
+    }),
+  );
+  const side = { thread_id: 'side', job_id: 'side-job', first_message: 'Why?', sandbox_id: 'box' };
+  await page.route('**/api/v1/agent/threads/*/side-chats', (route) =>
+    route.fulfill({
+      json: {
+        side_chats: [
+          {
+            ...side,
+            state: 'succeeded',
+            fork_anchor_job_id: 'source',
+            last_activity_at: '2026-12-29T10:00:00Z',
+          },
+        ],
+      },
+    }),
+  );
+  await page.goto('/source');
+}
+
+test('a control that waits does not answer the pointer', async ({ page, request }) => {
+  await runningTask(page, request);
+  await openWorkspace(page, 'Changes');
+  const answers = async (control: Locator) => {
+    const look = () => settled(control, 'color', 'background-color');
+    await page.mouse.move(0, 0);
+    const rest = await look();
+    await control.hover();
+    await expect(control.and(page.locator(':hover'))).toHaveCount(1);
+    return String(await look()) !== String(rest);
+  };
+  const queue = page.getByTestId('pending-message-queue');
+  const pane = page.locator('#job-workspace-pane');
+  for (const control of [
+    queue.getByRole('button', { name: 'Delete queued message' }),
+    pane.getByRole('button', { name: 'Refresh', exact: true }),
+  ]) {
+    expect(await answers(control)).toBe(true);
+    await wait(control);
+    expect(await answers(control)).toBe(false);
+  }
+  // An icon that turns red.
+  await page.getByRole('button', { name: 'Side chats', exact: true }).click();
+  const remove = page.getByRole('menuitem', { name: /^Delete/ });
+  expect(await answers(remove)).toBe(true);
+  await wait(remove);
+  expect(await answers(remove)).toBe(false);
+});
+
 test('a held button does not give way under a press', async ({ page, request }) => {
   const { retry, watch, icon } = await stoppedRun(page, request);
   const pressed = async (button: Locator, ...properties: string[]) => {
@@ -107,20 +182,39 @@ test('a held button does not give way under a press', async ({ page, request }) 
 test.describe('with forced colours', () => {
   test.use({ forcedColors: 'active' });
 
+  /** Held in the way given, a control changes its ink, to the one of a disabled control. */
+  async function greysAsDisabled(control: Locator, held: typeof hold) {
+    const inks = () => settled(control, 'color', 'border-top-color');
+    await control.evaluate((element) => element.setAttribute('aria-disabled', 'false'));
+    const ready = await inks();
+    await held(control);
+    const grey = await inks();
+    expect(grey).not.toEqual(ready);
+    await control.evaluate((element) => {
+      element.setAttribute('aria-disabled', 'false');
+      element.toggleAttribute('disabled', true);
+    });
+    expect(await inks()).toEqual(grey);
+  }
+
   test('a held button has the grey of a disabled one', async ({ page, request }) => {
     const { retry, watch, icon } = await stoppedRun(page, request);
-    for (const button of [retry, watch, icon]) {
-      const inks = () => settled(button, 'color', 'border-top-color');
-      await button.evaluate((element) => element.setAttribute('aria-disabled', 'false'));
-      const ready = await inks();
-      await hold(button);
-      const held = await inks();
-      expect(held).not.toEqual(ready);
-      await button.evaluate((element) => {
-        element.setAttribute('aria-disabled', 'false');
-        element.toggleAttribute('disabled', true);
-      });
-      expect(await inks()).toEqual(held);
-    }
+    for (const button of [retry, watch, icon]) await greysAsDisabled(button, hold);
+  });
+
+  test('so has a row of a menu', async ({ page }) => {
+    await page.goto('/source');
+    await taskActions(page).click();
+    await greysAsDisabled(page.getByRole('menuitem', { name: 'Download log' }), wait);
+  });
+
+  test.describe('on a phone', () => {
+    test.use({ viewport: { width: 393, height: 720 }, isMobile: true, hasTouch: true });
+
+    test('so has a row of a sheet', async ({ page }) => {
+      await page.goto('/source');
+      const sheet = await openTaskSheet(page);
+      await greysAsDisabled(sheet.getByRole('button', { name: 'Download log' }), wait);
+    });
   });
 });

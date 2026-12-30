@@ -8,7 +8,7 @@ import { DISCLOSURE_SUMMARY, DisclosureChevron } from './DisclosureChevron';
 const LINE = 'w-fit rounded';
 /** The whole width of a bordered box or of a group's row. */
 const ROW =
-  'rounded-[inherit] px-3 py-2 focus-visible:-outline-offset-2 hover:bg-surface-hover transition-colors';
+  'rounded-[inherit] px-3 py-2 focus-visible:-outline-offset-2 ready:hover:bg-surface-hover transition-colors';
 
 /**
  * Something folded under a line that says what it is. It is a `<details>`, so find in page opens
@@ -47,7 +47,7 @@ export function Disclosure({
   bodyClassName?: string;
   children: ReactNode;
 } & { [mark: `data-${string}`]: string | undefined }) {
-  const ink = danger ? 'text-status-error' : row ? '' : 'hover:text-foreground';
+  const ink = danger ? 'text-status-error' : row ? '' : 'ready:hover:text-foreground';
   const mark = <DisclosureChevron className="text-muted" />;
   return (
     <Disclosing

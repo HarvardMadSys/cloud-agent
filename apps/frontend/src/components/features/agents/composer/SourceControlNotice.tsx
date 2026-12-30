@@ -57,7 +57,7 @@ export function SourceControlNotice({
             onClick={() => {
               if (!submitting) onCreateRepository();
             }}
-            className="ui-press mt-3 rounded-lg px-3 py-2 text-sm font-medium text-foreground enabled:hover:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-50"
+            className="ui-press mt-3 rounded-lg px-3 py-2 text-sm font-medium text-foreground ready:hover:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-50"
           >
             {t('repositoryCreate.title')}
           </button>
