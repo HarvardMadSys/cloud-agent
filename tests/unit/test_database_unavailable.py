@@ -561,6 +561,7 @@ async def test_a_model_request_that_meets_a_restart_is_refused_in_its_apis_own_s
         operator_models=_RestartingModelRelay()
     )
     relay.dependency_overrides[model_relay.get_relay_client] = lambda: None
+    relay.dependency_overrides[model_relay.get_direct_route] = lambda: None
     token = mint_residency_model_token(thread_id="athr_1", residency_generation=2)
 
     response = await _call(

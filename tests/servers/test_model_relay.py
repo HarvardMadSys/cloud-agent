@@ -1605,6 +1605,24 @@ async def test_a_direct_route_never_reaches_a_metadata_service(monkeypatch) -> N
     assert provider.requests == []
 
 
+async def test_the_listeners_own_route_reaches_its_requests(monkeypatch) -> None:
+    """Through the listener's services, which the tests above replace."""
+    provider = _Provider()
+    async with _upstream(provider.handle) as client:
+        app = _app(_Store(), client, guard=_public_only)
+        del app.dependency_overrides[model_relay.get_direct_route]
+        use_services(app, direct_route=_direct(monkeypatch))
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://relay") as caller:
+            response = await caller.post(
+                "/v1/chat/completions",
+                headers={"Authorization": f"Bearer {_placeholder()}"},
+                json={"model": "model-1", "messages": []},
+            )
+    assert response.status_code == 200
+    [sent] = provider.requests
+    assert sent.url.host == "gateway"
+
+
 async def test_a_sandbox_cannot_name_the_host_or_the_client_a_gateway_reads(monkeypatch) -> None:
     provider = _Provider()
     await _send(

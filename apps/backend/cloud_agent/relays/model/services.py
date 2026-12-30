@@ -26,4 +26,4 @@ class ModelRelayServices(ListenerServices):
     #: The checks of connection keys that its requests share.
     key_checks: KeyChecks
     #: The provider it reaches inside the deployment's own network, where the operator named one.
-    direct_route: DirectRoute | None = None
+    direct_route: DirectRoute | None

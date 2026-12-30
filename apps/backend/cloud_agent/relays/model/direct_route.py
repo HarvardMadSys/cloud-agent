@@ -8,10 +8,14 @@ It is an environment variable and not an administrator setting because saved key
 runs the machine decides it, and no web session can send them elsewhere. Only requests to the one
 origin it names take the route. Every other Base URL, and what an owner may save, keep the rule of
 public addresses only.
+
+The address is reached by plain HTTP, since a certificate would name the public host. So it must
+be a private one: a mistake here never sends a key over the internet in the clear.
 """
 
 from __future__ import annotations
 
+import ipaddress
 import os
 from dataclasses import dataclass
 
@@ -19,17 +23,19 @@ import httpx
 
 from cloud_agent.domain.model_sign_in import https_origin
 from cloud_agent.outbound.addresses import (
-    EgressPolicy,
+    PRIVATE_NETWORKS,
     EndpointRejected,
     checked_endpoint,
     normalize_url,
+    pinned_addresses,
+    protected_policy,
 )
 
 ENV_DIRECT_ROUTE = "AGENT_MODEL_RELAY_DIRECT_ROUTE"
-
-#: The operator named the address, so it may be private and without TLS. The addresses that are
-#: never dialled, such as the metadata services, stay refused.
-_POLICY = EgressPolicy(allow_private=True, allow_plain_http=True)
+_FORM = (
+    f"{ENV_DIRECT_ROUTE} must be <the provider's https:// origin>=<its http:// address inside>, "
+    "each a scheme, a host and a port without a path"
+)
 
 
 class DirectRouteInvalid(ValueError):
@@ -52,22 +58,29 @@ class DirectRoute:
     async def origin(self) -> httpx.URL:
         """Where to send a request, its host resolved and pinned for this task's dial.
 
-        Raises :class:`EndpointRejected` when the name has no address or a refused one.
+        Raises :class:`EndpointRejected` when the name has no address, or one that is not private,
+        or that is never dialled: a metadata service, or a range this deployment protects.
         """
-        endpoint = await checked_endpoint(self.address, _POLICY)
+        policy = protected_policy(allow_private=True, allow_plain_http=True)
+        endpoint = await checked_endpoint(self.address, policy)
+        if not all(map(_private, pinned_addresses(endpoint.host))):
+            raise EndpointRejected(f"{endpoint.host} is not inside the deployment's network")
         return httpx.URL(endpoint.url)
 
 
-def _origin_only(value: str) -> str:
-    """``value`` if it is an origin and nothing more."""
+def _private(address: str) -> bool:
+    parsed = ipaddress.ip_address(address)
+    return any(parsed in network for network in PRIVATE_NETWORKS)
+
+
+def _origin_only(value: str, scheme: str) -> str:
+    """``value`` if it is an origin of that scheme and nothing more."""
     try:
         endpoint = normalize_url(value)
     except EndpointRejected:
-        raise DirectRouteInvalid(f"{ENV_DIRECT_ROUTE} names an address that is no URL") from None
-    if endpoint.scheme not in _POLICY.schemes or endpoint.url != f"{endpoint.origin}/":
-        raise DirectRouteInvalid(
-            f"{ENV_DIRECT_ROUTE} takes two origins: a scheme, a host and a port, without a path"
-        )
+        raise DirectRouteInvalid(_FORM) from None
+    if endpoint.scheme != scheme or endpoint.url != f"{endpoint.origin}/":
+        raise DirectRouteInvalid(_FORM)
     return endpoint.origin
 
 
@@ -81,11 +94,7 @@ def configured_direct_route() -> DirectRoute | None:
     if not value:
         return None
     public, separator, inside = value.partition("=")
-    if not separator:
-        raise DirectRouteInvalid(
-            f"{ENV_DIRECT_ROUTE} must be <the provider's https:// origin>=<its address inside>"
-        )
-    provider = https_origin(_origin_only(public))
+    provider = https_origin(_origin_only(public, "https")) if separator else None
     if provider is None:
-        raise DirectRouteInvalid(f"{ENV_DIRECT_ROUTE} must name the provider by https://")
-    return DirectRoute(provider=provider, address=_origin_only(inside))
+        raise DirectRouteInvalid(_FORM)
+    return DirectRoute(provider=provider, address=_origin_only(inside, "http"))

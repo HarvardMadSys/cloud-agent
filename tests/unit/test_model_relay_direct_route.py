@@ -10,7 +10,7 @@ from tests.support.held_upstream import AT_ONCE, HeldUpstream
 from tests.support.services import started_kind, use_services
 
 from cloud_agent import app as app_module
-from cloud_agent.outbound.addresses import UncheckedTarget
+from cloud_agent.outbound.addresses import EndpointRejected, UncheckedTarget
 from cloud_agent.relays.model import relay as model_relay
 from cloud_agent.relays.model.direct_route import (
     ENV_DIRECT_ROUTE,
@@ -36,8 +36,8 @@ def test_without_the_variable_there_is_no_route(monkeypatch, value) -> None:
             DirectRoute(provider=("models.example", 443), address="http://gateway:3001"),
         ),
         (
-            "https://models.example:443/=https://10.0.0.7/",
-            DirectRoute(provider=("models.example", 443), address="https://10.0.0.7"),
+            "https://models.example:443/=http://10.0.0.7/",
+            DirectRoute(provider=("models.example", 443), address="http://10.0.0.7"),
         ),
     ],
 )
@@ -56,6 +56,8 @@ def test_a_route_is_two_origins(monkeypatch, value, route) -> None:
         "https://models.example=",
         "https://models.example=gateway:3001",
         "https://models.example=ftp://gateway",
+        # Its certificate would have to name the inside address.
+        "https://models.example=https://gateway:3001",
         "https://models.example/v1=http://gateway:3001",
         "https://models.example=http://gateway:3001/v1",
         "https://models.example=http://gateway:3001/?a=b",
@@ -95,3 +97,19 @@ async def test_the_relays_own_client_dials_the_address_inside_once_it_is_checked
         assert await route.origin() == httpx.URL(f"{address}/")
         assert (await client.get(f"{address}/{AT_ONCE}")).text == "ok"
         assert provider.connections == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "address",
+    ["8.8.8.8", "[2001:4860:4860::8888]", "[::ffff:8.8.8.8]", "169.254.169.254", "10.1.2.3"],
+)
+async def test_only_a_private_address_outside_the_protected_ranges_is_dialled(
+    monkeypatch, address
+) -> None:
+    monkeypatch.setenv("AGENT_EGRESS_PROTECTED_CIDRS", "10.0.0.0/8")
+    route = DirectRoute(provider=("models.example", 443), address=f"http://{address}:3001")
+    with pytest.raises(EndpointRejected):
+        await route.origin()
+    inside = DirectRoute(provider=("models.example", 443), address="http://172.20.0.2:3001")
+    assert await inside.origin() == httpx.URL("http://172.20.0.2:3001/")

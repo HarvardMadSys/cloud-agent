@@ -5897,34 +5897,41 @@ When the provider runs beside the control plane, its public address sends every
 model request out of the machine and back in, through whatever stands in front
 of the provider. A proxy there may count all of them as one client and refuse
 some. The model relay can send them to the provider inside instead. Leave the
-connection's Base URL as it is, and add a private Compose override:
+connection's Base URL as it is, and join the relay to the provider's network in
+a private Compose override:
 
 ```yaml
 services:
   model-relay:
-    environment:
-      AGENT_MODEL_RELAY_DIRECT_ROUTE: https://models.example=http://gateway:3001
     networks: [control-plane, provider]
 networks:
   provider:
     external: true
-    name: gateway_ingress
+    name: gateway-model-relay
 ```
 
-Before the `=` is the origin of the Base URL, and after it the provider's
+Name the file and the route in the deployment root's `.env`, and deploy:
+
+```bash
+AGENT_CONTROL_PLANE_COMPOSE_OVERRIDE_FILE=/etc/cloud-agent/control-plane.override.yml
+AGENT_MODEL_RELAY_DIRECT_ROUTE=https://models.example=http://gateway:3001
+```
+
+Before the second `=` is the origin of the Base URL, and after it the provider's
 address on the shared network. The address is reached from inside the relay's
 container, where `127.0.0.1` is the container itself: name the provider's
-container, not a port published on the machine's loopback. Set the file's
-absolute path as `AGENT_CONTROL_PLANE_COMPOSE_OVERRIDE_FILE` in the deployment
-root's `.env` and deploy.
+container, not a port published on the machine's loopback.
 
 - Requests to that one origin take the route, for provided connections and for
   relayed connections of owners. They carry the provider's public host name in
   `Host`. Every other Base URL must still be public.
-- The provider's key crosses that network, without TLS where the address is
-  `http://`, so share the network with the provider alone.
-- Connection checks, listings and the check of a refused key keep using the
-  public address, so it must go on working.
+- The provider's key crosses that network in plain HTTP, and whatever is on it
+  can reach the relay. Use a network that holds the provider alone.
+- The address inside must be an `http://` one, private, and outside
+  `AGENT_EGRESS_PROTECTED_CIDRS`. The relay does not start on a route written
+  another way, and refuses requests while the name leads anywhere else.
+- The control plane's own connection checks and listings, and the check of a
+  refused key, keep using the public address, so it must go on working.
 - When the address inside does not answer, requests fail with
   `502 provider_unreachable`. They do not fall back to the public address.
 
