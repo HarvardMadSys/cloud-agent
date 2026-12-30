@@ -15,6 +15,7 @@ import type { useOfferedEffort } from '@/components/features/agents/models/effor
 import { EffortPicker } from '../composer/EffortPicker';
 import { choiceLabel, type ModelChoice, type turnModelPicker } from '../composer/modelSource';
 import { Picker } from '../composer/Picker';
+import { usePhone } from '@/lib/phoneScreen';
 import { sideChatBusy } from './sideChatState';
 
 export function SideChatComposer({
@@ -78,6 +79,8 @@ export function SideChatComposer({
   const t = useT();
   const boxRef = useDraftTextBox(draft, box);
   const touch = useTouchScreen();
+  // There the two pickers are their values alone, so that Send stands beside them.
+  const phone = usePhone();
   /** Whether a paste or a drop attaches its files. */
   const takesFiles = ready && !unavailable && Boolean(userId) && !submitting;
   const drop = useFileDrop({
@@ -113,6 +116,7 @@ export function SideChatComposer({
           <>
             <Picker
               label={t('sideChat.model')}
+              compact={phone}
               {...picker}
               onChange={(value) => {
                 pickedModel.current = true;
@@ -120,7 +124,7 @@ export function SideChatComposer({
               }}
             />
             <EffortPicker
-              compact={false}
+              compact={phone}
               label={t('sideChat.effort')}
               value={effort}
               offer={effortChoice.offer}

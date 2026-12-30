@@ -360,7 +360,7 @@ describe('sessions waiting for human review', () => {
     expect(screen.queryByLabelText(/^Unread result/)).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('link', { name: JOB.title }));
-    expect(onRead).toHaveBeenCalledWith(row);
+    expect(onRead).toHaveBeenCalledWith(row, true);
     rerender(<TaskRow {...props} isUnread={() => false} />);
     expect(screen.getByRole('status', { name: reason })).toBeVisible();
 

@@ -2,6 +2,7 @@
 
 import { useMemo, type ComponentProps } from 'react';
 import { isTemporaryWorkspace } from '@/lib/temporaryWorkspace';
+import { usePhone } from '@/lib/phoneScreen';
 import { changedFileCount, knownChangeCount } from '../workspace/workspaceGitMetadata';
 import { useT } from '@/components/providers';
 import { About } from '@/components/ui/About';
@@ -123,8 +124,19 @@ export function WatchPullRequestButton({
   );
 }
 
-function ViewChangesButton({ onOpenDiff }: { onOpenDiff: () => void }) {
+/** On a phone it says how much changed, since no part of the page beside it does. */
+function ViewChangesButton({ count, onOpenDiff }: { count: number; onOpenDiff: () => void }) {
   const t = useT();
+  const phone = usePhone();
+  if (phone) {
+    return (
+      <Button look="quiet" onClick={onOpenDiff} className="ml-1.5 !px-0">
+        <span className="rounded-full bg-surface-hover px-3 py-[7px] text-[14px] font-medium leading-5 text-foreground">
+          {t(count === 1 ? 'gitPanel.files.one' : 'gitPanel.files.other', { count })}
+        </span>
+      </Button>
+    );
+  }
   return (
     <Button look="quiet" onClick={onOpenDiff}>
       <ChangesIcon />
@@ -197,7 +209,7 @@ function RunActions({
   const prs = job.workspacePullRequests ?? [];
   return (
     <>
-      {changes ? <ViewChangesButton onOpenDiff={onOpenDiff} /> : null}
+      {changes ? <ViewChangesButton count={changedFileCount(job)} onOpenDiff={onOpenDiff} /> : null}
       {/* A temporary workspace has no repository: its files leave as a download. */}
       {download ? <TurnDownloadAction jobId={job.id} /> : null}
       {prs.length > 1 ? (
