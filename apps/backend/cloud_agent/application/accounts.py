@@ -46,12 +46,9 @@ if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
 
     from cloud_agent.accounts.mail import MailKind
+    from cloud_agent.domain.account_records import IdentifierKind, PasswordLogin
     from cloud_agent.domain.accounts import AccountRecord
-    from cloud_agent.ports.accounts import (
-        IdentifierKind,
-        LocalAccountRepository,
-        PasswordLogin,
-    )
+    from cloud_agent.storage.assembly import Storage
 
 LOGIN_NAME_PATTERN = re.compile(r"[a-z0-9][a-z0-9_.-]{2,31}")
 
@@ -220,22 +217,19 @@ class LocalAccountFlows:
 
     def __init__(
         self,
-        accounts: LocalAccountRepository,
+        store: Storage,
         *,
         web_base_url: Callable[[], str],
         send: Callable[[AccountMail], None],
         notify_admins: Callable[[AccountRecord], Awaitable[None]] | None = None,
     ) -> None:
         """Bind the store, the link base, where outgoing mail goes and the admin notice."""
-        self._accounts = accounts
+        self._store = store
+        #: The accounts the flows run over.
+        self.accounts = self._accounts = store.local_accounts
         self._web_base_url = web_base_url
         self._send = send
         self._notify_admins = notify_admins
-
-    @property
-    def accounts(self) -> LocalAccountRepository:
-        """The repository the flows run over."""
-        return self._accounts
 
     def link(self, page: str) -> str:
         """An absolute link to a page of the web app."""
@@ -243,7 +237,7 @@ class LocalAccountFlows:
 
     def send(self, mail: AccountMail, account_id: str) -> None:
         """Queue one message about ``account_id``."""
-        self._send(while_due(self._accounts, mail, account_id))
+        self._send(while_due(self._store, mail, account_id))
 
     async def mail_token(
         self,

@@ -58,7 +58,7 @@ vi.mock('@/lib/api/admin', async (original) => ({
 vi.mock('@/lib/api/adminConfiguration', async (original) => ({
   ...(await original<typeof import('@/lib/api/adminConfiguration')>()),
   getConfiguration: vi.fn(),
-  saveConfiguration: vi.fn(),
+  saveApplicationSetting: vi.fn(),
 }));
 vi.mock('@/lib/api/compute', async (original) => ({
   ...(await original<typeof import('@/lib/api/compute')>()),
@@ -260,7 +260,7 @@ describe('what a server needs first', () => {
   it('is made here one after another, and then the server can be created', async () => {
     has = { ...has, encryption: false, key: null, setup: false, saved: [] };
     vi.mocked(settings.getConfiguration).mockResolvedValue(REVISION_7);
-    vi.mocked(settings.saveConfiguration).mockImplementation(async () => {
+    vi.mocked(settings.saveApplicationSetting).mockImplementation(async () => {
       has.encryption = true;
       return {} as never;
     });
@@ -284,15 +284,11 @@ describe('what a server needs first', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Create' }));
     await screen.findByRole('button', { name: 'Add mine' });
-    expect(settings.saveConfiguration).toHaveBeenCalledExactlyOnceWith({
-      documents: [
-        {
-          document: 'application',
-          reviewed_revision: 7,
-          changes: { compute_encryption_key: expect.stringMatching(/^[0-9a-f]{64}$/) },
-        },
-      ],
-    });
+    expect(settings.saveApplicationSetting).toHaveBeenCalledExactlyOnceWith(
+      'compute_encryption_key',
+      expect.stringMatching(/^[0-9a-f]{64}$/),
+      7,
+    );
 
     fireEvent.click(screen.getByRole('button', { name: 'Create key' }));
     let dialog = await screen.findByRole('dialog', { name: 'Create an SSH key' });
@@ -426,7 +422,7 @@ describe('what a server needs first', () => {
   it('goes on once somebody else has made the encryption key', async () => {
     has = { ...has, encryption: false, key: null, saved: [] };
     vi.mocked(settings.getConfiguration).mockResolvedValue(REVISION_7);
-    vi.mocked(settings.saveConfiguration).mockImplementation(async () => {
+    vi.mocked(settings.saveApplicationSetting).mockImplementation(async () => {
       has.encryption = true;
       throw new APIError('settings_refused', 'A key is there already.', 422);
     });
@@ -442,7 +438,7 @@ describe('what a server needs first', () => {
   it('says why the encryption key could not be made, while it is not there', async () => {
     has = { ...has, encryption: false };
     vi.mocked(settings.getConfiguration).mockResolvedValue(REVISION_7);
-    vi.mocked(settings.saveConfiguration).mockRejectedValue(new Error('It is not writable'));
+    vi.mocked(settings.saveApplicationSetting).mockRejectedValue(new Error('It is not writable'));
     render(<AddServerPage />);
     const button = await screen.findByRole('button', { name: 'Create' });
     const reads = vi.mocked(api.getComputeProviders).mock.calls.length;
@@ -527,12 +523,10 @@ it('shows nothing to an account that is no longer an administrator', async () =>
 
 it('makes another encryption key each time, of 32 random bytes', async () => {
   vi.mocked(settings.getConfiguration).mockResolvedValue(REVISION_7);
-  vi.mocked(settings.saveConfiguration).mockResolvedValue({} as never);
+  vi.mocked(settings.saveApplicationSetting).mockResolvedValue();
   await createEncryptionKey('ada');
   await createEncryptionKey('ada');
-  const [one, two] = vi
-    .mocked(settings.saveConfiguration)
-    .mock.calls.map(([{ documents }]) => String(documents[0].changes.compute_encryption_key));
+  const [one, two] = vi.mocked(settings.saveApplicationSetting).mock.calls.map(([, key]) => key);
   for (const made of [one, two]) {
     expect(made).toMatch(/^[0-9a-f]{64}$/);
     // Random bytes repeat a few times at most.

@@ -6,7 +6,7 @@ next request, claim and round.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Protocol
 
 from cloud_agent.domain.accounts import permissions_for
 from cloud_agent.domain.agent_access import AgentAccess
@@ -16,9 +16,16 @@ if TYPE_CHECKING:
     from collections.abc import Awaitable, Iterable
 
     from cloud_agent.domain.accounts import AccountRecord
-    from cloud_agent.ports.accounts import LocalAccountRepository
 
 logger = get_logger(__name__)
+
+
+class _AccountReader(Protocol):
+    """What the directory reads: ``Storage.local_accounts``."""
+
+    async def get_account(self, account_id: str) -> AccountRecord | None: ...
+
+    async def get_accounts(self, account_ids: list[str]) -> list[AccountRecord]: ...
 
 
 class OwnerDirectoryError(Exception):
@@ -34,7 +41,7 @@ def access_of(record: AccountRecord | None) -> AgentAccess:
 class LocalOwnerDirectory:
     """Identity and admission for accounts, read fresh from the database."""
 
-    def __init__(self, accounts: LocalAccountRepository) -> None:
+    def __init__(self, accounts: _AccountReader) -> None:
         self._accounts = accounts
 
     @staticmethod

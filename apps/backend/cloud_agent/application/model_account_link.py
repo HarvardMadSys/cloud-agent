@@ -36,7 +36,6 @@ if TYPE_CHECKING:
 
     from cloud_agent.domain.model_sign_in import ModelAccountClaim, SignInProvider
     from cloud_agent.domain.sign_in_provider import IdentityProvider
-    from cloud_agent.ports import LocalAccountRepository
     from cloud_agent.storage.assembly import Storage
 
 logger = get_logger(__name__)
@@ -78,7 +77,7 @@ def shared_provider() -> SharedProvider | None:
 class OwnerLink:
     """An owner's link to the service (``model_sign_in.AccountLink``)."""
 
-    accounts: LocalAccountRepository
+    store: Storage
     identity: IdentityProvider
     account_id: str
     #: Told that a setup linked the account the provider made.
@@ -86,7 +85,7 @@ class OwnerLink:
 
     async def held(self) -> str | None:
         """The account the owner is linked to, or ``None``."""
-        account = await self.accounts.get_account(self.account_id)
+        account = await self.store.local_accounts.get_account(self.account_id)
         return account.provider_key if account is not None else None
 
     async def named(self, token: str) -> str | None:
@@ -105,7 +104,7 @@ class OwnerLink:
         if await self.held() is not None:
             return
         try:
-            made = await self.accounts.link_provider(
+            made = await self.store.local_accounts.link_provider(
                 account_id=self.account_id,
                 subject=identity_key.partition(" ")[2],
                 identity_key=identity_key,
