@@ -66,7 +66,7 @@ export function ExtendLease({
             Cancel
           </Button>
           <Button type="submit" look="primary" disabled={!extension.ready} busy={sending}>
-            Ask for it
+            Request extension
           </Button>
         </>
       }

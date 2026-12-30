@@ -190,7 +190,7 @@ describe('Extend now', () => {
   const type = (dialog: Dialog, label: string, value: string) =>
     fireEvent.change(dialog.getByLabelText(label), { target: { value } });
   const ask = (dialog: Dialog) =>
-    fireEvent.click(dialog.getByRole('button', { name: 'Ask for it' }));
+    fireEvent.click(dialog.getByRole('button', { name: 'Request extension' }));
 
   it('asks for a week more than the present end, with the saved reason', async () => {
     const dialog = await openDialog();
@@ -238,12 +238,12 @@ describe('Extend now', () => {
     const dialog = await openDialog();
     type(dialog, 'By', typed);
     expect(dialog.getByLabelText('By')).toHaveAccessibleDescription(words);
-    expect(dialog.getByRole('button', { name: 'Ask for it' })).toBeDisabled();
+    expect(dialog.getByRole('button', { name: 'Request extension' })).toBeDisabled();
   });
 
   it('needs an amount and a reason', async () => {
     const dialog = await openDialog({ policy: renewalPolicy() });
-    const button = dialog.getByRole('button', { name: 'Ask for it' });
+    const button = dialog.getByRole('button', { name: 'Request extension' });
     expect(button).toBeDisabled();
     type(dialog, 'Reason', 'Course project');
     expect(button).toBeEnabled();
@@ -282,7 +282,7 @@ describe('Extend now', () => {
     return within(screen.getByRole('dialog', { name: `Extend the lease of ${NAME}` }));
   };
   const close = (dialog: Dialog) => fireEvent.click(dialog.getByRole('button', { name: 'Cancel' }));
-  const button = (dialog: Dialog) => dialog.getByRole('button', { name: 'Ask for it' });
+  const button = (dialog: Dialog) => dialog.getByRole('button', { name: 'Request extension' });
   const chooseUnit = async (dialog: Dialog, name: string) => {
     fireEvent.click(dialog.getByRole('combobox', { name: 'Unit of the extension' }));
     fireEvent.click(await screen.findByRole('option', { name }));
