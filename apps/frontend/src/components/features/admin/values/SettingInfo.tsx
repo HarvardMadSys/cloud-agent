@@ -89,11 +89,14 @@ const canReset = (field: SettingField, saved: Saved) =>
 
 /** Where on the servers the value is used, and what they have instead. */
 function OnServers({ field, saved }: Pick<SettingInfoProps, 'field' | 'saved'>) {
-  const { everyServer, ownOn, rollout } = saved;
+  const { everyServer, inUse, ownOn, rollout } = saved;
   const words = useValueWords();
-  const { ownValueOn, inUseOn } = words.settings;
+  const { inUseNow, ownValueOn, inUseOn } = words.settings;
   return (
     <>
+      {inUse === undefined ? null : (
+        <Fact label={inUseNow}>{valueInWords(field, inUse, words)}</Fact>
+      )}
       {everyServer === undefined ? null : (
         <Fact label={words.shared.label}>{valueInWords(field, everyServer, words)}</Fact>
       )}
