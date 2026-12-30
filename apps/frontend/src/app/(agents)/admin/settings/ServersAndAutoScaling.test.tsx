@@ -197,6 +197,14 @@ describe('Settings, Servers', () => {
     );
   });
 
+  it('says which account waits for its token', async () => {
+    answer({ connections: [{ ...LAB, status: 'needs_token' }, KEY] });
+    await open(SERVERS);
+    expect(line('Cloud accounts')).toHaveTextContent(
+      'Cloud accountslab needs its token again.labManage',
+    );
+  });
+
   it('gives new servers their first key here', async () => {
     answer({ chosen: null, connections: [KEY], setups: [] });
     vi.mocked(compute.validateComputeConnection).mockResolvedValue({} as never);

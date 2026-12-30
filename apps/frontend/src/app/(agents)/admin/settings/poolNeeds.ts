@@ -9,7 +9,7 @@ import type { Catalogue } from './catalogue';
 import type { ServerChoices } from './choices';
 import { addAccountHref, CLOUD_ACCOUNTS, SERVER_SETUP, SSH_KEYS } from './servers/addresses';
 import { CLOUDLAB_ADDRESS, ENCRYPTION_KEY } from './servers/missingKeys';
-import { setupsMissing, unfitSetup } from './servers/references';
+import { setupsMissing, toDoFirst, unfitSetup } from './servers/references';
 
 /**
  * What a provider has to be told of every server and may be saved empty, by the last part of the
@@ -33,7 +33,7 @@ function unusable(connections: ServerChoices['connections'], id: string): string
   if (!connections) return null;
   const one = connections.find((connection: ComputeConnection) => connection.id === id);
   if (!one) return 'The one that is chosen is no longer saved.';
-  return one.status === 'verified' ? null : `Check ${one.name} first.`;
+  return toDoFirst(one);
 }
 
 function providerNeeded(provider: string, { providers }: ServerChoices): Need {

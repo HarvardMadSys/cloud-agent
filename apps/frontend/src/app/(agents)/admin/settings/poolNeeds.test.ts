@@ -105,6 +105,14 @@ describe('what auto-scaling needs before it can be on', () => {
     ]);
   });
 
+  it('asks for the token of an account whose provider has another address now', () => {
+    const accounts = [connection('lab', 'cloudlab', 'needs_token'), READ.connections![1]];
+    const servers = { ...READ, connections: accounts } as unknown as ServerChoices;
+    expect(needed({}, servers)).toEqual([
+      ['/admin/settings/servers/cloud-accounts', 'Enter the token of lab again.', true],
+    ]);
+  });
+
   it.each([
     ['is no longer saved', []],
     ['is being prepared', [{ ...setup('one'), pending: true }]],

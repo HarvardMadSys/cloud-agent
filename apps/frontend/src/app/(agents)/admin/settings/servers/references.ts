@@ -5,10 +5,27 @@ import type { ComputeConnection, ComputeSetup } from '@/lib/api/compute';
 
 const SSH = 'existing_ssh';
 
+/** The state of an account whose token was entered for another address than there is now. */
+const NEEDS_TOKEN = 'needs_token';
+const UNUSABLE: Record<string, string> = { rejected: 'refused', [NEEDS_TOKEN]: 'token needed' };
+
 /** Why an account or a key cannot be chosen. Only one that passed its last check can. */
-function unchecked({ status }: ComputeConnection): string | undefined {
-  if (status === 'verified') return undefined;
-  return status === 'rejected' ? 'refused' : 'not checked';
+const unchecked = ({ status }: ComputeConnection): string | undefined =>
+  status === 'verified' ? undefined : (UNUSABLE[status] ?? 'not checked');
+
+/** What an administrator has to do before the account or the key can be used. */
+export function toDoFirst({ status, name }: ComputeConnection): string | null {
+  if (status === 'verified') return null;
+  return status === NEEDS_TOKEN ? `Enter the token of ${name} again.` : `Check ${name} first.`;
+}
+
+/** The accounts that wait for their tokens, in a sentence. */
+export function tokensNeeded(accounts: readonly ComputeConnection[]): string | null {
+  const names = accounts.filter(({ status }) => status === NEEDS_TOKEN).map(({ name }) => name);
+  if (!names.length) return null;
+  return names.length === 1
+    ? `${names[0]} needs its token again.`
+    : `${names.length} accounts need their tokens again: ${names.join(', ')}.`;
 }
 
 const withReason = (value: string, name: string, reason: string | undefined): ListChoice =>

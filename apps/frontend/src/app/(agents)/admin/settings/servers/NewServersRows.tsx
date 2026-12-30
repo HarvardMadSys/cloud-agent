@@ -25,6 +25,7 @@ import { CLOUD_ACCOUNTS, SERVER_SETUP, SSH_KEYS } from './addresses';
 import { FirstKey } from './FirstKey';
 import { KeyNames } from './KeyNames';
 import { PageRow, type RowBox } from './PageRow';
+import { tokensNeeded } from './references';
 import { PrepareDialog, signInKey, unfinishedRun } from './setup/PrepareDialog';
 
 const SETUP =
@@ -170,12 +171,17 @@ export function NewServersRows({
     retry();
     onChanged();
   };
+  const accounts = data?.connections.filter((one) => !isKey(one));
   const waits = error === null ? <Bone className="h-2.5 w-24" /> : null;
   return (
     <>
       <ReadNotice error={error ?? unread} stale={stale} onRetry={changed} className="py-3" />
-      <PageRow label="Cloud accounts" href={CLOUD_ACCOUNTS}>
-        {data ? names(data.connections.filter((one) => !isKey(one))) : waits}
+      <PageRow
+        label="Cloud accounts"
+        href={CLOUD_ACCOUNTS}
+        note={accounts && tokensNeeded(accounts)}
+      >
+        {accounts ? names(accounts) : waits}
       </PageRow>
       <KeysRow
         setup={data}

@@ -48,7 +48,7 @@ describe('CredentialsMoved', () => {
     render(<CloudLabAccountsMoved {...props} onCounted={onCounted} />);
     await waitFor(() =>
       expect(said()).toHaveTextContent(
-        'The credentials of 2 CloudLab accounts go to this address.',
+        '2 CloudLab accounts need their tokens again, unless they were entered for this address.',
       ),
     );
     expect(said()).not.toHaveClass('text-secondary');
@@ -60,13 +60,17 @@ describe('CredentialsMoved', () => {
     const { unmount } = render(<CloudLabAccountsMoved {...props} onCounted={vi.fn()} />);
     await waitFor(() =>
       expect(said()).toHaveTextContent(
-        'The credential of 1 CloudLab account goes to this address.',
+        '1 CloudLab account needs its token again, unless it was entered for this address.',
       ),
     );
     unmount();
     accounts('chameleon');
     render(<CloudLabAccountsMoved {...props} onCounted={vi.fn()} />);
-    await waitFor(() => expect(said()).toHaveTextContent('No CloudLab account is saved'));
+    await waitFor(() =>
+      expect(said()).toHaveTextContent(
+        'No CloudLab account is saved, so none needs its token again.',
+      ),
+    );
     expect(said()).toHaveClass('text-secondary');
   });
 
@@ -75,11 +79,13 @@ describe('CredentialsMoved', () => {
     const answer = deferred<number>();
     vi.mocked(getGitHubTokenUsers).mockReturnValue(answer.promise);
     render(<GitHubTokensMoved {...props} onCounted={onCounted} />);
-    expect(said()).toHaveTextContent('Counting the users whose GitHub tokens go to this address');
+    expect(said()).toHaveTextContent('Counting the users who have to connect GitHub again');
     expect(onCounted).not.toHaveBeenCalled();
     answer.resolve(12);
     await waitFor(() =>
-      expect(said()).toHaveTextContent('The GitHub tokens of 12 users go to this address.'),
+      expect(said()).toHaveTextContent(
+        '12 users have to connect GitHub again, unless they connected at this address before.',
+      ),
     );
     expect(onCounted).toHaveBeenCalledOnce();
   });
@@ -90,7 +96,7 @@ describe('CredentialsMoved', () => {
     render(<GitHubTokensMoved {...props} onCounted={onCounted} />);
     await waitFor(() =>
       expect(said()).toHaveTextContent(
-        'Could not count the users whose GitHub tokens go to this address: no answer',
+        'Could not count the users who have to connect GitHub again: no answer',
       ),
     );
     expect(onCounted).toHaveBeenCalledOnce();

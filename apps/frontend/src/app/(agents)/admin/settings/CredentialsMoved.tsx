@@ -1,7 +1,7 @@
 'use client';
-// A cloud account's credential and a user's GitHub token are saved apart from the address they are
-// sent to, so a new address gets them without anyone entering them again. The review of such a
-// change says how many, and Save waits for the count.
+// A cloud account's token and a user's GitHub token go only to the address they were entered for:
+// a new address needs them again. The review of such a change says how many, and Save waits for the
+// count.
 import { useEffect, useRef, useState } from 'react';
 
 import type { ConsequenceCount } from '@/components/features/admin/values/ValueReview';
@@ -14,7 +14,7 @@ import { gitHubTokenUsers } from '../reads/settings';
 interface Credentials {
   /** Reads it now: one that was kept may be from before the last account. */
   count: (account: string | undefined) => Promise<number>;
-  /** Whose they are, for the time before the count and for one that fails. */
+  /** Who has to do something, for the time before the count and for one that fails. */
   what: string;
   says: (count: number) => string;
 }
@@ -47,7 +47,7 @@ function credentialsMoved({ count, what, says }: Credentials): ConsequenceCount 
     let text = `Counting ${what}`;
     if (answer && 'error' in answer) text = `Could not count ${what}: ${answer.error}`;
     else if (found !== null) text = says(found);
-    // The note is a warning; one that says nothing is sent does not keep that colour.
+    // The note is a warning; one that says nobody has to do anything does not keep that colour.
     return (
       <span role="status" className={found ? undefined : 'text-secondary'}>
         {text}
@@ -61,22 +61,21 @@ export const CloudLabAccountsMoved = credentialsMoved({
     const { connections } = await computeConnections.reread(account);
     return connections.filter(({ provider_id }) => provider_id === 'cloudlab').length;
   },
-  what: 'the CloudLab accounts whose credentials go to this address',
+  what: 'the CloudLab accounts that need their tokens again',
   says: (count) => {
-    if (!count) return 'No CloudLab account is saved, so no credential goes to this address.';
+    if (!count) return 'No CloudLab account is saved, so none needs its token again.';
     return count === 1
-      ? 'The credential of 1 CloudLab account goes to this address.'
-      : `The credentials of ${count} CloudLab accounts go to this address.`;
+      ? '1 CloudLab account needs its token again, unless it was entered for this address.'
+      : `${count} CloudLab accounts need their tokens again, unless they were entered for this address.`;
   },
 });
 
 export const GitHubTokensMoved = credentialsMoved({
   count: gitHubTokenUsers.reread,
-  what: 'the users whose GitHub tokens go to this address',
+  what: 'the users who have to connect GitHub again',
   says: (count) => {
-    if (!count) return 'No user has a GitHub token saved, so none goes to this address.';
-    return count === 1
-      ? 'The GitHub token of 1 user goes to this address.'
-      : `The GitHub tokens of ${count} users go to this address.`;
+    if (!count) return 'No user has connected GitHub, so none has to connect again.';
+    const who = count === 1 ? '1 user has' : `${count} users have`;
+    return `${who} to connect GitHub again, unless they connected at this address before.`;
   },
 });

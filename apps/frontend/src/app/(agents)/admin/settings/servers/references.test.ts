@@ -3,7 +3,13 @@ import { describe, expect, it } from 'vitest';
 import type { ComputeConnection, ComputeSetup } from '@/lib/api/compute';
 
 import { cloudLabSshKey, connections } from '../../hosts/computeTestFixtures';
-import { accountChoices, setupChoices, setupsMissing, sshKeyChoices } from './references';
+import {
+  accountChoices,
+  setupChoices,
+  setupsMissing,
+  sshKeyChoices,
+  tokensNeeded,
+} from './references';
 
 const account = (id: string, over: Partial<ComputeConnection> = {}): ComputeConnection => ({
   ...connections[0],
@@ -34,6 +40,7 @@ describe('accountChoices', () => {
     account('lab'),
     account('new', { status: 'unverified' }),
     account('old', { status: 'rejected' }),
+    account('moved', { status: 'needs_token' }),
     account('testbed', { provider_id: 'chameleon' }),
     account('key', { provider_id: 'existing_ssh' }),
   ];
@@ -43,6 +50,7 @@ describe('accountChoices', () => {
       { value: 'lab', label: 'lab' },
       { value: 'new', label: 'new (not checked)', disabled: true },
       { value: 'old', label: 'old (refused)', disabled: true },
+      { value: 'moved', label: 'moved (token needed)', disabled: true },
     ]);
     expect(accountChoices(saved, 'chameleon', '').map(({ value }) => value)).toEqual(['testbed']);
   });
@@ -55,6 +63,15 @@ describe('accountChoices', () => {
     expect(accountChoices(null, 'cloudlab', 'gone')).toEqual([{ value: 'gone', label: 'gone' }]);
     expect(accountChoices(null, 'cloudlab', '')).toEqual([]);
   });
+});
+
+it('names the accounts that wait for their tokens', () => {
+  const moved = (id: string) => account(id, { status: 'needs_token' });
+  expect(tokensNeeded([account('lab'), account('old', { status: 'rejected' })])).toBeNull();
+  expect(tokensNeeded([account('lab'), moved('elm')])).toBe('elm needs its token again.');
+  expect(tokensNeeded([moved('elm'), moved('oak')])).toBe(
+    '2 accounts need their tokens again: elm, oak.',
+  );
 });
 
 describe('sshKeyChoices', () => {
