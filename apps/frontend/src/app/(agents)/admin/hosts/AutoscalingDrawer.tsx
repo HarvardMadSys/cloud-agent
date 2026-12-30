@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 
 import { About } from '@/components/ui/About';
 import { buttonClass } from '@/components/ui/Button';
@@ -62,11 +62,6 @@ export function AutoscalingDrawer({
   onClose: () => void;
 }) {
   const observed = pool?.runtime.observed_at;
-  const body = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    // Try again goes once the pool has started, and had the focus.
-    if (document.activeElement === document.body) body.current?.focus();
-  }, [pool]);
   return (
     <Drawer
       title="Auto-scaling"
@@ -85,7 +80,7 @@ export function AutoscalingDrawer({
       onClose={onClose}
       lang="en"
     >
-      <div ref={body} tabIndex={-1} className="flex flex-col gap-6 outline-none">
+      <div className="flex flex-col gap-6">
         <ReadNotice error={error} stale={pool !== null} />
         {pool && <Pool pool={pool} names={names} onPool={replace} onAnswered={retry} />}
       </div>

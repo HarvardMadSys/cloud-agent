@@ -61,6 +61,11 @@ describe('a step that was refused', () => {
   });
 });
 
+it('marks what waits for an administrator otherwise than what failed', () => {
+  for (const code of ['failed_servers', 'acquire_blocked', 'retire_unknown', 'placement_pinned'])
+    expect(poolState(stopped(code))).toMatchObject({ tone: 'warning', state: 'Stopped' });
+});
+
 describe('a limit that is not confirmed', () => {
   it('is told of with each reason', () => {
     // Also of a server that is being added, and of one that an operation of it has stopped.

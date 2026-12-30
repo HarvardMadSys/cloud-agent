@@ -140,8 +140,9 @@ export function poolState(pool: CloudLabAutoscalingSnapshot): PoolState {
     return { tone: 'error', state: 'Not working', why };
   }
   if (blocker) {
-    const why = stoppedBy(blocker, decision) ?? REFUSED[blocker]?.[0] ?? 'Last step refused';
-    return { tone: 'error', state: 'Stopped', why };
+    const wanted = stoppedBy(blocker, decision);
+    if (wanted) return { tone: 'warning', state: 'Stopped', why: wanted };
+    return { tone: 'error', state: 'Stopped', why: REFUSED[blocker]?.[0] ?? 'Last step refused' };
   }
   const { action, code } = decision;
   if (action === 'hold') return heldBy(text(code), mostOf(pool));

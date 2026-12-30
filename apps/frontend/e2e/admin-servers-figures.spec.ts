@@ -63,7 +63,7 @@ test('a pool that failed servers have stopped is started again', async ({ page }
   const drawer = page.getByRole('dialog', { name: 'Auto-scaling' });
   await expect(drawer).toContainText('3 servers in a row failed');
   await drawer.getByRole('button', { name: 'Try again' }).press('Enter');
-  await expect(page.getByText('Auto-scaling adds servers again')).toBeVisible();
+  await expect(page.getByText('Auto-scaling can add servers again')).toBeVisible();
   await expect(drawer).not.toContainText('Stopped');
   await expect(drawer.getByRole('button', { name: 'Try again' })).toBeHidden();
   // The keyboard goes on in the drawer, and the figure under it has the same answer.

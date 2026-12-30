@@ -2,6 +2,7 @@
 import '@testing-library/jest-dom/vitest';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { useState } from 'react';
+import toast from 'react-hot-toast';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { APIError } from '@/lib/utils/errors';
@@ -39,8 +40,8 @@ function open(data: CloudLabAutoscalingSnapshot | null, error: string | null = n
   return onClose;
 }
 
-/** How often the pool was read again. */
-const reread = vi.fn();
+/** Reads the pool again: what it takes is given the newer answer. */
+const reread = vi.fn<(replace: (pool: CloudLabAutoscalingSnapshot) => void) => void>();
 function Opened({
   first,
   error,
@@ -51,8 +52,14 @@ function Opened({
   onClose: () => void;
 }) {
   const [data, replace] = useState(first);
-  const read = { data, error, replace, retry: reread };
-  return <AutoscalingDrawer read={read} names={NAMES} onClose={onClose} />;
+  const [closed, setClosed] = useState(false);
+  if (closed) return null;
+  const read = { data, error, replace, retry: () => reread(replace) };
+  const close = () => {
+    setClosed(true);
+    onClose();
+  };
+  return <AutoscalingDrawer read={read} names={NAMES} onClose={close} />;
 }
 
 /** A row's value, by its label. */
@@ -264,6 +271,42 @@ describe('the drawer of auto-scaling', () => {
         `Could not start auto-scaling again. ${why}`,
       );
       expect(button()).toHaveAttribute('aria-busy', 'false');
+      expect(reread).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      [
+        'another administrator was first',
+        new APIError('autoscaling_nothing_to_retry', 'There is nothing to try again.', 409),
+      ],
+      ['its answer was lost', new TypeError('Failed to fetch')],
+    ])('forgets why it could not once the pool runs, as when %s', async (_, cause) => {
+      vi.mocked(retryAutoscaling).mockRejectedValue(cause);
+      open(autoscalingPool({}, { ...stopped, ...failed(3) }));
+      fireEvent.click(button()!);
+      await act(async () => {});
+      expect(screen.getByRole('alert')).toBeInTheDocument();
+      const [replace] = reread.mock.calls[0];
+      act(() => replace(autoscalingPool({}, failed(0))));
+      expect(screen.queryByRole('alert')).toBeNull();
+      // The next stop is another one.
+      act(() => replace(autoscalingPool({}, { ...stopped, ...failed(3) })));
+      expect(button()).toBeInTheDocument();
+      expect(screen.queryByRole('alert')).toBeNull();
+    });
+
+    it('says why it could not after the drawer was closed', async () => {
+      const said = vi.spyOn(toast, 'error');
+      let refuse = (_: Error) => {};
+      vi.mocked(retryAutoscaling).mockReturnValue(new Promise((_, reject) => (refuse = reject)));
+      open(autoscalingPool({}, { ...stopped, ...failed(3) }));
+      fireEvent.click(button()!);
+      fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+      expect(screen.queryByRole('dialog')).toBeNull();
+      await act(async () => refuse(new APIError('unavailable', 'The database is away.', 503)));
+      expect(said).toHaveBeenCalledExactlyOnceWith(
+        'Could not start auto-scaling again. The database is away.',
+      );
       expect(reread).toHaveBeenCalledTimes(1);
     });
 
