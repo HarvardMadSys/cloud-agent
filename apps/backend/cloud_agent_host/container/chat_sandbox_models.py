@@ -93,6 +93,10 @@ BROWSER_SERVICE_UID = 10002
 MCP_SERVICE_UID = 10003
 MCP_RUNNER_UID_BASE = 12001
 
+#: A Kata guest's root-only tmpfs, on every Kata container: the guest observer keeps its journal
+#: there, and guest root's helpers take the locks there that no sandbox process may hold.
+GUEST_OBSERVER_ROOT = "/run/freeinference-observer"
+
 CHAT_WORKDIR = "/workspace"
 #: Where uploaded files land, root-owned and read-only to the sandbox. Outside the worktree on
 #: purpose: the publish path stages everything under CHAT_WORKDIR.
