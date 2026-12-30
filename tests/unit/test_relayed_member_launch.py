@@ -32,9 +32,9 @@ from cloud_agent_host.cli_connection import (
 from cloud_agent_host.container.sandbox import ContainerBackend, SandboxError
 from cloud_agent_host.launch.facets import ResidentLaunch
 from cloud_agent_host.launch.inference import InferenceFacet
-from cloud_agent_host.loopback_service import LaunchError
-from cloud_agent_host.model_passthrough import PassthroughBinding, _PassthroughServer
-from cloud_agent_host.protocol_translator import Binding
+from cloud_agent_host.loopback.loopback_service import LaunchError
+from cloud_agent_host.loopback.model_passthrough import PassthroughBinding, _PassthroughServer
+from cloud_agent_host.loopback.protocol_translator import Binding
 from cloud_agent_host.resident_launch_config import resident_launch
 from cloud_agent_host.resident_transport import ResidentTransport
 from cloud_agent_host.runtimes import meters_direct_plan

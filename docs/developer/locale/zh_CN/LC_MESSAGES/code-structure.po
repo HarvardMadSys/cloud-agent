@@ -1172,6 +1172,16 @@ msgid ""
 msgstr "成员的 CLI 启动前，可信主机装进成员里的东西：插件、MCP 辅助程序、运行时和可信文件"
 
 #: ../developer/code-structure.md
+msgid "`loopback/`"
+msgstr ""
+
+#: ../developer/code-structure.md
+msgid ""
+"The service beside a member's CLI, which meters the CLI's requests and "
+"translates their protocol"
+msgstr "与成员的 CLI 一起运行的服务，计量 CLI 的请求并转换协议"
+
+#: ../developer/code-structure.md
 msgid "`launch/`, `runtimes/`, `manager_api/`"
 msgstr ""
 
@@ -1268,17 +1278,12 @@ msgid "Agent CLI versions downloaded on demand and their checks"
 msgstr "按需下载的 Agent CLI 版本及其检查"
 
 #: ../developer/code-structure.md
-msgid ""
-"`model_passthrough`, `protocol_translator`, `loopback_service`, "
-"`model_request_log`, `request_meter`"
+msgid "`request_meter`"
 msgstr ""
-"`model_passthrough`、`protocol_translator`、`loopback_service`、`model_request_log`、`request_meter`"
 
 #: ../developer/code-structure.md
-msgid ""
-"The loopback services beside a member's CLI: the request meter, the "
-"protocol translator and what they share"
-msgstr "与成员的 CLI 一起运行的回环服务：请求计量器、协议转换器，以及它们共用的部分"
+msgid "A member's model requests, as its loopback service reports them"
+msgstr "成员的模型请求，由它的回环服务报告"
 
 #: ../developer/code-structure.md
 msgid "`subscription_sign_in`, `kept_logins`, `github_relay_env`, `ssh_access`"

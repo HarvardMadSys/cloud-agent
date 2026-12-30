@@ -73,9 +73,9 @@ KEPT: dict[str, dict[str, set[str]]] = {
         "cloud_agent_shared/event_payloads.py": {CODEX},
     },
     "answers the client of an API, inside the member's request meter or translator": {
-        "cloud_agent_host/loopback_service.py": {CODEX},
-        "cloud_agent_host/model_passthrough.py": {CODEX, PI},
-        "cloud_agent_host/protocol_translator.py": {CODEX},
+        "cloud_agent_host/loopback/loopback_service.py": {CODEX},
+        "cloud_agent_host/loopback/model_passthrough.py": {CODEX, PI},
+        "cloud_agent_host/loopback/protocol_translator.py": {CODEX},
         "cloud_agent_shared/protocol_compat/gate.py": {CODEX},
     },
     "names a file or a format that people keep for the CLI, for any agent": {

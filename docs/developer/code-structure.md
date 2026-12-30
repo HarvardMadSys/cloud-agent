@@ -87,9 +87,8 @@ HOST  cloud_agent_host/
                 source_prefetch  source_preparation  terminal_session  turn  turn_log
   supervisor    archive  member_manifest  supervisor
   sessions      cli_connection  drivers  environment_preparation  environment_run  kept_logins
-                launch  launch_record  loopback_service  member_setup  model_passthrough
-                model_request_log  native_memories  native_process_input
-                platform_instructions  protocol_translator  resident_launch_config
+                launch  launch_record  loopback  member_setup  native_memories
+                native_process_input  platform_instructions  resident_launch_config
                 resident_probe  resident_transport  retained_workspace  runtimes
                 sandbox_browser  sandbox_incidents  sandbox_mcp  setup  ssh_access
                 subscription_sign_in  workspace_commands  workspace_download  workspace_git
@@ -322,6 +321,7 @@ The host package groups its modules by concern. Paths below are relative to
 | `archive/` | Sandbox archives, restorable checkpoints, the upload a deletion makes, and the S3 client whose requests the control plane signs |
 | `observe/` | The guest observer, member execution windows, tool windows, and Docker resource samples |
 | `member_setup/` | What the trusted host installs into a member before its CLI starts: plugins, MCP helpers, runtimes, trusted files |
+| `loopback/` | The service beside a member's CLI, which meters the CLI's requests and translates their protocol |
 | `launch/`, `runtimes/`, `manager_api/` | Launch facets, the Agent CLI adapters, and the Sandbox Manager's HTTP layer |
 
 The top level keeps the process entry points (`runner.py`,
@@ -339,7 +339,7 @@ a runner) and the modules several packages share, such as `claimed_job.py`,
 | `claimed_job`, `control_plane_client`, `event_sender`, `question_change_signals`, `turn_log` | A turn's claim, its worker HTTP calls and its event uploads |
 | `sandbox_manager_client`, `refused_call`, `sandbox_manager_profiling_policy`, `operation_call` | The runner's client for the Sandbox Manager, the manager's answer when it declines a call, its copy of the profiling policy, and what it measures of a call |
 | `runtime_downloads`, `runtime_probe`, `runtime_probe_model` | Agent CLI versions downloaded on demand and their checks |
-| `model_passthrough`, `protocol_translator`, `loopback_service`, `model_request_log`, `request_meter` | The loopback services beside a member's CLI: the request meter, the protocol translator and what they share |
+| `request_meter` | A member's model requests, as its loopback service reports them |
 | `subscription_sign_in`, `kept_logins`, `github_relay_env`, `ssh_access` | A member's vendor sign-in, its way to the GitHub relay, and its SSH servers |
 | `source_preparation`, `source_prefetch` | The trusted Git work that prepares the source of a chat or of an environment's test |
 | `environment_preparation`, `environment_run`, `setup`, `action_receipts` | Repository environments: preparation, the group of a test or prebuild, the setup script and manual commands |
