@@ -30,7 +30,7 @@ import { APIError } from '@/lib/utils/errors';
 import { AtFoot } from '../AdminNoticePlace';
 import { AdminPage } from '../AdminPage';
 import { useSettingsRevision } from '../adminReads';
-import { DETAIL_LINK, HEAD_LINK } from '../console';
+import { DETAIL_LINK, HEAD_LINK } from '../links';
 import { ReadNotice } from '../ReadNotice';
 import { useBackToAddServer } from '../servers/add/fromAddServer';
 import { AdminRequired } from '../shared';

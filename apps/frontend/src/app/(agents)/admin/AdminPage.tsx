@@ -7,7 +7,7 @@ import { useAdminDictionary } from '@/components/providers/LocaleProvider';
 
 import { ADMIN_COLUMN } from './adminColumn';
 import { AdminNavigation } from './AdminNavigation';
-import { PAGE_STACK } from './console';
+import { PAGE_STACK } from './links';
 
 /**
  * A page of the console: its `PageHeader`, then its blocks, one under another.

@@ -6,7 +6,7 @@ import type { ReactNode } from 'react';
 import { Bone } from '@/components/ui/Bone';
 import { Section } from '@/components/ui/Section';
 
-import { HEAD_LINK } from '../console';
+import { HEAD_LINK } from '../links';
 import { Outlined } from '../outlines';
 import { RECENT_SAVES } from '../reads/settings';
 
