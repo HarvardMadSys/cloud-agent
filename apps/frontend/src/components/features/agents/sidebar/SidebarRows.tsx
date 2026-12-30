@@ -30,6 +30,7 @@ import { PlusIcon } from '@/components/ui/icons';
 import { ShowMore } from '@/components/ui/ShowMore';
 import { isNamedProject } from '@/lib/temporaryWorkspace';
 import { MultiRepoProjectMark } from '../projects/ProjectIcons';
+import { returnToPage } from '../sectionOpening';
 import { onDemand } from '@/lib/onDemand';
 import type { SidebarProject } from '../useAgentProjects';
 
@@ -614,6 +615,8 @@ function ProjectFolderHeader({
       ) : null}
       <EagerLink
         href={`/?repo=${encodeURIComponent(repo)}`}
+        // The same page as New task's own, with the project in its query.
+        onNavigate={() => returnToPage('/')}
         draggable={reorderProps.draggable ? false : undefined}
         data-row-action
         aria-label={t('sidebar.newTaskIn', { project: label })}

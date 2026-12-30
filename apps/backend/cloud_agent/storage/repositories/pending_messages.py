@@ -74,15 +74,6 @@ _SEND_NOW_TARGET_ENDED = (
 )
 
 
-#: Of a thread ``t``: its owner has fewer than ``$3`` queued turns.
-_OWNER_HAS_ROOM_SQL = """
-AND t.user_id NOT IN (
-    SELECT user_id FROM agent_jobs WHERE state = 'queued'
-    GROUP BY user_id HAVING count(*) >= $3::bigint
-)
-"""
-
-
 async def _lock_owned_thread(conn: Any, *, thread_id: str, user_id: str) -> Any:
     """The owner's live thread, locked, or ``None`` when it is not theirs."""
     return await conn.fetchrow(
@@ -1112,56 +1103,6 @@ class PostgresPendingMessageRepository(PendingMessageRepository):
                 return SettleOutcome()
             await conn.execute("DELETE FROM agent_pending_messages WHERE id = $1", head["id"])
         return SettleOutcome(job=job, message_id=str(head["id"]))
-
-    @override
-    async def threads_to_settle(
-        self, *, limit: int = 50, after: str | None = None, max_queued_turns_per_user: int = 0
-    ) -> list[str]:
-        if limit < 1:
-            raise ValueError("limit must be at least 1")
-        limited = max_queued_turns_per_user > 0
-        has_room = _OWNER_HAS_ROOM_SQL if limited else ""
-        limits = (max_queued_turns_per_user,) if limited else ()
-        async with self._pool.acquire() as conn:
-            rows = await conn.fetch(
-                f"""
-                SELECT t.id
-                FROM (SELECT DISTINCT thread_id FROM agent_pending_messages) waiting
-                JOIN agent_threads t ON t.id = waiting.thread_id
-                WHERE t.deleted_at IS NULL
-                  AND ($2::text IS NULL OR t.id > $2)
-                  AND NOT EXISTS (
-                        SELECT 1 FROM agent_jobs j
-                        WHERE j.thread_id = t.id AND j.{LIVE_TURN_SQL}
-                  )
-                  AND (
-                        t.queue_settled_job_id IS DISTINCT FROM (
-                            SELECT latest.id FROM agent_jobs latest
-                            WHERE latest.thread_id = t.id
-                            ORDER BY latest.turn_no DESC LIMIT 1
-                        )
-                        OR EXISTS (
-                            SELECT 1 FROM agent_pending_messages stranded
-                            WHERE stranded.thread_id = t.id AND stranded.state = 'sending'
-                        )
-                        OR (
-                            t.queue_paused_reason IS NULL AND t.archived_at IS NULL
-                            AND (
-                                SELECT head.state FROM agent_pending_messages head
-                                WHERE head.thread_id = t.id
-                                ORDER BY head.position LIMIT 1
-                            ) = 'queued'
-                            {has_room}
-                        )
-                  )
-                ORDER BY t.id
-                LIMIT $1
-                """,
-                limit,
-                after,
-                *limits,
-            )
-        return [str(row["id"]) for row in rows]
 
     @staticmethod
     async def _lock_for_change(

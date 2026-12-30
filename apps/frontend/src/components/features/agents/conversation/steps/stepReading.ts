@@ -2,7 +2,7 @@
 
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import { asRecord } from '@/lib/record';
-import { asParsedRecord, firstText } from '../../trajectory/payload';
+import { asParsedRecord, firstText } from '@/lib/payload';
 import type { ToolUseEvent } from '../../types';
 import { parseToolActivity, recordedDelegationReply, toolKey } from '../toolActivity';
 import { activityTitle } from '../ToolActivityDetails';

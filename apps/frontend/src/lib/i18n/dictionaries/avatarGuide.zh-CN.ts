@@ -7,7 +7,7 @@ export const avatarGuideZhCN: Record<keyof typeof avatarGuideEn, string> = {
     '宝可梦伙伴由多层插画图形组合而成，无需照片或图像生成模型。在“新建任务”页上，它的栖息地与徽章来自对你在各项目中最近最多 50 条符合条件的请求进行英文关键词匹配。在本页，它保持默认栖息地，不显示徽章。',
   'avatarGuide.character': '你的宝可梦伙伴',
   'avatarGuide.characterDescription':
-    '账号会固定分配皮卡丘、妙蛙种子、小火龙、杰尼龟、伊布、耿鬼或胖丁中的一个，姿态与表情也固定不变。',
+    '皮卡丘、妙蛙种子、小火龙、杰尼龟、伊布、耿鬼或胖丁。账号一开始会分配其中一个，你可以随时更换；姿态与表情固定不变。',
   'avatarGuide.theme': '栖息地配色',
   'avatarGuide.themeDescription': '背景、光环与平台使用最常出现的工作领域的配色。',
   'avatarGuide.badges': '工作徽章轨道',

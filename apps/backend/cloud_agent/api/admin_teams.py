@@ -59,7 +59,7 @@ async def list_teams(
         query=query, state=state, limit=limit, before=before
     )
     return AdminTeamListResponse(
-        teams=await admin_team_summaries(owners, rows),
+        teams=await admin_team_summaries(store, owners, rows),
         next_before=rows[-1].id if more else None,
     )
 
@@ -75,7 +75,7 @@ async def get_team(
         detail = await store.team_admin.get_team_for_admin(team_id)
     except TeamNotFound as exc:
         raise _not_found(exc) from exc
-    return await admin_team_detail(owners, detail)
+    return await admin_team_detail(store, owners, detail)
 
 
 @router.get("/{team_id}/audit-events", response_model=AdminTeamAuditListResponse)
@@ -95,6 +95,6 @@ async def list_team_audit_events(
         raise _not_found(exc) from exc
     page = events[:limit]
     return AdminTeamAuditListResponse(
-        events=await admin_audit_events(owners, page),
+        events=await admin_audit_events(store, owners, page),
         next_before=page[-1].id if len(events) > limit else None,
     )

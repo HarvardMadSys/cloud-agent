@@ -1,6 +1,8 @@
 import { english } from '../english';
+import { countsAdminEn } from './countsAdmin';
 
 export const accountAdminEn = english({
+  ...countsAdminEn,
   'adminAccounts.tool.policy': 'Sign-up rules',
   'adminAccounts.views': 'Users views',
   'adminAccounts.view.people': 'People',
@@ -323,7 +325,7 @@ export const accountAdminEn = english({
   'adminAccounts.mail.field.description': 'What it does',
   'adminAccounts.mail.to': 'To',
   'adminAccounts.mail.toAbout':
-    'Only verified email addresses receive it. Who gets it is fixed at the moment you send or schedule it. Closed accounts never get mail.',
+    'Only verified email addresses receive it. Who gets it is fixed at the moment you send or schedule it. Closed accounts never get mail. An approved account that is suspended counts as Withdrawn.',
   'adminAccounts.mail.access': 'Access',
   'adminAccounts.mail.account': 'Account',
   'adminAccounts.mail.when': 'When',
@@ -383,6 +385,7 @@ export const accountAdminEn = english({
   'adminAccounts.mail.whatPeople': 'people',
   'adminAccounts.mail.everyone': 'Everyone',
   'adminAccounts.mail.audience': '{access} users',
+  'adminAccounts.mail.audienceHadAccess': 'Suspended users who had access',
   'adminAccounts.mail.audienceAccounts': '{who} ({accounts})',
   'adminAccounts.mail.toCount': '{who}, {count}',
   'adminAccounts.mail.sentAt': 'Sent',

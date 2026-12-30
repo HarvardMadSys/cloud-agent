@@ -1,0 +1,76 @@
+/*
+ * A page of settings on a phone: white cards on a grey ground, and the bar on that ground too. In
+ * the dark the ground stays the page's own, and a card has a line around it.
+ */
+@media theme('phone') {
+  html:not(.dark) :is(.ui-cards-page, .ui-cards-page :is(.app-bar, main)) {
+    background-color: rgb(var(--ui-surface-hover));
+  }
+
+  /* An outline on the grey: an outline's own grey would not be seen. */
+  html:not(.dark) .ui-cards-page .ui-bone {
+    background-color: rgb(var(--ui-border));
+  }
+
+  .ui-cards-page h2 {
+    @apply font-medium text-secondary;
+  }
+
+  .ui-cards-page .ui-rows {
+    --rows-radius: 14px;
+    border-radius: var(--rows-radius);
+  }
+
+  html:not(.dark) .ui-cards-page .ui-rows {
+    border-color: transparent;
+  }
+
+  /* A button is 34px high. What a finger can press around it makes 44px and more. */
+  .ui-cards-page main :is(.ui-button-secondary, .ui-button-primary, .ui-button-danger) {
+    @apply relative min-h-[34px] rounded-full px-3 text-[14px];
+  }
+
+  .ui-cards-page main :is(.ui-button-secondary, .ui-button-primary, .ui-button-danger)::after {
+    content: '';
+    position: absolute;
+    inset: -6px 0;
+  }
+
+  /* On the grey ground a button and a field are white, in a card they are grey. A field has a line
+     with the focus or an error. */
+  .ui-cards-page main .ui-button-secondary {
+    @apply border-transparent shadow-none;
+  }
+
+  .ui-cards-page .ui-rows .ui-button-secondary,
+  .dark .ui-cards-page main .ui-button-secondary {
+    @apply bg-surface-hover;
+  }
+
+  .ui-cards-page .ui-input {
+    font-size: 16px;
+  }
+
+  html:not(.dark)
+    .ui-cards-page
+    .ui-input:not(
+      :focus-visible,
+      :focus-within,
+      :has([aria-invalid='true']),
+      [aria-invalid='true']
+    ),
+  .ui-cards-page
+    .ui-rows
+    .ui-input:not(
+      :focus-visible,
+      :focus-within,
+      :has([aria-invalid='true']),
+      [aria-invalid='true']
+    ) {
+    @apply border-transparent shadow-none;
+  }
+
+  .ui-cards-page .ui-rows .ui-input:not(:focus-visible, :focus-within) {
+    @apply bg-surface-hover;
+  }
+}

@@ -77,3 +77,14 @@
     0 1px 0 0 rgb(var(--ui-border)),
     1px 1px 0 0 rgb(var(--ui-border));
 }
+
+/* On a phone two to a row, and an odd last one takes a whole row. */
+@media (max-width: 639.98px) {
+  .ui-stat-cells {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .ui-stat-cells > :last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
+}

@@ -20,6 +20,8 @@ const profile: UserProfile = {
   last_name: 'Yang',
   image_data_url: null,
   revision: 3,
+  companion: 'pikachu',
+  companion_chosen: false,
   companion_data_url: 'data:image/svg+xml,<svg id="alice-companion"></svg>',
 };
 

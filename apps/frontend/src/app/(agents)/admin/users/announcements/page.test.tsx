@@ -22,6 +22,13 @@ vi.mock('@/lib/api/accountAdmin', async (importOriginal) => ({
 // The list says local times, and these tests read it in New York.
 inTimeZone('America/New_York');
 const NOON = '2020-12-10T12:00:00Z';
+const EVERYONE: MailEntry['target_admissions'] = [
+  'approved',
+  'pending',
+  'not_applied',
+  'rejected',
+  'revoked',
+];
 
 function entry(overrides: Partial<MailEntry> = {}): MailEntry {
   return {
@@ -104,7 +111,7 @@ describe('the list of announcements', () => {
         target_statuses: ['active', 'suspended'],
       }),
       about('failed', {
-        target_admissions: ['approved', 'pending', 'not_applied', 'rejected', 'revoked'],
+        target_admissions: EVERYONE,
         target_statuses: ['suspended'],
       }),
       about('cancelled'),
@@ -123,6 +130,27 @@ describe('the list of announcements', () => {
     ]);
     expect(await said('About failed')).toEqual(['Everyone (suspended), 1', 'Not confirmed']);
     expect(await said('About cancelled')).toEqual(['Approved users, 1', 'Cancelled']);
+  });
+
+  it.each<[string, MailEntry['target_admissions'], MailEntry['target_statuses']]>([
+    ['Withdrawn users', ['revoked'], ['active']],
+    ['Withdrawn users (active and suspended)', ['revoked'], ['active', 'suspended']],
+    // Not "Suspended users": one who was waiting or declined does not get it.
+    ['Suspended users who had access', ['revoked'], ['suspended']],
+    ['Approved and withdrawn users', ['approved', 'revoked'], ['active']],
+    ['Approved and withdrawn users (suspended)', ['approved', 'revoked'], ['suspended']],
+    [
+      'Approved and withdrawn users (active and suspended)',
+      ['revoked', 'approved'],
+      ['active', 'suspended'],
+    ],
+    ['Everyone', EVERYONE, ['active']],
+    ['Everyone (suspended)', EVERYONE, ['suspended']],
+    ['Everyone (active and suspended)', EVERYONE, ['active', 'suspended']],
+  ])('says whom it reaches: %s', async (words, access, states) => {
+    answer([entry({ subject: 'About it', target_admissions: access, target_statuses: states })]);
+    render(<AnnouncementsPage />);
+    expect(cell(await rowOf('About it'), 1)).toHaveTextContent(`${words}, 1`);
   });
 
   it('says when each went, goes or was written, with its zone and UTC on hover', async () => {

@@ -20,12 +20,12 @@
 
 .ui-rows[data-rows-rising] > :first-child,
 .ui-rows[data-rows-rising] > :first-child > [data-disclosure] {
-  border-top-left-radius: 0.75rem;
-  border-top-right-radius: 0.75rem;
+  border-top-left-radius: var(--rows-radius, 0.75rem);
+  border-top-right-radius: var(--rows-radius, 0.75rem);
 }
 
 .ui-rows[data-rows-rising] > :last-child,
 .ui-rows[data-rows-rising] > :last-child > [data-disclosure] {
-  border-bottom-left-radius: 0.75rem;
-  border-bottom-right-radius: 0.75rem;
+  border-bottom-left-radius: var(--rows-radius, 0.75rem);
+  border-bottom-right-radius: var(--rows-radius, 0.75rem);
 }

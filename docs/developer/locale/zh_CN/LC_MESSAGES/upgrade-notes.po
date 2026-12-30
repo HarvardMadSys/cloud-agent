@@ -2624,6 +2624,23 @@ msgid ""
 " refused with 422, until it has been reloaded."
 msgstr "**升级前打开的 Admin 页面**如果要求测量启动，会以 422 被拒绝，重新加载页面后即恢复正常。"
 
+#: ../developer/upgrade-notes.md:1286
+msgid "Owners choose their companion"
+msgstr "所有者可以选择宝可梦伙伴"
+
+#: ../developer/upgrade-notes.md:1288
+msgid ""
+"`0209_chosen_companion` adds the empty column `companion` to "
+"`agent_user_profiles`. An account whose owner has not chosen keeps the "
+"companion it had. Adding the column changes no row and takes the table's "
+"lock for a moment; a revision that cannot have it within five seconds "
+"fails with nothing changed, and can be applied again. The control plane "
+"being replaced serves on this revision. The downgrade drops the column "
+"and every choice in it."
+msgstr ""
+"`0209_chosen_companion` 在 `agent_user_profiles` 中添加空列 "
+"`companion`。所有者没有选择的账号保留原来的宝可梦伙伴。添加该列不更改任何行，只短暂持有该表的锁；五秒内拿不到锁时，迁移失败且不作任何更改，可以重新执行。被替换的控制平面可以在此修订版上运行。降级会删除该列及其中的所有选择。"
+
 #: ../developer/upgrade-notes.md:1051
 msgid "Records stored by earlier builds"
 msgstr "早期构建存储的记录"

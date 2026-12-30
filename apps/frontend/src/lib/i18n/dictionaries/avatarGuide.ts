@@ -8,7 +8,7 @@ export const avatarGuideEn = english({
     'Your companion is drawn from layered shapes, without a photo or an image-generation model. On New task, its habitat and badges come from English keywords in up to your 50 most recent eligible requests across projects. On this page it keeps its default habitat, with no badges.',
   'avatarGuide.character': 'Your Pokémon companion',
   'avatarGuide.characterDescription':
-    'Your account always gets the same one of Pikachu, Bulbasaur, Charmander, Squirtle, Eevee, Gengar and Jigglypuff, with the same pose and expression.',
+    'Pikachu, Bulbasaur, Charmander, Squirtle, Eevee, Gengar or Jigglypuff. Your account starts with one of them, and you can choose another at any time. Its pose and expression stay the same.',
   'avatarGuide.theme': 'Habitat palette',
   'avatarGuide.themeDescription':
     'The backdrop, halo and platform take the colors of your most frequent work area.',

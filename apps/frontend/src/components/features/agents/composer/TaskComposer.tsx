@@ -545,7 +545,9 @@ function TaskComposerContent({
   return (
     <NewTaskFrame room={room}>
       <NewTaskHeading
-        avatar={<UserAvatar view={userProfile.view} />}
+        avatar={
+          <UserAvatar view={userProfile.view} failed={userProfile.error} firstVisit={firstVisit} />
+        }
         temporary={temporary}
         firstVisit={firstVisit}
         still={still}
