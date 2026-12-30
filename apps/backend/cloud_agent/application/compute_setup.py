@@ -31,7 +31,7 @@ from cloud_agent.providers.compute.setup_tunnels import (
     generate_tunnel_key,
     tunnel_username,
 )
-from cloud_agent.settings import text_setting
+from cloud_agent.settings import named_ssh_address, text_setting
 from cloud_agent.tokens import signing_key_configured
 
 if TYPE_CHECKING:
@@ -264,8 +264,7 @@ class AutomaticComputeSetup:
             first = nested(flattened(values or {}))
             control = first.setdefault("control", {})
             if not control.get("address"):
-                named = os.environ.get("AGENT_CONTROL_PLANE_SSH_HOST", "")
-                control["address"] = named.strip()
+                control["address"] = named_ssh_address()
             status["machine_defaults"] = first
             return status
         defaults = {key: value for key, value in request.items() if key != "request_id"}

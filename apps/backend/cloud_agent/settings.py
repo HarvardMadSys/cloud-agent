@@ -320,6 +320,23 @@ def _mounted_file(setting: Setting) -> str | None:
     return path if os.path.isfile(path) else None
 
 
+def has_mounted_secret(setting: Setting) -> bool:
+    """Whether the deployment mounts the secret, which is used while none is saved."""
+    path = _mounted_file(setting)
+    if path is None:
+        return False
+    try:
+        with open(path, "rb") as file:
+            return bool(file.read(4096).strip())
+    except OSError:
+        return False
+
+
+def named_ssh_address() -> str:
+    """The address that the deployment names for its own server, used while none is saved."""
+    return os.environ.get("AGENT_CONTROL_PLANE_SSH_HOST", "").strip()
+
+
 def _deployment_value(setting: Setting) -> SettingValue:
     """What the deployment gives a setting: the value in its environment, else the default."""
     raw = os.environ.get(setting.env, "") if setting.env else ""
@@ -442,7 +459,7 @@ def setup_status(values: Mapping[str, SettingValue]) -> dict[str, Any]:
     groups: list[dict[str, Any]] = []
     configured = dict(values)
     for setting in SETTINGS:
-        if (path := _mounted_file(setting)) and os.access(path, os.R_OK):
+        if has_mounted_secret(setting):
             configured[setting.key] = True
     for key, label, required, fields in (
         ("sign_in", "Account mail links", True, ("web_base_url",)),

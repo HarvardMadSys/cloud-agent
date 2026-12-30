@@ -19177,6 +19177,27 @@
         "title": "DeleteArchiveObject",
         "type": "object"
       },
+      "DeploymentValue": {
+        "description": "What the deployment itself has for a setting, outside of the saved settings.",
+        "properties": {
+          "source": {
+            "description": "Where it is set, and how to use another one.",
+            "title": "Source",
+            "type": "string"
+          },
+          "value": {
+            "description": "The value, or of a secret where it is.",
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "source"
+        ],
+        "title": "DeploymentValue",
+        "type": "object"
+      },
       "DiscoverModelsRequest": {
         "additionalProperties": false,
         "description": "Where to list model ids, with which key: the form's, before anything is saved.\n\nExactly one of ``api_key`` and ``connection_id``, whose stored key is used only for its own\nBase URL.",
@@ -33523,6 +33544,17 @@
             ],
             "description": "Of a secret, whether it is set.",
             "title": "Configured"
+          },
+          "deployment": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DeploymentValue"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What is used while nothing is saved, where that is not value."
           },
           "problem": {
             "anyOf": [

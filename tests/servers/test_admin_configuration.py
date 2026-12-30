@@ -432,6 +432,58 @@ def test_each_setting_says_its_value_and_a_secret_whether_it_is_set(client, repo
     assert values["serper_api_key"]["ciphertext"] not in answer.text
 
 
+def _state(client, document: str, key: str) -> dict[str, Any]:
+    return _read(client)[document]["settings"][key]
+
+
+def test_a_mounted_key_says_where_it_is(client, repository, monkeypatch, tmp_path) -> None:
+    """The control plane uses it while none is saved, so the setting is not one without a value."""
+    file = tmp_path / "github-app.pem"
+    file.write_text("sentinel-key")
+    monkeypatch.setenv("AGENT_GITHUB_APP_PRIVATE_KEY_PATH", str(file))
+    given = {
+        "value": "From a file",
+        "source": "Set by this deployment's key file. Change it there, or save another one here.",
+    }
+    key = ("application", "github_app_private_key")
+    repository.current = ([CurrentDocument("application", 4, {})], [])
+    assert _state(client, *key) == {"configured": False, "deployment": given}
+    # It is what is left when the saved one is removed.
+    encoded = settings.encode_changes({"github_app_private_key": "saved"})
+    repository.current = ([CurrentDocument("application", 4, encoded)], [])
+    assert _state(client, *key) == {"configured": True, "deployment": given}
+    answer = client.get(URL).text
+    assert str(file) not in answer
+    assert "sentinel-key" not in answer
+
+
+@pytest.mark.parametrize("held", [None, "", "\n", "a folder"])
+def test_a_file_without_a_key_is_none(client, repository, monkeypatch, tmp_path, held) -> None:
+    file = tmp_path / "github-app.pem"
+    if held == "a folder":
+        file.mkdir()
+    elif held is not None:
+        file.write_text(held)
+    monkeypatch.setenv("AGENT_GITHUB_APP_PRIVATE_KEY_PATH", str(file))
+    encoded = settings.encode_changes({"github_app_id": "7"})
+    repository.current = ([CurrentDocument("application", 4, encoded)], [])
+    assert _state(client, "application", "github_app_private_key") == {"configured": False}
+    [github] = [one for one in client.get(URL).json()["setup"]["groups"] if one["key"] == "github"]
+    assert "github_app_private_key" in [one["key"] for one in github["missing"]]
+
+
+def test_the_address_that_the_deployment_names_is_told(client, repository, monkeypatch) -> None:
+    key = "server_setup.control.address"
+    repository.current = ([CurrentDocument("compute", 4, {})], [])
+    assert _state(client, "compute", key) == {"value": ""}
+    monkeypatch.setenv("AGENT_CONTROL_PLANE_SSH_HOST", " service-node.example.org ")
+    given = {
+        "value": "service-node.example.org",
+        "source": "Set by this deployment's environment. Change it there, or save another one here.",
+    }
+    assert _state(client, "compute", key) == {"value": "", "deployment": given}
+
+
 def test_the_terms_of_the_site_files_are_what_applies(client, repository, monkeypatch) -> None:
     repository.current = ([CurrentDocument("application", 1, {}, {})], [])
     monkeypatch.setattr(
