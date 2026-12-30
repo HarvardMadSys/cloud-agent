@@ -86,6 +86,8 @@ export function DetailLines({
 
 /** A link in a fact's value, a table cell or a line of text, to the page of what it names. */
 export const DETAIL_LINK = 'ui-focus-ring rounded-sm text-accent hover:underline';
+/** The same at the end of a section's heading, 44px under a finger without a higher heading. */
+export const SECTION_LINK = `text-sm ${DETAIL_LINK} [@media(pointer:coarse)]:-my-3 [@media(pointer:coarse)]:inline-flex [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11 [@media(pointer:coarse)]:items-center [@media(pointer:coarse)]:justify-end`;
 /** The same on a line of a list: 44px high under a finger. */
 export const LIST_LINK = `${DETAIL_LINK} [@media(pointer:coarse)]:inline-flex [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:items-center`;
 /** With it, a link or a name on a line of its own is 44px high under a finger, in the same room. */

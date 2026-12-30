@@ -5,7 +5,7 @@ import { usePathname, useSelectedLayoutSegments } from 'next/navigation';
 import { conversationAt } from '@/components/features/agents/conversation/turnAddress';
 import { isTaskRoute } from '@/components/features/agents/taskAddress';
 import { useSectionOpening, useTaskInSection } from '@/components/features/agents/sectionOpening';
-import { useTaskOpening } from '@/components/features/agents/taskOpening';
+import { useTaskAhead, useTaskOpening } from '@/components/features/agents/taskOpening';
 import { motionAllowed, UI_DURATION_ENTER_MS, UI_EASE } from '@/lib/motion';
 
 // The new page is drawn at once, half opaque, so no frame is blank. It starts 4px high, not low:
@@ -56,23 +56,30 @@ export function usePageIdentity(): string {
   // The opening that was current when the page arrived here: a later one is new.
   const [arrival, setArrival] = useState({ place, seq: opening?.seq ?? 0 });
   if (arrival.place !== place) setArrival({ place, seq: opening?.seq ?? 0 });
+  const ahead = useTaskAhead(pathname, task !== undefined);
   if (replacement !== null) return `task:${conversationAt(replacement)}`;
+  if (ahead && !opened) return `task:${conversationAt(ahead.jobId)}`;
   const section = sectionIdentity(opened ? opened.split('/').slice(1) : segments);
   if (section !== null) return section;
   const drawn = opening && !opening.shown && opening.seq > arrival.seq;
   return `task:${drawn ? conversationAt(opening.jobId) : task}`;
 }
 
-/** Fade in each new page but the first, unless the reader asked for reduced motion. */
-export function usePageEntrance<T extends HTMLElement>(): RefObject<T> {
+/**
+ * Fade in each new page but the first, unless the reader asked for reduced motion or the page is
+ * `moving` as a whole.
+ */
+export function usePageEntrance<T extends HTMLElement>(moving = false): RefObject<T> {
   const workspace = useRef<T>(null);
   const page = usePageIdentity();
   const shown = useRef(page);
+  const still = useRef(true);
+  still.current = !moving;
   useLayoutEffect(() => {
     if (shown.current === page) return;
     shown.current = page;
     const element = workspace.current;
-    if (!element || !motionAllowed(element)) return;
+    if (!element || !still.current || !motionAllowed(element)) return;
     return enter(element);
   }, [page]);
   return workspace;

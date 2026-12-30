@@ -37,6 +37,8 @@ const covered = (page: Page) =>
           .filter((control) => {
             const at = control.getBoundingClientRect();
             const x = at.x + at.width / 2;
+            // The strip beside the open list is as tall as the window: its middle is in reach.
+            if (at.height >= bottom - top) return false;
             // Drawn, and not scrolled out of its list or behind a layer.
             const shown = [at.top + 2, at.bottom - 2].some((y) =>
               control.contains(document.elementFromPoint(x, y)),
@@ -69,11 +71,13 @@ test('nothing is under the camera or the home bar, and the page is drawn there',
   expect(await ground(page, PHONE.height - 1)).toBe('rgb(255, 255, 255)');
 
   await page.getByRole('button', { name: 'Expand task list' }).tap();
-  await expect(page.getByRole('button', { name: /^Account menu/ })).toBeInViewport();
+  const account = page.locator('#agents-sidebar').getByRole('button', { name: /^Account menu/ });
+  await expect(account).toBeInViewport();
+  await settled(page.locator('body'));
   expect(await covered(page)).toEqual([]);
   expect(await ground(page, PHONE.height - 1)).toBe('rgb(248, 248, 250)');
   // The list's own menus, too.
-  await page.getByRole('button', { name: /^Account menu/ }).tap();
+  await account.tap();
   await expect(page.getByRole('menuitem', { name: 'Log out' })).toBeVisible();
   expect(await covered(page)).toEqual([]);
 

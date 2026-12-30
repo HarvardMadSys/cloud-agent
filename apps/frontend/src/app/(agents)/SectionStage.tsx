@@ -2,7 +2,7 @@
 
 import dynamic from 'next/dynamic';
 import { useLayoutEffect, useTransition, type ReactNode } from 'react';
-import { useRouter, useSelectedLayoutSegments } from 'next/navigation';
+import { usePathname, useRouter, useSelectedLayoutSegments } from 'next/navigation';
 import { useDocumentTitle } from '@/components/ui/DocumentTitle';
 import { useTaskPageAddress } from '@/components/features/agents/conversation/turnAddress';
 import {
@@ -12,7 +12,7 @@ import {
   useTaskSinceSection,
 } from '@/components/features/agents/sectionOpening';
 import { isTaskRoute } from '@/components/features/agents/taskAddress';
-import type { TaskOpening } from '@/components/features/agents/taskOpening';
+import { useTaskAhead, type TaskOpening } from '@/components/features/agents/taskOpening';
 import { TASK_SKELETON_DELAY_MS, useSkeleton } from '@/lib/useSkeleton';
 import { SectionOutline } from './SectionOutline';
 
@@ -25,7 +25,7 @@ const TaskOpeningView = dynamic(
   { ssr: false },
 );
 
-/** A task opened while a section was on its way, drawn as the task's own page draws it. */
+/** A task whose page is on its way, drawn as that page draws it. */
 function TaskOutline({ task }: { task: TaskOpening }) {
   const outline = useSkeleton(true, task.jobId, TASK_SKELETON_DELAY_MS);
   useDocumentTitle(task.title || { key: 'pageTitle.chat' });
@@ -54,7 +54,8 @@ export function SectionStage({ children }: { children: ReactNode }) {
     if (!opening) settleSectionOpening();
     else if (replacedBy !== null) settleSectionOpening(replacedBy);
   }, [opening, replacedBy]);
-  if (!opening) return children;
+  const ahead = useTaskAhead(usePathname() ?? '', atTask);
+  if (!opening) return ahead ? <TaskOutline key={ahead.seq} task={ahead} /> : children;
   if (task) return <TaskOutline key={task.seq} task={task} />;
   return path ? <SectionOutline key={path} path={path} /> : children;
 }

@@ -5,6 +5,7 @@
 // A team the account owns alone is deleted when it is erased.
 import { useState } from 'react';
 import { FormField } from '@/components/ui/FormField';
+import { Section } from '@/components/ui/Section';
 import { Select } from '@/components/ui/Select';
 import { useT } from '@/components/providers/LocaleProvider';
 import { transferOwnedTeam, type OwnedTeam } from '@/lib/api/accountAdmin';
@@ -12,7 +13,7 @@ import { useAction } from '@/lib/useAction';
 import { ReadNotice } from '../ReadNotice';
 import { useAdminView } from '../adminKept';
 import { accountTeams } from '../reads/users';
-import { HeadingAbout, Notice } from '../console';
+import { Notice } from '../console';
 import { useAdminRead } from '../useAdminRead';
 
 function TeamRow({
@@ -87,16 +88,7 @@ function TeamRow({
 /** The reads of the page this is on say so. */
 const ignoreDenied = () => {};
 
-export function OwnedTeams({
-  accountId,
-  reload,
-  onHandedOver,
-}: {
-  accountId: string;
-  reload: number;
-  /** After a team was handed over, so what erasure waits for is counted again. */
-  onHandedOver?: () => void;
-}) {
+export function OwnedTeams({ accountId, reload }: { accountId: string; reload: number }) {
   const t = useT();
   const { data, error, retry, replace } = useAdminRead(
     useAdminView(accountTeams, accountId),
@@ -107,24 +99,21 @@ export function OwnedTeams({
   if (error) return <ReadNotice translated error={error} onRetry={retry} />;
   if (!teams || teams.length === 0) return null;
   return (
-    <div>
-      <HeadingAbout name={t('adminAccounts.teams.title')} about={t('adminAccounts.teams.about')}>
-        <p className="text-sm font-medium text-foreground">{t('adminAccounts.teams.title')}</p>
-      </HeadingAbout>
-      <p className="text-xs leading-5 text-secondary">{t('adminAccounts.teams.explain')}</p>
-      <ul className="mt-1 border-t border-border/60">
+    <Section
+      title={t('adminAccounts.teams.title')}
+      about={t('adminAccounts.teams.about')}
+      description={t('adminAccounts.teams.explain')}
+    >
+      <ul>
         {teams.map((team) => (
           <TeamRow
             key={team.id}
             accountId={accountId}
             team={team}
-            onChanged={(next) => {
-              replace({ teams: next });
-              onHandedOver?.();
-            }}
+            onChanged={(next) => replace({ teams: next })}
           />
         ))}
       </ul>
-    </div>
+    </Section>
   );
 }

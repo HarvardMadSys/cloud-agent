@@ -9,8 +9,14 @@ import json
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, ClassVar
 
-from cloud_agent.domain.audited_changes import audited_changes, recorded_changes, recorded_value
+from cloud_agent.domain.audited_changes import (
+    RecordedChange,
+    audited_changes,
+    recorded_changes,
+    recorded_value,
+)
 from cloud_agent.domain.configuration import (
+    ChangedDestination,
     ConfigurationChanged,
     SavedDocument,
     SettingConflict,
@@ -25,7 +31,6 @@ if TYPE_CHECKING:
     from collections.abc import Collection, Mapping, Sequence
     from datetime import datetime
 
-    from cloud_agent.domain.audited_changes import RecordedChange
     from cloud_agent.domain.configuration import Edit, RefusalReason
 
 #: How many revisions a review may be behind and still be compared setting by setting. The records
@@ -149,6 +154,11 @@ class Document:
         """What a setting is now, saved or not."""
         return self.seen(key, self.before.get(key))
 
+    def now(self, key: str) -> Any:
+        """The same as it is told: of a secret only whether it is set."""
+        value = self.current(key)
+        return bool(value) if key in self.secrets else value
+
     def record(self) -> tuple[str, dict[str, Any]]:
         """The action that records the save, and what its details hold beside the changes."""
         return self.actions[0], {}
@@ -250,6 +260,7 @@ async def save_documents(
     refusals = [refusal for one in ordered for refusal in (*one.refused, *await one.refusals(conn))]
     if refusals:
         raise SettingsRefused(refusals)
+    changed: dict[Document, list[RecordedChange]] = {}
     for document in ordered:
         changes = document.changes
         if not changes:
@@ -259,6 +270,9 @@ async def save_documents(
             else:
                 document.after = document.before
             continue
+        changed[document] = [
+            _answered(key, one, saved=key in document.before) for key, one in changes.items()
+        ]
         document.revision = await document.write(conn)
         action, details = document.record()
         await insert_audit_row(
@@ -270,9 +284,21 @@ async def save_documents(
             reason=note,
         )
     return [
-        SavedDocument(one.edit.document, one.edit.host, one.revision, one.after)
+        SavedDocument(
+            one.edit.document, one.edit.host, one.revision, one.after, changed.get(one, ())
+        )
         for one in documents
     ]
+
+
+def _answered(key: str, change: Mapping[str, Any], *, saved: bool) -> RecordedChange:
+    """What the save says of a setting it changed.
+
+    One that was not saved has no value to go back to; the record says which default was in use.
+    """
+    secret = "secret" in change
+    previous = change["previous"] if saved or secret else None
+    return RecordedChange(key, True, previous, change["value"], secret=secret)
 
 
 @dataclass(frozen=True)
@@ -341,7 +367,7 @@ async def _conflicts(conn: Any, document: Document) -> list[SettingConflict]:
         return []
     reviewed = {key: edit.reviewed.get(key, edit.reviewed_revision) for key in edit.changes}
     # The database was put back to an earlier state: these are not the values that were reviewed.
-    ahead = max([edit.reviewed_revision, *reviewed.values()]) > document.revision
+    ahead = max(reviewed.values(), default=0) > document.revision
     compared = list(edit.changes if ahead else document.changes)
     oldest = min((reviewed[key] for key in compared), default=document.revision)
     trail = await _Trail.read(conn, document, document.revision if ahead else oldest)
@@ -349,30 +375,41 @@ async def _conflicts(conn: Any, document: Document) -> list[SettingConflict]:
     for key in compared:
         told = not ahead and reviewed[key] >= trail.known_after
         change = _changed(document, key, trail, reviewed[key]) if told else None
-        if told and change is None:
-            continue
-        value = document.current(key)
-        conflicts.append(
-            SettingConflict(
-                edit.document,
-                edit.host,
-                key,
-                bool(value) if key in document.secrets else value,
-                None if change is None else change.by,
-                None if change is None else change.at,
+        destinations = _destinations(document, key, trail, reviewed[key]) if told else []
+        if not told or change or destinations:
+            conflicts.append(
+                SettingConflict(
+                    edit.document,
+                    edit.host,
+                    key,
+                    document.now(key),
+                    document.revision,
+                    None if change is None else change.by,
+                    None if change is None else change.at,
+                    destinations,
+                )
             )
-        )
     return conflicts
 
 
 def _changed(document: Document, key: str, trail: _Trail, after: int) -> _Changed | None:
-    """Who changed ``key``, or where a secret of that name is sent, unless it is as it was."""
-    sent_to = document.secrets.get(key, ()) if key in document.after else ()
-    for one in (key, *(place for place in sent_to if place not in document.edit.changes)):
-        change = trail.changed(one, after)
-        if change is not None and (
-            one in document.secrets
-            or document.seen(one, change.previous) != recorded_value(document.current(one))
-        ):
-            return change
-    return None
+    """Who changed ``key``, unless it is as it was."""
+    change = trail.changed(key, after)
+    if change is None or key in document.secrets:
+        return change
+    was = document.seen(key, change.previous)
+    return None if was == recorded_value(document.current(key)) else change
+
+
+def _destinations(
+    document: Document, key: str, trail: _Trail, after: int
+) -> list[ChangedDestination]:
+    """What somebody changed of where the secret ``key`` is sent, apart from what the save sets."""
+    if key not in document.after:
+        return []
+    found = []
+    for place in document.secrets.get(key, ()):
+        change = None if place in document.edit.changes else _changed(document, place, trail, after)
+        if change is not None:
+            found.append(ChangedDestination(place, document.now(place), change.by, change.at))
+    return found

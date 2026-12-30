@@ -271,8 +271,11 @@ it('sends what was changed after a message is taken back', async () => {
 });
 
 it.each([
-  [{}, 'Not sent. The message is saved as a draft.'],
-  [{ attachment_ids: ['a'] }, 'Not sent. The message is saved as a draft, without its files.'],
+  [{}, 'Your message may not have been sent. It is saved as a draft.'],
+  [
+    { attachment_ids: ['a'] },
+    'Your message may not have been sent. It is saved as a draft, without its files.',
+  ],
 ])(
   'sends nothing more once the reader has left, says so, and keeps the text',
   async (rest, said) => {
