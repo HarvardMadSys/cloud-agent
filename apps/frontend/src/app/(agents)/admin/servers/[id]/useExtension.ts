@@ -69,7 +69,8 @@ export function useExtension({
   // The lost request, where the page has read since that it arrived.
   const arrived = lost && operations.find(({ request_id }) => request_id === lost.id);
   const moved = lost !== null && hasMovedOn(lost, lease);
-  const [news, setNews] = useState<News>(moved && !arrived ? 'moved' : null);
+  const unexplained = moved && !arrived;
+  const [news, setNews] = useState<News>(unexplained ? 'moved' : null);
   const [typed, setTyped] = useState<Extension>(() => {
     if (moved || addsTo(recent)) return newExtension(policy.reason, null);
     return lost?.typed ?? newExtension(policy.reason);
@@ -84,9 +85,10 @@ export function useExtension({
   if (counted !== time(end) && !sending) {
     setCounted(time(end));
     setUnseen(true);
-    setNews(moved && !arrived ? 'moved' : 'changed');
-    // What was typed may have been granted, and would be added once more.
-    if (moved) setTyped(newExtension(typed.reason, null));
+    setNews(unexplained ? 'moved' : 'changed');
+    // What was typed may have been granted, also after an answer that said otherwise, and would be
+    // added once more.
+    if (moved || answer) setTyped(newExtension(typed.reason, null));
   }
 
   const { target, refusal } = targetOf(typed, lease);

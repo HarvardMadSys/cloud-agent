@@ -470,6 +470,20 @@ describe('Extend now', () => {
       );
     });
 
+    it('empties the amount where the end moves after it failed, as it may have been granted', async () => {
+      const dialog = await openDialog();
+      type(dialog, 'By', '3');
+      const answered = asked({ state: 'failed', message: REFUSED });
+      extend.mockResolvedValueOnce({ operation: answered });
+      ask(dialog);
+      await dialog.findByRole('alert');
+      expect(dialog.getByLabelText('By')).toHaveValue('3');
+      await endMovesTo(ENDS + 3 * DAY);
+      await waitFor(() => expect(dialog.getByLabelText('By')).toHaveValue(''));
+      ask(dialog);
+      expect(extend).toHaveBeenCalledTimes(1);
+    });
+
     it('starts with a new request where the page has read that it failed', async () => {
       close(await loseTheAnswer());
       operations.mockResolvedValue({
