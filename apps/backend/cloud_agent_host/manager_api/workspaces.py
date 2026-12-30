@@ -425,19 +425,16 @@ class WorkspaceRoutes:
         # The supervisor's lock stays off the event loop.
         owner = await context.endpoint_calls.run(context.retained_owner, workspace_id)
         # Only a script's own failure is told; any other keeps its message in this process.
-        try:
-            with supervised(EnvironmentScriptFailed):
-                return await context.endpoint_calls.run_on(
-                    context.preparation_pool,
-                    owner.prepare_environment,
-                    workspace_id,
-                    body.environment,
-                    context.environment_preparation,
-                    activation_owner=body.activation_owner,
-                    start_seq=start_seq,
-                )
-        finally:
-            await context.resume_left_terminals(workspace_id)
+        with supervised(EnvironmentScriptFailed):
+            return await context.endpoint_calls.run_on(
+                context.preparation_pool,
+                owner.prepare_environment,
+                workspace_id,
+                body.environment,
+                context.environment_preparation,
+                activation_owner=body.activation_owner,
+                start_seq=start_seq,
+            )
 
     @route("PUT", "/workspaces/{workspace_id}/ssh-access", refusals=WORKSPACE_REFUSALS)
     async def sync_ssh_access(self, workspace_id: str, body: SshAccessRequest) -> dict[str, Any]:
