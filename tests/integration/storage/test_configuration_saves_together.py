@@ -30,6 +30,7 @@ _PLACE_OF = {
     "agent.host_settings.set": ("servers", None),
     "agent.runner_host.set_active": ("servers", None),
     "agent.sandbox_archive_settings.set": ("sandbox-archive", None),
+    "agent.compute.cloudlab_defaults.set": ("compute", None),
 }
 
 #: The setting everybody edits in each document, with the server, and the values it can have.
@@ -37,6 +38,7 @@ _PLACES = {
     ("application", None): "accounts.signup_per_hour",
     ("servers", None): "sandbox_memory_mib",
     ("sandbox-archive", None): "max_archive_bytes",
+    ("compute", None): "cloudlab.duration",
     ("server", "cedar"): "agent_timeout_s",
     ("server", "birch"): "slots",
     # Autoscaling sets this one's turns at once meanwhile.
@@ -45,6 +47,7 @@ _PLACES = {
 _RANGES = {
     "accounts.signup_per_hour": (1, 1000),
     "slots": (2, 128),
+    "cloudlab.duration": (1, 168),
     "max_archive_bytes": (8 * 1024**2, 4 * 1024**3),
 }
 
@@ -54,6 +57,9 @@ _SEEN_SQL = {
     "FROM agent_runner_policy",
     "sandbox-archive": "SELECT sandbox_archive_revision AS revision, "
     "COALESCE(sandbox_archive_settings ->> $1, '2147483648') AS value FROM agent_runner_policy",
+    "compute": "SELECT compute_defaults_revision AS revision, "
+    "COALESCE(compute_defaults #>> string_to_array($1, '.'), '4') AS value "
+    "FROM agent_runner_policy",
     "server": "SELECT settings_revision AS revision, CASE $1 WHEN 'slots' THEN slots_desired::text "
     "ELSE settings_desired ->> $1 END AS value FROM agent_runner_hosts WHERE host = $2",
 }

@@ -81,8 +81,8 @@ _CHANGES: dict[str, tuple[str, dict[str, Any], str, dict[str, Any]]] = {
         {
             "revision": 1,
             "changes": {
-                "duration": {"previous": 4, "value": 12},
-                "project": {"previous": "", "value": "research"},
+                "cloudlab.duration": {"previous": 4, "value": 12},
+                "cloudlab.project": {"previous": "", "value": "research"},
             },
         },
     ),
@@ -90,7 +90,10 @@ _CHANGES: dict[str, tuple[str, dict[str, Any], str, dict[str, Any]]] = {
         "/admin/agent/compute-defaults/chameleon",
         {"ssh_username": "ubuntu"},
         "agent.compute.chameleon_defaults.set",
-        {"revision": 1, "changes": {"ssh_username": {"previous": "cc", "value": "ubuntu"}}},
+        {
+            "revision": 1,
+            "changes": {"chameleon.ssh_username": {"previous": "cc", "value": "ubuntu"}},
+        },
     ),
     "SSH key": (
         "/admin/agent/compute-ssh-key",

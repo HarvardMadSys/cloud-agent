@@ -17,10 +17,18 @@ if TYPE_CHECKING:
 
     from cloud_agent.domain.audited_changes import RecordedChange
 
-DocumentName = Literal["application", "servers", "server", "sandbox-archive"]
+DocumentName = Literal["application", "servers", "server", "sandbox-archive", "compute"]
 
 #: Why a value is refused, where a caller has to tell the reasons apart.
-RefusalReason = Literal["invalid", "unknown_server", "autoscaling_managed", "bucket_in_use"]
+RefusalReason = Literal[
+    "invalid",
+    "unknown_server",
+    "autoscaling_managed",
+    "bucket_in_use",
+    "unknown_key",
+    "unverified_key",
+    "key_in_use",
+]
 
 
 @dataclass(frozen=True)

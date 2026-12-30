@@ -2094,18 +2094,20 @@ msgstr "登录历史、彻底清除，以及已关闭账号拥有的团队"
 #, python-brace-format
 msgid ""
 "`GET /v1/admin/accounts/{id}/impact`, `GET /v1/admin/accounts/provider-"
-"links?issuer=`"
+"links?issuer=`, `GET /v1/admin/accounts/github-tokens`"
 msgstr ""
 
 #: ../developer/local-accounts.md
 msgid ""
 "What withdrawing access, suspending, closing or erasing the account would"
 " reach, counted now ([below](#what-an-action-reaches)); the accounts "
-"linked at an issuer, which the review of an Issuer change counts. Both "
-"only read"
+"linked at an issuer, which the review of an Issuer change counts; how "
+"many users have a GitHub token saved, which the review of a new GitHub "
+"API address counts. All only read"
 msgstr ""
 "撤销权限、停用、关闭或擦除该账号会影响到的内容，按当前情况统计（[见下文](#what-an-action-"
-"reaches)）；以及在某个签发方下关联的账号，即确认修改 Issuer 时统计的数量。两者都只读取"
+"reaches)）；在某个签发方下关联的账号，即确认修改 Issuer 时统计的数量；以及保存了 GitHub "
+"令牌的用户数，即确认新的 GitHub API 地址时统计的数量。三者都只读取"
 
 #: ../developer/local-accounts.md
 #, python-brace-format

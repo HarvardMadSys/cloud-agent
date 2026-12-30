@@ -31,6 +31,8 @@ SELECT sandbox_archive_settings, sandbox_archive_revision FROM agent_runner_poli
 _SAVED = "agent.sandbox_archive_settings.set"
 _KEY_ID = "aws_access_key_id"
 _SECRET = "aws_secret_access_key"
+#: What the stored policy leaves out where it is the default.
+_LEFT_OUT = ("bucket", "checkpoints_enabled", _KEY_ID)
 
 #: What the current bucket holds that is read back or deleted through it.
 #: Checkpoints: those of every group whose deletion has not completed. A
@@ -163,6 +165,9 @@ class ArchiveDocument(Document):
     @override
     async def hold(self, conn: Any) -> None:
         await super().hold(conn)
+        for key in _LEFT_OUT:
+            if self.after.get(key) == self.unset[key]:
+                del self.after[key]
         if _SECRET in self.problems or _SECRET not in self.before:
             return
         if open_archive_secret(self.after) == open_archive_secret(self.before):
