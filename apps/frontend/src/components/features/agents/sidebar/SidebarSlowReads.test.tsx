@@ -1,0 +1,243 @@
+// @vitest-environment jsdom
+import '@testing-library/jest-dom/vitest';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import type { AgentConversationApi } from '@/lib/api/agents';
+import type { AgentProjectApi } from '@/lib/api/agents/threads';
+import { jobRow } from '@/test/agentJobs';
+import { readNothingAhead } from '@/test/readNothingAhead';
+
+const api = vi.hoisted(() => ({ list: vi.fn(), projects: vi.fn() }));
+// The account menu loads the profile and has its own tests.
+vi.mock('./AccountMenu', () => ({ AccountMenu: () => <div data-testid="account-menu" /> }));
+vi.mock('next/navigation', () => ({
+  usePathname: () => '/',
+  useSearchParams: () => new URLSearchParams(),
+  useRouter: () => ({ replace: vi.fn(), prefetch: vi.fn() }),
+}));
+vi.mock('@/components/providers', async () => {
+  const { translate } = await import('@/lib/i18n/translate');
+  const t = (key: Parameters<typeof translate>[1], vars?: Parameters<typeof translate>[2]) =>
+    translate('en', key, vars);
+  return {
+    useAuth: () => ({ state: { user: { id: 'alice' } } }),
+    useT: () => t,
+    useLocale: () => ({ locale: 'en', t }),
+  };
+});
+vi.mock('@/lib/api/agents', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/api/agents')>()),
+  listAgentConversations: api.list,
+  listAgentProjects: api.projects,
+}));
+vi.mock('@/lib/api/agents/readReceipts', () => {
+  const none = vi.fn(async () => ({ user_id: 'alice', receipts: [], next_cursor: null }));
+  return { listAgentReadReceipts: none, saveAgentReadReceipts: none };
+});
+import { PUSH_BATCH_MS, receiveThreadChange, resetAgentPush } from '../agentPush';
+import { AgentsSidebar } from './AgentsSidebar';
+import { DEFAULT_PREFERENCES, sidebarPreferencesKey } from './sidebarPreferences';
+
+type ListOptions = { repo?: string; pinned?: boolean; cursor?: string; limit: number };
+
+/** What the server holds: how many tasks each project has, and a word in all of their titles. */
+let server: { projects: Record<string, number>; word: string };
+/** How long an answer to a read sent now takes. */
+let answerMs: number;
+let snapshots = 0;
+
+function conversation(repo: string, index: number): AgentConversationApi {
+  const id = `${repo.split('/')[1]}-${index}`;
+  return {
+    job: jobRow({
+      id,
+      thread_id: `thread-${id}`,
+      turn_no: 1,
+      repo,
+      state: 'running',
+      conversation_state: 'running',
+      task_prompt: 'Follow-up',
+    }),
+    title: `${server.word} ${id}`,
+    archived: false,
+    last_activity_at: new Date(Date.UTC(2026, 8, 1) - index * 60_000).toISOString(),
+  };
+}
+
+/** The server's answer as it was when the read was sent, unless the page gives it up first. */
+async function answered<T>(answer: T, signal?: AbortSignal): Promise<T> {
+  await new Promise<void>((resolve, reject) => {
+    signal?.addEventListener('abort', () => reject(signal.reason), { once: true });
+    if (answerMs) setTimeout(resolve, answerMs);
+    else resolve();
+  });
+  return answer;
+}
+
+readNothingAhead();
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  resetAgentPush();
+  localStorage.clear();
+  server = { projects: { 'owner/repo': 2 }, word: 'Old' };
+  answerMs = 0;
+  api.projects.mockImplementation((_archived: boolean, signal?: AbortSignal) =>
+    answered(
+      Object.entries(server.projects).map(
+        ([repo, count]): AgentProjectApi => ({
+          repo,
+          task_count: count,
+          active_count: count,
+          last_activity_at: '2026-09-01T00:00:00Z',
+          // Its tasks run, so every read of the projects finds that they moved.
+          refresh_token: `refresh-${(snapshots += 1)}`,
+          membership_token: 'members',
+        }),
+      ),
+      signal,
+    ),
+  );
+  api.list.mockImplementation(
+    ({ repo, pinned, cursor, limit }: ListOptions, signal?: AbortSignal) => {
+      const listed = Object.entries(pinned ? {} : server.projects).filter(
+        ([name]) => !repo || name === repo,
+      );
+      const all = listed.flatMap(([name, count]) =>
+        Array.from({ length: count }, (_, index) => conversation(name, index)),
+      );
+      const start = Number(cursor ?? 0);
+      const end = start + limit;
+      return answered(
+        {
+          conversations: all.slice(start, end),
+          next_cursor: end < all.length ? String(end) : null,
+        },
+        signal,
+      );
+    },
+  );
+});
+afterEach(() => {
+  cleanup();
+  resetAgentPush();
+  vi.useRealTimers();
+  vi.resetAllMocks();
+});
+
+/** Let `seconds` pass. The page draws only between two steps. */
+async function pass(seconds: number) {
+  for (let second = 0; second < seconds; second += 1)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1_000);
+    });
+}
+
+const prefer = (preferences: Partial<typeof DEFAULT_PREFERENCES>) =>
+  localStorage.setItem(
+    sidebarPreferencesKey('alice'),
+    JSON.stringify({ ...DEFAULT_PREFERENCES, ...preferences }),
+  );
+
+/** The sidebar with its first lists read, which the server answered at once. */
+async function shown() {
+  render(<AgentsSidebar />);
+  for (let step = 0; step < 4; step += 1) await act(async () => vi.advanceTimersByTimeAsync(0));
+  expect(screen.getByText('Old repo-0')).toBeInTheDocument();
+  api.list.mockClear();
+  api.projects.mockClear();
+}
+
+const showMore = () =>
+  act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Show more' }));
+  });
+
+it.each(['project', 'flat'] as const)(
+  'shows answers that take longer than its timer, with the list by %s',
+  async (group) => {
+    prefer({ group });
+    await shown();
+    server = { projects: { 'owner/repo': 2, 'owner/new': 1 }, word: 'New' };
+    answerMs = 15_000;
+    await pass(60);
+    expect(screen.getByText('New repo-0')).toBeInTheDocument();
+    if (group === 'project') expect(screen.getByTitle('owner/new')).toBeInTheDocument();
+  },
+);
+
+it('waits for every project whose list is still queued', async () => {
+  const names = Array.from({ length: 12 }, (_, index) => `owner/p${index}`);
+  server.projects = { 'owner/repo': 1, ...Object.fromEntries(names.map((name) => [name, 1])) };
+  prefer({ expanded: Object.fromEntries(names.map((name) => [name, true])) });
+  await shown();
+  await pass(2);
+  server.word = 'New';
+  answerMs = 14_000;
+  // The projects, and then thirteen lists, two at a time.
+  await pass(10 + 14 + 7 * 14 + 2);
+  expect(screen.queryByText(/^Old/)).not.toBeInTheDocument();
+  expect(api.projects).toHaveBeenCalledTimes(1);
+});
+
+it('reads at once for a change, though a read is still out, and shows only the newer answer', async () => {
+  await shown();
+  answerMs = 15_000;
+  await pass(12);
+  expect(api.projects).toHaveBeenCalledTimes(1);
+  server.word = 'New';
+  await act(async () => {
+    receiveThreadChange({ id: 'thread-repo-0', revision: 1, title: 'New repo-0' });
+    await vi.advanceTimersByTimeAsync(PUSH_BATCH_MS);
+  });
+  expect(api.projects).toHaveBeenCalledTimes(2);
+  // When the first answer would have come, and past the timer's next turn.
+  await pass(14);
+  expect(screen.getByText('Old repo-1')).toBeInTheDocument();
+  expect(api.projects).toHaveBeenCalledTimes(2);
+  await pass(20);
+  expect(screen.getByText('New repo-1')).toBeInTheDocument();
+});
+
+it('gives a read up that has no answer after a minute', async () => {
+  await shown();
+  answerMs = 60 * 60_000;
+  await pass(12);
+  expect(api.projects).toHaveBeenCalledTimes(1);
+  answerMs = 0;
+  server.word = 'New';
+  await pass(50);
+  expect(api.projects).toHaveBeenCalledTimes(1);
+  await pass(10);
+  expect(screen.getByText('New repo-1')).toBeInTheDocument();
+});
+
+it.each(['project', 'flat'] as const)(
+  'keeps a "show more" under way as the timer comes round, with the list by %s',
+  async (group) => {
+    prefer({ group });
+    server.projects = { 'owner/repo': 120 };
+    await shown();
+    // A project draws the rows it has, fifteen at a time, before it reads more.
+    if (group === 'project') for (let page = 0; page < 2; page += 1) await showMore();
+    expect(api.list).not.toHaveBeenCalled();
+    answerMs = 15_000;
+    await pass(8);
+    await showMore();
+    expect(api.list).toHaveBeenCalledTimes(1);
+    await pass(16);
+    expect(screen.getByText('Old repo-55')).toBeInTheDocument();
+  },
+);
+
+it('reads the page a "show more" asked for along with the project that moved meanwhile', async () => {
+  server.projects = { 'owner/repo': 120 };
+  await shown();
+  for (let page = 0; page < 2; page += 1) await showMore();
+  answerMs = 15_000;
+  // The timer's read of the projects is out, and will find that this one's tasks moved.
+  await pass(12);
+  await showMore();
+  await pass(30);
+  expect(screen.getByText('Old repo-55')).toBeInTheDocument();
+});

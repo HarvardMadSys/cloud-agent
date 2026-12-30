@@ -76,6 +76,8 @@ function patchedList<T extends { rows: SidebarConversation[] }>(
 }
 const EMPTY_ROWS: SidebarConversation[] = [];
 const REORDER_PAGE = 50;
+/** How many rows "show more" reads. */
+const MORE_ROWS = 50;
 
 /**
  * The loaded list after one read of its first page, when only activity moved; `null` when that read
@@ -116,31 +118,31 @@ async function readReordered(
 }
 
 /**
- * Every loaded row read again in batches, or the page after `next` merged below them; `null` once
- * `current` says the read no longer matters.
+ * The first `count` rows read again in batches, or the page after `next` merged below the loaded
+ * ones; `null` once `current` says the read no longer matters.
  */
 async function readRows(
   query: ConversationQuery,
   next: string | undefined,
   loaded: SidebarConversation[],
+  count: number,
   signal: AbortSignal,
   current: () => boolean,
   readPage: ConversationReader,
 ): Promise<ReadRows | null> {
-  const targetCount = next ? 0 : loaded.length;
   const merged = new Map((next ? loaded : []).map((row) => [row.key, row]));
   let cursor = next;
   let following: string | null = null;
   do {
     // Each request recomputes conversation activity, so refresh history in the API's larger
     // batches.
-    const limit = next ? 50 : Math.min(200, Math.max(50, targetCount - merged.size));
+    const limit = next ? MORE_ROWS : Math.min(200, Math.max(MORE_ROWS, count - merged.size));
     const result = await readPage({ ...query, cursor, limit }, signal);
     if (!current()) return null;
     result.conversations.map(conversationRow).forEach((row) => merged.set(row.key, row));
     following = result.next_cursor;
     cursor = following ?? undefined;
-  } while (!next && following && merged.size < targetCount);
+  } while (!next && following && merged.size < count);
   return { rows: [...merged.values()], cursor: following };
 }
 
@@ -195,6 +197,9 @@ export function useConversationList({
   const activeRequest = useRef<AbortController | null>(null);
   // The read under way: one of the whole list, or of the page after its cursor.
   const busy = useRef<'all' | 'more' | null>(null);
+  // How many rows a "show more" without an answer yet is to add: a read that takes its place reads
+  // them too.
+  const wanted = useRef(0);
   const [tick, setTick] = useState(0);
   const reload = useCallback(() => {
     generation.current += 1;
@@ -254,7 +259,7 @@ export function useConversationList({
       const previous = dataRef.current;
       // Refresh even an empty loaded list without inserting a status row and shifting the sidebar.
       setLoadMode(
-        !next && previous.identity === identity && previous.loadedRefresh !== null
+        !wanted.current && previous.identity === identity && previous.loadedRefresh !== null
           ? 'background'
           : 'foreground',
       );
@@ -277,7 +282,15 @@ export function useConversationList({
           }
         }
         const loaded = previous.identity === identity ? previous.rows : [];
-        const read = await readRows(query, next, loaded, controller.signal, current, readPage);
+        const read = await readRows(
+          query,
+          next,
+          loaded,
+          loaded.length + wanted.current,
+          controller.signal,
+          current,
+          readPage,
+        );
         if (read) setData({ identity, ...read, loadedRefresh: refresh });
         answered();
       } catch (cause) {
@@ -291,6 +304,7 @@ export function useConversationList({
         if (activeRequest.current === controller) activeRequest.current = null;
         if (generation.current === version) {
           busy.current = null;
+          wanted.current = 0;
           setLoadMode(null);
         }
       }
@@ -338,16 +352,20 @@ export function useConversationList({
     )
       return;
     // Rows below the first page can be kept only from a read of this `refresh`. A page of the
-    // pinned list never shows what moved below it.
+    // pinned list never shows what moved below it, and one does not bring what "show more" wants.
     const mode =
-      loaded.loadedRefresh === refresh && !pinned && !failedRead.current ? 'reorder' : 'full';
+      loaded.loadedRefresh === refresh && !pinned && !failedRead.current && !wanted.current
+        ? 'reorder'
+        : 'full';
     void fetchPage(undefined, ++generation.current, mode);
   }, [reorder, enabled, identity, refresh, pinned, fetchPage, managedRefresh]);
   const rows = data.identity === identity ? data.rows : EMPTY_ROWS;
   const cursor = data.identity === identity ? data.cursor : null;
   const loadedRefresh = data.identity === identity ? data.loadedRefresh : null;
   const loadMore = useCallback(() => {
-    if (enabled && cursor && !busy.current) void fetchPage(cursor);
+    if (!enabled || !cursor || busy.current) return;
+    wanted.current = MORE_ROWS;
+    void fetchPage(cursor);
   }, [cursor, enabled, fetchPage]);
   return {
     rows,

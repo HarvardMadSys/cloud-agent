@@ -18,7 +18,7 @@ import { useAgentReads } from '../AgentReadProvider';
 import { isNamedProject, scratchJobIds } from '@/lib/temporaryWorkspace';
 import { DeferredArchiveDeleteDialog } from './DeferredArchiveDeleteDialog';
 import { createProjectRefreshTracker } from './sidebarProjectRefresh';
-import { createSidebarReadQueue } from './sidebarReadQueue';
+import { createSidebarReadQueue, createSidebarReads } from './sidebarReadQueue';
 import { sidebarFolders } from './sidebarFolders';
 import { onAgentSessionsChanged } from '@/lib/api/agentSessionEvents';
 import { DeferredGettingStarted } from './DeferredGettingStarted';
@@ -119,12 +119,13 @@ export function AgentsSidebar({
     () => ({ userId, updates: new Map<string, SidebarPinUpdate>() }),
     [userId],
   ).updates;
+  const [listReads] = useState(createSidebarReads);
   const {
     projects,
     loading: projectsLoading,
     error: projectsError,
     reload: reloadProjects,
-  } = useAgentProjects(false, active);
+  } = useAgentProjects(false, active, listReads.projects);
   useEffect(() => {
     taskList.projects = projectsLoading || projectsError ? undefined : projects;
     taskList.changed?.();
@@ -135,6 +136,7 @@ export function AgentsSidebar({
     pathname,
     hasActiveProjects: projects.some((project) => project.active_count > 0),
     reloadProjects,
+    awaited: listReads.awaited,
   });
 
   const [selected, setSelected] = useState<SelectedConversation | null>(null);
@@ -165,6 +167,7 @@ export function AgentsSidebar({
     reorder: activityMoved,
     pinned: false,
     enabled: active && !searching && preferences.group === 'flat',
+    readPage: listReads.conversations,
   });
   const pinnedList = useConversationList({
     userId,
@@ -172,10 +175,15 @@ export function AgentsSidebar({
     reorder: activityMoved,
     pinned: true,
     enabled: active && !searching,
+    readPage: listReads.conversations,
   });
   const { tracker: projectRefresh, read: readProjectPage } = useMemo(
-    () => ({ userId, tracker: createProjectRefreshTracker(), read: createSidebarReadQueue() }),
-    [userId],
+    () => ({
+      userId,
+      tracker: createProjectRefreshTracker(),
+      read: createSidebarReadQueue(listReads.conversations),
+    }),
+    [userId, listReads],
   );
   projectRefresh.observe(projects, refresh, activityMoved);
   const [pinnedShown, setPinnedShown] = useState(15);
@@ -206,6 +214,7 @@ export function AgentsSidebar({
     userId,
     refresh,
     activityMoved,
+    readPage: listReads.conversations,
   });
   useEffect(() => {
     announcePaneResize();
