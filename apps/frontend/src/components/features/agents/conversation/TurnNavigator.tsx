@@ -304,7 +304,7 @@ function TurnRailRail({
                         ? 'bg-foreground'
                         : previewing
                           ? 'bg-secondary'
-                          : 'bg-border-control group-focus-within/rail:bg-border-strong group-hover/rail:bg-border-strong'
+                          : 'bg-border-control group-focus-within/rail:bg-border-strong group-hover/rail:bg-border-strong dark:bg-border-strong/70 dark:group-focus-within/rail:bg-border-strong dark:group-hover/rail:bg-border-strong'
                     } group-focus-visible:bg-focus`}
                     style={{ width }}
                   />

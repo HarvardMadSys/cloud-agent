@@ -263,7 +263,7 @@ function StepRowView({
         <span className={half}>
           <StepName step={step} />
           <span
-            className={`min-w-0 flex-1 [@container(min-width:36rem)]:min-w-16 ${wrap ? 'line-clamp-3 break-words' : 'truncate'} ${step.kind === 'tool' || step.kind === 'event' ? 'font-mono text-secondary' : 'text-secondary'}`}
+            className={`min-w-0 flex-1 text-secondary [@container(min-width:36rem)]:min-w-16 ${wrap ? 'line-clamp-3 break-words' : 'truncate'} ${step.kind === 'tool' || step.kind === 'event' ? 'font-mono' : ''}`}
           >
             {reading ? <ToolCallRowText reading={reading} /> : null}
             {reading ? null : <RowText step={step} wrap={wrap} />}

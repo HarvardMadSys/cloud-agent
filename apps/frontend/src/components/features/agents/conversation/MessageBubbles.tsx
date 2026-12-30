@@ -65,7 +65,7 @@ function MessageContent({ text }: { text: string }) {
         onClick={() => void press()}
         tip={t('transcript.copyMessage')}
         size="row"
-        className="md:opacity-0 group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:!opacity-100 [@media(pointer:coarse)]:!opacity-100"
+        className="enabled:hover:!bg-border md:opacity-0 group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:!opacity-100 [@media(pointer:coarse)]:!opacity-100"
       >
         <CopyMark copied={copied} />
       </IconButton>

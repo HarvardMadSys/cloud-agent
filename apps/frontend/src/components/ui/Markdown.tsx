@@ -167,7 +167,7 @@ const components: Components = {
   ),
   hr: () => <hr className="my-3 border-border" />,
   pre: ({ children }) => (
-    <MarkdownPre className="mb-3 overflow-x-auto rounded-lg border border-border bg-surface-muted px-3.5 py-3 font-mono text-[12px] leading-[1.6] text-foreground">
+    <MarkdownPre className="mb-3 overflow-x-auto rounded-lg border border-border bg-surface-muted px-3.5 dark:bg-surface-raised py-3 font-mono text-[12px] leading-[1.6] text-foreground">
       {children}
     </MarkdownPre>
   ),

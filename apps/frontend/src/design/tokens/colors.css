@@ -13,7 +13,7 @@
     --ui-ink-secondary: 48 48 53;
     --ui-muted: 73 73 82;
     /* The agent's reasoning, set apart from its replies by a cooler ink: the
-       text (6.4:1 on the surface), its label under the pointer, and the rule
+       text (8.7:1 on the surface), its label under the pointer, and the rule
        down the side of an open one. */
     --ui-reasoning: 72 72 106;
     --ui-reasoning-strong: 46 46 74;

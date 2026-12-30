@@ -521,7 +521,7 @@ export function PendingMessageQueue({
                   {message.prompt !== editor.original ? (
                     <p className="mb-1.5 flex min-w-0 gap-1.5 text-[12px] text-secondary">
                       <span className="shrink-0">{t('queue.latest')}</span>
-                      <span className="truncate text-secondary">{message.prompt}</span>
+                      <span className="truncate text-foreground">{message.prompt}</span>
                     </p>
                   ) : null}
                   {refused ? (

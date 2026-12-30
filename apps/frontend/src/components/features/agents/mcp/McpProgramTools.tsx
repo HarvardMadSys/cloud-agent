@@ -21,10 +21,8 @@ export function McpProgramTools({ capabilities }: { capabilities: McpCapabilityA
           .filter((item) => item.kind === 'tool')
           .map((item) => (
             <li key={item.name} className="text-xs text-secondary">
-              <span className="font-mono">{item.name}</span>
-              {item.description ? (
-                <span className="text-secondary"> · {item.description}</span>
-              ) : null}
+              <span className="font-mono text-foreground">{item.name}</span>
+              {item.description ? <span> · {item.description}</span> : null}
             </li>
           ))}
       </ul>
