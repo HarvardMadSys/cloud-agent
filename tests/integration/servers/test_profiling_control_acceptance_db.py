@@ -360,8 +360,8 @@ async def test_start_collects_reads_a_real_sample_and_stop_ends_it(
         assert published.run.deadline_mono > time.monotonic()
 
         # The runner's own sync carries it to the sandbox manager.
+        from cloud_agent_host.manager_api.sandbox_manager_profiling_policy import applied_state
         from cloud_agent_host.sandbox_manager_client import SandboxManagerClient
-        from cloud_agent_host.sandbox_manager_profiling_policy import applied_state
         from cloud_agent_host.service.profiling_policy import ProfilingPolicySync
 
         sandbox_manager_client = SandboxManagerClient(

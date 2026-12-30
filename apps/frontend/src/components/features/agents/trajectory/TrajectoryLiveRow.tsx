@@ -4,6 +4,7 @@
 // is the list's last row already; that row then counts the time (`runningStepKey`), and this one
 // only tells screen readers and shows a call's latest output.
 
+import { LiveDot } from '@/components/ui/LiveDot';
 import {
   ActivityTimer,
   LatestOutput,
@@ -58,15 +59,6 @@ export function runningRow(
   return status && key !== null ? { key, startedAt: status.startedAt } : null;
 }
 
-export function RunningDot() {
-  return (
-    <span
-      aria-hidden="true"
-      className="inline-block h-1.5 w-1.5 shrink-0 ui-pulse rounded-full bg-status-info motion-reduce:animate-none"
-    />
-  );
-}
-
 export function TrajectoryLiveRow({
   status,
   onStepRow,
@@ -85,7 +77,7 @@ export function TrajectoryLiveRow({
       className={`relative px-3 text-[12px] ${look}`}
     >
       <div className={onStepRow ? 'sr-only' : 'flex items-center gap-2 pl-2'}>
-        <RunningDot />
+        <LiveDot size="sm" />
         <StatusWords said={said} agent={agent} tool={tool} />
         <span className="ml-auto text-muted">
           <ActivityTimer key={activity.join(':')} startedAt={startedAt} />

@@ -15,9 +15,9 @@ from typing import TYPE_CHECKING
 import pytest
 from tests.support.tls_wire import Wire, tls_contexts
 
-from cloud_agent_host import model_passthrough, protocol_translator
-from cloud_agent_host.model_passthrough import PassthroughBinding, _PassthroughServer
-from cloud_agent_host.protocol_translator import Binding, _Server
+from cloud_agent_host.loopback import model_passthrough, protocol_translator
+from cloud_agent_host.loopback.model_passthrough import PassthroughBinding, _PassthroughServer
+from cloud_agent_host.loopback.protocol_translator import Binding, _Server
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator

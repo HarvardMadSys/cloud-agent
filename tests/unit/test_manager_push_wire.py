@@ -32,8 +32,8 @@ from tests.support.process_state import forget_applied_profiling_policy, forget_
 from tests.support.sandbox_manager_stand_ins import manager_app, session_descriptor
 
 from cloud_agent_host.container.sandbox import SandboxError
+from cloud_agent_host.manager_api.sandbox_manager_profiling_policy import applied_state
 from cloud_agent_host.sandbox_manager_client import HostObservation, SandboxManagerError
-from cloud_agent_host.sandbox_manager_profiling_policy import applied_state
 from cloud_agent_host.service import host_service
 from cloud_agent_shared.contract.manager_host import Inventory
 from cloud_agent_shared.host_loops import SANDBOX_MANAGER_LOOPS

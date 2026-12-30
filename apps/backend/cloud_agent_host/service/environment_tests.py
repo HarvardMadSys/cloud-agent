@@ -20,13 +20,13 @@ from cloud_agent_host.container.environment_process import PHASE_UIDS
 from cloud_agent_host.container.retained_backend import RetainedChatBackend
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.control_plane_client import worker_client
-from cloud_agent_host.environment_preparation import (
+from cloud_agent_host.environment.environment_preparation import (
     RUNNING_PROGRESS_INTERVAL_S,
     EnvironmentPreparation,
     run_step,
     write_setup_marker,
 )
-from cloud_agent_host.environment_run import as_created, environment_run_spec
+from cloud_agent_host.environment.environment_run import as_created, environment_run_spec
 from cloud_agent_host.local_settings import container_limits, source_import_max_bytes
 from cloud_agent_host.sandbox_manager_client import (
     SandboxManagerError,
