@@ -23,6 +23,7 @@ export const SERVER_SETTINGS = serverSettings as unknown as Pick<Configuration, 
 type States = Record<string, Partial<SettingState>>;
 type Saving = ConfigurationChange['documents'][number];
 type Document = Saving['document'];
+type Definition = SettingsPageView['groups'][number]['settings'][number];
 
 const DEFINITIONS = SETTINGS_PAGES.flatMap(({ groups }) =>
   groups.flatMap(({ settings }) => settings),
@@ -34,6 +35,22 @@ export const SETTING_IDS = DEFINITIONS.map(({ document, key }) => `${document}/$
 /** Of a deployment that needs nothing more. */
 export const SET_UP: SetupState = { required: false, groups: [], bootstrap_missing: [] };
 
+/** The default of a setting: the value of another document, where it has the one of that. */
+const defaultIn = (states: States, { key, default: usual, default_from: from }: Definition) =>
+  (from && states[`${from}/${key}`]?.value) ?? usual;
+
+/** The pages as they are published while `states` is saved. */
+const pagesOf = (states: States): SettingsPageView[] =>
+  SETTINGS_PAGES.map((page) => ({
+    ...page,
+    groups: page.groups.map((group) => ({
+      ...group,
+      settings: group.settings.map((one) =>
+        one.default_from ? { ...one, default: defaultIn(states, one) } : one,
+      ),
+    })),
+  }));
+
 /** Everything at its default but `states`, which are named `document/key`. */
 export function configurationOf(
   states: States = {},
@@ -44,15 +61,19 @@ export function configurationOf(
   for (const definition of DEFINITIONS) {
     const { document, key, secret, default_from: from } = definition;
     found[document] ??= { revision: 1, settings: {}, ...documents[document] };
-    // One that has the default of another document says so while it has no value of its own.
-    const followed = from && states[`${from}/${key}`]?.value;
     found[document].settings[key] = {
-      ...(secret ? { configured: false } : { value: followed ?? definition.default }),
+      ...(secret ? { configured: false } : { value: defaultIn(states, definition) }),
+      // One that has the default of another document says so while it has no value of its own.
       ...(from && !(`${document}/${key}` in states) ? { follows_default: true } : {}),
       ...states[`${document}/${key}`],
     };
   }
-  return { pages: SETTINGS_PAGES, ...SERVER_SETTINGS, documents: found, setup } as Configuration;
+  return {
+    pages: pagesOf(states),
+    ...SERVER_SETTINGS,
+    documents: found,
+    setup,
+  } as Configuration;
 }
 
 /** Who saves elsewhere, as the audit trail tells it. */
@@ -105,8 +126,10 @@ export function settingsServer(
       ),
       left.setup,
     );
-  const definitionOf = (document: string, key: string) =>
-    DEFINITIONS.find((one) => one.document === document && one.key === key)!;
+  const definitionOf = (document: string, key: string) => {
+    const found = DEFINITIONS.find((one) => one.document === document && one.key === key)!;
+    return { ...found, default: defaultIn(saved, found) };
+  };
   const stateOf = (document: string, key: string) =>
     read().documents[document as 'application']?.settings[key];
   /** Nobody can tell of a secret. */
@@ -195,7 +218,9 @@ export function settingsServer(
         const state = definition.secret
           ? { configured: value !== null }
           : { value: (value ?? definition.default) as SettingState['value'] };
-        saved[`${document}/${key}`] = { ...state, ...(read_only && { read_only }) };
+        // Without a value of its own it has the default of the other document again.
+        if (value === null && definition.default_from) delete saved[`${document}/${key}`];
+        else saved[`${document}/${key}`] = { ...state, ...(read_only && { read_only }) };
         const usual = DEFAULTS_RECORDED.includes(document) ? definition.default : null;
         const values = definition.secret
           ? [configured ?? false, value !== null]

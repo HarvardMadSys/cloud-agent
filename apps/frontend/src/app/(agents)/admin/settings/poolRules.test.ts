@@ -206,9 +206,12 @@ describe('who keeps the earlier values of new servers', () => {
       const [document, key] = name.split('/');
       return { document, key } as Change;
     });
-  const said = (names: string[], own = false) => {
+  /** With a value of its own for every CloudLab setting, or for none. */
+  const said = (names: string[], own = false, told = true) => {
     const configuration = configurationOf();
-    return keepTheirs(changed(...names), catalogueOf(configuration, SERVERS), () => !own);
+    return keepTheirs(changed(...names), catalogueOf(configuration, SERVERS), ({ key }) =>
+      told ? !own || key.startsWith('chameleon.') : undefined,
+    );
   };
   const SERVERS_KEEP = 'Servers already added keep theirs.';
 
@@ -228,5 +231,9 @@ describe('who keeps the earlier values of new servers', () => {
     );
     // Auto-scaling has no such setting.
     expect(said(['compute/ssh_connection_id'], true)).toBe(SERVERS_KEEP);
+  });
+
+  it('says nothing of auto-scaling where the control plane does not tell what follows', () => {
+    expect(said(['compute/cloudlab.duration'], true, false)).toBe(SERVERS_KEEP);
   });
 });
