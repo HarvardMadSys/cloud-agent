@@ -33,7 +33,11 @@ from cloud_agent.api.deps import (
     get_storage,
 )
 from cloud_agent.bootstrap.lifespan import DATABASE_POOL_SIZE, create_database_pool
-from cloud_agent.source_control.github_app import AppConfig, GitHubAppCredentials
+from cloud_agent.source_control.github_app import (
+    GITHUB_API,
+    AppConfig,
+    GitHubAppCredentials,
+)
 from cloud_agent.source_control.github_user_token import user_access_token
 from cloud_agent.source_control.source_control import (
     GitLabOAuthClient,
@@ -155,6 +159,7 @@ class _Service:
                 github_user_id=1,
                 login="octocat",
                 installations=[],
+                connected_to=GITHUB_API,
                 access_token_ciphertext=token,
             )
             return {**request, "method": "DELETE", "url": path}
@@ -180,6 +185,7 @@ class _Service:
                 github_user_id=1,
                 login="octocat",
                 installations=[],
+                connected_to=GITHUB_API,
                 access_token_ciphertext=token,
                 access_expires_at=soon,
                 refresh_token_ciphertext=token,
