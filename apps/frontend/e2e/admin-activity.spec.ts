@@ -658,6 +658,8 @@ for (const [width, wide] of [
   });
 
 test('hours pressed in the chart hold the turns, and an address keeps them', async ({ page }) => {
+  // In another year the chart names the year too.
+  await page.clock.setFixedTime(now);
   const asked = await serveTurns(page);
   await page.goto(`/admin/activity?level=turns&${WEEK}`);
   const column = page.getByRole('option', {

@@ -5,6 +5,7 @@ import {
   startupOf,
   startupPage,
   startupSummary,
+  UNTIL,
 } from '../src/app/(agents)/admin/measurements/startups/startupTestFixtures';
 import { routeStartups } from './adminStartupsFixtures';
 import { TURN_DETAIL } from './adminTabFixtures';
@@ -243,6 +244,7 @@ for (const { width, touch } of [
     test.use({ viewport: { width, height: 900 }, hasTouch: touch, isMobile: touch });
 
     test('nothing moves as each answer arrives', async ({ page }) => {
+      await page.clock.setFixedTime(new Date(UNTIL));
       const held = new Map<string, () => void>();
       // A period from before stages were recorded, with very many of them.
       const late = startupSummary({
