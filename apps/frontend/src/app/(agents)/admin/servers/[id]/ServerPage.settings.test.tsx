@@ -9,7 +9,7 @@ import { chooseOption } from '@/components/ui/__tests__/select';
 import * as api from '@/lib/api/adminConfiguration';
 import { APIError } from '@/lib/utils/errors';
 import { nodeAddress } from '@/test/compute';
-import { ADA } from '@/test/settings';
+import { ADA, configurationOf } from '@/test/settings';
 
 import { managed, mocked, pool, resetCalls } from '../poolTestFixtures';
 import { chooseAction, openServer, serverShown } from './serverPageTestFixtures';
@@ -399,6 +399,17 @@ describe('settings that cannot be read', () => {
     expect(await screen.findByText(/Could not read the settings: Gateway down/)).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: /Retry|Try again/ }));
     expect(await screen.findByRole('region', { name: 'Capacity' })).toBeVisible();
+  });
+
+  it('are said to be missing where a control plane does not name the turns at once', async () => {
+    answerSettings();
+    const { server: _, ...before } = configurationOf();
+    vi.mocked(api.getConfiguration).mockResolvedValue(before as api.Configuration);
+    openServer('runner-a', 'settings');
+    expect(await screen.findByRole('region', { name: 'Same as every server' })).toBeVisible();
+    expect(
+      screen.getByText('Could not read how many turns this server runs at once.'),
+    ).toBeVisible();
   });
 
   it('are read once a tab that shows them is open', async () => {

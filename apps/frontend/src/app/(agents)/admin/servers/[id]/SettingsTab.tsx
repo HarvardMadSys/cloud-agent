@@ -158,6 +158,11 @@ function NodeRows({
           </div>
         </Section>
       ))}
+      {settings.capacity.length ? null : (
+        <p className="text-sm text-secondary">
+          Could not read how many turns this server runs at once.
+        </p>
+      )}
       {own.length ? (
         <Section title="Only on this server">
           <div className={AT_RULE}>
