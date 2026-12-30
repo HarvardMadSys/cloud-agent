@@ -19,8 +19,8 @@ import type {
   SettingValue,
   ValueRef,
 } from './types';
+import { useValueWords } from './valueWords';
 import {
-  countOf,
   idOf,
   isChange,
   isShared,
@@ -128,6 +128,7 @@ const DISCARDED = 'settings-discarded';
  */
 export function useValueEditor(options: ValueEditorOptions) {
   const { fields, savedOf, save, applies, governor, check } = options;
+  const words = useValueWords();
   const [drafts, setDrafts] = useState<Drafts>({});
   /** What the last save said about single values, until each is answered. */
   const [refused, setRefused] = useState<Record<string, Refusal>>({});
@@ -203,13 +204,13 @@ export function useValueEditor(options: ValueEditorOptions) {
     if (!draft || !isChange(field, savedOf(field), draft.to)) return [];
     if (entered.some((one) => one.id === id)) return [];
     const by = governor?.(field, valueOf);
-    const now = by && `${by.label} is now ${valueInWords(by, valueOf(by) ?? by.default)}.`;
-    return [{ id, field, why: field.readOnly ?? now ?? 'It does not apply any more.' }];
+    const now = by && words.isNow(by.label, valueInWords(by, valueOf(by) ?? by.default, words));
+    return [{ id, field, why: field.readOnly ?? now ?? words.noLongerApplies }];
   });
   const crossed = check?.(entered.map(({ change }) => change)) ?? {};
   const waiting = entered.map((one): Unsaved => {
-    const own = refusalOf(one.field, one.change.to) ?? crossed[one.id] ?? refused[one.id]?.message;
-    return { ...one, refusal: own ?? null };
+    const own = refusalOf(one.field, one.change.to, words) ?? crossed[one.id];
+    return { ...one, refusal: own ?? refused[one.id]?.message ?? null };
   });
   // The other half of a pair may not be in the review: what it refuses is said at one that is.
   // A stored value that cannot be used is said at its own row (`refusalAt`).
@@ -329,9 +330,9 @@ export function useValueEditor(options: ValueEditorOptions) {
     clear();
     showActionToast({
       id: DISCARDED,
-      message: `${countOf(count, 'change')} discarded`,
+      message: words.discarded(count),
       action: {
-        label: 'Undo',
+        label: words.undo,
         run: () => {
           const focusBack = focusAfterToast(first);
           setDrafts((all) => ({ ...held, ...all }));
@@ -398,7 +399,7 @@ export function useValueEditor(options: ValueEditorOptions) {
         );
         setReviewing(false);
         if (outcome.warning === undefined) {
-          sayItIsSaved(sent, outcome.saved, latest.current.options.save);
+          sayItIsSaved(sent, outcome.saved, latest.current.options.save, words);
         } else sayWithWarning(outcome.warning);
       }
     });

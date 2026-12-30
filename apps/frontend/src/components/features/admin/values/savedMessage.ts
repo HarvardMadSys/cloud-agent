@@ -6,7 +6,8 @@ import { getErrorMessage } from '@/lib/utils/errors';
 import { focusAfterToast } from './focusSetting';
 import type { Change, Replaced, Save, SavedDocument, SettingValue } from './types';
 import type { Unsaved } from './useValueEditor';
-import { countOf, followsAll, idOf, sameValue } from './words';
+import type { ValueWords } from './valueWords';
+import { followsAll, idOf, sameValue } from './words';
 
 /** What the server recorded, or the editor's own `from` where that is the text it had to cut. */
 function recordedIn({ previous, final, cut }: Replaced, from: SettingValue) {
@@ -30,14 +31,18 @@ function valueBefore({ field, saved, change }: Unsaved, was: Replaced | undefine
   return isDefault ? null : value;
 }
 
-function failureOf(outcome: Awaited<ReturnType<Save>>, fields: Unsaved[]): string {
+function failureOf(
+  outcome: Awaited<ReturnType<Save>>,
+  fields: Unsaved[],
+  { list, changedAgain }: ValueWords,
+): string {
   if ('failed' in outcome) return outcome.failed;
   if ('refused' in outcome) return outcome.refused.map(({ message }) => message).join(' ');
   if ('conflicts' in outcome) {
     const names = outcome.conflicts.map(
       (conflict) => fields.find(({ id }) => id === idOf(conflict))?.field.label ?? conflict.key,
     );
-    return `${names.join(', ')} changed again since.`;
+    return changedAgain(list(names));
   }
   return '';
 }
@@ -49,7 +54,12 @@ const id = 'settings-saved';
 export const sayWithWarning = (warning: string) => toast.error(warning, { id, duration: 20_000 });
 
 /** Says that `sent` was saved, with the way back to what the server says it replaced. */
-export function sayItIsSaved(sent: Unsaved[], documents: SavedDocument[], save: Save) {
+export function sayItIsSaved(
+  sent: Unsaved[],
+  documents: SavedDocument[],
+  save: Save,
+  words: ValueWords,
+) {
   const back: Change[] = [];
   const lost: Unsaved[] = [];
   const others: Unsaved[] = [];
@@ -67,30 +77,34 @@ export function sayItIsSaved(sent: Unsaved[], documents: SavedDocument[], save: 
       back.push({ ...change, revision: document.revision, from, to });
     }
   }
-  const saved = `${countOf(sent.length, 'setting')} saved`;
-  const names = (some: Unsaved[]) => some.map(({ field }) => field.label).join(', ');
+  const saved = words.saved(sent.length);
+  const names = (some: Unsaved[]) => words.list(some.map(({ field }) => field.label));
   const texts = lost.filter(({ field }) => field.kind !== 'secret');
   // Not without a secret that is lost: a server that was changed with its password goes back only
   // with the password.
   if (!back.length || texts.length < lost.length) {
-    const said = texts.length ? `${saved}. ${names(texts)} cannot be changed back.` : saved;
+    const said = texts.length
+      ? `${words.sentence(saved)} ${words.cannotGoBack(names(texts))}`
+      : saved;
     toast.success(said, { id });
     return;
   }
   const kept = sent.filter((one) => others.includes(one) || lost.includes(one));
-  const message = kept.length ? `${saved}. Undo leaves out ${names(kept)}.` : saved;
+  const message = kept.length
+    ? `${words.sentence(saved)} ${words.undoLeavesOut(names(kept))}`
+    : saved;
   const undo = async () => {
     const focusBack = focusAfterToast(sent[0].id);
     try {
       const outcome = await save(back, '');
       if ('saved' in outcome) {
-        if (outcome.warning === undefined) toast.success('Changed back', { id });
+        if (outcome.warning === undefined) toast.success(words.changedBack, { id });
         else sayWithWarning(outcome.warning);
-      } else toast.error(`Not changed back. ${failureOf(outcome, sent)}`, { id });
+      } else toast.error(words.notChangedBack(failureOf(outcome, sent, words)), { id });
     } catch (cause) {
-      toast.error(`Not changed back. ${getErrorMessage(cause)}`, { id });
+      toast.error(words.notChangedBack(getErrorMessage(cause)), { id });
     }
     focusBack();
   };
-  showActionToast({ id, message, action: { label: 'Undo', run: () => void undo() } });
+  showActionToast({ id, message, action: { label: words.undo, run: () => void undo() } });
 }

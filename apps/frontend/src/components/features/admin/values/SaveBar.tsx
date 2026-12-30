@@ -8,7 +8,7 @@ import { Tooltip } from '@/components/ui/Tooltip';
 import { announce } from '@/lib/announce';
 import { chordAriaLabel } from '@/lib/keyboardShortcuts';
 
-import { countOf } from './words';
+import { useValueWords } from './valueWords';
 
 /** The main column of the app, which scrolls; without it the window does. */
 const SCROLLER = '#agents-workspace';
@@ -86,15 +86,16 @@ function useDown(down: boolean, bar: RefObject<HTMLElement>, onDown: () => void)
 
 /** Says how much is unsaved, at most once a second while the administrator types. */
 function useSaidCount(count: number) {
+  const { unsaved, noneUnsaved } = useValueWords();
   const said = useRef(count);
   useEffect(() => {
     if (said.current === count) return undefined;
     const timer = setTimeout(() => {
       said.current = count;
-      announce(count ? countOf(count, 'unsaved change') : 'No unsaved changes');
+      announce(count ? unsaved(count) : noneUnsaved);
     }, SAY_AGAIN_MS);
     return () => clearTimeout(timer);
-  }, [count]);
+  }, [count, unsaved, noneUnsaved]);
 }
 
 /**
@@ -113,6 +114,7 @@ export function SaveBar({
 }: SaveBarProps) {
   const up = count > 0 || leftOut !== undefined;
   const room = leftOut ? ROOM_WITH_TWO_PX : ROOM_PX;
+  const words = useValueWords();
   const apple = useApplePlatform();
   const mark = useRef<HTMLDivElement>(null);
   const bar = useRef<HTMLElement>(null);
@@ -120,7 +122,7 @@ export function SaveBar({
   useRoom(up, mark, room);
   useDown(!up, bar, onDown);
   useSaidCount(count);
-  const said = leftOut && `${leftOut.names} will not be saved. ${leftOut.why}`;
+  const said = leftOut && words.notSaved(leftOut.names, leftOut.why);
   useEffect(() => {
     if (said) announce(said);
   }, [said]);
@@ -135,18 +137,18 @@ export function SaveBar({
       <div ref={mark} aria-hidden="true" style={{ height: room + 24 }} />
       <section
         ref={bar}
-        aria-label="Unsaved changes"
+        aria-label={words.unsavedChanges}
         style={middle === null ? undefined : { left: middle }}
         className={`fixed bottom-[calc(var(--ui-safe-bottom)+max(20px,var(--console-notices,0px)))] left-1/2 z-30 max-w-[calc(100vw-24px)] -translate-x-1/2 rounded-[14px] border border-border bg-surface-raised text-sm shadow-card transition-[transform,opacity,visibility] max-[899px]:bottom-[calc(var(--ui-safe-bottom)+max(12px,var(--console-notices,0px)))] max-[899px]:!left-[calc(var(--ui-safe-left)+12px)] max-[899px]:right-[calc(var(--ui-safe-right)+12px)] max-[899px]:max-w-none max-[899px]:translate-x-0 ${up ? 'visible opacity-100 duration-enter' : 'invisible translate-y-[calc(100%+32px)] opacity-0 duration-exit'}`}
       >
         {left ? (
           <div className="flex max-w-[34rem] items-center gap-2 p-2 pl-4 text-[13px] leading-5 max-[899px]:pl-3.5">
             <p className="min-w-0 flex-1 text-secondary [overflow-wrap:anywhere]">
-              {left.names} will not be saved. {left.why}
+              {words.notSaved(left.names, left.why)}
             </p>
             <Button
               look="ghost"
-              aria-label={`Discard ${left.names}`}
+              aria-label={words.discardOf(left.names)}
               onClick={() => {
                 // This button goes with it.
                 reviewButton.current?.focus();
@@ -154,7 +156,7 @@ export function SaveBar({
               }}
               className="shrink-0"
             >
-              Discard
+              {words.discard}
             </Button>
           </div>
         ) : null}
@@ -163,29 +165,27 @@ export function SaveBar({
             className={`flex min-h-[50px] items-center gap-2 p-2 pl-4 max-[899px]:pl-3.5 ${left ? 'border-t border-border/60' : ''}`}
           >
             <p className="mr-4 min-w-0 truncate max-[899px]:mr-auto">
-              <span className="font-medium">{countOf(shown, 'unsaved change')}</span>
-              <span className="ml-1.5 text-muted max-[899px]:hidden">{where.join(', ')}</span>
+              <span className="font-medium">{words.unsaved(shown)}</span>
+              <span className="ml-1.5 text-muted max-[899px]:hidden">{words.list(where)}</span>
             </p>
             <Button look="ghost" onClick={onDiscard} className="shrink-0">
-              Discard
+              {words.discard}
             </Button>
             {/* A held `Button` ignores a press; this one goes to the value that is not allowed. */}
             <Tooltip
-              content={
-                blockedBy === undefined ? 'Review' : `${blockedBy} has a value that is not allowed`
-              }
+              content={blockedBy === undefined ? words.review : words.notAllowed(blockedBy)}
               shortcut={blockedBy === undefined ? (apple ? '⌘S' : 'Ctrl+S') : undefined}
             >
               <button
                 ref={reviewButton}
                 type="button"
-                aria-label="Review"
+                aria-label={words.review}
                 aria-disabled={blockedBy !== undefined}
                 aria-keyshortcuts={chordAriaLabel('S', apple)}
                 onClick={onReview}
                 className={`${buttonClass('primary')} ui-button-held shrink-0`}
               >
-                Review
+                {words.review}
               </button>
             </Tooltip>
           </div>

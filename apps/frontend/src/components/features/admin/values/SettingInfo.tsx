@@ -8,6 +8,7 @@ import { UrlText } from '@/components/ui/UrlText';
 
 import { LearnMore } from '../LearnMore';
 import type { Saved, SettingField } from './types';
+import { useValueWords } from './valueWords';
 import { allowedInWords, isChange, rolloutInWords, valueInWords } from './words';
 
 const SMALL = 'px-2.5 text-xs';
@@ -37,21 +38,22 @@ function InfoActions({
   onHistory,
   close,
 }: SettingInfoProps & { close: () => void }) {
+  const { settings, shared } = useValueWords();
   const secret = field.kind === 'secret';
   const act = (action: () => void) => () => {
     close();
     action();
   };
   const reset = secret
-    ? 'Remove'
+    ? settings.remove
     : saved.everyServer === undefined
-      ? 'Use default'
-      : 'Use the value for every server';
+      ? settings.useDefault
+      : shared.use;
   return (
     <>
       {onHistory ? (
         <Button look="ghost" onClick={act(onHistory)} className={SMALL}>
-          History
+          {settings.history}
         </Button>
       ) : null}
       {canReset(field, saved) ? (
@@ -65,14 +67,14 @@ function InfoActions({
       ) : null}
       {onKeep ? (
         <Button look="ghost" onClick={act(onKeep)} className={SMALL}>
-          Keep this value here
+          {shared.keepHere}
         </Button>
       ) : null}
       {link ? (
         <CopyButton
           text={link}
-          label="Copy link"
-          copiedLabel="Copied"
+          label={settings.copyLink}
+          copiedLabel={settings.copied}
           className={`${buttonClass('ghost')} ${SMALL} ml-auto`}
         />
       ) : null}
@@ -86,17 +88,21 @@ const canReset = (field: SettingField, saved: Saved) =>
 /** Where on the servers the value is used, and what they have instead. */
 function OnServers({ field, saved }: Pick<SettingInfoProps, 'field' | 'saved'>) {
   const { everyServer, ownOn, rollout } = saved;
+  const words = useValueWords();
+  const { ownValueOn, inUseOn } = words.settings;
   return (
     <>
       {everyServer === undefined ? null : (
-        <Fact label="Every server">{valueInWords(field, everyServer)}</Fact>
+        <Fact label={words.shared.label}>{valueInWords(field, everyServer, words)}</Fact>
       )}
       {ownOn?.length ? (
-        <Fact label="Own value on">
-          {ownOn.map(({ server, value }) => `${server}: ${valueInWords(field, value)}`).join(', ')}
+        <Fact label={ownValueOn}>
+          {words.list(
+            ownOn.map(({ server, value }) => `${server}: ${valueInWords(field, value, words)}`),
+          )}
         </Fact>
       ) : null}
-      {rollout ? <Fact label="In use on">{rolloutInWords(rollout)}</Fact> : null}
+      {rollout ? <Fact label={inUseOn}>{rolloutInWords(rollout)}</Fact> : null}
     </>
   );
 }
@@ -107,7 +113,9 @@ function OnServers({ field, saved }: Pick<SettingInfoProps, 'field' | 'saved'>) 
 export function SettingInfo(props: SettingInfoProps) {
   const { field, saved, link, onKeep, onHistory, lastChange, className } = props;
   const { description, guide } = field;
-  const allowed = allowedInWords(field);
+  const words = useValueWords();
+  const { settings } = words;
+  const allowed = allowedInWords(field, words);
   const acts = canReset(field, saved) || link || onKeep || onHistory;
   return (
     <About
@@ -124,13 +132,13 @@ export function SettingInfo(props: SettingInfoProps) {
       ) : null}
       <Facts look="small">
         {field.kind === 'secret' ? null : (
-          <Fact label="Default">{valueInWords(field, field.default)}</Fact>
+          <Fact label={settings.default}>{valueInWords(field, field.default, words)}</Fact>
         )}
         <OnServers field={field} saved={saved} />
-        {allowed ? <Fact label="Allowed">{allowed}</Fact> : null}
-        {field.appliesTo ? <Fact label="Applies to">{field.appliesTo}</Fact> : null}
-        {lastChange ? <Fact label="Changed">{lastChange}</Fact> : null}
-        <Fact label="Key">
+        {allowed ? <Fact label={words.allowed}>{allowed}</Fact> : null}
+        {field.appliesTo ? <Fact label={words.appliesTo}>{field.appliesTo}</Fact> : null}
+        {lastChange ? <Fact label={settings.changed}>{lastChange}</Fact> : null}
+        <Fact label={settings.key}>
           <code className="font-mono">{field.key}</code>
         </Fact>
       </Facts>
