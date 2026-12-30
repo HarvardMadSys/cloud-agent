@@ -23,6 +23,7 @@ import { autoscalingPool } from '@/test/autoscaling';
 import { renewalPolicy, serverHost } from '@/test/compute';
 import { runnerHost } from '@/test/runnerHost';
 import { runnerPool } from '@/test/runnerPool';
+import { inTimeZone } from '@/test/timeZone';
 import { APIError } from '@/lib/utils/errors';
 
 vi.mock('@/components/providers', () => ({
@@ -69,6 +70,9 @@ import { configurationOf, SETTINGS_PAGES } from '@/test/settings';
 import { adminQueueQuery } from './adminReads';
 import AdminOverviewPage from './page';
 import { dateTime } from '@/components/features/admin/dates';
+
+// The page shows times in the reader's zone.
+inTimeZone('UTC');
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
