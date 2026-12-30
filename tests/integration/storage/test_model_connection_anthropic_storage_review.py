@@ -7,7 +7,7 @@ from tests.support.agent_jobs import create_job as _create_job
 from tests.support.follow_ups import append_follow_up
 from tests.support.model_connections import OTHER_OWNER_ID, OWNER_ID, admit_owner
 
-from cloud_agent.application.model_connections import new_connection_id
+from cloud_agent.application.models.model_connections import new_connection_id
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
