@@ -354,7 +354,7 @@ def test_a_receipts_name_that_was_taken_first_stops_nothing_and_blocks_nothing(r
         receipt.parent.symlink_to(elsewhere)
     else:
         if os.getuid():
-            pytest.skip("only root can give a directory away")
+            pytest.skip("needs root: only it can give a directory away")
         receipt.parent.mkdir()
         # What it names must not be taken for the running census, which is killed.
         receipt.write_text(f"{server.pid}:{_started(server.pid)}\n")

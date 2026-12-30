@@ -5,7 +5,6 @@ from __future__ import annotations
 import os
 import shlex
 import shutil
-import subprocess
 from typing import TYPE_CHECKING
 
 import pytest
@@ -198,11 +197,36 @@ def test_a_folder_without_a_working_tree_or_a_repository_is_an_error(
         assert refused.value.status_code == 502
 
 
-@pytest.mark.skipif(shutil.which("git-lfs") is None, reason="needs git-lfs")
+#: As much of ``git lfs clean`` as a view runs: it stores the content in the repository's folder,
+#: which it makes where there is none, and prints the pointer. CI's machines have no Git LFS.
+_GIT_LFS = """#!/bin/sh
+set -eu
+[ "$1" = clean ]
+objects="$(git rev-parse --absolute-git-dir)/lfs/objects"
+mkdir -p "$objects"
+cat > "$objects/incoming.$$"
+oid=$(sha256sum < "$objects/incoming.$$" | cut -d " " -f 1)
+size=$(wc -c < "$objects/incoming.$$")
+mv "$objects/incoming.$$" "$objects/$oid"
+printf 'version https://git-lfs.github.com/spec/v1\\noid sha256:%s\\nsize %s\\n' "$oid" "$size"
+"""
+
+
 @pytest.mark.parametrize("stored_here", [True, False])
-def test_a_git_lfs_file_is_compared_as_its_pointer(backend, tmp_path, stored_here):  # noqa: F811
+def test_a_git_lfs_file_is_compared_as_its_pointer(
+    backend,  # noqa: F811
+    tmp_path,
+    monkeypatch,
+    stored_here,
+):
+    tools = tmp_path / "bin"
+    tools.mkdir()
+    (tools / "git-lfs").write_text(_GIT_LFS)
+    (tools / "git-lfs").chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tools}:{os.environ['PATH']}")
     repo = _repo(tmp_path / "ws")
-    subprocess.run(["git", "lfs", "install", "--local"], cwd=repo, check=True, capture_output=True)
+    _git("config", "filter.lfs.clean", "git-lfs clean -- %f", cwd=repo)
+    _git("config", "filter.lfs.required", "true", cwd=repo)
     (repo / ".gitattributes").write_text("*.bin filter=lfs diff=lfs merge=lfs -text\n")
     (repo / "b.bin").write_bytes(b"a" * 5000)
     _git("add", ".", cwd=repo)
