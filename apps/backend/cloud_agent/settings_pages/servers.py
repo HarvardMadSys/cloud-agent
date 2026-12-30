@@ -42,6 +42,9 @@ _CHAMELEON_NAME = "Use the name as Chameleon shows it."
 #: What the forms of both clouds called these before.
 _FIRST_LEASE = "Initial duration (hours)"
 _PREFERRED = "Preferred node types (top to bottom)"
+_FIRST_LEASE_ONLY = Consequence(
+    "Only the first lease of a new server has this length.", when="changed"
+)
 
 PAGE = SettingsPage(
     key="servers",
@@ -116,7 +119,12 @@ PAGE = SettingsPage(
                 ),
                 CLOUDLAB.setting("project", "Project"),
                 CLOUDLAB.setting(
-                    "duration", "Lease length", former_label=_FIRST_LEASE, unit="hours", costs=True
+                    "duration",
+                    "Lease length",
+                    former_label=_FIRST_LEASE,
+                    unit="hours",
+                    consequence=_FIRST_LEASE_ONLY,
+                    costs=True,
                 ),
                 CLOUDLAB.setting(
                     "node_types",
@@ -163,6 +171,7 @@ PAGE = SettingsPage(
                     former_label=_FIRST_LEASE,
                     unit="hours",
                     description="Chameleon extends a lease only within 48 hours of its end.",
+                    consequence=_FIRST_LEASE_ONLY,
                     costs=True,
                 ),
                 CHAMELEON.setting(

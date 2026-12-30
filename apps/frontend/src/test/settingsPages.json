@@ -3423,6 +3423,10 @@
             "multiline": false,
             "secret": false,
             "applies_to": "New servers",
+            "consequence": {
+              "text": "Only the first lease of a new server has this length.",
+              "when": "changed"
+            },
             "costs": true
           },
           {
@@ -3521,6 +3525,10 @@
             "multiline": false,
             "secret": false,
             "applies_to": "New servers",
+            "consequence": {
+              "text": "Only the first lease of a new server has this length.",
+              "when": "changed"
+            },
             "costs": true
           },
           {
@@ -4013,6 +4021,10 @@
             "multiline": false,
             "secret": false,
             "applies_to": "New servers",
+            "consequence": {
+              "text": "Only the first lease of a new server has this length.",
+              "when": "changed"
+            },
             "costs": true
           },
           {
@@ -4098,6 +4110,10 @@
             "multiline": false,
             "secret": false,
             "applies_to": "New servers",
+            "consequence": {
+              "text": "Only the first lease of a new server has this length.",
+              "when": "changed"
+            },
             "costs": true
           },
           {
