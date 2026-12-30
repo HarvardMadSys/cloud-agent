@@ -2,14 +2,13 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, override
+from typing import TYPE_CHECKING
 
 from cloud_agent.domain.execution import ATTEMPT_ABORTED, QUEUED
 from cloud_agent.domain.execution_profiles import KATA_RUNTIME
 from cloud_agent.domain.host_pool import HOST_DISABLED, HOST_DRAINING
 from cloud_agent.domain.sandbox_group import GroupState, sql_list
 from cloud_agent.domain.turn_wait import EarlierTurn, WaitingTurn, WaitServer
-from cloud_agent.ports.host_pool import HostPoolRepository
 from cloud_agent.storage._sql.compute_admission import (
     compute_admission,
     host_compute_row,
@@ -188,13 +187,17 @@ async def _server(conn: Any, row: Any) -> WaitServer:
     )
 
 
-class TurnWaitsMixin(HostPoolBase, HostPoolRepository):
+class TurnWaitsMixin(HostPoolBase):
     """Read one turn as a claim does, without claiming it."""
 
-    @override
     async def waiting_turn(
         self, *, job_id: str, expected_deployment_sha: str, max_running_turns_per_user: int
     ) -> WaitingTurn | None:
+        """What a claim reads of this turn, in one snapshot; ``None`` for no such turn.
+
+        Of a queued turn also the hosts that could run it: the one it is bound to, or each that
+        may take its sandbox. It takes no lock and names no other owner's turn.
+        """
         async with (
             self._pool.acquire() as conn,
             conn.transaction(isolation="repeatable_read", readonly=True),

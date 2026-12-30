@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, override
+from typing import TYPE_CHECKING
 
 from cloud_agent.domain.execution_profiles import KATA_RUNTIME
 from cloud_agent.domain.host_pool import HOST_ONLINE
 from cloud_agent.domain.sandbox_group import GroupState
-from cloud_agent.ports.host_pool import HostPoolRepository
 from cloud_agent.sandbox_archive.sandbox_archive_credentials import stored_archive_policy
 from cloud_agent.schemas.capacity_protocol import FRESH_AFTER_SECONDS
 from cloud_agent.storage._sql.compute_admission import host_compute_admission, lock_compute_topology
@@ -229,10 +228,9 @@ def _demand(
     }
 
 
-class AutoscalingMixin(HostPoolBase, HostPoolRepository):
+class AutoscalingMixin(HostPoolBase):
     """Observe the pool for the autoscaler."""
 
-    @override
     async def autoscaling_observation(
         self,
         *,
@@ -240,6 +238,54 @@ class AutoscalingMixin(HostPoolBase, HostPoolRepository):
         max_running_turns_per_user: int = 0,
         running_turn_exceptions: bool = False,
     ) -> dict[str, Any]:
+        """Observe new-group demand and capacity without claiming work.
+
+        The queue count deliberately excludes jobs whose thread already owns
+        a retained sandbox: another machine cannot serve those turns. Free
+        slots include only fresh, enrolled hosts that may create a new group
+        under the same durable compute fences as the claim path. Unmatched
+        demand is the exact capability/profile matching against those slots;
+        once an owned fresh template exists, work that no such template can
+        run is omitted from scale-up pressure. No job identifiers or job
+        requirements leave this projection. The result also carries raw host
+        telemetry for conservative per-host slot sizing; callers must not
+        treat a stale sample as evidence for an increase.
+
+        A turn in claim backoff is not in the queue count either: no claim
+        hands it out until the backoff ends. ``backoff_new_group_jobs`` counts
+        those apart, because the pool is not idle while one waits.
+
+        A sandbox to restore counts once, however many of its chats wait, and not
+        against the slots of the host whose container it still names. Restores that
+        failed several times in a row are left out of both counts, since they may be
+        retried for ever: ``repeated_restores`` counts them, and each host's the ones
+        it runs now. They are still unmatched demand when due.
+
+        ``held_sandboxes`` of a host of the pool is whether a turn got as far as a sandbox
+        there since the host's server joined the pool: it finished, or its runner reported
+        the sandbox's context. A turn that was handed back before that does not count.
+
+        With ``max_running_turns_per_user`` above zero, or while
+        ``running_turn_exceptions`` says an account may have a cap of its own,
+        each owner's waiting turns count, in either number, only up to the
+        places the owner's cap leaves them: another host could not start the
+        rest. Places go to the oldest turns first, including those of chats
+        with a sandbox that a host could start now. The caller reads the first
+        from the ``turns.max_running_per_user`` setting.
+
+        ``fresh_effective_slots`` is what the hosts behind the free slots hold in all,
+        used or free: with the free slots it says how much of the pool is taken.
+        ``placeable_new_group_jobs`` is how many of the waiting turns and tests those free
+        slots hold at once, so how many of them are as good as taken.
+
+        Capacity is the effective claim ceiling (the lower of reported and
+        desired slots), after liveness, placement, release and rotation holds,
+        deployment attestation and archive-policy gates have all been applied.
+        The shared topology lock stabilizes bindings but stays compatible with
+        claims; repeatable read keeps a claim committed between the job and
+        host queries from combining pre-claim demand with post-claim capacity
+        into a state that never existed.
+        """
         async with self._pool.acquire() as conn, conn.transaction(isolation="repeatable_read"):
             # The row itself, not ``lock_runner_policy``: this transaction's first
             # statement fixes what it reads. Every policy writer locks the row.

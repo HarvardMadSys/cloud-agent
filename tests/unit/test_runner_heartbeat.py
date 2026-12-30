@@ -9,8 +9,8 @@ from unittest.mock import Mock
 import httpx
 import pytest
 
-from cloud_agent_host import claimed_job, control_plane_client
-from cloud_agent_host.service import attempt_lease, local_settings
+from cloud_agent_host import claimed_job, control_plane_client, local_settings
+from cloud_agent_host.service import attempt_lease
 from cloud_agent_host.turn import turn_stream
 
 

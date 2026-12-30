@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from tests.unit.test_chat_sandbox import _inspect_payload, _spec
 
-from cloud_agent_host import environment_process
+from cloud_agent_host.container import environment_process
 from cloud_agent_host.container.chat_sandbox import ChatSandboxManager
 from cloud_agent_host.container.retained_backend import RetainedChatBackend
 from cloud_agent_host.container.sandbox import ContainerBackend, SandboxError, SandboxSpec

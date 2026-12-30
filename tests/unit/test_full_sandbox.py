@@ -30,9 +30,9 @@ from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.container.sandbox_terminals import _RetainedTerminalProcess
 from cloud_agent_host.sandbox_manager_client import SandboxManagerError
 from cloud_agent_host.session_lifecycle import SessionBusy
+from cloud_agent_host.source_preparation import SandboxGitError, WorktreeError
 from cloud_agent_host.turn import run_failure, sandbox_room, shared_live_attempt
 from cloud_agent_host.turn.sandbox_room import SandboxRoom
-from cloud_agent_host.turn.source_preparation import SandboxGitError, WorktreeError
 
 #: What Python's own ``fork`` raises, which names neither a process nor a thread.
 _NO_FORK = SandboxGitError(

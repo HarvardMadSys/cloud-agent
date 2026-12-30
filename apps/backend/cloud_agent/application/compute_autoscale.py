@@ -37,7 +37,7 @@ if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Mapping
 
     from cloud_agent.ports.compute_resources import ComputeResourceRepository
-    from cloud_agent.ports.host_pool import HostPoolRepository
+    from cloud_agent.storage.assembly import Storage
 
 logger = get_logger(__name__)
 
@@ -315,13 +315,13 @@ class CloudLabAutoscaler:
         self,
         *,
         repository: ComputeResourceRepository,
-        host_pool: HostPoolRepository,
+        store: Storage,
         expected_deployment_sha: str | None = None,
         alert: Callable[[str, dict[str, str]], Awaitable[None]] = deliver_event,
     ) -> None:
         self.repository = repository
         self.alert = alert
-        self.host_pool = host_pool
+        self.store = store
         self.expected_deployment_sha = (
             os.environ.get("AGENT_DEPLOYMENT_SHA", "")
             if expected_deployment_sha is None
@@ -334,7 +334,7 @@ class CloudLabAutoscaler:
         policy = state["policy"]
         runtime = state["runtime"]
         members = list(state.get("members") or [])
-        observation = await self.host_pool.autoscaling_observation(
+        observation = await self.store.host_pool.autoscaling_observation(
             expected_deployment_sha=self.expected_deployment_sha,
             max_running_turns_per_user=integer_setting("turns.max_running_per_user"),
             running_turn_exceptions=running_turn_exceptions_may_exist(),

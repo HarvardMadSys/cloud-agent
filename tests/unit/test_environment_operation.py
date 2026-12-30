@@ -13,9 +13,9 @@ from types import SimpleNamespace
 import pytest
 from tests.support.named_processes import NAMES, NamedProcesses, named_processes as named_processes
 
-from cloud_agent_host import environment_process
+from cloud_agent_host.container import environment_process
+from cloud_agent_host.container.environment_process import prepare_operation
 from cloud_agent_host.container.sandbox import SandboxError
-from cloud_agent_host.environment_process import prepare_operation
 
 needs_proc = pytest.mark.skipif(not Path("/proc/self/stat").exists(), reason="needs /proc")
 

@@ -14,7 +14,7 @@ from cloud_agent_host.claimed_job import ClaimedJob
 from cloud_agent_host.container.chat_sandbox import ChatSandboxManager
 from cloud_agent_host.container.sandbox import ContainerBackend
 from cloud_agent_host.container.sandbox_files import SKIPPED_UPLOADS_NOTE
-from cloud_agent_host.upload_import import import_uploads
+from cloud_agent_host.turn.upload_import import import_uploads
 
 if TYPE_CHECKING:
     from pathlib import Path

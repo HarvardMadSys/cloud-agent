@@ -22,7 +22,7 @@ from tests.support.runtime_lines import (
 
 from cloud_agent_host import drivers
 from cloud_agent_host.manager_api import turns
-from cloud_agent_host.runtimes import RAW
+from cloud_agent_host.normalized_event import RAW
 from cloud_agent_shared.event_payloads import parsed_cli_line
 
 if TYPE_CHECKING:

@@ -16,7 +16,7 @@ from tests.support.context_queries import BASE, OWNER, claude, events, thread
 
 from cloud_agent.context.context_view import assemble_thread_context
 from cloud_agent.domain.attempt_totals import sum_tokens
-from cloud_agent.ports.admin_queries import UsageSelection
+from cloud_agent.domain.usage_sums import UsageSelection
 from cloud_agent_shared.step_usage import step_usage
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]

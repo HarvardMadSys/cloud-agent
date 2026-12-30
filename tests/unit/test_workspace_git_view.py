@@ -15,7 +15,7 @@ from tests.support.process_backend import ProcessBackend
 from cloud_agent_host.container import sandbox_files
 from cloud_agent_host.container.chat_sandbox import ChatSandboxManager, ChatSandboxSpec
 from cloud_agent_host.container.sandbox import ContainerBackend, SandboxError
-from cloud_agent_host.manager_api.workspace_commands import (
+from cloud_agent_host.workspace_commands import (
     _run_sandbox,
 )
 from cloud_agent_host.workspace_git import (

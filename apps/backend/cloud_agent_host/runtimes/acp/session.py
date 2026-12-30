@@ -36,7 +36,7 @@ from cloud_agent_host.drivers import (
 )
 from cloud_agent_host.error_pages import without_page
 from cloud_agent_host.harness_event import LINE, HarnessEvent
-from cloud_agent_host.runtimes import (
+from cloud_agent_host.normalized_event import (
     ERROR,
     LIFECYCLE,
     MESSAGE,
@@ -45,15 +45,16 @@ from cloud_agent_host.runtimes import (
     TOOL_RESULT,
     TOOL_USE,
     USAGE,
+    _payload_text,
     cut_by_runner,
     one_of,
     sent_whole_chars,
+    session_title_payload,
 )
 from cloud_agent_host.runtimes.acp.adapter import AcpRuntime
 from cloud_agent_host.runtimes.acp.failures import AUTH_REQUIRED_CODE
 from cloud_agent_host.runtimes.acp.own_turns import GrokWork, OwnCalls, SharedOutput
 from cloud_agent_host.runtimes.acp.reports import exit_code
-from cloud_agent_host.runtimes.events import _payload_text, session_title_payload
 from cloud_agent_host.subscription_sign_in import SubscriptionSignInRequired
 from cloud_agent_host.unreadable_fields import (
     OPTIONAL_OBJECT,

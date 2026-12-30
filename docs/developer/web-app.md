@@ -169,7 +169,8 @@ reads are sent ahead too
 ([`adminPreload.ts`](../../apps/frontend/src/app/(agents)/admin/adminPreload.ts)),
 except those that add up many records or ask another service: the week's usage
 that the Overview shows, Usage, what a model connection cost in a week, the
-timings of a measurement run, pgAdmin's state and the agents' updates. A list
+figures of the startups on Measurements, pgAdmin's state and the agents'
+updates. The second view of Measurements is not read ahead either. A list
 keeps its rows while it is read again, and **Show more** waits for that read
 ([`admin-tabs.spec.ts`](../../apps/frontend/e2e/admin-tabs.spec.ts)).
 

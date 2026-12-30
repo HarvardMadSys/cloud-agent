@@ -14,14 +14,14 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from cloud_agent_host.turn import source_preparation
-from cloud_agent_host.turn.run_failure import owner_text
-from cloud_agent_host.turn.shared_live_attempt import _TurnOver
-from cloud_agent_host.turn.source_preparation import (
+from cloud_agent_host import source_preparation
+from cloud_agent_host.source_preparation import (
     CheckoutTooLarge,
     RepositoryNotFetched,
     prepare_worktree,
 )
+from cloud_agent_host.turn.run_failure import owner_text
+from cloud_agent_host.turn.shared_live_attempt import _TurnOver
 from cloud_agent_shared.git.source_cancellation import SourcePreparationCancelled
 
 if TYPE_CHECKING:

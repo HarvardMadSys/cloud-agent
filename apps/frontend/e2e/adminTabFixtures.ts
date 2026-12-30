@@ -2,6 +2,10 @@
 // fixtures: a deployment in use, so each page has something that only its answer can show.
 
 import { type Page } from '@playwright/test';
+import {
+  startupPage,
+  startupSummary,
+} from '../src/app/(agents)/admin/measurements/startups/startupTestFixtures';
 import { account, answerTo, settings } from './adminPages';
 import { usageAnswer } from './adminUsageFixtures';
 
@@ -151,7 +155,22 @@ const sandbox = {
   title: LONG,
 };
 
-/** Each read's answer, by its path under `/api`. */
+export const TURN_DETAIL = {
+  run: turn,
+  attempts: [],
+  usage: {
+    runtime: {
+      source: 'runtime',
+      input_tokens: null,
+      output_tokens: null,
+      cache_read_tokens: null,
+    },
+  },
+  session_statistics: null,
+  sandbox_id: sandbox.id,
+  failure: { reason: 'agent_exited', exit_code: 137 },
+};
+
 /** A healthy writer of samples. */
 export const NOTHING_LOST = {
   counts: {
@@ -164,6 +183,7 @@ export const NOTHING_LOST = {
   },
 };
 
+/** Each read's answer, by its path under `/api`. */
 const ANSWERS: Record<string, unknown> = {
   '/admin/agent/settings': settings(),
   '/admin/agent/queue-status': answerTo('queue', 'many'),
@@ -195,6 +215,8 @@ const ANSWERS: Record<string, unknown> = {
   },
   '/admin/agent/teams': { teams: [team], next_before: null },
   '/admin/agent/conversations': sessions,
+  '/admin/agent/startups/summary': startupSummary(),
+  '/admin/agent/startups': startupPage(),
   '/admin/agent/profiling-runs': {
     runs: [{ run_id: 'prun-1', target: { host: 'host-a' }, created_at: iso(24) }],
   },
@@ -239,21 +261,7 @@ const ANSWERS: Record<string, unknown> = {
     turns: [{ ...turn, matches_filters: true, fork_source_job_id: null }],
     next_cursor: null,
   },
-  '/admin/agent/runs/ajob_1': {
-    run: turn,
-    attempts: [],
-    usage: {
-      runtime: {
-        source: 'runtime',
-        input_tokens: null,
-        output_tokens: null,
-        cache_read_tokens: null,
-      },
-    },
-    session_statistics: null,
-    sandbox_id: sandbox.id,
-    failure: { reason: 'agent_exited', exit_code: 137 },
-  },
+  '/admin/agent/runs/ajob_1': TURN_DETAIL,
   '/admin/agent/sandboxes/sandbox-1': {
     sandbox,
     members: [],
@@ -304,7 +312,7 @@ export const ADMIN_TABS = [
     answered: 'Estimated cost in the last 7 days: $48.20',
   },
   { name: 'Activity', path: '/admin/activity', heading: 'Activity', answered: 'Fixture session 1' },
-  { name: 'Measurements', path: '/admin/measurements', heading: 'Measurements', answered: '4,321' },
+  { name: 'Measurements', path: '/admin/measurements', heading: 'Measurements', answered: '1,644' },
   {
     name: 'Database',
     path: '/admin/database',
