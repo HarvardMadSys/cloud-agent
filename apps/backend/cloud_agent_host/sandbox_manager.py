@@ -36,7 +36,7 @@ from cloud_agent_host.container.sandbox import (
     build_backend_from_env,
 )
 from cloud_agent_host.container.sandbox_preflight import preflight
-from cloud_agent_host.environment_preparation import EnvironmentPreparation
+from cloud_agent_host.environment.environment_preparation import EnvironmentPreparation
 from cloud_agent_host.ephemeral_sign_in import EphemeralSignInManager
 from cloud_agent_host.logging_utils import configure_process_logging, get_logger
 from cloud_agent_host.loops import HostLoops

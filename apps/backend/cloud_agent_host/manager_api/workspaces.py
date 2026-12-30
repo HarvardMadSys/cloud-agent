@@ -13,7 +13,7 @@ from fastapi.responses import StreamingResponse
 from cloud_agent_host.container.chat_sandbox import CHAT_WORKDIR
 from cloud_agent_host.container.chat_sandbox_models import ArchiveExportTooLarge
 from cloud_agent_host.container.sandbox import SandboxError
-from cloud_agent_host.environment_preparation import EnvironmentScriptFailed
+from cloud_agent_host.environment.environment_preparation import EnvironmentScriptFailed
 from cloud_agent_host.manager_api.context import (
     ProfilingContext,
     StartSeq,

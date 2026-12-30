@@ -26,7 +26,10 @@ from cloud_agent_host.driver_errors import (
     ForkPointUnknown,
     NativeSessionGone,
 )
-from cloud_agent_host.environment_preparation import EnvironmentPreparation, EnvironmentScriptFailed
+from cloud_agent_host.environment.environment_preparation import (
+    EnvironmentPreparation,
+    EnvironmentScriptFailed,
+)
 from cloud_agent_host.logging_utils import get_logger
 from cloud_agent_host.member_manifest import SharedMemberManifest
 from cloud_agent_host.operation_call import SandboxManagerCall

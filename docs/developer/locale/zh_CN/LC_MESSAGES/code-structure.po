@@ -1200,6 +1200,16 @@ msgid ""
 msgstr "保留容器中常驻的 CLI 进程，以及每个进程如何启动和复用"
 
 #: ../developer/code-structure.md
+msgid "`environment/`"
+msgstr ""
+
+#: ../developer/code-structure.md
+msgid ""
+"Repository environments: preparation, the group of a test or prebuild, "
+"and the setup script"
+msgstr "仓库环境：准备、测试或预构建所用的沙箱组，以及安装脚本"
+
+#: ../developer/code-structure.md
 msgid "`launch/`, `runtimes/`, `manager_api/`"
 msgstr ""
 
@@ -1322,16 +1332,12 @@ msgid ""
 msgstr "为对话或环境测试准备源代码的可信 Git 操作"
 
 #: ../developer/code-structure.md
-msgid ""
-"`environment_preparation`, `environment_run`, `setup`, "
-"`action_receipts`"
+msgid "`action_receipts`"
 msgstr ""
 
 #: ../developer/code-structure.md
-msgid ""
-"Repository environments: preparation, the group of a test or prebuild, "
-"the setup script and manual commands"
-msgstr "仓库环境：准备、测试或预构建所用的沙箱组、安装脚本和手动命令"
+msgid "What became of each manual command of an environment"
+msgstr "环境中每条手动命令的结果"
 
 #: ../developer/code-structure.md
 msgid "`upload_receipts`, `terminal_session`"

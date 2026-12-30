@@ -85,10 +85,10 @@ layers = [
         "archive", "member_manifest", "supervisor",
     ] },
     { name = "sessions", holds = "Live CLI sessions, the adapter of each CLI, and what a member gets before and beside its CLI", modules = [
-        "cli_connection", "drivers", "environment_preparation", "environment_run", "kept_logins", "launch",
-        "launch_record", "loopback", "member_setup", "native_memories", "native_process_input",
-        "platform_instructions", "resident", "runtimes", "sandbox_browser", "sandbox_incidents",
-        "sandbox_mcp", "setup", "ssh_access", "subscription_sign_in", "workspace", "workspace_history",
+        "cli_connection", "drivers", "environment", "kept_logins", "launch", "launch_record", "loopback",
+        "member_setup", "native_memories", "native_process_input", "platform_instructions", "resident",
+        "runtimes", "sandbox_browser", "sandbox_incidents", "sandbox_mcp", "ssh_access",
+        "subscription_sign_in", "workspace", "workspace_history",
     ] },
     { name = "sandbox", holds = "The container of one group: its members, files, terminals and markers", modules = [
         "container.chat_sandbox", "container.chat_sandbox_create", "container.chat_sandbox_exec",

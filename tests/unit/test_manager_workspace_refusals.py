@@ -23,9 +23,9 @@ from cloud_agent_host.container.chat_sandbox_models import (
     SandboxNotRunning,
 )
 from cloud_agent_host.container.sandbox import SandboxError, TerminalNotSupportedError
-from cloud_agent_host.environment_preparation import EnvironmentScriptFailed
+from cloud_agent_host.environment.environment_preparation import EnvironmentScriptFailed
+from cloud_agent_host.environment.setup import SetupResult
 from cloud_agent_host.session_lifecycle import RunsNotEnded, SessionBusy, SessionInTransition
-from cloud_agent_host.setup import SetupResult
 from cloud_agent_host.workspace import retained_workspace
 from cloud_agent_shared.contract.manager_files import (
     COMPARE_FILES,

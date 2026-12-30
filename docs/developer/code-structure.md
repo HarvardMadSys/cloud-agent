@@ -86,11 +86,10 @@ HOST  cloud_agent_host/
                 sandbox_manager_client  sandbox_manager_profiling_policy  service
                 source_prefetch  source_preparation  terminal_session  turn  turn_log
   supervisor    archive  member_manifest  supervisor
-  sessions      cli_connection  drivers  environment_preparation  environment_run  kept_logins
-                launch  launch_record  loopback  member_setup  native_memories
-                native_process_input  platform_instructions  resident  runtimes
-                sandbox_browser  sandbox_incidents  sandbox_mcp  setup  ssh_access
-                subscription_sign_in  workspace  workspace_history
+  sessions      cli_connection  drivers  environment  kept_logins  launch  launch_record
+                loopback  member_setup  native_memories  native_process_input
+                platform_instructions  resident  runtimes  sandbox_browser  sandbox_incidents
+                sandbox_mcp  ssh_access  subscription_sign_in  workspace  workspace_history
   sandbox       container.chat_sandbox  container.chat_sandbox_create
                 container.chat_sandbox_exec  container.chat_sandbox_listing
                 container.chat_sandbox_members  container.chat_sandbox_observation
@@ -321,6 +320,7 @@ The host package groups its modules by concern. Paths below are relative to
 | `loopback/` | The service beside a member's CLI, which meters the CLI's requests and translates their protocol |
 | `workspace/` | Workspace files, Git views, downloads, and the commands behind them |
 | `resident/` | Live CLI processes in retained containers, and how each is launched and reused |
+| `environment/` | Repository environments: preparation, the group of a test or prebuild, and the setup script |
 | `launch/`, `runtimes/`, `manager_api/` | Launch facets, the Agent CLI adapters, and the Sandbox Manager's HTTP layer |
 
 The top level keeps the process entry points (`runner.py`,
@@ -340,7 +340,7 @@ a runner) and the modules several packages share, such as `claimed_job.py`,
 | `request_meter` | A member's model requests, as its loopback service reports them |
 | `subscription_sign_in`, `kept_logins`, `github_relay_env`, `ssh_access` | A member's vendor sign-in, its way to the GitHub relay, and its SSH servers |
 | `source_preparation`, `source_prefetch` | The trusted Git work that prepares the source of a chat or of an environment's test |
-| `environment_preparation`, `environment_run`, `setup`, `action_receipts` | Repository environments: preparation, the group of a test or prebuild, the setup script and manual commands |
+| `action_receipts` | What became of each manual command of an environment |
 | `upload_receipts`, `terminal_session` | Which attachments a container has, and terminals |
 | `sandbox_browser`, `sandbox_mcp`, `native_memories`, `platform_instructions` | The sandbox's browser and MCP servers, the notes a CLI keeps, and what the platform tells an agent |
 | `sandbox_incidents`, `sandbox_incident_routes`, `storage_admission` | Sandbox incidents, and refusing new sandboxes when storage is short |
