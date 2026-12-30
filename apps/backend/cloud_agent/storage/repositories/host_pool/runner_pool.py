@@ -256,7 +256,8 @@ class RunnerPoolMixin(HostPoolBase):
         data was taken rather than from whenever the client's clock says.
 
         Returns:
-            ``(hosts, active_host, selected_versions, observed_at)``. A host's
+            ``(hosts, active_host, selected_versions, observed_at)``, the hosts by name, so
+            that a page does not change their places with every heartbeat. A host's
             ``slots_used`` is what a claim counts: the slots of its running
             turns and of its environment runs.
         """
@@ -279,7 +280,7 @@ class RunnerPoolMixin(HostPoolBase):
                         WHERE g.host = agent_runner_hosts.host AND {UNMOVABLE_GROUP_SQL})
                            AS sandboxes_unmovable
                 FROM agent_runner_hosts
-                ORDER BY last_seen_at DESC
+                ORDER BY host
                 """
             )
         active = None if policy is None else policy["active_host"]
@@ -525,6 +526,6 @@ class RunnerPoolMixin(HostPoolBase):
         }
 
     async def list_runner_hosts(self) -> list[dict[str, Any]]:
-        """Return every host in the pool, the one heard from most recently first."""
+        """Return every host in the pool, by name."""
         hosts, _, _, _ = await self.runner_pool()
         return hosts
