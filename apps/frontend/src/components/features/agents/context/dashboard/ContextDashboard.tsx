@@ -28,7 +28,7 @@ import { TimingStats } from './TimingStats';
 import { TokenStats } from './TokenStats';
 import { useComposition, useCompositionCache } from './useComposition';
 import { useCrossHighlight } from './useCrossHighlight';
-import { useWidth } from './useWidth';
+import { useWidth } from '@/lib/useWidth';
 import { WindowCard } from './WindowCard';
 
 export const TWO_COLUMNS_PX = 760;

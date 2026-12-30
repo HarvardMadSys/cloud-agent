@@ -1,17 +1,15 @@
 'use client';
 
-import { Fragment } from 'react';
+import { Fragment, useRef } from 'react';
 
 import { useT } from '@/components/providers';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { FilterChip } from '@/components/ui/FilterChip';
-import { formatDuration } from '@/lib/metricFormat';
+import { wholeDuration } from '@/lib/metricFormat';
 import type { Translator } from '@/lib/i18n/translate';
-import type { AxisTick } from './trajectoryAxis';
+import { useWidth } from '@/lib/useWidth';
+import { axisLabels, type AxisTick } from './trajectoryAxis';
 import type { DomainRange, TimelineMode, TimelineModel } from './trajectoryTimeline';
-
-/** A tick label this close to an edge is aligned to that edge, so it is not cut off. */
-const EDGE_LABEL_FRACTION = 0.04;
 
 export function OverviewControls({
   mode,
@@ -81,37 +79,31 @@ export function OverviewGrid({ ticks, window }: { ticks: AxisTick[]; window: Dom
 
 /** The tick labels under the track, for the window on screen. */
 export function OverviewAxis({ ticks, window }: { ticks: AxisTick[]; window: DomainRange }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const width = useWidth(ref) || 600;
   return (
     <div
+      ref={ref}
       aria-hidden="true"
       data-timeline-axis="true"
       className="relative h-4 min-w-0 flex-1 overflow-hidden text-[12px] leading-none tabular-nums text-muted"
     >
-      {ticks.map((tick) => {
-        const fraction = fractionIn(window, tick.at);
-        const shift =
-          fraction < EDGE_LABEL_FRACTION
-            ? '0'
-            : fraction > 1 - EDGE_LABEL_FRACTION
-              ? '-100%'
-              : '-50%';
-        return (
-          <span
-            key={tick.at}
-            data-axis-tick={tick.label}
-            className="absolute top-0.5 whitespace-nowrap"
-            style={{ left: `${fraction * 100}%`, transform: `translateX(${shift})` }}
-          >
-            {tick.label}
-          </span>
-        );
-      })}
+      {axisLabels(ticks, window, width).map(({ at, label, left }) => (
+        <span
+          key={at}
+          data-axis-tick={label}
+          className="absolute top-0.5 whitespace-nowrap"
+          style={{ left: `${(left / width) * 100}%` }}
+        >
+          {label}
+        </span>
+      ))}
     </div>
   );
 }
 
 function breakTitle(t: Translator, removedMs: number): string {
-  return t('trajectory.gapRemoved', { duration: formatDuration(removedMs) ?? '' });
+  return t('trajectory.gapRemoved', { duration: wholeDuration(removedMs) ?? '' });
 }
 
 /**

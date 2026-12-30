@@ -208,7 +208,9 @@ export function overviewAnswers(now = Date.now()) {
         host({
           host: `compute-${name}`,
           status,
+          // Each has turns, the offline one too, whose places count for as long as it does.
           slots_total: status === 'offline' ? 8 : 12,
+          slots_used: 2,
           last_heartbeat_at: iso(now - silence(status)),
           seconds_since_seen: silence(status) / 1000,
         }),

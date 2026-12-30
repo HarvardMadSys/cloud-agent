@@ -73,6 +73,7 @@ export function UserValueWords({ children }: { children: ReactNode }) {
       undoLeavesOut: (saved, names) => t('adminAccounts.values.undoLeavesOut', { saved, names }),
       changedBack: t('adminAccounts.values.changedBack'),
       notChangedBack: (why) => t('adminAccounts.values.notChangedBack', { why }),
+      undoLost: (why) => t('adminAccounts.values.undoLost', { why }),
       changedAgain: (names) => t('adminAccounts.values.changedAgain', { names }),
     };
   }, [locale, t]);

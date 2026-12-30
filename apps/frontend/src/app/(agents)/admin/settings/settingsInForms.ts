@@ -15,6 +15,9 @@ const SETUP = 'server_setup.';
 export const hrefInForms = (subject: string, key: string) =>
   key.startsWith(SETUP) ? `${SERVER_SETUP}#${key}` : subjectHref(subject, key);
 
+/** The one setting that has a form to itself, which a search finds by more words. */
+export const NEW_SERVER_KEY = hrefInForms('servers', 'ssh_connection_id');
+
 /** The fields of the form that prepares servers, by what follows `server_setup.` in the key. */
 const SETUP_FIELDS: Record<string, string | undefined> = {
   slots: 'slots',

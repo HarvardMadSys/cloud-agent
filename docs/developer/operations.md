@@ -208,6 +208,14 @@ found by the name it had before. Results can be edited where they are listed; th
 line under a name leads to the setting on its page. A setting's declaration holds
 these words (`former_label`, `search_words`).
 
+**Search** in the sidebar of Admin finds pages, settings, servers and users from
+any page of the console. The keys that the account has set for Search open it as
+well: Ctrl+K, or Command+K on a Mac, unless they were changed under **My settings
+→ Keyboard shortcuts**. It finds a setting by the same words as **Find a setting**
+and opens its page at that setting. In place of a setting that does not apply with
+the saved values, it names the one to change first. Users are found by name,
+email, login name, phone or ID.
+
 A saved credential is sent only where it was entered for. The SMTP password
 goes with the SMTP host, port and security, the GitHub App's **Private key** and
 **OAuth client secret** with the **GitHub API address**, and the provider
@@ -3014,13 +3022,28 @@ kept_) and an ordinary removal finishes once that clears.
 for every server: turn time limit, repository size limit, container CPU, memory
 and disk, idle timeout, sessions per sandbox, workspace command and file limits,
 and terminal limits (the less common ones under Advanced). The **Sandbox** table
-in a server's settings overrides them for that server. The API
-is `PUT /admin/agent/host-settings` and
-`PUT /admin/agent/runner-hosts/<host>/settings` with
-`{"settings": {"<key>": N}}`; `null` clears a key. A server's value wins over the
-global one, and otherwise the built-in default applies. `ENVIRONMENT.md`
-§_Sandbox settings from the admin pages_ lists the precedence and initial
-variables; once imported, `.env` edits have no effect.
+in a server's settings overrides them for that server. A server's value wins over
+the global one, and otherwise the built-in default applies. `ENVIRONMENT.md`
+§_Sandbox settings from the admin pages_ lists the keys, the precedence and the
+initial variables; once imported, `.env` edits have no effect.
+
+The API for every server is `GET` and `PUT` `/admin/agent/configuration`, with the
+document `servers`. A save names the keys that it changes, where `null` clears one,
+and the revision that was read:
+
+```sh
+api=https://agent.example.org/api/admin/agent/configuration
+auth="Authorization: Bearer $ADMIN_TOKEN"
+revision=$(curl -fsS -H "$auth" "$api" | jq .documents.servers.revision)
+curl -fsS -X PUT -H "$auth" -H "Content-Type: application/json" "$api" -d '{
+  "documents": [{"document": "servers", "reviewed_revision": '"$revision"',
+    "changes": {"agent_timeout_s": 10800, "terminal_max_sessions": null}}]}'
+```
+
+A key that somebody else changed since that revision is answered with 409, and
+nothing is saved. One server's own values are saved with
+`PUT /admin/agent/runner-hosts/<host>/settings` and `{"settings": {"<key>": N}}`,
+where `null` clears a key too.
 
 Settings travel in the heartbeat answer. Until every online server uses the saved
 values, the page says how many do. Nothing running is cut short: a turn keeps its time limit,
@@ -3255,8 +3278,8 @@ builds.
 checkpoints and environment snapshots are read back and deleted: by the exact
 object version their record names, in the bucket the policy names now, since
 the record names no bucket. A copy to another bucket does not keep object
-versions. So the control plane refuses to change the bucket (HTTP 409,
-`archive_bucket_locked`; the card shows the reason beside the bucket) while the
+versions. So the control plane refuses to change the bucket (HTTP 422,
+`settings_refused`; the page shows the reason beside the bucket) while the
 current one holds a checkpoint of a sandbox whose deletion has not completed, or
 an environment snapshot that is being built, ready, superseded or being deleted.
 Of a `lost` sandbox, only the checkpoint that it can be

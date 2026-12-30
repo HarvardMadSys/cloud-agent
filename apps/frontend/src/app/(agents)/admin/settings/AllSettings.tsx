@@ -4,17 +4,30 @@ import Link from 'next/link';
 
 import { Bone } from '@/components/ui/Bone';
 import { ForwardIcon } from '@/components/ui/icons';
+import { PartWaiting } from '@/components/ui/PartWaiting';
 import { StatusText } from '@/components/ui/StatusText';
+import { onDemand } from '@/lib/onDemand';
 
 import { useAdminView } from '../adminKept';
 import { autoScaling } from '../reads/servers';
 import { useAdminRead } from '../useAdminRead';
 import { fieldsOf, isChanged, type ServerChoices, type Subject } from './catalogue';
-import { RecentChanges } from './RecentChanges';
+import type { RecentChangesProps } from './RecentChanges';
+import { RecentChangesSection } from './RecentChangesSection';
 import type { SetupLeft } from './setupLeft';
 import { subjectHref } from './subjects';
 import { summaryOf } from './summaries';
 import type { ConfigurationState } from './useConfiguration';
+
+/** No subject needs their code. */
+const RecentChanges = onDemand<RecentChangesProps>(
+  async () => (await import('./RecentChanges')).RecentChanges,
+  (_, waiting) => (
+    <RecentChangesSection loading={!waiting.retry}>
+      <PartWaiting {...waiting} />
+    </RecentChangesSection>
+  ),
+);
 
 const ignoreDenied = () => {};
 

@@ -36,7 +36,6 @@ const READ_AHEAD = new Set([
   '/admin/agent/overview',
   '/admin/agent/overview/security-checks',
   '/admin/agent/runner-hosts',
-  '/admin/agent/sandbox-archive-settings',
   '/admin/agent/sandboxes',
   '/admin/agent/servers',
   '/admin/agent/startups',

@@ -15,7 +15,7 @@ import { stepKind, stepLabel } from './trajectoryStepText';
 import { LaneLabel } from './TrajectoryFilters';
 import type { StepFilter } from './trajectoryNavigation';
 import type { TrajectoryLane } from './trajectorySteps';
-import { formatDuration } from '@/lib/metricFormat';
+import { wholeDuration } from '@/lib/metricFormat';
 import { BreakMarkers, OverviewAxis, OverviewControls, OverviewGrid } from './OverviewParts';
 import { LANE_TONE } from '@/design/colors/trajectory';
 import { axisTicks } from './trajectoryAxis';
@@ -84,7 +84,7 @@ function markTitle(t: Translator, span: TimelineModel['spans'][number]): string 
     kind: stepKind(t, span.kind),
   });
   if (span.durationMs === null) return span.approximate ? `${title} · —` : title;
-  const timed = `${title} · ${formatDuration(span.durationMs)}`;
+  const timed = `${title} · ${wholeDuration(span.durationMs)}`;
   return span.floor ? `${timed}\n${t('trajectory.spanPartial')}` : timed;
 }
 
