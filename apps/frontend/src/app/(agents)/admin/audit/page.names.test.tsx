@@ -25,8 +25,8 @@ vi.mock('@/components/providers', () => ({
   useAuth: () => ({ state: { user: { id: 'u-me' } } }),
 }));
 vi.mock('@/components/providers/AuthProvider', () => ({ useSignedInAccount: () => 'u-me' }));
-vi.mock('@/lib/api/adminSettings', () => ({
-  getAgentAdminSettings: async () => ({ revision: 1, definitions: [], settings: {} }),
+vi.mock('@/lib/api/adminConfiguration', () => ({
+  getConfiguration: async () => ({ pages: [], documents: {} }),
 }));
 vi.mock('@/lib/api/admin', () => ({ listAdminAuditLog: vi.fn() }));
 vi.mock('@/lib/api/compute', () => ({
@@ -261,6 +261,19 @@ describe('the names of settings in the Audit log', () => {
     ).toBeVisible();
   });
 
+  it('come again with Refresh, in one request', async () => {
+    vi.mocked(getConfiguration).mockResolvedValue({ ...configurationOf(), pages: [] });
+    holds(smtp);
+    await open();
+    expect(await screen.findByText(/^accounts smtp port: 0 → 587/)).toBeVisible();
+    expect(getConfiguration).toHaveBeenCalledOnce();
+
+    vi.mocked(getConfiguration).mockResolvedValue(configurationOf());
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    expect(await screen.findByText(/^SMTP port: Automatic → 587/)).toBeVisible();
+    expect(getConfiguration).toHaveBeenCalledTimes(2);
+  });
+
   it('have an outline until they are read, and are the keys where they cannot be', async () => {
     let fail = () => {};
     vi.mocked(getConfiguration).mockReturnValue(
@@ -271,7 +284,7 @@ describe('the names of settings in the Audit log', () => {
     const [, row] = screen.getAllByRole('row');
     expect(outline(row)).not.toBeNull();
     await act(async () => fail());
-    expect(outline(row)).toBeNull();
+    await waitFor(() => expect(outline(row)).toBeNull());
     expect(row).toHaveTextContent('accounts smtp port: 0 → 587');
   });
 });

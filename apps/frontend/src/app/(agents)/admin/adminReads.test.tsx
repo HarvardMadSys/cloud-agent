@@ -5,18 +5,19 @@ import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { clearAccountResources } from '@/components/features/profile/accountResource';
-import { getAgentAdminSettings, type AgentAdminSettings } from '@/lib/api/adminSettings';
+import { getConfiguration, type Configuration } from '@/lib/api/adminConfiguration';
 import { getAdminQueueStatus } from '@/lib/api/queueStatus';
 import { appQueryClient } from '@/lib/query/appQueryClient';
 import { APIError } from '@/lib/utils/errors';
 import { deferred } from '@/test/deferred';
+import { configurationOf } from '@/test/settings';
 
+import { ADMIN_UNANSWERED_CHANGE_MS } from './adminKept';
 import { AdminNavigation } from './AdminNavigation';
 import {
   ADMIN_QUEUE_REFRESH_MS,
   ADMIN_READ_LIMIT_MS,
   ADMIN_SETTINGS_REFRESH_MS,
-  ADMIN_UNANSWERED_CHANGE_MS,
   adminSettingsQuery,
   readAdminSettings,
   settingsChanged,
@@ -24,6 +25,7 @@ import {
   useSettingsRevision,
 } from './adminReads';
 import AdminLayout from './layout';
+import { configuration } from './reads/settings';
 
 const ADMIN = { allowed: true, permissions: ['agent.use', 'agent.admin'] };
 const auth = vi.hoisted(() => ({ user: { id: 'admin-a', agent_access: {} as unknown } }));
@@ -37,27 +39,32 @@ vi.mock('@/components/providers/AuthProvider', async (original) => ({
   ...(await original<typeof import('@/components/providers/AuthProvider')>()),
   useSignedInAccount: () => auth.user.id,
 }));
-vi.mock('@/lib/api/adminSettings', () => ({ getAgentAdminSettings: vi.fn() }));
+vi.mock('@/lib/api/adminConfiguration', () => ({ getConfiguration: vi.fn() }));
 
-const readSettings = vi.mocked(getAgentAdminSettings);
+const readSettings = vi.mocked(getConfiguration);
 const readQueue = vi.mocked(getAdminQueueStatus);
 const CHECKED = '2026-01-01T00:00:00Z';
 
+const groupOf = (label: string) => ({
+  key: label,
+  label,
+  required: true,
+  configured: false,
+  needs_setup: true,
+  missing: [],
+});
+
 function settings(
   missing: string | null,
-  over: Partial<AgentAdminSettings> = {},
-): AgentAdminSettings {
+  { revision = 1, ...over }: Partial<Configuration> & { revision?: number } = {},
+): Configuration {
   return {
-    revision: 1,
-    definitions: [],
-    values: {},
-    secret_configured: {},
+    ...configurationOf(),
+    documents: { application: { revision, settings: {} } },
     setup: {
       required: missing !== null,
       bootstrap_missing: [],
-      groups: missing
-        ? [{ key: missing, label: missing, required: true, needs_setup: true, missing: [] }]
-        : [],
+      groups: missing === null ? [] : [groupOf(missing)],
     },
     ...over,
   };
@@ -113,13 +120,25 @@ describe('the reads every admin page shares', () => {
   });
 
   it('goes on with a read when its page is left before the answer', async () => {
-    const answer = deferred<AgentAdminSettings>();
+    const answer = deferred<Configuration>();
     readSettings.mockReturnValue(answer.promise);
     const { rerender } = render(admin(activity));
     rerender(admin(users));
     expect(readSettings.mock.calls[0][0]?.aborted).toBe(false);
     answer.resolve(settings('Compute'));
     expect(await setupNotice()).toHaveTextContent('Compute');
+    expect(readSettings).toHaveBeenCalledOnce();
+  });
+
+  it('sends one request for the settings with the pages that open with them', async () => {
+    const answer = deferred<Configuration>();
+    readSettings.mockReturnValue(answer.promise);
+    const page = configuration.read('admin-a');
+    render(admin(activity));
+    answer.resolve(settings('Compute'));
+    expect(await setupNotice()).toHaveTextContent('Compute');
+    await expect(page).resolves.toEqual(settings('Compute'));
+    await configuration.preload('admin-a');
     expect(readSettings).toHaveBeenCalledOnce();
   });
 
@@ -194,7 +213,8 @@ describe('the reads every admin page shares', () => {
     };
     rerender(admin(activity));
     expect(screen.getByRole('heading', { name: 'Admin access required' })).toBeVisible();
-    expect(appQueryClient.getQueryCache().getAll()).toEqual([]);
+    const left = appQueryClient.getQueryCache().getAll();
+    expect(left.filter(({ state }) => state.data !== undefined)).toEqual([]);
   });
 
   it("never shows one account the other's answer", async () => {
@@ -220,10 +240,10 @@ describe('the reads every admin page shares', () => {
   });
 });
 
-/** As the settings pages do. */
+/** As the settings pages do, under the notices. */
 function ReadsRevision({ revision }: { revision?: number }) {
   useSettingsRevision(revision);
-  return null;
+  return users;
 }
 
 describe('a change of the settings', () => {
@@ -234,6 +254,40 @@ describe('a change of the settings', () => {
     rerender(admin(<ReadsRevision revision={1} />));
     expect(readSettings).toHaveBeenCalledOnce();
     rerender(admin(<ReadsRevision revision={2} />));
+    await waitFor(() =>
+      expect(screen.queryByText(/Administrator setup required/)).not.toBeInTheDocument(),
+    );
+    expect(readSettings).toHaveBeenCalledTimes(2);
+  });
+
+  it('is taken from the page that has read it, without another request', async () => {
+    const { rerender } = render(admin(activity));
+    await setupNotice();
+    configuration.keep('admin-a', settings(null, { revision: 3 }));
+    rerender(admin(<ReadsRevision revision={3} />));
+    await waitFor(() =>
+      expect(screen.queryByText(/Administrator setup required/)).not.toBeInTheDocument(),
+    );
+    expect(readSettings).toHaveBeenCalledOnce();
+  });
+
+  it('is not taken from a page that shows an earlier revision', async () => {
+    readSettings.mockResolvedValue(settings('Sign-in', { revision: 3 }));
+    const { rerender } = render(admin(activity));
+    await setupNotice();
+    configuration.keep('admin-a', settings(null, { revision: 2 }));
+    rerender(admin(<ReadsRevision revision={2} />));
+    await act(async () => {});
+    expect(await setupNotice()).toBeInTheDocument();
+    expect(readSettings).toHaveBeenCalledOnce();
+  });
+
+  it('is read where the kept answer is older than the revision that the page has', async () => {
+    const { rerender } = render(admin(activity));
+    await setupNotice();
+    readSettings.mockResolvedValue(settings(null, { revision: 5 }));
+    configuration.keep('admin-a', settings('Email', { revision: 4 }));
+    rerender(admin(<ReadsRevision revision={5} />));
     await waitFor(() =>
       expect(screen.queryByText(/Administrator setup required/)).not.toBeInTheDocument(),
     );

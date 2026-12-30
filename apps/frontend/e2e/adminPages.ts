@@ -3,6 +3,7 @@
 import type { Page } from '@playwright/test';
 import { capacity, GIB, host } from '../src/app/(agents)/admin/hosts/capacityTestFixtures';
 import type { AgentHostCapacityHistory } from '../src/lib/api/admin';
+import type { Configuration } from '../src/lib/api/adminConfiguration';
 import { autoscalingMember, autoscalingPool } from '../src/test/autoscaling';
 import { ADA, configurationOf } from '../src/test/settings';
 
@@ -554,49 +555,24 @@ const tables = (size: Size) => ({
   })),
 });
 
-/** Registry categories by the section that shows them, in the registry's order. */
-const CATEGORIES = [
-  ['Appearance', 6],
-  ['Sign-in', 2],
-  ['Accounts', 24],
-  ['Attachments', 5],
-  ['Model sign-in', 7],
-  ['Bring your own subscription', 5],
-  ['Source control', 9],
-  ['Operations', 13],
-  ['Execution', 3],
-  ['Compute', 4],
-  ['Agent versions', 1],
-] as const;
-
-const MAIL_SETUP = {
-  key: 'sign_in',
-  label: 'Account mail links',
+/** Of a deployment that has no web address yet. */
+export const MAIL_NEEDED: NonNullable<Configuration['setup']> = {
   required: true,
-  needs_setup: true,
-  missing: [{ key: 'web_base_url', label: 'Web address' }],
+  groups: [
+    {
+      key: 'sign_in',
+      label: 'Account mail links',
+      required: true,
+      configured: false,
+      needs_setup: true,
+      missing: [{ key: 'web_base_url', label: 'Web address' }],
+    },
+  ],
+  bootstrap_missing: [],
 };
 
-export const settings = (required = false) => {
-  const definitions = CATEGORIES.flatMap(([category, count]) =>
-    Array.from({ length: count }, (_, index) => ({
-      key: `${category.toLowerCase().replaceAll(' ', '_')}.setting_${index}`,
-      label: `${category} setting ${index}`,
-      description: 'What the setting changes, in one sentence that may take a second line.',
-      category,
-      kind: 'string',
-      default: '',
-      secret: false,
-    })),
-  );
-  return {
-    revision: 1,
-    definitions,
-    values: Object.fromEntries(definitions.map(({ key }) => [key, ''])),
-    secret_configured: {},
-    setup: { required, groups: required ? [MAIL_SETUP] : [], bootstrap_missing: [] },
-  };
-};
+/** The settings of that deployment. */
+export const needingSetup = () => configurationOf({}, {}, MAIL_NEEDED);
 
 const adminTokens = (size: Size) => ({
   tokens: rows(size, 2, 9, (index) => ({
@@ -658,7 +634,6 @@ const ADMIN = '**/api/admin/agent';
 
 /** Every read of the console, by the name a spec holds it under. */
 const READS = {
-  settings: [`${ADMIN}/settings`, () => settings()],
   queue: [`${ADMIN}/queue-status`, () => ({ alarm: '', queue: {} })],
   accounts: ['**/api/v1/admin/accounts?*', accounts],
   administrators: ['**/api/v1/admin/accounts?*admin=true*', administrators],
@@ -745,7 +720,9 @@ export const PAGES = {
 
 export type AdminPath = keyof typeof PAGES;
 
-export const readsOf = (path: AdminPath): Read[] => ['queue', 'settings', ...PAGES[path]];
+export const readsOf = (path: AdminPath): Read[] => [
+  ...new Set<Read>(['queue', 'configuration', ...PAGES[path]]),
+];
 
 /**
  * Signs in an administrator whose every read waits for `answer`. `replies` replace what a read

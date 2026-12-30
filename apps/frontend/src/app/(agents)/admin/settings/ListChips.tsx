@@ -17,7 +17,7 @@ export function ListChips({
 }: {
   only: Only | null;
   settings: ConfigurationState;
-  /** Null while it is not known. */
+  /** Null until the settings are read, or when they do not say it. */
   left: SetupLeft | null;
   onOnly: (only: Only | null) => void;
 }) {
@@ -40,7 +40,6 @@ export function ListChips({
           onRetry={() => void retry()}
         />
       )}
-      {/* Last, since its answer comes by itself. */}
       {configuration && (!left || left.count || only === 'setup') ? (
         <FilterChip
           {...chip('setup')}

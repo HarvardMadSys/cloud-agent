@@ -1,6 +1,7 @@
 import type { Locator, Page } from '@playwright/test';
 import { settled } from './motion';
 import { expect, test } from './network-change';
+import { SettingsServer } from './settingsServer';
 
 const lead = {
   id: '01LEAD',
@@ -85,17 +86,7 @@ async function asAdministrator(page: Page, listed: URL[]) {
       },
     }),
   );
-  await page.route('**/api/admin/agent/settings', (route) =>
-    route.fulfill({
-      json: {
-        revision: 1,
-        definitions: [],
-        values: {},
-        secret_configured: {},
-        setup: { required: false, groups: [], bootstrap_missing: [] },
-      },
-    }),
-  );
+  await new SettingsServer().route(page);
   await page.route('**/api/v1/admin/accounts?*', (route) => {
     const url = new URL(route.request().url());
     listed.push(url);
