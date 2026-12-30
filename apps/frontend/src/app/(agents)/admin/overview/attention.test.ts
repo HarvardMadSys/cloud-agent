@@ -55,6 +55,13 @@ function servers(...items: [ComputeAllocation, Host?][]) {
   return overviewServers(inventory, { pool: runnerPool(), readAtMs: 0 });
 }
 
+/** A server whose creation stopped, which it tells itself. */
+function neverCame(id: string): ComputeAllocation {
+  const said = { message: 'No free node.', blocked_reasons: [], can_retry: true };
+  const creation = { id: `${id}-acquire`, kind: 'acquire', state: 'failed', ...said } as const;
+  return allocation(id, { state: 'pending', nodes: [], creation });
+}
+
 function settings(setup: Partial<NonNullable<AgentAdminSettings['setup']>>): AgentAdminSettings {
   return {
     revision: 1,
@@ -293,6 +300,17 @@ describe('server operations that need attention', () => {
       }),
     ).toEqual(['error: Server elm is offline', 'error: Adding ash stopped | Docker is missing.']);
   });
+
+  it('says the same of a creation that stopped so long ago that no list of operations has it', () => {
+    const ash = neverCame('ash');
+    const line = ['error: Adding ash stopped | No free node.'];
+    const reads = { servers: servers([ash, null]) };
+    expect(said({ ...reads, operations: [] })).toEqual(line);
+    const listed = serverOperation('ash', 'acquire', { state: 'failed', message: 'No free node.' });
+    expect(said({ ...reads, operations: [listed] })).toEqual(line);
+    // Its host is up, so somebody finished it by hand.
+    expect(said({ servers: servers([{ ...ash, state: 'ready' }]), operations: [] })).toEqual([]);
+  });
 });
 
 describe('auto-scaling that waits for an administrator', () => {
@@ -383,6 +401,11 @@ describe('auto-scaling that waits for an administrator', () => {
     const ash = { servers: servers([allocation('ash'), null]), operations: operations.slice(0, 1) };
     expect(said({ ...ash, pool: stopped('failed_servers', { failed_servers }, 'ash') })).toEqual([
       'warning: Auto-scaling is stopped: 3 servers failed | Adding ash stopped: Docker is missing.',
+    ]);
+    // The server tells it where the list of operations does not have it.
+    const told = { servers: servers([neverCame('ash'), null]), operations: [] };
+    expect(said({ ...told, pool: stopped('acquire_blocked', {}, 'ash') })).toEqual([
+      'warning: Auto-scaling is stopped: needs a decision | Adding ash stopped: No free node.',
     ]);
     // It runs, so the servers have their own lines.
     const runs = { ...why, runtime: autoscalingPool().runtime };

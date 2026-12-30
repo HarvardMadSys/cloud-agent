@@ -5,12 +5,18 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
+from cloud_agent.domain.sandbox_group import GroupState, sql_list
 from cloud_agent.storage._sql.compute_admission import compute_admission
 from cloud_agent.storage._sql.host_slots import slots_beside_turns
 from cloud_agent.storage._sql.hosts import COPIED_SERVERS_SQL, RETAINED_GROUP_SQL
 from cloud_agent.storage._sql.rows import load_json
 
 RowDecoder = Callable[[Any], dict[str, Any]]
+
+#: What an allocation carries of its newest rotation and of the operation that creates it.
+LEADING_OPERATION_SQL = """
+    kind='rotate' AS is_rotation,id,kind,state,step,message,result,created_at,updated_at,
+    completed_at FROM agent_compute_operations WHERE kind IN ('rotate','acquire','import')"""
 
 
 async def load_allocations(conn: Any, decode: RowDecoder) -> list[dict[str, Any]]:
@@ -30,7 +36,7 @@ async def load_allocations(conn: Any, decode: RowDecoder) -> list[dict[str, Any]
     ]
     by_id = {row["id"]: row for row in allocations}
     for row in allocations:
-        row.update(nodes=[], hosts=[], holds=[], rotation=None)
+        row.update(nodes=[], hosts=[], holds=[], rotation=None, creation=None)
     ids = list(by_id)
     for row in await conn.fetch(
         "SELECT * FROM agent_compute_nodes WHERE allocation_id=ANY($1::text[]) ORDER BY id", ids
@@ -57,16 +63,13 @@ async def load_allocations(conn: Any, decode: RowDecoder) -> list[dict[str, Any]
     ):
         by_id[row["allocation_id"]]["holds"].append(dict(row))
     for row in await conn.fetch(
-        """
-        SELECT DISTINCT ON (allocation_id) allocation_id,id,state,step,message,result,
-               created_at,updated_at,completed_at
-        FROM agent_compute_operations WHERE allocation_id=ANY($1::text[]) AND kind='rotate'
-        ORDER BY allocation_id,created_at DESC
-    """,
+        f"SELECT DISTINCT ON (allocation_id,is_rotation) allocation_id,{LEADING_OPERATION_SQL} "
+        "AND allocation_id=ANY($1::text[]) ORDER BY allocation_id,is_rotation,created_at DESC",
         ids,
     ):
-        rotation = decode(row)
-        by_id[rotation.pop("allocation_id")]["rotation"] = rotation
+        operation = decode(row)
+        kept = "rotation" if operation.pop("is_rotation") else "creation"
+        by_id[operation.pop("allocation_id")][kept] = operation
     return allocations
 
 
@@ -82,11 +85,19 @@ async def load_hosts(conn: Any, allocations: list[dict[str, Any]]) -> list[dict[
                h.labels->>'physical_host' AS physical_host,h.broker_url AS sandbox_manager_url,
                (SELECT count(*) FROM agent_sandboxes g
                 WHERE g.host=h.host AND {RETAINED_GROUP_SQL}) AS retained_groups,
+               listed.running_sandboxes,listed.stopped_sandboxes,
                clock_timestamp() AS database_now,
                EXISTS (SELECT 1 FROM agent_host_admission_holds x WHERE x.host=h.host) AS held,
                EXISTS (SELECT 1 FROM agent_host_admission_holds x
                        WHERE x.host=h.host AND x.scope='all_claims') AS all_held
         FROM agent_runner_hosts h LEFT JOIN agent_compute_nodes n ON n.id=h.compute_node_id
+        CROSS JOIN LATERAL (
+            SELECT count(*) FILTER (WHERE g.state={GroupState.RUNNING.sql}) AS running_sandboxes,
+                   count(*) FILTER (WHERE g.state={GroupState.STOPPED.sql}) AS stopped_sandboxes
+            FROM agent_sandboxes g
+            WHERE g.host=h.host AND g.archived_at IS NULL
+              AND g.state IN {sql_list(GroupState.RUNNING, GroupState.STOPPED)}
+        ) listed
         ORDER BY h.host
     """)
     hosts = []
