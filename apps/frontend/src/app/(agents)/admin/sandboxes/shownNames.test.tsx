@@ -6,6 +6,8 @@ import { lookupAccounts } from '@/lib/api/accountLookup';
 import type { AccountEntry } from '@/lib/api/accounts';
 import { getAdminSandboxes } from '@/lib/api/adminSandboxes';
 import { getComputeServers, type ComputeServerSnapshot } from '@/lib/api/compute';
+import { getAdminOverview } from '@/lib/api/adminOverview';
+import { quietOverview } from '@/test/adminOverview';
 import { adminSandbox, SANDBOX_OBSERVED_AT as NOW } from '@/test/adminSandboxes';
 
 import AdminSandboxesPage from './page';
@@ -31,6 +33,7 @@ vi.mock('@/components/providers', () => ({
     },
   }),
 }));
+vi.mock('@/lib/api/adminOverview');
 vi.mock('@/lib/api/adminSandboxes', () => ({ getAdminSandboxes: vi.fn() }));
 
 /** A sandbox titled by its id. */
@@ -59,6 +62,7 @@ const sortBy = (column: string) =>
   );
 
 beforeEach(async () => {
+  vi.mocked(getAdminOverview).mockResolvedValue(quietOverview());
   // Ids run against the names, and each email against its account's name.
   vi.mocked(lookupAccounts).mockResolvedValue({
     accounts: [

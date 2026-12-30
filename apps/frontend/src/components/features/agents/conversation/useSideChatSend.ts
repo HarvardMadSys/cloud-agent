@@ -75,6 +75,7 @@ export function useSideChatSend({
     queue,
     draft,
     files: attachments,
+    box,
     blocked: !ready || !current || unavailable || sendBlocked,
     compose: () => ({
       ...(attachments.ids.length ? { attachment_ids: attachments.ids } : {}),
@@ -93,9 +94,7 @@ export function useSideChatSend({
     // An earlier send that had arrived is shown where it waits or runs. One taken back may have
     // arrived too, with only its answer lost.
     onFailed: (cause) => {
-      const takenBack = cause instanceof TakenBack;
-      if (takenBack || alreadyArrivedText(cause, t)) reload();
-      if (takenBack) box.current?.focus();
+      if (cause instanceof TakenBack || alreadyArrivedText(cause, t)) reload();
     },
   });
 

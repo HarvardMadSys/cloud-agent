@@ -57,6 +57,12 @@ from cloud_agent.tokens import (
     parse_residency_mcp_token,
 )
 from cloud_agent_shared.contract.manager_files import OPEN_PATH, SAVE_FILE
+from cloud_agent_shared.contract.manager_terminals import (
+    CLOSE_TERMINAL,
+    OPEN_TERMINAL,
+    RESIZE_TERMINAL,
+    TYPE_INTO_TERMINAL,
+)
 
 pytestmark = pytest.mark.asyncio
 
@@ -840,18 +846,19 @@ async def test_retained_mutations_honor_thread_fence_even_through_a_settled_turn
             self.calls.append(("write", asked))
             raise AssertionError("durably fenced write reached the sandbox manager")
 
-        async def terminal_input(self, workspace_id: str, terminal_id: str, *, data: str):
-            self.calls.append(("input", workspace_id, terminal_id, data))
+        @answers(TYPE_INTO_TERMINAL)
+        async def terminal_input(self, asked: Asked):
+            self.calls.append(("input", asked))
             raise AssertionError("durably fenced input reached the sandbox manager")
 
-        async def resize_terminal(
-            self, workspace_id: str, terminal_id: str, *, rows: int, cols: int
-        ):
-            self.calls.append(("resize", workspace_id, terminal_id, rows, cols))
+        @answers(RESIZE_TERMINAL)
+        async def resize_terminal(self, asked: Asked):
+            self.calls.append(("resize", asked))
             raise AssertionError("durably fenced resize reached the sandbox manager")
 
-        async def delete_terminal(self, workspace_id: str, terminal_id: str):
-            self.calls.append(("delete", workspace_id, terminal_id))
+        @answers(CLOSE_TERMINAL)
+        async def delete_terminal(self, asked: Asked):
+            self.calls.append(("delete", asked.workspace_id, asked.path["terminal_id"]))
             return _terminal_session_descriptor(state="closed")
 
     sandbox_manager = SandboxManager()
@@ -993,7 +1000,7 @@ async def test_settled_terminal_access_replays_durable_resume_after_restart(
 
     assert response.status_code == 200
     assert sandbox_manager.calls == [
-        ("resume_settled", workspace_id, job_id),
+        ("resume_all", workspace_id, job_id),
         ("list", workspace_id),
     ]
     assert store.jobs[job_id]["terminal_resume_pending"] is False
@@ -1125,9 +1132,8 @@ async def test_terminal_routes_report_missing_sandbox_manager_and_workspace_as_c
         )
 
         class MissingSandboxManager(_TerminalSessionSandboxManager):
-            async def create_terminal(
-                self, workspace_id: str, *, rows: int, cols: int, profiling=None
-            ):
+            @answers(OPEN_TERMINAL)
+            async def create_terminal(self, _asked: Asked):
                 raise SandboxManagerError(404, "shared chat workspace is not materialized")
 
         monkeypatch.setattr(
@@ -1245,7 +1251,7 @@ async def test_cancel_requeued_job_authoritatively_resumes_terminals(
 
     assert response.status_code == 200
     assert response.json()["state"] == "cancelled"
-    assert sandbox_manager.calls == [("resume_settled", thread_id, job_id)]
+    assert sandbox_manager.calls == [("resume_all", thread_id, job_id)]
     assert store.jobs[job_id]["terminal_resume_pending"] is False
 
 
@@ -1275,33 +1281,6 @@ async def test_cancel_reports_its_commit_when_the_workspace_host_cannot_be_reach
     assert response.json()["cancel_requested"] is True
     assert sandbox_manager.calls == []
     assert store.jobs[job_id]["terminal_resume_pending"] is True, "left for the reaper"
-
-
-async def test_finish_restores_terminal_suspension_when_repository_bases_lose_the_lease(
-    client: AsyncClient, store: FakeStorage, monkeypatch: pytest.MonkeyPatch
-):
-    job_id = await _create_job(client)
-    claim = await client.post("/v1/agent/worker/claim", json=_claim_body())
-    auth = {"Authorization": f"Bearer {claim.json()['worker_token']}"}
-    manager = AsyncMock()
-    monkeypatch.setattr(worker, "_worker_sandbox_manager", AsyncMock(return_value=manager))
-    record = AsyncMock(return_value=False)
-    monkeypatch.setattr(store.projects, "record_thread_repository_bases", record)
-
-    response = await client.post(
-        f"/v1/agent/worker/jobs/{job_id}/finish",
-        json={"state": "succeeded", "repository_bases": {"owner/name": "a" * 40}},
-        headers=auth,
-    )
-
-    assert response.status_code == 409
-    record.assert_awaited_once()
-    assert record.await_args.kwargs["repository_bases"] == [("owner/name", "a" * 40)]
-    manager.resume_terminals.assert_awaited_once()
-    manager.suspend_terminals.assert_awaited_once_with(
-        *manager.resume_terminals.await_args.args, job_id=job_id
-    )
-    assert store.jobs[job_id]["state"] == "running"
 
 
 async def test_worker_flow_claim_event_finish(client: AsyncClient, store: FakeStorage):

@@ -11,18 +11,11 @@ import { runResourceBrief } from '../runs/presentTurnResources';
 import { RunStatus } from '../runs/RunStatus';
 import { agentName } from '../agents/agentNames';
 import { ago, number, Time } from '../shared';
+import { taskName, TaskTitle, UntitledId } from '../taskTitle';
 import { workplaceName, workplaceTitle } from '../workplace';
 import { taskMenu, turnMenu, type RowActs } from './activityMenu';
 
-/** Admin reads never return prompt text, so a title taken from the prompt is not here either. */
-const UNTITLED =
-  'Admin pages show a title only when the agent generated it or the owner set it, never one taken from the prompt.';
-
 const TITLE_BONES = ['w-44', 'w-24'];
-
-function Title({ title }: { title: string | null | undefined }) {
-  return title ? <>{title}</> : <span title={UNTITLED}>Untitled</span>;
-}
 
 function Workplace({ of }: { of: Parameters<typeof workplaceName>[0] }) {
   return <span title={workplaceTitle(of)}>{workplaceName(of)}</span>;
@@ -48,7 +41,7 @@ export function Age({ at }: { at: string }) {
 }
 
 /** What can be done with a row, at its end. */
-function menuColumn<Row extends { title?: string | null }>(
+function menuColumn<Row extends { title?: string | null; thread_id: string | null }>(
   itemsOf: (row: Row) => RowMenuItem[],
 ): ListColumn<Row> {
   return {
@@ -59,7 +52,11 @@ function menuColumn<Row extends { title?: string | null }>(
     width: 'w-[4%] list-narrow:w-[6%] list-phone:w-[12%]',
     bones: [],
     cell: (row) => (
-      <RowMenu label={`Actions for ${row.title ?? 'Untitled'}`} items={itemsOf(row)} width={208} />
+      <RowMenu
+        label={`Actions for ${taskName({ title: row.title, id: row.thread_id })}`}
+        items={itemsOf(row)}
+        width={208}
+      />
     ),
   };
 }
@@ -100,9 +97,10 @@ export function taskColumns(acts: RowActs): ListColumn<AdminConversationMatch>[]
       cell: (task) => (
         <>
           <RowName href={conversationHref(task.thread_id, context)}>
-            <Title title={task.title} />
+            <TaskTitle title={task.title} />
           </RowName>
           <RowLine className="truncate">
+            <UntitledId title={task.title} id={task.thread_id} />
             <Workplace of={task} />
             {task.deleted_at ? ' · Deleted by user' : task.archived_at ? ' · Archived' : null}
           </RowLine>
@@ -192,10 +190,11 @@ const TURN_CELLS: ListColumn<AdminRun>[] = [
     cell: (run) => (
       <>
         <RowName href={`/admin/runs/${encodeURIComponent(run.id)}`}>
-          <Title title={run.title} />
+          <TaskTitle title={run.title} />
         </RowName>
         <RowLine className="truncate">
-          Turn {run.turn_no} · <Workplace of={run} />
+          Turn {run.turn_no} · <UntitledId title={run.title} id={run.thread_id} />
+          <Workplace of={run} />
         </RowLine>
         <span className={`mt-1 ${PHONE_LINE}`}>
           <RunStatus state={run.state} />

@@ -234,6 +234,17 @@ describe('sending in a side chat', () => {
     );
   });
 
+  it('moves the focus from Send to the box while the message is on its way', async () => {
+    vi.mocked(submitThreadMessage).mockReturnValueOnce(new Promise(() => {}));
+    render(<SideChat {...props()} />);
+    await ready();
+    const sendButton = screen.getByRole('button', { name: 'Send side chat message' });
+    sendButton.focus();
+    fireEvent.click(sendButton);
+    await waitFor(() => expect(submitThreadMessage).toHaveBeenCalledOnce());
+    expect(screen.getByRole('textbox', { name: 'Message side chat' })).toHaveFocus();
+  });
+
   it('is empty on return when the reader left before the answer, and sends nothing twice', async () => {
     let answered!: () => void;
     const submit = vi.mocked(submitThreadMessage).getMockImplementation()!;

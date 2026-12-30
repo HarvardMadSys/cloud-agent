@@ -3,28 +3,35 @@
 from __future__ import annotations
 
 import asyncio
-import json
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 from unittest.mock import AsyncMock
 
 import httpx
 import pytest
+from tests.support.host_calls import TERMINAL_LIMITS, terminal
 
 from cloud_agent.sandbox_manager import sandbox_manager_client
+from cloud_agent.sandbox_manager.sandbox_commands import open_terminal
 from cloud_agent.sandbox_manager.sandbox_manager_client import (
-    ENVIRONMENT_PREPARATION_TIMEOUT_S,
     SandboxManagerClient,
     SandboxManagerError,
     identity_from_row,
 )
 from cloud_agent_shared.contract.call import NoFields
+from cloud_agent_shared.contract.manager_environment import PREPARATION_S
 from cloud_agent_shared.contract.manager_files import (
     DOWNLOAD_WORKSPACE,
     OPEN_PATH,
     READ_BASE_FILE,
     READ_GIT,
     GitRequest,
+)
+from cloud_agent_shared.contract.manager_terminals import (
+    CLOSE_TERMINAL,
+    FOLLOW_TERMINAL,
+    LIST_TERMINALS,
+    TerminalFollowRequest,
 )
 from cloud_agent_shared.environment import BoundEnvironment
 from cloud_agent_shared.fork_prompt import fork_prompt
@@ -238,7 +245,14 @@ async def test_cancelled_terminal_connect_closes_its_dedicated_http_client(monke
 
     monkeypatch.setattr(sandbox_manager_client.httpx, "AsyncClient", make_client)
     sandbox_manager = SandboxManagerClient("http://sandbox_manager", "secret")
-    task = asyncio.create_task(sandbox_manager.stream_terminal("ajob_test", "term_test", after=0))
+    task = asyncio.create_task(
+        sandbox_manager.open_stream(
+            FOLLOW_TERMINAL,
+            TerminalFollowRequest(),
+            workspace_id="athr_test",
+            terminal_id="term_test",
+        )
+    )
     await asyncio.sleep(0)
     await created[0].started.wait()
 
@@ -348,28 +362,6 @@ async def test_shared_registration_projects_db_manifest_before_sandbox_manager_r
     assert call[4] is None
 
 
-@pytest.mark.asyncio
-async def test_terminal_coordination_identifies_the_turn_owning_each_suspension():
-    sent: list[object] = []
-
-    def answer(request: httpx.Request) -> httpx.Response:
-        sent.append(json.loads(request.content))
-        return httpx.Response(200, json={"ok": True})
-
-    sandbox_manager = _broker(answer)
-
-    await sandbox_manager.suspend_terminals("athr_shared", job_id="ajob_parent")
-    await sandbox_manager.resume_terminals("athr_shared", job_id="ajob_parent")
-    await sandbox_manager.resume_settled_terminals(
-        "athr_shared",
-        job_id="ajob_parent",
-    )
-
-    # The turn alone: every sandbox manager ignored a lease generation, so
-    # none is sent.
-    assert sent == [{"job_id": "ajob_parent"}] * 3
-
-
 def _counting_body(chunks: int, size: int = 64 * 1024):
     """An async body that records how far a reader pulled it."""
     pulled = [0]
@@ -400,7 +392,7 @@ def _broker(handler) -> SandboxManagerClient:
     "call",
     [
         lambda broker: _ask(broker, replace(OPEN_PATH, largest_answer=1024 * 1024)),
-        lambda broker: broker.list_terminals("athr_one"),
+        lambda broker: _ask(broker, LIST_TERMINALS),
         lambda broker: _ask(broker, replace(READ_GIT, largest_answer=1024 * 1024)),
         lambda broker: broker.shared_chat_sandbox_status("athr_origin"),
     ],
@@ -441,7 +433,7 @@ async def test_an_oversized_error_reply_keeps_its_status_and_drops_its_detail(mo
     broker = _broker(lambda request: httpx.Response(409, content=body()))
 
     with pytest.raises(SandboxManagerError) as refused:
-        await broker.list_terminals("athr_one")
+        await _ask(broker, LIST_TERMINALS)
     assert (refused.value.status_code, refused.value.message) == (
         409,
         "The live workspace request failed.",
@@ -512,7 +504,7 @@ async def test_a_bounded_reply_still_decodes_and_errors_keep_their_detail():
     broker = _broker(respond)
     assert (await _ask(broker, OPEN_PATH)).model_dump(exclude_unset=True) == folder
     with pytest.raises(SandboxManagerError) as missing:
-        await broker.list_terminals("athr_one")
+        await _ask(broker, LIST_TERMINALS)
     assert (missing.value.status_code, missing.value.message) == (404, "terminal not found")
 
 
@@ -569,7 +561,10 @@ async def test_a_start_is_counted_by_the_first_request_that_may_start_the_contai
     def answer(request: httpx.Request) -> httpx.Response:
         seen.append((request.url.path, request.headers.get(START_FENCE_HEADER)))
         # What the types of these answers need, together.
-        return httpx.Response(200, json={"path": "", "kind": "directory", "available": True})
+        opened = {"path": "", "kind": "directory", "available": True}
+        return httpx.Response(
+            200, json={**opened, "terminals": [], **TERMINAL_LIMITS, **terminal()}
+        )
 
     def http() -> httpx.AsyncClient:
         return httpx.AsyncClient(transport=httpx.MockTransport(answer))
@@ -581,11 +576,14 @@ async def test_a_start_is_counted_by_the_first_request_that_may_start_the_contai
 
         fenced = client.with_start_fence(count_start)
         await fenced.require_reachable()
-        await fenced.list_terminals("athr_one", profiling={"operation": "terminal.list"})
+        await _ask(fenced, LIST_TERMINALS, profiling={"operation": "terminal.list"})
         count_start.assert_not_awaited()
         await _ask(fenced, OPEN_PATH, profiling={"operation": "files.list"})
-        await fenced.delete_terminal("athr_one", "term_a")
-        await (await fenced.stream_terminal("athr_one", "term_a", after=0)).aclose()
+        await _ask(fenced, CLOSE_TERMINAL, terminal_id="term_a")
+        followed = await fenced.open_stream(
+            FOLLOW_TERMINAL, TerminalFollowRequest(), workspace_id="athr_one", terminal_id="term_a"
+        )
+        await followed.aclose()
         archive = await client.with_start_fence(count_start).open_stream(
             DOWNLOAD_WORKSPACE, NoFields(), workspace_id="athr_one"
         )
@@ -662,22 +660,21 @@ async def test_only_a_missing_answer_goes_without_its_traceback():
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("required", "timeout"), [(True, ENVIRONMENT_PREPARATION_TIMEOUT_S), (False, 30)]
-)
-async def test_a_terminal_waits_for_the_environments_scripts_it_first_runs(
-    monkeypatch, required, timeout
-):
-    sandbox_manager = SandboxManagerClient("http://sandbox_manager", "secret")
-    request = AsyncMock(return_value={"id": "term_1"})
-    monkeypatch.setattr(sandbox_manager, "require_reachable", AsyncMock())
-    monkeypatch.setattr(sandbox_manager, "_request", request)
+@pytest.mark.parametrize(("required", "timeout"), [(True, PREPARATION_S), (False, 30)])
+async def test_a_terminal_waits_for_the_environments_scripts_it_first_runs(required, timeout):
+    asked: list[tuple[str, float]] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        asked.append((request.url.path, request.extensions["timeout"]["read"]))
+        return httpx.Response(200, json=terminal())
+
     environment = BoundEnvironment(binding_id="bound", setup_script="make" if required else "")
     assert environment.required is required
 
-    await sandbox_manager.create_terminal("athr_1", rows=24, cols=80, environment=environment)
+    await open_terminal(_broker(answer), "athr_1", rows=24, cols=80, environment=environment)
 
-    assert request.await_args.kwargs["timeout"] == timeout
+    health = [("/health", 5)] if required else []
+    assert asked == [*health, ("/workspaces/athr_1/terminals", timeout)]
 
 
 def test_a_git_read_outlasts_the_longest_time_limit_a_host_may_have():

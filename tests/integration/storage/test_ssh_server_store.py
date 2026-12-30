@@ -17,6 +17,8 @@ from cloud_agent.sandbox_manager.sandbox_manager_client import (
     SandboxManagerError,
 )
 from cloud_agent.storage.repositories.ssh_servers import _RUNNING_GROUPS_SQL
+from cloud_agent_shared.contract.call import Unread
+from cloud_agent_shared.contract.manager_environment import APPLY_SSH_ACCESS
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
@@ -456,13 +458,14 @@ def _sandbox_managers(monkeypatch, known: dict[str, set[str]]) -> list[tuple[str
     monkeypatch.setenv("AGENT_SOURCE_CONTROL_ENCRYPTION_KEY", "ssh-store-test-key")
     applied: list[tuple[str, str, Any]] = []
 
-    async def sync_ssh_access(client, workspace_id, access):
+    async def send(client, call, asked, *, reading, workspace_id):
+        assert (call, reading) == (APPLY_SSH_ACCESS, Unread)
         if workspace_id not in known.get(client._base_url, set()):
             raise SandboxManagerError(404, "shared chat workspace is not materialized")
-        applied.append((client._base_url, workspace_id, access))
-        return {"newest": True, "revision": access.revision, "running": True}
+        applied.append((client._base_url, workspace_id, asked.access))
+        return reading()
 
-    monkeypatch.setattr(SandboxManagerClient, "sync_ssh_access", sync_ssh_access)
+    monkeypatch.setattr(SandboxManagerClient, "send", send)
     return applied
 
 

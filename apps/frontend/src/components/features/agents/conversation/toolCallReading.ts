@@ -6,7 +6,7 @@ import type { Translator } from '@/lib/i18n/translate';
 
 import type { DiffLine } from '../types';
 import { toolKey } from './toolActivity';
-import { asParsedRecord as record, firstText as text } from '../trajectory/payload';
+import { asParsedRecord as record, firstText as text } from '@/lib/payload';
 
 export type ToolCallReading =
   | { kind: 'command'; command: string; description?: string }

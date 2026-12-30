@@ -10,6 +10,7 @@ import { adminSandboxHref } from '../adminLinks';
 import { HostName } from '../serverNames';
 import { agentName } from '../agents/agentNames';
 import { ago, countOf, Time } from '../shared';
+import { taskName, TaskTitle, UntitledId } from '../taskTitle';
 import { workplaceName, workplaceTitle } from '../workplace';
 import type { SandboxSortKey } from './inventory';
 import { serverNow, SilentServer, UsageCell } from './liveReadings';
@@ -19,7 +20,7 @@ import { sandboxMenu } from './sandboxMenu';
 import { SandboxState } from './SandboxState';
 
 export const sandboxName = ({ sandbox }: SandboxObservation) =>
-  sandbox.title ?? sandbox.origin_thread_id;
+  taskName({ title: sandbox.title, id: sandbox.origin_thread_id });
 
 /** The times that the list can be sorted by and has no column for. */
 const TIMES: Partial<
@@ -78,8 +79,11 @@ export function sandboxColumns({
       bones: ['w-44', 'w-28'],
       cell: (row) => (
         <>
-          <RowName href={adminSandboxHref(row.sandbox.id)}>{sandboxName(row)}</RowName>
+          <RowName href={adminSandboxHref(row.sandbox.id)}>
+            <TaskTitle title={row.sandbox.title} />
+          </RowName>
           <RowLine className="truncate">
+            <UntitledId title={row.sandbox.title} id={row.sandbox.origin_thread_id} />
             <span title={workplaceTitle(row.sandbox)}>
               {row.sandbox.repo ?? workplaceName(row.sandbox)}
             </span>

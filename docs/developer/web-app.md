@@ -877,6 +877,13 @@ turn, whose own copy then replaces it. A message sent while a turn runs stays
 in the box until the server answers, and then shows in the queue above the
 box.
 
+What sent a message often goes with it: Send is disabled at once, and the card
+with **Retry** goes when the page shows the next turn. If it had the focus, the
+message box gets it, or on a touch screen, where the box would bring up a
+keyboard, the conversation. A reader who has moved the focus meanwhile keeps it
+there. One rule does this for a task and for a side chat
+([`useMessageSend.ts`](../../apps/frontend/src/components/features/agents/composer/useMessageSend.ts)).
+
 A message sent into the running turn with **Steer now** shows where the turn
 took it, as the owner's bubble marked **Steer · Trajectory step N**, and the
 Trajectory lists it as a **User** step marked **Steer · during step N**. N is

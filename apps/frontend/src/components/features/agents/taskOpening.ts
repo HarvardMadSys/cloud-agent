@@ -97,9 +97,9 @@ export function openCreatedTask(
   });
 }
 
-/** The reader stays on the page an opening was drawn over. */
-export function giveUpTaskAhead(): void {
-  if (current?.ahead) publish(null);
+/** The reader stays on a page that is not a task's, so no task is on its way any more. */
+export function giveUpTaskOpening(): void {
+  if (current) publish(null);
 }
 
 /** The number of the newest opening, for `leavingFor`. */

@@ -43,6 +43,10 @@ test('a message sent offline goes once, when the connection is back', async ({ c
   await send(page);
   await expect(waiting(page)).toBeVisible();
   await expect(box(page)).toHaveValue('');
+  // What the reader reads has the focus: no keyboard, and no ring after a tap.
+  const transcript = page.getByRole('region', { name: 'Task progress' });
+  await expect(transcript).toBeFocused();
+  expect(await transcript.evaluate((element) => element.matches(':focus-visible'))).toBe(false);
   let sent = 0;
   page.on('request', (request) => {
     if (request.method() === 'POST' && request.url().endsWith('/messages')) sent += 1;
