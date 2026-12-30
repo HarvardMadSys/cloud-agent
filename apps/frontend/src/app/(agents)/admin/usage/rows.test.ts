@@ -59,7 +59,7 @@ describe('rankingRows', () => {
 });
 
 describe('accountStatus', () => {
-  it('says what People says about an account that cannot run agents now', () => {
+  it('says why an account cannot run agents now', () => {
     expect(accountStatus({ status: 'suspended', admission: 'revoked' })).toEqual({
       label: 'Suspended',
       tone: 'warning',
@@ -70,15 +70,16 @@ describe('accountStatus', () => {
       tone: 'error',
     });
     expect(accountStatus({ status: 'active', admission: 'pending' })?.label).toBe(
-      'Waiting for review',
+      'Waiting for approval',
     );
     expect(accountStatus({ status: 'active', admission: 'rejected' })?.label).toBe('Declined');
   });
 
-  it('uses the words of the People page', () => {
-    expect(accountStatus({ status: 'active', admission: 'revoked' })?.label).toBe(
-      accountAdminEn['adminAccounts.filter.revoked'],
-    );
+  it('uses the words of the account’s own page', () => {
+    for (const admission of ['pending', 'rejected', 'revoked'] as const)
+      expect(accountStatus({ status: 'active', admission })?.label).toBe(
+        accountAdminEn[`adminAccounts.access.${admission}`],
+      );
     expect(accountStatus({ status: 'suspended', admission: 'revoked' })?.label).toBe(
       accountAdminEn['adminAccounts.state.suspended'],
     );

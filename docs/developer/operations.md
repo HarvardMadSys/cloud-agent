@@ -1273,11 +1273,11 @@ shows:
 - **Window.** The last 24 hours, or the last 7, 30 or 90 days, up to now. **Dates…**
   takes whole UTC days instead, 90 at most; today's part ends now.
 - **Account status.** A ranked user whose account can no longer run agents
-  carries the status People shows for it: Suspended, Closed, Access withdrawn,
-  Waiting for review or Declined (the response's `accounts`). A user is named
-  as every admin page names an account ([Local accounts](local-accounts.md)).
-  The name opens the account's page, and the rest of the row narrows the page
-  to that user.
+  carries the status the account's page shows for it: Suspended, Closed, Access
+  withdrawn, Waiting for approval or Declined (the response's `accounts`). A
+  user is named as every admin page names an account
+  ([Local accounts](local-accounts.md)). The name opens the account's page, and
+  the rest of the row narrows the page to that user.
 - **One user or model.** Held to one user or one model and nothing else, the
   page also reads all turns of the same window. Each day then shows the
   selection's part of all turns, and the ranking it was chosen from keeps every
