@@ -2,7 +2,7 @@
 
 import { lazy, Suspense, useState, type ComponentProps } from 'react';
 import { useT } from '@/components/providers';
-import { ComposerDialogLoading } from './ComposerDialogLoading';
+import { DialogLoading } from '@/components/ui/DialogLoading';
 
 type Props = ComponentProps<typeof import('./CreateRepositoryDialog').CreateRepositoryDialog>;
 
@@ -20,7 +20,7 @@ export function DeferredCreateRepositoryDialog(props: Props) {
     <Suspense
       fallback={
         props.open ? (
-          <ComposerDialogLoading title={t('repositoryCreate.title')} onClose={props.onClose} />
+          <DialogLoading title={t('repositoryCreate.title')} onClose={props.onClose} />
         ) : null
       }
     >

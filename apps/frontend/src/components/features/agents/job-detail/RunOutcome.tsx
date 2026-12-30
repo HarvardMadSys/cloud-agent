@@ -12,7 +12,7 @@ import { PartWaiting } from '@/components/ui/PartWaiting';
 import { onDemand, useLoadWhen } from '@/lib/onDemand';
 import type { TranslationKey } from '@/lib/i18n/translate';
 import { signInRefusal, siteMisconfiguredReason } from '../adapt/jobState';
-import { ChangesIcon, OpenPageIcon } from '../conversation/messageIcons';
+import { ChangesIcon, OpenPageIcon } from '@/components/features/agents/messageIcons';
 import {
   BackgroundCommandList,
   TurnBackgroundCommands,

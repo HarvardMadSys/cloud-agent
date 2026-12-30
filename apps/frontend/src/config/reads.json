@@ -100,7 +100,6 @@
   "components/features/auth/SiteAddressStep.tsx",
   "components/features/auth/WaitlistPanel.tsx",
   "components/features/auth/useAuthConfig.ts",
-  "components/features/auth/useAuthOptions.ts",
   "components/features/profile/useUserProfile.ts",
   "components/features/settings/MemoryScopePanel.tsx",
   "components/features/settings/ProfileSettings.tsx",
@@ -108,5 +107,6 @@
   "components/features/teams/JoinTeamView.tsx",
   "components/features/usage/ContextInsights.tsx",
   "components/features/usage/UsageSections.tsx",
-  "components/providers/AuthProvider.tsx"
+  "components/providers/AuthProvider.tsx",
+  "components/providers/useAuthOptions.ts"
 ]

@@ -11,7 +11,7 @@ import { GoalReportNote } from '../goal/GoalRoundNote';
 import { useLoadedReport } from '../goal/loadedReport';
 import { AssistantMessage } from './MessageBubbles';
 import { TurnPrompt } from './TurnPrompt';
-import { ForkIcon } from './messageIcons';
+import { ForkIcon } from '@/components/features/agents/messageIcons';
 import { ForkActionButton } from '../fork/ForkActionButton';
 import type { AgentThreadMessage, AttachedFile, GoalTurn } from '../types';
 import { SteerBadge } from '../trajectory/SteerBadge';

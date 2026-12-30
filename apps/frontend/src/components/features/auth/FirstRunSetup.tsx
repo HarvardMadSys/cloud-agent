@@ -13,7 +13,7 @@ import { AccountFrame, AccountNotice, AccountSteps, BackToLogin } from './Accoun
 import { NewPasswordFields } from './NewPasswordFields';
 import { checkNewPassword } from './passwordPolicy';
 import { SiteAddressStep } from './SiteAddressStep';
-import { useAuthOptions } from './useAuthOptions';
+import { useAuthOptions } from '@/components/providers/useAuthOptions';
 import '@/lib/i18n/dictionaries/accountParity';
 
 const FINISH = '/admin/servers';

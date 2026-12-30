@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/Button';
 import { forgotPassword, resendVerification } from '@/lib/api/accounts';
 import { useAction } from '@/lib/useAction';
 import { AccountFrame, AccountNotice, BackToLogin } from './AccountFrame';
-import { useAuthOptions } from './useAuthOptions';
+import { useAuthOptions } from '@/components/providers/useAuthOptions';
 
 export function EmailRequestForm({ purpose }: { purpose: 'reset' | 'verify' }) {
   const t = useT();

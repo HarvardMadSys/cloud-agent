@@ -17,7 +17,7 @@ import {
   validNpmPlugin,
   validPluginMarketplace,
   validPluginName,
-} from '@/lib/pluginConfiguration';
+} from '@/components/features/agents/pluginConfiguration';
 import { ErrorText } from '@/components/ui/ErrorText';
 
 export function PluginSelectionDialog({
