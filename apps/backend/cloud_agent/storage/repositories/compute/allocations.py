@@ -6,6 +6,7 @@ from typing import Any, override
 from uuid import uuid4
 
 from cloud_agent.domain.compute import ADMINISTRATOR_STATED_GONE, provider_resource_absent
+from cloud_agent.domain.configuration import Edit
 from cloud_agent.ports.compute_resources import ComputeResourceRepository, ComputeSchedulingSnapshot
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
 from cloud_agent.storage._sql.admin_audit import keep_operation_results
@@ -24,11 +25,13 @@ from cloud_agent.storage._sql.compute_observation import (
     resume_blocked_retirement,
     terminal_proof_stands,
 )
+from cloud_agent.storage._sql.configuration import save_documents
 from cloud_agent.storage._sql.hosts import (
     GONE_MACHINE_RETAINED_GROUP,
     HOST_RETAINED_GROUP,
     cancel_enroll_tokens,
 )
+from cloud_agent.storage._sql.lease_document import ResavedLease
 from cloud_agent.storage._sql.rows import load_json
 from cloud_agent.storage._sql.runner_policy import lock_runner_policy
 from cloud_agent.storage.repositories.compute._common import (
@@ -43,22 +46,6 @@ _STATED_GONE = "An administrator removed this server without its provider's conf
 
 #: States in which an operation has ended.
 _SETTLED = frozenset({"succeeded", "failed", "cancelled"})
-
-
-#: Whether the allocation is one end of a move, and the Host is on the other end: a node that is
-#: being prepared, or one that was left. The lease settings of the Host's node go along with it.
-_WITHOUT_ITS_HOST_SQL = """
-SELECT EXISTS (
-    SELECT 1 FROM agent_compute_allocations a
-    JOIN agent_compute_allocations other
-      ON other.id = a.predecessor_id OR other.predecessor_id = a.id
-    JOIN agent_compute_nodes n ON n.allocation_id = other.id
-    JOIN agent_runner_hosts h ON h.compute_node_id = n.id
-    WHERE a.id = $1
-) AND NOT EXISTS (
-    SELECT 1 FROM agent_compute_nodes n JOIN agent_runner_hosts h ON h.compute_node_id = n.id
-    WHERE n.allocation_id = $1
-)"""
 
 
 class AllocationsMixin(ComputeRepositoryBase, ComputeResourceRepository):
@@ -111,7 +98,7 @@ class AllocationsMixin(ComputeRepositoryBase, ComputeResourceRepository):
                     await conn.execute(
                         """UPDATE agent_compute_allocations
                         SET name=$2,ssh_connection_id=$3,configuration=$4::jsonb,
-                            deployment_profile=$5::jsonb,policy=$6::jsonb,revision=revision+1,updated_at=NOW()
+                            deployment_profile=$5::jsonb,policy=$6::jsonb,policy_revision=policy_revision+1,revision=revision+1,updated_at=NOW()
                         WHERE id=$1""",
                         reused["id"],
                         allocation["name"],
@@ -595,24 +582,20 @@ class AllocationsMixin(ComputeRepositoryBase, ComputeResourceRepository):
         expected_revision: int,
         policy: dict[str, Any],
         management_mode: str | None = None,
+        actor_id: str,
+        admin_ip: str,
     ) -> dict[str, Any]:
+        mode = {} if management_mode is None else {"management_mode": management_mode}
+        lease = ResavedLease(
+            Edit("lease", {**policy, **mode}, allocation_id), expected_revision=expected_revision
+        )
         async with self._pool.acquire() as conn, conn.transaction():
-            await lock_compute_entry(conn, exclusive=True)
-            # Under this fence no Host changes its node, so the change is on the one that has it.
-            if await conn.fetchval(_WITHOUT_ITS_HOST_SQL, allocation_id):
-                raise StorageConflict(ConflictCode.ALLOCATION_WITHOUT_ITS_HOST)
-            row = await conn.fetchrow(
-                """UPDATE agent_compute_allocations
-                SET policy=$3::jsonb,management_mode=COALESCE($4,management_mode),revision=revision+1,updated_at=NOW()
-                WHERE id=$1 AND revision=$2 AND release_committed_at IS NULL RETURNING *""",
-                allocation_id,
-                expected_revision,
-                _json(policy),
-                management_mode,
+            await save_documents(conn, [lease], actor_id=actor_id, admin_ip=admin_ip)
+            return _row(
+                await conn.fetchrow(
+                    "SELECT * FROM agent_compute_allocations WHERE id=$1", allocation_id
+                )
             )
-            if row is None:
-                raise StorageConflict(ConflictCode.REVISION_CONFLICT)
-            return _row(row)
 
     @override
     async def observe_allocation(
