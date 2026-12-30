@@ -2,7 +2,7 @@
 
 ``apps/backend/architecture.toml`` names the layers of the control plane and of the host, and lists
 the imports that break the rules today. The list only gets shorter: a new import against the layers
-fails, and so do an exception that is no longer needed and a list longer than its limit.
+fails, and so do an exception that is no longer needed and a limit that is not the list's length.
 """
 
 from __future__ import annotations
@@ -81,6 +81,11 @@ def problems(program: dict[str, Any], imports: dict[str, dict[str, bool]]) -> li
         wrong.append(
             f"{MAP} lists {length} exceptions for {program['package']} and may list {limit}: "
             "move what the new import needs down, and do not raise the limit."
+        )
+    elif length < limit:
+        wrong.append(
+            f"{MAP} lists {length} exceptions for {program['package']}: "
+            f"lower max_exceptions from {limit} to {length}."
         )
 
     pairs = {(importer, imported) for importer, found in imports.items() for imported in found}
@@ -213,7 +218,7 @@ def test_each_break_is_reported(
             {"name": "bottom", "modules": ["low"]},
         ],
         "package": "program",
-        "max_exceptions": 2,
+        "max_exceptions": min(2, sum(map(len, exceptions.values()))),
         "exceptions": exceptions,
     }
     wrong = problems(program, ALLOWED | added)
@@ -222,6 +227,15 @@ def test_each_break_is_reported(
     else:
         assert len(wrong) == 1
         assert expected in wrong[0]
+
+
+def test_a_free_place_is_reported() -> None:
+    """A limit above the list's length would let a new exception in unnoticed."""
+    layers = [{"name": "only", "modules": ["a"]}]
+    program = {"layers": layers, "package": "program", "max_exceptions": 1, "exceptions": {}}
+    assert problems(program, {"a": {}}) == [
+        f"{MAP} lists 0 exceptions for program: lower max_exceptions from 1 to 0."
+    ]
 
 
 def test_a_name_without_a_module_is_reported() -> None:

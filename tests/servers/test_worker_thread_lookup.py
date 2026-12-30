@@ -6,6 +6,7 @@ from typing import Any
 
 import pytest
 from fastapi import HTTPException
+from tests.support.storage import partial_storage
 
 from cloud_agent.api import worker
 
@@ -20,11 +21,14 @@ class _Jobs:
         raise AssertionError("the whole job was read for its chat")
 
 
+_STORE = partial_storage(conversation_queries=_Jobs())
+
+
 async def test_a_jobs_chat_is_one_narrow_read():
-    assert await worker._worker_thread_id(_Jobs(), "ajob_1") == "athr_1"  # type: ignore[arg-type]
+    assert await worker._worker_thread_id(_STORE, "ajob_1") == "athr_1"
 
 
 async def test_a_missing_job_is_a_conflict():
     with pytest.raises(HTTPException) as refused:
-        await worker._worker_thread_id(_Jobs(), "ajob_missing")  # type: ignore[arg-type]
+        await worker._worker_thread_id(_STORE, "ajob_missing")
     assert refused.value.status_code == 409

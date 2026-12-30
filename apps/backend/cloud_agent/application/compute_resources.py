@@ -44,6 +44,7 @@ from cloud_agent.domain.compute import (
     fingerprint,
     last_copy_reason,
     normalize_host_keys,
+    pool_checks,
     provisioned_storage_path,
     public_connection,
     public_operation,
@@ -68,7 +69,7 @@ from cloud_agent.providers.compute.setup_tunnels import tunnel_leftovers
 from cloud_agent.schemas.compute import AddComputeConnection, SignInKey
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable
+    from collections.abc import Awaitable, Callable, Mapping
 
     from cloud_agent.application.compute_setup import AutomaticComputeSetup
     from cloud_agent.domain.compute_values import AutomaticDeploymentSetup
@@ -162,6 +163,26 @@ def setup_view(
         "removable": not servers and not autoscaling and not pending,
         "control_plane": control_plane_leftovers(row),
     }
+
+
+def pool_configuration(
+    entry: ComputeProviderRegistration, supplied: Mapping[str, Any], validated: Mapping[str, Any]
+) -> dict[str, Any]:
+    """What auto-scaling asks the provider for with each server, without the credentials."""
+    if validated.get("host_key_source") != "registration":
+        raise ComputeRefusal(
+            "autoscaling_registration_required",
+            f"Autoscaled {entry.label} nodes must register and pin their host keys.",
+            status=422,
+        )
+    if {"name", "external_id", "server_id"} & supplied.keys():
+        raise ComputeRefusal(
+            "invalid_configuration",
+            "Autoscaling generates a unique identity for every node.",
+            status=422,
+        )
+    allowed = {field["key"] for field in entry.fields}
+    return {key: value for key, value in validated.items() if key in allowed}
 
 
 class ComputeCommands:
@@ -451,42 +472,28 @@ class ComputeCommands:
     async def set_cloudlab_autoscaling(
         self, request: UpdateCloudLabAutoscaling, *, actor_id: str, admin_ip: str
     ) -> dict[str, Any]:
-        """Validate the provider account, immutable routes and automatic placement."""
+        """Replace the whole policy; every save starts a new revision.
+
+        Whether the account and the SSH key may be used is checked with the save.
+        """
         policy = request.policy
-        current_policy = self._cloudlab_autoscaling_view(
-            await self.repository.get_cloudlab_autoscaling()
-        )["policy"]
-        pause_existing = bool(
-            current_policy.get("enabled")
-            and not policy.enabled
-            and all(
-                current_policy.get(key) == value
-                for key, value in policy.model_dump(mode="json").items()
-                if key != "enabled"
-            )
-        )
+        wanted = policy.model_dump(mode="json")
+        current = self._cloudlab_autoscaling_view(await self.repository.get_cloudlab_autoscaling())[
+            "policy"
+        ]
+        checks_account, needed_setups = pool_checks(current, wanted)
         configured = bool(
             policy.connection_id
             or policy.configuration
             or policy.deployment_profiles
             or policy.max_hosts
         )
-        canonical_configuration = dict(policy.configuration)
-        if configured and not pause_existing:
-            label = self.registry.get(policy.provider_id).label
+        if configured and checks_account:
             if policy.connection_id is None:
                 raise ComputeRefusal(
                     "autoscaling_connections_required",
-                    f"Select a verified {label} account.",
+                    f"Select a verified {self.registry.get(policy.provider_id).label} account.",
                     status=422,
-                )
-            key = await self._one_key()
-            account = await self._connection(policy.connection_id, policy.provider_id)
-            ssh = await self._connection(key, "existing_ssh")
-            if account.get("status") != "verified" or ssh.get("status") != "verified":
-                raise ComputeRefusal(
-                    "autoscaling_connection_unverified",
-                    f"Check the {label} account and the SSH key before saving autoscaling.",
                 )
             entry, validated = await self._configuration(
                 policy.provider_id,
@@ -495,44 +502,29 @@ class ComputeCommands:
                 policy.configuration,
                 deploy=True,
             )
-            if validated.get("host_key_source") != "registration":
-                raise ComputeRefusal(
-                    "autoscaling_registration_required",
-                    f"Autoscaled {label} nodes must register and pin their host keys.",
-                    status=422,
-                )
-            if {"name", "external_id", "server_id"} & set(policy.configuration):
-                raise ComputeRefusal(
-                    "invalid_configuration",
-                    "Autoscaling generates a unique identity for every node.",
-                    status=422,
-                )
-            allowed = {field["key"] for field in entry.fields}
-            canonical_configuration = {
-                key: value for key, value in validated.items() if key in allowed
-            }
-        snapshots: dict[str, Any] = {}
-        if not pause_existing:
-            profiles = await self.deployment_profiles()
-            if not set(policy.deployment_profiles) <= profiles.keys():
-                raise ComputeRefusal(
-                    "autoscaling_profile_unavailable",
-                    "Every autoscaling deployment profile must be configured and ready.",
-                    status=422,
-                )
-            snapshots = {
-                profile_id: profiles[profile_id].model_dump(mode="json")
-                for profile_id in policy.deployment_profiles
-            }
+            wanted["configuration"] = pool_configuration(entry, policy.configuration, validated)
+        profiles = await self.deployment_profiles() if needed_setups else {}
+        if not needed_setups <= profiles.keys():
+            raise ComputeRefusal(
+                "autoscaling_profile_unavailable",
+                "Every autoscaling deployment profile must be configured and ready.",
+                status=422,
+            )
         saved = await self.repository.update_cloudlab_autoscaling(
             expected_revision=request.expected_revision,
-            policy=policy.model_copy(update={"configuration": canonical_configuration}).model_dump(
-                mode="json"
-            ),
-            profile_snapshots=snapshots,
+            policy=wanted,
+            profile_snapshots={
+                profile_id: profiles[profile_id].model_dump(mode="json")
+                for profile_id in needed_setups
+            },
             actor_id=actor_id,
             admin_ip=admin_ip,
         )
+        return self._cloudlab_autoscaling_view(saved)
+
+    async def retry_autoscaling(self, *, actor_id: str, admin_ip: str) -> dict[str, Any]:
+        """Let the pool try again what it gave up on, without a change of its settings."""
+        saved = await self.repository.retry_autoscaling(actor_id=actor_id, admin_ip=admin_ip)
         return self._cloudlab_autoscaling_view(saved)
 
     async def connections(self) -> dict[str, Any]:

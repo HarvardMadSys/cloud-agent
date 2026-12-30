@@ -17,7 +17,9 @@ if TYPE_CHECKING:
 
     from cloud_agent.domain.audited_changes import RecordedChange
 
-DocumentName = Literal["application", "servers", "server", "sandbox-archive", "compute"]
+DocumentName = Literal[
+    "application", "servers", "server", "sandbox-archive", "compute", "autoscaling"
+]
 
 #: Why a value is refused, where a caller has to tell the reasons apart.
 RefusalReason = Literal[
@@ -28,7 +30,34 @@ RefusalReason = Literal[
     "unknown_key",
     "unverified_key",
     "key_in_use",
+    "connection_unverified",
+    "placement_pinned",
+    "provider_in_use",
+    "setup_in_use",
+    "setup_unavailable",
+    "setup_removed",
 ]
+
+
+@dataclass(frozen=True)
+class PreparedPool:
+    """The auto-scaling policy a save would store, made before its transaction.
+
+    It reads the server setups, whose credentials it has to open, so it is not made with the locks
+    of the save in hand.
+    """
+
+    #: The revision of the policy it was made from.
+    revision: int
+    policy: Mapping[str, Any] = field(repr=False)
+    #: The server setups the policy names, as each is now; without those that are not ready.
+    setups: Mapping[str, Mapping[str, Any]] = field(repr=False)
+    #: The revision of the compute defaults it was filled in from, if it was.
+    compute_revision: int | None = None
+
+
+class PoolMoved(Exception):
+    """What the auto-scaling policy was made from was saved since. Nothing was saved."""
 
 
 @dataclass(frozen=True)
@@ -46,11 +75,20 @@ class Edit:
     reviewed_revision: int | None = None
     #: The same of single settings, for those that were reviewed at another revision.
     reviewed: Mapping[str, int] = field(default_factory=dict)
+    #: The revision of the defaults that were reviewed, where another document has them. ``None``
+    #: is not known, so a save that stores one of them is a conflict.
+    defaults_revision: int | None = None
+    #: For the document ``autoscaling``, what the save would store.
+    pool: PreparedPool | None = None
 
     @property
     def place(self) -> tuple[DocumentName, str | None]:
         """What tells the document from every other one."""
         return self.document, self.host
+
+    def reviewed_at(self, key: str) -> int:
+        """The revision that a setting of the save was reviewed at."""
+        return self.reviewed.get(key, self.reviewed_revision or 0)
 
 
 @dataclass(frozen=True)
@@ -120,19 +158,23 @@ class SettingRefusal:
 
 
 @dataclass(frozen=True)
-class ChangedDestination:
-    """A setting that says where a secret is sent, and that somebody else changed."""
+class RelatedChange:
+    """A setting that somebody else changed, and that a setting of the save was reviewed with."""
 
+    #: Another one than the conflict's where it is the default of the setting of that key.
+    document: DocumentName
     key: str
     #: What it is now; of a secret only whether it is set.
     value: Any
     by: str
     at: datetime
+    #: What it was when it was reviewed, as the record of the change has it.
+    previous: Any = None
 
 
 @dataclass(frozen=True)
 class SettingConflict:
-    """A reviewed setting that somebody else changed since, or a secret that is sent elsewhere."""
+    """A reviewed setting that somebody else changed since, or what it was reviewed with."""
 
     document: DocumentName
     host: str | None
@@ -142,12 +184,17 @@ class SettingConflict:
     value: Any
     #: The revision of the document that has this value.
     revision: int
-    #: Who changed it last, and when. ``None`` where no record says so, and for a secret of which
-    #: only the destination was changed.
+    #: Who changed it last, and when. ``None`` where no record says so, and where only what it was
+    #: reviewed with was changed.
     by: str | None = None
     at: datetime | None = None
     #: Of a secret, the settings that say where it is sent and that were changed.
-    destinations: Sequence[ChangedDestination] = ()
+    destinations: Sequence[RelatedChange] = ()
+    #: Of another setting, those that it goes with and that were changed, and the defaults that the
+    #: save would store with it.
+    also_changed: Sequence[RelatedChange] = ()
+    #: Where such a default was changed, or nobody can tell: the revision of the defaults now.
+    defaults_revision: int | None = None
 
 
 class SettingsRefused(Refused):

@@ -118,16 +118,19 @@ _LATER_ENDS_SQL: Final = """
     WHERE asked.id = $1 AND asked.user_id = $2 AND e.facts->>'task_id' = ANY($4::text[])
 """
 
+#: ``OFFSET 0`` as in ``JOIN_LOG_SQL``, and to put each output together once.
 _OUTPUTS_SQL: Final = f"""
     SELECT LEFT(gave.output, $4) AS text, COALESCE(LENGTH(gave.output), 0) AS chars
     FROM UNNEST($1::bigint[], $2::integer[]) WITH ORDINALITY AS asked(attempt_id, no, place)
-    LEFT JOIN (
-        agent_spans s
+    LEFT JOIN LATERAL (
+        SELECT s.* FROM agent_spans s
         JOIN agent_attempts a ON a.id = s.attempt_id
         JOIN agent_jobs j ON j.id = a.job_id AND j.user_id = $3
-    ) ON s.attempt_id = asked.attempt_id AND s.no = asked.no
+        WHERE s.attempt_id = asked.attempt_id AND s.no = asked.no
+        OFFSET 0
+    ) AS s ON TRUE
     {JOIN_LOG_SQL}
-    CROSS JOIN LATERAL (SELECT {OUTPUT_SQL} AS output) AS gave
+    CROSS JOIN LATERAL (SELECT {OUTPUT_SQL} AS output OFFSET 0) AS gave
     ORDER BY asked.place
 """
 

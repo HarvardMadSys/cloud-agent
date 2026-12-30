@@ -1,6 +1,5 @@
 import type { AgentJobApi } from '@/lib/api/agents';
 import type { AgentJob, AgentJobState, ConversationState } from './types';
-import { changedFileCount } from './workspace/workspaceGitMetadata';
 
 export function latestJob(jobs: readonly AgentJobApi[]): AgentJobApi | undefined {
   return jobs.reduce<AgentJobApi | undefined>(
@@ -79,6 +78,25 @@ export function ownerRunNote(
 }
 export function latestAttempt(job: AgentJob): number {
   return job.currentAttemptNo ?? job.attempts.at(-1)?.no ?? 0;
+}
+/** How many files the workspace changed, as the last read of it says. */
+export function changedFileCount(
+  job: Pick<AgentJob, 'diffFiles' | 'workspaceChangeCount'>,
+): number {
+  return job.workspaceChangeCount ?? job.diffFiles.length;
+}
+/** `changedFileCount`, or `undefined` until a read has answered, or when it failed. */
+export function knownChangeCount(
+  job: Pick<
+    AgentJob,
+    | 'diffFiles'
+    | 'workspaceChangeCount'
+    | 'workspaceGitMetadataPending'
+    | 'workspaceGitMetadataFailed'
+  >,
+): number | undefined {
+  const unread = job.workspaceGitMetadataPending || job.workspaceGitMetadataFailed;
+  return unread ? undefined : changedFileCount(job);
 }
 /** Whether the chat ever had a workspace: its sandbox, or a turn's own changes. */
 export function workspaceStarted(

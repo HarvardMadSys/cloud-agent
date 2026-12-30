@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping  # noqa: TC003 — as below.
 from datetime import datetime  # noqa: TC003 — Pydantic resolves annotations at runtime.
 from typing import Annotated, Any, Literal, Self
 
@@ -43,8 +44,8 @@ class SettingConsequence(BaseModel):
 class SettingDefinition(BaseModel):
     """One setting: its rules, and the words the admin pages show for it. Never a saved value."""
 
-    document: Literal["application", "servers", "sandbox-archive", "compute"] = Field(
-        ..., description="The settings that are stored and saved together with it."
+    document: Literal["application", "servers", "sandbox-archive", "compute", "autoscaling"] = (
+        Field(..., description="The settings that are stored and saved together with it.")
     )
     key: str = Field(..., description="Unique in its document.")
     label: str
@@ -59,7 +60,14 @@ class SettingDefinition(BaseModel):
         None, description="The guide section that explains the setting, as page.md#section."
     )
     kind: SettingKind
-    default: SettingValue
+    default: SettingValue = Field(
+        ..., description="What it is now, where default_from has a value."
+    )
+    default_from: Literal["compute"] | None = Field(
+        None,
+        description="The document whose setting of the same key the default is. A save that changes "
+        "both takes the new value. The default is stored when a save uses it, and stays then.",
+    )
     minimum: int | float | None = None
     maximum: int | float | None = None
     maximum_length: int | None = Field(None, description="Of a text, in characters.")
@@ -71,7 +79,7 @@ class SettingDefinition(BaseModel):
         None, description='What 0 means where it is not an amount, such as "No limit".'
     )
     choices: list[SettingChoice] | None = Field(None, description="The only texts it takes.")
-    refers_to: Literal["server", "ssh-key"] | None = Field(
+    refers_to: Literal["server", "ssh-key", "account", "server-setup"] | None = Field(
         None, description="What a text names; empty is any of them."
     )
     comma_separated: bool = Field(False, description="A text of entries separated by commas.")
@@ -290,6 +298,14 @@ class DocumentChanges(BaseModel):
         description="The same of single settings of changes, for each that was reviewed at another "
         "revision.",
     )
+    defaults_revision: DbBigint | None = Field(
+        None,
+        ge=0,
+        strict=True,
+        description="The revision of the document that default_from names, as its values were "
+        "reviewed: the oldest, where that was at several. A save that stores one of these defaults without it is a conflict: one that "
+        "turns auto-scaling on, changes its provider or returns such a setting to its default.",
+    )
     changes: dict[_SettingKey, SettingValue | None] = Field(
         ...,
         min_length=1,
@@ -312,7 +328,14 @@ class DocumentChanges(BaseModel):
 
     def edit(self) -> Edit:
         """The same, as the save takes it."""
-        return Edit(self.document, self.changes, self.host, self.reviewed_revision, self.reviewed)
+        return Edit(
+            self.document,
+            self.changes,
+            self.host,
+            self.reviewed_revision,
+            self.reviewed,
+            self.defaults_revision,
+        )
 
 
 class SaveConfigurationRequest(BaseModel):
@@ -356,19 +379,28 @@ class RefusedSetting(DocumentPlace):
     message: str
 
 
-class ChangedDestination(BaseModel):
-    """A setting that says where a secret is sent, and that somebody else changed."""
+class RelatedChange(BaseModel):
+    """A setting that somebody else changed, and that a setting of the save was reviewed with."""
 
-    key: str = Field(..., description="In the document of the secret.")
+    document: DocumentName = Field(
+        ...,
+        description="Another one than the setting's where the default was changed: what the save "
+        "would store for the setting of the same key.",
+    )
+    key: str
     value: SettingValue = Field(..., description="What it is now: of a secret whether it is set.")
     by: str
     at: datetime
+    previous: SettingValue | None = Field(
+        None, description="What it was when it was reviewed: of a secret whether it was set."
+    )
 
 
 class ChangedSetting(DocumentPlace):
     """A setting of the save that somebody else changed since the review.
 
-    A secret is one as well when somebody changed where it is sent.
+    A secret is one as well when somebody changed where it is sent. A save that leaves auto-scaling
+    on has one when somebody changed any other setting of auto-scaling.
     """
 
     key: str
@@ -380,18 +412,32 @@ class ChangedSetting(DocumentPlace):
     revision: int = Field(
         ...,
         description="The revision of the document that has this value: a save that keeps its own "
-        "value names it for this setting under reviewed.",
+        "value names it for this setting under reviewed. The save's other settings of this document "
+        "were compared up to it as well, so it holds for each that is not in this answer.",
     )
     by: str | None = Field(
         None,
-        description="Who changed it. Absent when no record says so, and for a secret that nobody "
-        "changed itself.",
+        description="Who changed it. Absent when no record says so, and when only the settings under "
+        "destinations or also_changed were changed.",
     )
     at: datetime | None = None
-    destinations: list[ChangedDestination] | None = Field(
+    destinations: list[RelatedChange] | None = Field(
         None,
         description="Of a secret, the settings that say where it is sent and that were changed. "
         "Those that the save sets itself are not among them.",
+    )
+    also_changed: list[RelatedChange] | None = Field(
+        None,
+        description="Of a save that leaves auto-scaling on, the other settings of auto-scaling that "
+        "were changed, whether it is on first. They are named once, at the changed setting that was "
+        "reviewed longest ago: at enabled, or else the first, among several. Also the defaults that the save would store, for auto-scaling "
+        "that is turned on or changes its provider, and for a setting that returns to its default. "
+        "Those that the save sets itself are not among them.",
+    )
+    defaults_revision: int | None = Field(
+        None,
+        description="Present where such a default was changed, or no record says whether one was: "
+        "the revision of the defaults now. A save that takes them names it as defaults_revision.",
     )
 
 
@@ -450,6 +496,7 @@ def _application_rules(setting: Setting) -> dict[str, Any]:
     """What only an application setting has; the servers' settings are all numbers."""
     choices = [SettingChoice(value=value, label=name) for value, name in setting.choices.items()]
     return {
+        "default_from": setting.default_from,
         "maximum_length": setting.length_limit if setting.kind == "string" else None,
         "minimum_bytes": setting.minimum_bytes or None,
         "choices": choices or None,
@@ -467,7 +514,20 @@ def _search_words(setting: Setting | HostSetting) -> str | None:
     return " ".join(filter(None, (setting.env, more))) or None
 
 
-def _definition(setting: Setting | HostSetting) -> SettingDefinition:
+def default_now(
+    setting: Setting | HostSetting, documents: Mapping[DocumentName, DocumentState]
+) -> SettingValue:
+    """What a setting is until it is saved: its own default, or what another document has now."""
+    source = setting.default_from if isinstance(setting, Setting) else None
+    if source is None or source not in documents:
+        return setting.default
+    value = documents[source].settings[setting.key].value
+    return setting.default if value is None else value
+
+
+def _definition(
+    setting: Setting | HostSetting, documents: Mapping[DocumentName, DocumentState]
+) -> SettingDefinition:
     return SettingDefinition(
         document=setting.document,
         key=setting.key,
@@ -477,7 +537,7 @@ def _definition(setting: Setting | HostSetting) -> SettingDefinition:
         description=setting.description or None,
         guide=setting.guide or None,
         kind="integer" if isinstance(setting, HostSetting) else setting.kind,
-        default=setting.default,
+        default=default_now(setting, documents),
         minimum=setting.minimum,
         maximum=setting.maximum,
         unit=None if setting.unit == "count" else setting.unit,
@@ -488,8 +548,13 @@ def _definition(setting: Setting | HostSetting) -> SettingDefinition:
     )
 
 
-def settings_pages() -> list[SettingsPageView]:
-    """Every page with its groups and settings, as the admin pages show them."""
+def settings_pages(
+    documents: Mapping[DocumentName, DocumentState] | None = None,
+) -> list[SettingsPageView]:
+    """Every page with its groups and settings, as the admin pages show them.
+
+    ``documents`` is what they hold now, for the defaults that are settings themselves.
+    """
     return [
         SettingsPageView(
             key=page.key,
@@ -500,7 +565,7 @@ def settings_pages() -> list[SettingsPageView]:
                     title=group.title,
                     advanced=group.advanced,
                     when=[dict(alternative) for alternative in group.when],
-                    settings=[_definition(setting) for setting in group.settings],
+                    settings=[_definition(setting, documents or {}) for setting in group.settings],
                 )
                 for group in page.groups
             ],

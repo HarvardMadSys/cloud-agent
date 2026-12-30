@@ -319,6 +319,14 @@ class ComputeResourceRepository(Protocol):
         """Compare-and-swap policy and its profile reservations atomically, and record it."""
         ...
 
+    async def retry_autoscaling(self, *, actor_id: str, admin_ip: str) -> dict[str, Any]:
+        """Let the pool add servers again after it stopped or waited because of failures.
+
+        Raises:
+            StorageConflict: The pool is off, or none of its servers failed.
+        """
+        ...
+
     async def list_reserved_deployment_profiles(self) -> list[str]:
         """List profile IDs reserved from administrator-created allocations."""
         ...

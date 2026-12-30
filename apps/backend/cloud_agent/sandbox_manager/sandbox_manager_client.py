@@ -21,6 +21,7 @@ from cloud_agent.outbound.tls import shared_tls_context
 from cloud_agent.sandbox_manager.manager_address import manager_transport
 from cloud_agent_shared import log_context
 from cloud_agent_shared.contract.call import REFUSAL_HEADER, wrong_fields
+from cloud_agent_shared.contract.manager_host import READ_INVENTORY
 from cloud_agent_shared.contract.manager_members import WORKSPACE_MISSING
 from cloud_agent_shared.contract.manager_workspaces import RUNS_NOT_ENDED
 from cloud_agent_shared.operation_profiling import (
@@ -73,6 +74,8 @@ class _Words(NamedTuple):
     unavailable: str
     oversized: str
     invalid: str
+    #: In place of what the host says when it refuses, and of its status, which is 503 then.
+    refused: str | None = None
 
 
 _WORKSPACE = _Words(
@@ -85,6 +88,21 @@ _CHAT_SANDBOX = _Words(
     "The chat's sandbox returned more data than the control plane accepts.",
     "The chat's sandbox gave an answer that could not be read. Try again.",
 )
+
+
+#: Of the list of a host's sandboxes, which administrators read.
+_INVENTORY = _Words(
+    "The sandbox manager inventory is unavailable.",
+    "The sandbox manager inventory exceeds the size limit.",
+    "The sandbox manager inventory is invalid.",
+    refused="The sandbox manager refused the inventory request.",
+)
+
+
+def _words(path: str) -> _Words:
+    if path.startswith("/shared-sandboxes/"):
+        return _CHAT_SANDBOX
+    return _INVENTORY if path == READ_INVENTORY.path else _WORKSPACE
 
 
 #: What an owner reads while a host still refuses the control plane's credential.
@@ -445,7 +463,7 @@ class SandboxManagerClient:
             SandboxManagerError: A failure in words that the chat's owner may read.
         """
         path = call.url_path(**path_values)
-        words = _CHAT_SANDBOX if path.startswith("/shared-sandboxes/") else _WORKSPACE
+        words = _words(path)
         body = await self._answer(
             call.method,
             path,
@@ -523,6 +541,8 @@ class SandboxManagerClient:
         except httpx.HTTPError as exc:
             raise self._unanswered(words.unavailable, exc) from exc
         if reply.status_code >= 400:
+            if words.refused is not None:
+                raise SandboxManagerError(503, words.refused)
             raise self._response_error(*reply)
         if reply.body is None:
             raise SandboxManagerError(502, words.oversized)
@@ -576,44 +596,6 @@ class SandboxManagerClient:
         if reply.status_code >= 400:
             raise self._response_error(*reply)
 
-    async def list_sandboxes(
-        self, *, timeout: float = 10, thread_id: str | None = None
-    ) -> list[dict[str, Any]]:
-        """Read retained-container inventory, optionally scoped to one shared group.
-
-        Raises while the host holds a container Docker cannot read: the rows are then not all of
-        what it holds, and releasing a server asks for them to learn that it holds nothing.
-        A container whose files a move could only set aside counts as a stopped one: deleting it
-        deletes those files.
-        """
-        try:
-            status_code, raw, _ = await self._exchange(
-                "GET",
-                "/sandboxes",
-                timeout=timeout,
-                params={"thread_id": thread_id} if thread_id is not None else None,
-            )
-        except httpx.HTTPError as exc:
-            raise self._unanswered("The sandbox manager inventory is unavailable.", exc) from None
-        if status_code >= 400:
-            raise SandboxManagerError(503, "The sandbox manager refused the inventory request.")
-        if raw is None:
-            raise SandboxManagerError(502, "The sandbox manager inventory exceeds the size limit.")
-        try:
-            body = json.loads(raw)
-        except ValueError:
-            raise SandboxManagerError(502, "The sandbox manager inventory is invalid.") from None
-        if not isinstance(body, dict) or not isinstance(body.get("sandboxes"), list):
-            raise SandboxManagerError(502, "The sandbox manager inventory is incomplete.")
-        if body.get("unreadable"):
-            raise SandboxManagerError(
-                503, "The server holds a sandbox container that Docker cannot read."
-            )
-        rows = body["sandboxes"] + (body.get("aside") or [])
-        if not all(isinstance(row, dict) and row.get("sandbox_id") for row in rows):
-            raise SandboxManagerError(502, "The sandbox manager inventory is invalid.")
-        return rows
-
     def _profiling_headers(self, context: Mapping[str, Any] | None) -> dict[str, str]:
         """This request's headers, carrying the inherited measurement selection.
 
@@ -663,66 +645,6 @@ class SandboxManagerClient:
                         await response.aclose()
                 finally:
                     await client.aclose()
-
-    async def shared_chat_sandbox_status(
-        self, thread_id: str, *, timeout: float = 60
-    ) -> dict[str, Any]:
-        """Inspect one membership in its shared retained container."""
-        return await self._shared_sandbox_request("GET", thread_id, timeout=timeout)
-
-    async def prepare_sandbox_deletion(
-        self, thread_id: str, payload: dict[str, Any]
-    ) -> dict[str, Any]:
-        """Export the exact stopped container behind a durable host barrier.
-
-        The host allows the export an hour, then reads it again for its checksums.
-        """
-        return await self._shared_sandbox_request(
-            "POST", thread_id, "admin-delete/prepare", json=payload, timeout=7200
-        )
-
-    async def upload_sandbox_deletion_archive(
-        self, thread_id: str, payload: dict[str, Any]
-    ) -> dict[str, Any]:
-        """Send some parts of a prepared archive using only their checksum-bound S3 URLs."""
-        return await self._shared_sandbox_request(
-            "POST", thread_id, "admin-delete/upload", json=payload, timeout=1800
-        )
-
-    async def commit_sandbox_deletion(
-        self, thread_id: str, payload: dict[str, Any]
-    ) -> dict[str, Any]:
-        """Remove a stopped container after its verified receipt is durable."""
-        return await self._shared_sandbox_request(
-            "POST", thread_id, "admin-delete/commit", json=payload, timeout=120
-        )
-
-    async def abort_sandbox_deletion(
-        self, thread_id: str, payload: dict[str, Any]
-    ) -> dict[str, Any]:
-        """Release an uncommitted host archive barrier after a failed upload."""
-        return await self._shared_sandbox_request(
-            "POST", thread_id, "admin-delete/abort", json=payload, timeout=120
-        )
-
-    async def discard_sandbox_deletion(
-        self, thread_id: str, payload: dict[str, Any]
-    ) -> dict[str, Any]:
-        """Remove a stopped container without exporting or uploading an archive."""
-        return await self._shared_sandbox_request(
-            "POST", thread_id, "admin-delete/discard", json=payload, timeout=120
-        )
-
-    async def discard_absent_sandbox(
-        self, thread_id: str, payload: dict[str, Any]
-    ) -> dict[str, Any]:
-        """Have the host prove it holds no container of a sandbox and never create one.
-
-        A host too old for this answers 404: it could not refuse a late creation.
-        """
-        return await self._shared_sandbox_request(
-            "POST", thread_id, "admin-delete/discard-absent", json=payload, timeout=120
-        )
 
     async def register_shared_sandbox(self, sandbox: dict[str, Any]) -> dict[str, Any]:
         """Rehydrate durable member aliases after a sandbox manager process restart.

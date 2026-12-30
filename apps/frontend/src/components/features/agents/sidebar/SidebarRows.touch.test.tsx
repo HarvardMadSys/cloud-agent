@@ -49,8 +49,7 @@ function actions(): RowActions {
     activeKey: null,
     isUnread: () => false,
     onRead: vi.fn(),
-    archiving: null,
-    pinning: null,
+    busyRows: [],
     deleting: null,
     onArchive: vi.fn(),
     onSetPinned: vi.fn(),
@@ -111,7 +110,7 @@ describe('row actions on a touch screen and in the narrow drawer', () => {
     expect(screen.getByRole('menuitem', { name: 'Pin task' })).toHaveFocus();
 
     fireEvent.click(screen.getByRole('menuitem', { name: 'Pin task' }));
-    expect(props.onSetPinned).toHaveBeenCalledWith(ROW.key, JOB.id, true);
+    expect(props.onSetPinned).toHaveBeenCalledWith(ROW.key, JOB.id, true, JOB.title);
     expect(screen.queryByRole('menu')).not.toBeInTheDocument();
     expect(more()).toHaveFocus();
 
@@ -134,7 +133,7 @@ describe('row actions on a touch screen and in the narrow drawer', () => {
     expect(screen.getByRole('menuitem', { name: 'Permanently delete…' })).toHaveFocus();
 
     fireEvent.click(unpin);
-    expect(props.onSetPinned).toHaveBeenCalledWith(ROW.key, JOB.id, false);
+    expect(props.onSetPinned).toHaveBeenCalledWith(ROW.key, JOB.id, false, JOB.title);
   });
 
   it('open the menu on a long press, without opening the conversation', () => {
@@ -210,7 +209,7 @@ describe('row actions on a touch screen and in the narrow drawer', () => {
 
   it('do not open while the row is archiving or pinning', () => {
     vi.useFakeTimers();
-    render(<TaskRow row={ROW} {...actions()} archiving={ROW.key} />);
+    render(<TaskRow row={ROW} {...actions()} busyRows={[ROW.key]} />);
     fireEvent.pointerDown(link(), { pointerType: 'touch', isPrimary: true });
     act(() => vi.advanceTimersByTime(LONG_PRESS_MS));
     expect(screen.queryByRole('menu')).not.toBeInTheDocument();

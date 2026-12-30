@@ -122,9 +122,6 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Coroutine
 
     from cloud_agent.domain.execution import ClaimRow, JobRow
-    from cloud_agent.ports import (
-        ConversationQueries,
-    )
     from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerClient
     from cloud_agent.storage.assembly import Storage
 
@@ -583,9 +580,9 @@ async def worker_report_continuity(
     return WorkerAckResponse(ok=True)
 
 
-async def _worker_thread_id(job_store: ConversationQueries, job_id: str) -> str:
+async def _worker_thread_id(job_store: Storage, job_id: str) -> str:
     """Resolve the claimed job's thread for restartable-sandbox writes."""
-    thread_id = await job_store.job_thread_id(job_id)
+    thread_id = await job_store.conversation_queries.job_thread_id(job_id)
     if not thread_id:
         raise HTTPException(status_code=409, detail="this job has no chat thread")
     return thread_id
@@ -604,7 +601,7 @@ async def worker_reserve_thread_sandbox(
     """Reserve immutable one-chat/one-container identity before Docker create."""
     job_store = require_store(store)
     claims = _worker_claims(authorization, job_id)
-    thread_id = await _worker_thread_id(job_store.conversation_queries, job_id)
+    thread_id = await _worker_thread_id(job_store, job_id)
     try:
         row = await job_store.sandbox.reserve_thread_sandbox(
             thread_id=thread_id,
@@ -689,7 +686,7 @@ async def worker_mark_thread_sandbox_running(
     """Confirm the exact retained container reached RUNNING."""
     job_store = require_store(store)
     claims = _worker_claims(authorization, job_id)
-    thread_id = await _worker_thread_id(job_store.conversation_queries, job_id)
+    thread_id = await _worker_thread_id(job_store, job_id)
     row = await job_store.sandbox.mark_thread_sandbox_running(
         thread_id=thread_id,
         **claims,
@@ -719,7 +716,7 @@ async def worker_establish_shared_sandbox_residency(
     """Bind a member residency to its connection's key before the supervisor opens a CLI."""
     job_store = require_store(store)
     claims = _worker_claims(authorization, job_id)
-    thread_id = await _worker_thread_id(job_store.conversation_queries, job_id)
+    thread_id = await _worker_thread_id(job_store, job_id)
     host = await job_store.host_pool.host_for_job(job_id=job_id)
     if host is None or not host.get("host"):
         raise _lease_lost()
@@ -792,7 +789,7 @@ async def worker_record_thread_sandbox_process(
     """Fence and record a replacement Agent CLI process generation."""
     job_store = require_store(store)
     claims = _worker_claims(authorization, job_id)
-    thread_id = await _worker_thread_id(job_store.conversation_queries, job_id)
+    thread_id = await _worker_thread_id(job_store, job_id)
     recorded = await job_store.sandbox.record_thread_sandbox_process(
         thread_id=thread_id,
         **claims,
@@ -819,7 +816,7 @@ async def worker_admit_thread_sandbox_turn(
     """Persist at-most-once admission before the prompt reaches the CLI."""
     job_store = require_store(store)
     claims = _worker_claims(authorization, job_id)
-    thread_id = await _worker_thread_id(job_store.conversation_queries, job_id)
+    thread_id = await _worker_thread_id(job_store, job_id)
     recorded = await job_store.sandbox.admit_thread_sandbox_turn(
         thread_id=thread_id,
         job_id=job_id,
@@ -875,7 +872,7 @@ async def worker_settle_thread_sandbox(
     """Persist the native context boundary before arming idle deactivation."""
     job_store = require_store(store)
     claims = _worker_claims(authorization, job_id)
-    thread_id = await _worker_thread_id(job_store.conversation_queries, job_id)
+    thread_id = await _worker_thread_id(job_store, job_id)
     await _record_repository_bases(job_store, job_id, claims, body.repository_bases)
     row = await job_store.sandbox.settle_thread_sandbox(
         thread_id=thread_id,
@@ -911,7 +908,7 @@ async def worker_abandon_thread_sandbox(
     """Release a failed activation; ambiguous admission becomes LOST unless it can go on."""
     job_store = require_store(store)
     claims = _worker_claims(authorization, job_id)
-    thread_id = await _worker_thread_id(job_store.conversation_queries, job_id)
+    thread_id = await _worker_thread_id(job_store, job_id)
     row = await job_store.sandbox.abandon_thread_sandbox(
         thread_id=thread_id,
         **claims,
@@ -949,7 +946,7 @@ async def worker_forget_unused_sandbox(
     job_store = require_store(store)
     claims = _worker_claims(authorization, job_id)
     forgotten = await job_store.sandbox.forget_unused_sandbox(
-        thread_id=await _worker_thread_id(job_store.conversation_queries, job_id),
+        thread_id=await _worker_thread_id(job_store, job_id),
         **claims,
         sandbox_id=body.sandbox_id,
         sandbox_generation=body.sandbox_generation,
@@ -1156,9 +1153,7 @@ async def worker_release(
     return WorkerAckResponse(ok=True, state=QUEUED)
 
 
-async def _goal_envelope_for_turn(
-    job: JobRow, queries: ConversationQueries
-) -> GoalReportEnvelope | None:
+async def _goal_envelope_for_turn(job: JobRow, store: Storage) -> GoalReportEnvelope | None:
     """How this turn's final message read, if it was an automatic goal round.
 
     A truncated message is ``unavailable``, not an absent report: the report sits at
@@ -1166,7 +1161,7 @@ async def _goal_envelope_for_turn(
     """
     if job.get("goal_id") is None or job.get("turn_source") != "goal":
         return None
-    message = await queries.latest_assistant_message_state(job_id=str(job["id"]))
+    message = await store.conversation_queries.latest_assistant_message_state(job_id=str(job["id"]))
     if message is not None and message["truncated"]:
         return GoalReportEnvelope.from_parsed(
             unavailable("the runtime truncated this turn's final message")
@@ -1217,7 +1212,7 @@ async def worker_finish(
         lease_generation=claims["lease_generation"],
     )
     # Read before the outcome commits, so both land in one transaction.
-    goal_envelope = await _goal_envelope_for_turn(job, job_store.conversation_queries)
+    goal_envelope = await _goal_envelope_for_turn(job, job_store)
     try:
         await _record_repository_bases(job_store, job_id, claims, body.repository_bases)
         ok = await job_store.attempt_commands.transition(

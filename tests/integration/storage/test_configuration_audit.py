@@ -464,8 +464,8 @@ async def test_an_autoscaling_change_names_the_fields_and_never_a_template_param
         {
             "revision": 1,
             "changes": {
-                "configuration.bindings": {"secret": True, "previous": False, "value": True},
-                "configuration.project": {"previous": None, "value": "research"},
+                "cloudlab.bindings": {"secret": True, "previous": False, "value": True},
+                "cloudlab.project": {"previous": None, "value": "research"},
                 "connection_id": {"previous": None, "value": "lab-account"},
             },
         },
@@ -476,8 +476,8 @@ async def test_an_autoscaling_change_names_the_fields_and_never_a_template_param
         {
             "revision": 3,
             "changes": {
-                "configuration.bindings": {"secret": True, "previous": True, "value": False},
-                "configuration.project": {"previous": "research", "value": "teaching"},
+                "cloudlab.bindings": {"secret": True, "previous": True, "value": False},
+                "cloudlab.project": {"previous": "research", "value": "teaching"},
                 "renewal_policy.enabled": {"previous": True, "value": False},
             },
         },
