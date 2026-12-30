@@ -34,9 +34,11 @@ export interface OpenedRow {
 const topOf = (row: Element) =>
   row.getBoundingClientRect().top - (row.closest('main')?.getBoundingClientRect().top ?? 0);
 
+const LEAVES = `a[${ROW_OPENER}], a[role="menuitem"]`;
+
 /**
- * As a press on a row's link leaves the list in this tab. The rows have their keys as `data-row`,
- * and the handler is on what holds all of them.
+ * As a press on a row's own link, or on one in its menu, leaves the list in this tab. The rows have
+ * their keys as `data-row`, and the handler is on what holds all of them.
  */
 export function rememberRow(
   { target, currentTarget, button, ...keys }: MouseEvent<HTMLElement>,
@@ -44,7 +46,7 @@ export function rememberRow(
 ) {
   if (button !== 0 || keys.metaKey || keys.ctrlKey || keys.shiftKey || keys.altKey) return;
   if (!(target instanceof Element)) return;
-  const row = target.closest(`a[${ROW_OPENER}]`)?.closest<HTMLElement>('[data-row]');
+  const row = target.closest(LEAVES)?.closest<HTMLElement>('[data-row]');
   if (!row?.dataset.row) return;
   const rows = [...currentTarget.querySelectorAll<HTMLElement>('[data-row]')];
   const at = rows.indexOf(row);
