@@ -88,10 +88,9 @@ HOST  cloud_agent_host/
   supervisor    archive  member_manifest  supervisor
   sessions      cli_connection  drivers  environment_preparation  environment_run  kept_logins
                 launch  launch_record  loopback  member_setup  native_memories
-                native_process_input  platform_instructions  resident_launch_config
-                resident_probe  resident_transport  runtimes  sandbox_browser
-                sandbox_incidents  sandbox_mcp  setup  ssh_access  subscription_sign_in
-                workspace  workspace_history
+                native_process_input  platform_instructions  resident  runtimes
+                sandbox_browser  sandbox_incidents  sandbox_mcp  setup  ssh_access
+                subscription_sign_in  workspace  workspace_history
   sandbox       container.chat_sandbox  container.chat_sandbox_create
                 container.chat_sandbox_exec  container.chat_sandbox_listing
                 container.chat_sandbox_members  container.chat_sandbox_observation
@@ -321,19 +320,19 @@ The host package groups its modules by concern. Paths below are relative to
 | `member_setup/` | What the trusted host installs into a member before its CLI starts: plugins, MCP helpers, runtimes, trusted files |
 | `loopback/` | The service beside a member's CLI, which meters the CLI's requests and translates their protocol |
 | `workspace/` | Workspace files, Git views, downloads, and the commands behind them |
+| `resident/` | Live CLI processes in retained containers, and how each is launched and reused |
 | `launch/`, `runtimes/`, `manager_api/` | Launch facets, the Agent CLI adapters, and the Sandbox Manager's HTTP layer |
 
 The top level keeps the process entry points (`runner.py`,
 `sandbox_manager.py`, `archive_relay.py`, `candidate_check.py`, and the
 `host_capacity` and `storage_attestation` commands that deployment runs inside
 a runner) and the modules several packages share, such as `claimed_job.py`,
-`control_plane_client.py`, `drivers.py`, `resident_transport.py` and
-`session_lifecycle.py`:
+`control_plane_client.py`, `drivers.py` and `session_lifecycle.py`:
 
 | Top-level modules | Own |
 |---|---|
 | `drivers`, `driver_errors`, `harness_event`, `normalized_event`, `reply_preview`, `unreadable_fields`, `line_guard`, `cli_connection`, `native_process_input` | The Driver, Session and Turn contract, its errors and stream items, the events they become, what a CLI is connected to, and its stdin |
-| `resident_transport`, `launch_record`, `resident_launch_config`, `resident_probe`, `session_lifecycle` | Live CLI processes in retained containers, and how each is launched and reused |
+| `launch_record`, `session_lifecycle` | What each launch of a CLI records, and the calls about a group that the runner and the Sandbox Manager share |
 | `member_manifest` | What the supervisor and the archives keep of one member |
 | `claimed_job`, `control_plane_client`, `event_sender`, `question_change_signals`, `turn_log` | A turn's claim, its worker HTTP calls and its event uploads |
 | `sandbox_manager_client`, `refused_call`, `sandbox_manager_profiling_policy`, `operation_call` | The runner's client for the Sandbox Manager, the manager's answer when it declines a call, its copy of the profiling policy, and what it measures of a call |
@@ -478,7 +477,7 @@ packages by itself:
 | `live.py` | The driver that opens a CLI's live session, and lookup of its launch steps |
 
 `drivers.py` holds the generic Driver, Session and Turn contract and the base
-classes the sessions share. `resident_transport.py` opens member processes and
+classes the sessions share. `resident/resident_transport.py` opens member processes and
 journals native Forks without branching on the CLI: each CLI's `member` module
 defines its launch steps (member config or private home, trusted helpers,
 plugin installer, where platform instructions go, Claude's commit

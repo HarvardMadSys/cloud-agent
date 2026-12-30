@@ -123,7 +123,7 @@ TO_MOVE: dict[str, dict[str, set[str]]] = {
         "cloud_agent_host/member_setup/member_homes.py": {CODEX, KILO, OPENCODE},
         "cloud_agent_host/container/member_preparation.py": {CLAUDE},
         "cloud_agent_host/member_setup/other_plugins.py": {KILO, OPENCODE, PI},
-        "cloud_agent_host/resident_transport.py": {CODEX, KILO, OPENCODE},
+        "cloud_agent_host/resident/resident_transport.py": {CODEX, KILO, OPENCODE},
         "cloud_agent_host/runtimes/__init__.py": {CLAUDE, CODEX, GROK, KILO, OPENCODE, PI},
         "cloud_agent_host/subscription_sign_in.py": {ANTIGRAVITY, CLAUDE, GROK, MUSE},
     },

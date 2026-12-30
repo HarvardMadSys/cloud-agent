@@ -29,8 +29,8 @@ from cloud_agent_host.member_setup.compat_helper import (
     helper_archive,
     install_compat_helper,
 )
-from cloud_agent_host.resident_launch_config import resident_launch
-from cloud_agent_host.resident_transport import ResidentTransport
+from cloud_agent_host.resident.resident_launch_config import resident_launch
+from cloud_agent_host.resident.resident_transport import ResidentTransport
 from cloud_agent_host.runtimes import ClaudeCodeRuntime, CodexRuntime, OpencodeRuntime
 from cloud_agent_host.runtimes.codex.adapter import NATIVE_LAUNCHER
 from cloud_agent_shared.contract.manager_start import SharedResidentLaunchConfig

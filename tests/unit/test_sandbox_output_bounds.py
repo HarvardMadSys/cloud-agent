@@ -39,7 +39,7 @@ from cloud_agent_host.observe.guest_observer import (
     GuestObserverCursor,
 )
 from cloud_agent_host.observe.guest_observer_scripts import WINDOW_DELTA_SCRIPT
-from cloud_agent_host.resident_transport import (
+from cloud_agent_host.resident.resident_transport import (
     FORK_JOURNAL_MAX_BYTES,
     PLATFORM_STATE_DIR,
     ResidentTransportFactory,

@@ -35,8 +35,8 @@ from cloud_agent_host.launch.inference import InferenceFacet
 from cloud_agent_host.loopback.loopback_service import LaunchError
 from cloud_agent_host.loopback.model_passthrough import PassthroughBinding, _PassthroughServer
 from cloud_agent_host.loopback.protocol_translator import Binding
-from cloud_agent_host.resident_launch_config import resident_launch
-from cloud_agent_host.resident_transport import ResidentTransport
+from cloud_agent_host.resident.resident_launch_config import resident_launch
+from cloud_agent_host.resident.resident_transport import ResidentTransport
 from cloud_agent_host.runtimes import meters_direct_plan
 from cloud_agent_host.service import host_capabilities
 from cloud_agent_shared.contract.manager_start import SharedResidentLaunchConfig
