@@ -1,10 +1,12 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useT } from '@/components/providers';
-import { CheckIcon, GitHubMark } from '@/components/ui/icons';
+import { GitHubMark } from '@/components/ui/icons';
 import type { TranslationKey } from '@/lib/i18n/translate';
 import { useFirstRun, useGuideOnPage } from '../composer/firstRun';
+import { NimboArt } from '../composer/nimbo/NimboArt';
+import { playTrick } from '../composer/nimbo/tricks';
 import { GitHubStep, githubOffer, leavesForGitHub } from '../composer/GettingStartedSteps';
 
 export interface FirstRunLeft {
@@ -14,6 +16,28 @@ export interface FirstRunLeft {
   changes: boolean;
   /** It ran in Scratch, whose files leave as a download. */
   scratch: boolean;
+  /** The page was open as the task ended. */
+  watched: boolean;
+}
+
+/** The card has settled in its place by then. */
+const HOPS_AFTER_MS = 240;
+
+/** Nimbo is glad with the reader: a hop if they watched the task end, and then a still picture. */
+function GladNimbo({ hops }: { hops: boolean }) {
+  const figure = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    if (!hops) return undefined;
+    const timer = window.setTimeout(() => playTrick(figure.current!, 0), HOPS_AFTER_MS);
+    return () => window.clearTimeout(timer);
+  }, [hops]);
+  return (
+    <span aria-hidden="true" data-mood="happy" className="ui-nimbo ui-nimbo-glad">
+      <span ref={figure} className="block h-full w-full origin-bottom">
+        <NimboArt mood="happy" />
+      </span>
+    </span>
+  );
 }
 
 function whatNext({ pullRequest, changes, scratch }: FirstRunLeft): TranslationKey {
@@ -34,12 +58,7 @@ export function FirstRunOutcome(left: FirstRunLeft) {
   const [open, setOpen] = useState(false);
   return (
     <div className="mt-6 flex gap-3 rounded-xl border border-border bg-surface-muted px-4 py-3.5">
-      <span
-        aria-hidden="true"
-        className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-status-success-tint text-status-success ring-1 ring-inset ring-status-success/20"
-      >
-        <CheckIcon size={14} />
-      </span>
+      <GladNimbo hops={left.watched} />
       <div className="min-w-0 flex-1">
         <p className="text-sm font-medium text-foreground">
           {t(left.pullRequest ? 'firstRun.doneTitle' : 'firstRun.taskDoneTitle')}

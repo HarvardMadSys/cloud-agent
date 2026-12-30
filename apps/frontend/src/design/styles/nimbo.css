@@ -42,6 +42,19 @@
     height: 90px;
   }
 
+  /* Nimbo on the card of a finished first task (`FirstRunOutcome.tsx`): still, beside the text. */
+  .ui-nimbo.ui-nimbo-glad {
+    @apply pointer-events-none relative !z-auto shrink-0 cursor-default touch-auto;
+    right: auto;
+    bottom: auto;
+    width: 44px;
+    height: 38px;
+  }
+
+  .ui-nimbo-glad * {
+    animation: none !important;
+  }
+
   /*
    * Nimbo in the list of its tricks (`settings/NimboTricks.tsx`): a picture and no toy. It is
    * still, and moves as it does on the task box while the pointer is over its tile.

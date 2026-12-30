@@ -1,5 +1,5 @@
 import { type Page } from '@playwright/test';
-import { ago, configure, event, messageBox, noUnknownCalls, state } from './fixture';
+import { ago, configure, emitEvents, event, messageBox, noUnknownCalls, state } from './fixture';
 import { settled } from './motion';
 import { expect, test } from './network-change';
 
@@ -43,6 +43,20 @@ async function globals(page: Page) {
         actions: [],
       },
     }),
+  );
+}
+
+/** `source` is their first and only task. */
+async function onlyTask(page: Page) {
+  await page.route('**/api/v1/agent/conversations?*', async (route) => {
+    const list = await (await route.fetch()).json();
+    const [first] = list.conversations.filter(
+      (row: { job: { id: string } }) => row.job.id === 'source',
+    );
+    await route.fulfill({ json: { conversations: [first], next_cursor: null } });
+  });
+  await page.route('**/jobs/source/artifacts/images**', (route) =>
+    route.fulfill({ json: { images: [] } }),
   );
 }
 
@@ -146,16 +160,7 @@ for (const width of [390, 1100]) {
   }) => {
     await page.setViewportSize({ width, height: 844 });
     await newcomer(page);
-    await page.route('**/api/v1/agent/conversations?*', async (route) => {
-      const list = await (await route.fetch()).json();
-      const [first] = list.conversations.filter(
-        (row: { job: { id: string } }) => row.job.id === 'source',
-      );
-      await route.fulfill({ json: { conversations: [first], next_cursor: null } });
-    });
-    await page.route('**/jobs/source/artifacts/images**', (route) =>
-      route.fulfill({ json: { images: [] } }),
-    );
+    await onlyTask(page);
     await configure(request, {
       jobs: {
         source: {
@@ -171,6 +176,10 @@ for (const width of [390, 1100]) {
     await page.goto('/source');
 
     await expect(page.getByText('Your first task is done')).toBeVisible();
+    // Opened later, Nimbo is a still picture on the card.
+    const nimbo = page.locator('.ui-nimbo-glad');
+    await expect(nimbo).toBeVisible();
+    expect(await nimbo.evaluate((art) => art.getAnimations({ subtree: true }).length)).toBe(0);
     await expect(
       page.getByText(/^See the files with View changes, or download them/),
     ).toBeVisible();
@@ -186,3 +195,42 @@ for (const width of [390, 1100]) {
     );
   });
 }
+
+test('Nimbo hops once on the card of a first task that ends in front of its owner', async ({
+  page,
+  request,
+}) => {
+  await newcomer(page);
+  await onlyTask(page);
+  // Each movement a script starts on the card's Nimbo.
+  await page.addInitScript(() => {
+    const animate = Element.prototype.animate;
+    Element.prototype.animate = function (...how) {
+      if (this.closest('.ui-nimbo-glad')) document.body.dataset.hops += '1';
+      return animate.apply(this, how);
+    };
+  });
+  const running = { state: 'running', conversation_state: 'running' };
+  await configure(request, {
+    jobs: {
+      source: { repo: ':temporary', current_attempt_id: 1, started_at: ago(60), ...running },
+    },
+    threadEvents: { source: [event(1, 'lifecycle', { phase: 'turn_started' }, 57)] },
+  });
+  await page.goto('/source');
+  await expect(page.getByRole('button', { name: /^Stop/ })).toBeVisible();
+  await page.evaluate(() => (document.body.dataset.hops = ''));
+  const done = { state: 'succeeded', conversation_state: 'idle', finished_at: ago(0) };
+  await configure(request, { jobs: { source: done } });
+  await emitEvents(request, [
+    event(2, 'message', { text: 'The chart is in sales.png.' }),
+    { id: 3, event_type: 'job_finished', state: 'succeeded', published_pr_url: null },
+  ]);
+  await expect(page.getByText('Your first task is done')).toBeVisible();
+  await expect(page.locator('body')).toHaveAttribute('data-hops', '1');
+  // Then it keeps still beside what the reader reads.
+  const moving = () =>
+    page.locator('.ui-nimbo-glad').evaluate((art) => art.getAnimations({ subtree: true }).length);
+  await expect.poll(moving).toBe(0);
+  await expect(page.locator('body')).toHaveAttribute('data-hops', '1');
+});
