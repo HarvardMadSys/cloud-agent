@@ -44,6 +44,7 @@ async def worker_notify_question_change(
     return Response(status_code=204)
 
 
+# COMPAT(remove-after=2027-01-31): no host runs a release that tells of its turns in events.
 @router.post(
     "/worker/jobs/{job_id}/events:batch",
     response_model=WorkerEventBatchResponse,

@@ -14,6 +14,7 @@ import pytest
 from pydantic import ValidationError
 from tests.support.owners import connection_access, residency_connection
 from tests.support.process_backend import ProcessBackend
+from tests.support.record_plane import client_of
 from tests.support.runner_fakes import (
     LAST_UNANSWERED_ATTEMPT,
     decide_retries,
@@ -465,7 +466,7 @@ def test_error_upload_failure_does_not_skip_terminal_transition(monkeypatch, fai
     def configure(control, supervisor, finish):
         control.suspend_terminals.side_effect = failure
 
-        def append(event):
+        def append(event, **_news):
             if event.event_type == "error":
                 raise httpx.ReadTimeout("error upload failed")
 
@@ -693,7 +694,7 @@ def test_settled_success_survives_a_failed_completion_event_upload(
     """A completed native turn must not fail because its final notice is unavailable."""
 
     def configure(control, supervisor, finish):
-        def append(event):
+        def append(event, **_news):
             if event.payload.get("phase") == "shared_workspace_settled":
                 raise error
 
@@ -1109,9 +1110,13 @@ class _Control:
 
     def __init__(self):
         self.events = []
+        #: What was told beside the events, for the control plane to act on.
+        self.news = []
 
-    def append_event(self, event):
+    def append_event(self, event, *, news=None):
         self.events.append((event.event_type, event.payload))
+        if news is not None:
+            self.news.append(news)
 
     def flush(self):
         """Each event is recorded as it is appended, so nothing is left to deliver."""
@@ -1360,15 +1365,6 @@ def _virtual_clock(monkeypatch) -> SimpleNamespace:
     return clock
 
 
-def _event_control(endpoint) -> control_plane_client.ControlPlane:
-    """A real worker client whose only wire is ``endpoint``."""
-    control = control_plane_client.ControlPlane("https://control.test", "test-token")
-    control.close()
-    control._client = httpx.Client(timeout=30, transport=httpx.MockTransport(endpoint))
-    control.job_id = _JOB.job_id
-    return control
-
-
 def test_a_turn_can_end_with_a_reason_its_sandbox_printed():
     """The reason quotes the CLI: a NUL, or half the surrogate pair it cut."""
     sent: list[dict[str, Any]] = []
@@ -1377,7 +1373,7 @@ def test_a_turn_can_end_with_a_reason_its_sandbox_printed():
         sent.append(json.loads(request.content))
         return httpx.Response(200, json={"ok": True, "state": "failed"})
 
-    control = _event_control(endpoint)
+    control = client_of(endpoint)
     try:
         control.finish("failed", "agent reported an error: cat\x00/proc/self/cmdline \ud83d")
     finally:
@@ -1388,6 +1384,7 @@ def test_a_turn_can_end_with_a_reason_its_sandbox_printed():
             "state": "failed",
             "detail": "agent reported an error: cat\ufffd/proc/self/cmdline \ufffd",
             "base_sha": None,
+            "uploads": 0,
         }
     ]
 
@@ -1406,7 +1403,7 @@ def test_a_long_reason_still_releases_the_activation():
         return httpx.Response(200, json={})
 
     reason = "shared live chat failed unexpectedly: " + "docker: no space left on device. " * 40
-    control = _event_control(endpoint)
+    control = client_of(endpoint)
     try:
         control.abandon_chat_sandbox(
             sandbox_generation=1,

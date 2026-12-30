@@ -9,11 +9,11 @@ from typing import TYPE_CHECKING, Any
 import httpx
 import pytest
 from tests.support.owners import residency_connection
+from tests.support.record_plane import client_of
 from tests.support.runner_fakes import LAST_UNANSWERED_ATTEMPT
 from tests.unit.test_agent_runner import (
     _JOB,
     _LEASE_TTL_S,
-    _event_control,
     _probe_then_replace,
     _run_shared_boundary_case,
     _status_error,
@@ -93,7 +93,7 @@ def start(monkeypatch, tmp_path):
     monkeypatch.setenv("AGENT_UPLOAD_RECEIPT_DIR", str(tmp_path))
 
     def run(path: str, plane: _Plane, *, heart=None, attempt_no=1, **changes) -> SimpleNamespace:
-        real = _event_control(plane)
+        real = client_of(plane)
 
         def configure(control, supervisor, _finish):
             if path == "sandbox/residency":
@@ -229,11 +229,11 @@ def test_a_control_plane_error_reaches_the_owner_without_its_address(monkeypatch
     assert "control.internal" not in str(finish.call_args_list) + str(reported)
 
 
-def test_a_turn_whose_events_are_never_stored_goes_back_to_the_queue(monkeypatch, start):
+def test_a_turn_whose_log_is_never_stored_goes_back_to_the_queue(monkeypatch, start):
     """The next attempt reports its start again; this one's reports are gone."""
     clock = _virtual_clock(monkeypatch)
     plane = _Plane(
-        lambda asked: httpx.Response(503) if asked == "events:batch" and clock.now < 70 else None
+        lambda asked: httpx.Response(503) if asked == "records" and clock.now < 70 else None
     )
 
     turn = start("terminals/suspend", plane)
@@ -250,7 +250,7 @@ def test_terminals_held_for_the_turn_are_let_go_before_it_goes_back(monkeypatch,
 
     turn = start("attachments", _unanswered("attachments"))
 
-    ending = [path for path in turn.asked if path not in {"attachments", "events:batch"}]
+    ending = [path for path in turn.asked if path not in {"attachments", "records"}]
     assert ending[-3:] == ["terminals/resume", "sandbox/abandon", "release"]
 
 

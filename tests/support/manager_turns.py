@@ -275,7 +275,7 @@ def relay(
     told = Relayed(None, [], [], [], [], threading.Event())
     heart = SimpleNamespace(cancel_requested=False, lease_lost=False)
 
-    def append_event(event: Any) -> None:
+    def append_event(event: Any, **_news: Any) -> None:
         told.events.append((event.event_type, event.payload))
         if event.occurred_at is not None:
             told.times.append(event.occurred_at.isoformat())
@@ -294,7 +294,7 @@ def relay(
         ),
         control=SimpleNamespace(  # type: ignore[arg-type]
             append_event=append_event,
-            report_turn_resources=lambda sample, **_kwargs: told.checkpoints.append(sample),
+            report_turn_resources=lambda sample: told.checkpoints.append(sample),
             report_question_change=told.question.set,
             flush=lambda: None,
             lease_lost=False,

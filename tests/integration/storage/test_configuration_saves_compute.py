@@ -17,7 +17,6 @@ from cloud_agent.application.compute.compute_setup import AutomaticComputeSetup
 from cloud_agent.application.configuration import checked_edits
 from cloud_agent.application.configuration_view import setting_history, value_now
 from cloud_agent.domain.configuration import ConfigurationChanged, Edit, SettingsRefused
-from cloud_agent.ports.errors import ConflictCode, StorageConflict
 from cloud_agent.settings_pages import settings_of
 from cloud_agent.storage._sql.compute_document import ComputeDocument
 from cloud_agent.storage._sql.configuration import save_documents
@@ -149,9 +148,7 @@ async def test_what_does_not_go_together_is_refused_with_every_other_mistake(com
 
 async def test_only_a_change_of_the_same_setting_is_a_conflict(compute):
     await compute.save(0, {"cloudlab.duration": 16})
-    await compute.repo.set_provider_defaults(
-        "cloudlab", {"project": "theirs", "duration": 16}, **_BEN
-    )
+    await compute.save(1, {"cloudlab.project": "theirs"}, by=_BEN)
     assert await compute.save(1, {"cloudlab.duration": 20, "chameleon.flavor": "vm"}) == 3
     with pytest.raises(ConfigurationChanged) as raised:
         await compute.save(1, {"cloudlab.project": "mine", "cloudlab.duration": 20})
@@ -418,6 +415,3 @@ async def test_auto_scaling_keeps_a_checked_key(compute):
         "ON CONFLICT (id) DO UPDATE SET enabled = TRUE"
     )
     assert set(await compute.refused(1, {"ssh_connection_id": "key-b"})) == {"ssh_connection_id"}
-    with pytest.raises(StorageConflict) as raised:
-        await compute.repo.set_sign_in_key("key-b", **BY_ADMIN)
-    assert raised.value.code is ConflictCode.AUTOSCALING_CONNECTION_UNVERIFIED

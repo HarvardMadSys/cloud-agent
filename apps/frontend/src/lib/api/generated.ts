@@ -104,22 +104,10 @@ export interface ApiSchemas {
   AccountLookupResponse: {
     accounts: ApiSchemas['AccountEntry'][];
   };
-  /** The administrator's note and the message a suspended account is shown. */
-  AccountNotesRequest: {
-    admin_note?: string | null;
-    expected_version: number;
-    suspension_message?: string | null;
-  };
   /** How many turns the account may run at once, and who says so. */
   AccountRunningTurns: {
     default_limit: number | null;
     limit: number | null;
-    mode: 'default' | 'unlimited' | 'limited';
-  };
-  /** A new cap on running turns, at the version the administrator read. */
-  AccountRunningTurnsRequest: {
-    expected_version: number;
-    limit?: number | null;
     mode: 'default' | 'unlimited' | 'limited';
   };
   /** An active team the account is an active member of, with its role there. */
@@ -129,9 +117,10 @@ export interface ApiSchemas {
     role: 'owner' | 'admin' | 'member';
   };
   /**
-   * An account's limit and notes, saved together or not at all.
+   * An account's limit, the administrator's note and the message it is shown while suspended.
    *
-   * One left out stays. ``null`` clears it, which for the limit is the deployment's.
+   * Saved together or not at all. One left out stays. ``null`` clears it, which for the limit is the
+   * deployment's, and so does an empty text.
    */
   AccountValuesRequest: {
     admin_note?: string | null;
@@ -1739,8 +1728,6 @@ export interface ApiSchemas {
     runtime_versions?: Record<string, string> | null;
     /** Every CLI version this host's image holds per runtime id, default first. */
     runtime_versions_available?: Record<string, string[]> | null;
-    /** Archive policy revision the host confirmed; null means not synchronized yet. */
-    sandbox_archive_settings_applied_revision?: number | null;
     /** Digest of the sandbox image this host launches, as last reported. */
     sandbox_image_digest?: string | null;
     /** Where this host's sandbox manager listens, as the control plane reaches it. */
@@ -2303,22 +2290,6 @@ export interface ApiSchemas {
     total: number;
   };
   Category: 'user' | 'inject' | 'skill' | 'summary' | 'assistant' | 'reasoning' | 'tool_calls' | 'tool_results';
-  /** Non-secret defaults for new Chameleon servers and auto-scaling policies. */
-  ChameleonDefaults: {
-    duration?: number;
-    flavor?: string;
-    image?: string;
-    network?: string;
-    node_types?: string[];
-    public_network?: string;
-    ssh_username?: string;
-  };
-  /** Every saved Chameleon default. */
-  ChameleonDefaultsResponse: {
-    defaults: ApiSchemas['ChameleonDefaults'];
-    /** Raised by one with each change of a provider's defaults, the SSH key or the Server setup values. */
-    revision: number;
-  };
   /** Change the password (``old_password``), or set a first one (``phone_code``). */
   ChangePasswordRequest: {
     new_password: string;
@@ -2377,38 +2348,6 @@ export interface ApiSchemas {
     attestation?: Record<string, unknown>;
   };
   Clock: 'exact' | 'read' | 'stored';
-  /** Desired singleton policy; provider secrets remain connection references. */
-  CloudLabAutoscalingPolicy: {
-    configuration?: Record<string, unknown>;
-    connection_id?: string | null;
-    cooldown_seconds?: number;
-    deployment_profiles?: string[];
-    enabled?: boolean;
-    max_hosts?: number;
-    min_hosts?: number;
-    provider_id?: 'cloudlab' | 'chameleon';
-    renewal_policy?: ApiSchemas['RenewalPolicy'];
-    sandbox_storage_path?: string | null;
-    scale_down_enabled?: boolean;
-    scale_down_idle_seconds?: number;
-    scale_up_sustain_seconds?: number;
-  };
-  /** Non-secret defaults applied to new CloudLab server requests. */
-  CloudLabDefaults: {
-    duration?: number;
-    node_type_binding?: string;
-    node_types?: string[];
-    profile_name?: string;
-    profile_project?: string;
-    project?: string;
-    ssh_username?: string;
-  };
-  /** Every saved CloudLab default. */
-  CloudLabDefaultsResponse: {
-    defaults: ApiSchemas['CloudLabDefaults'];
-    /** Raised by one with each change of a provider's defaults, the SSH key or the Server setup values. */
-    revision: number;
-  };
   /** A CloudLab node type worth asking for, and how many are free now. */
   CloudLabPreferredNode: {
     available: number;
@@ -2893,12 +2832,6 @@ export interface ApiSchemas {
     address: string;
     port?: number;
     username?: string;
-  };
-  /** The SSH key every server and Server setup's machine sign in with. */
-  ComputeSignInKey: {
-    /** Raised by one with each change of a provider's defaults, the SSH key or the Server setup values. */
-    revision: number;
-    ssh_connection_id: string;
   };
   /** The body of the 409 answer. */
   ConfigurationChangedAnswer: {
@@ -5768,11 +5701,6 @@ export interface ApiSchemas {
     /** A host in the pool, or null to unpin. */
     host?: string | null;
   };
-  /** Set or clear runtime settings for one server. */
-  SetHostSettingsRequest: {
-    /** The settings to change, by key; null clears one. Settings not named are kept. */
-    settings: Record<string, number | null>;
-  };
   /** Ask one host to run this many turns at once, or with ``null`` its default. */
   SetHostSlotsRequest: {
     /** At least two, because a fork runs beside its parent. Null is the host's default. */
@@ -5991,10 +5919,6 @@ export interface ApiSchemas {
     required: boolean;
   };
   Side: 'input' | 'output';
-  /** The one saved SSH key every server and Server setup's machine sign in with. */
-  SignInKey: {
-    ssh_connection_id: string;
-  };
   /** The identity provider the sign-in pages offer: the name its button shows. */
   SignInProviderOffer: {
     name: string;
@@ -6618,11 +6542,6 @@ export interface ApiSchemas {
   UnlinkProviderRequest: {
     password?: string | null;
     phone_code?: string | null;
-  };
-  /** Compare and replace the autoscaling policy observed by an administrator. */
-  UpdateCloudLabAutoscaling: {
-    expected_revision: number;
-    policy: ApiSchemas['CloudLabAutoscalingPolicy'];
   };
   /** Replace a credential only against the revision the editor observed. */
   UpdateComputeConnection: {
