@@ -58,6 +58,10 @@ _SAID_OTHERWISE: Final[Mapping[str, frozenset[str]]] = {
             "within",
         }
     ),
+    # Places in the report. The log has the numbers of the spans.
+    "report": frozenset(
+        {"processes[].process_seq", "processes[].tool_call_seqs[]", "tool_calls[].call_seq"}
+    ),
     # What kind of a line it is, and Codex's own words for how things stand.
     "raw": frozenset(
         {
