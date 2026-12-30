@@ -172,7 +172,10 @@ async def test_terminal_calls_to_a_moved_or_stranded_group_keep_their_conflicts(
     store: FakeStorage, monkeypatch, state: str
 ):
     """A group a checkpoint holds, or one on a removed host, answers as it always has."""
-    from cloud_agent.application.chat_workspace import workspace_host_removed, workspace_restoring
+    from cloud_agent.application.workspace.chat_workspace import (
+        workspace_host_removed,
+        workspace_restoring,
+    )
 
     sandbox_manager = _TerminalSessionSandboxManager()
     monkeypatch.setattr(sandbox_manager_routing, "_client_for", lambda _host: sandbox_manager)

@@ -182,6 +182,7 @@ a field of their listener's class in `workers/process_services.py`,
 | `application/goals/` | Goal orchestration and retry policy | Goal scheduling or progress policy changes |
 | `application/models/` | Connecting models: checking, saving and ending a connection, signing in at a provider, and kept vendor sign-ins | What a model connection or a sign-in for models does changes |
 | `application/integrations/` | Connecting MCP servers and SSH servers, and creating the deployment's GitHub App | What may be connected, or how a connection is checked, changes |
+| `application/workspace/` | Opening a chat's files and terminals for one request of its owner, which repositories the owner may still see, and the incidents of a chat's sandbox | Who may open a workspace or a terminal, or what a chat is told about its sandbox, changes |
 | `providers/` | External provider implementations, compute adapters in `compute/` | A provider's integration behavior changes |
 
 The other packages each own one feature or concern, which the flows and routes
@@ -257,12 +258,12 @@ maintenance and closing. The relay's handlers and bootstrap both call it
 directly. `application/send_now.py` owns the eager send-now handoff tasks;
 crash recovery stays with the durable delivery rows and their recovery worker.
 
-`application/chat_workspace.py` opens a chat's workspace for one request of its
+`application/workspace/chat_workspace.py` opens a chat's workspace for one request of its
 owner. `ChatWorkspace.open` checks the owner's access to the repositories, finds
 the host, registers the chat's group there and hands out a client that takes the
 start fence as it sends the first request that may start the container. The
 routes for files, Git, downloads and restores use it;
-`application/chat_terminals.py` adds what a terminal needs. A new route about a
+`application/workspace/chat_terminals.py` adds what a terminal needs. A new route about a
 chat's workspace starts from one of the two.
 
 `application/conversation_access.py` answers whether a chat may go on for its
