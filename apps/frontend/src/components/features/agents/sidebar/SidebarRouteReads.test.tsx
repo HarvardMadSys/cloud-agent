@@ -349,6 +349,7 @@ it('shows a change made after the first read and before the stream was up', asyn
   await opened();
   pinB();
   stream.changed();
+  await delivered();
   expect(screen.queryByRole('region', { name: 'Pinned' })).not.toBeInTheDocument();
   await stream.hello();
   expect(await screen.findByRole('region', { name: 'Pinned' })).toBeInTheDocument();
