@@ -1,6 +1,8 @@
 import { english } from '../english';
+import { countsAdminEn } from './countsAdmin';
 
 export const accountAdminEn = english({
+  ...countsAdminEn,
   'adminAccounts.tool.policy': 'Sign-up rules',
   'adminAccounts.views': 'Users views',
   'adminAccounts.view.people': 'People',

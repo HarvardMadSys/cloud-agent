@@ -1,6 +1,9 @@
 import type { accountAdminEn } from './accountAdmin';
+import type { countsAdminEn } from './countsAdmin';
 
-export const accountAdminZhCN: Record<keyof typeof accountAdminEn, string> = {
+type OwnKey = Exclude<keyof typeof accountAdminEn, keyof typeof countsAdminEn>;
+
+export const accountAdminZhCN: Record<OwnKey, string> = {
   'adminAccounts.tool.policy': '注册规则',
   'adminAccounts.views': '用户视图',
   'adminAccounts.view.people': '人员',

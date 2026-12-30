@@ -261,8 +261,8 @@ describe('the provider on the Account page', () => {
     vi.mocked(self.startProviderLink).mockResolvedValue('https://provider.example/authorize?s=2');
     render(<AccountSecurity />);
     expect(await screen.findByText('Not linked')).toBeVisible();
-    await open('Link a Example Inference account');
-    const form = screen.getByRole('group', { name: 'Link a Example Inference account' });
+    await open('Link an account at Example Inference');
+    const form = screen.getByRole('group', { name: 'Link an account at Example Inference' });
     expect(form).toHaveTextContent(
       'Confirm it is you, then sign in at Example Inference with the account to link.',
     );
@@ -286,8 +286,8 @@ describe('the provider on the Account page', () => {
       'https://provider.example/authorize?redirect_uri=https%3A%2F%2Fapp.example%2Fsign-in%2Fprovider',
     );
     render(<AccountSecurity />);
-    await open('Link a Example Inference account');
-    const form = screen.getByRole('group', { name: 'Link a Example Inference account' });
+    await open('Link an account at Example Inference');
+    const form = screen.getByRole('group', { name: 'Link an account at Example Inference' });
     fireEvent.change(within(form).getByLabelText('Current password'), {
       target: { value: 'Oldpass123' },
     });
@@ -310,8 +310,8 @@ describe('the provider on the Account page', () => {
     vi.mocked(api.sendPhoneCode).mockResolvedValue({ ok: true, retry_after: 60 });
     vi.mocked(self.startProviderLink).mockResolvedValue('https://provider.example/authorize?s=3');
     render(<AccountSecurity />);
-    await open('Link a Example Inference account');
-    const form = screen.getByRole('group', { name: 'Link a Example Inference account' });
+    await open('Link an account at Example Inference');
+    const form = screen.getByRole('group', { name: 'Link an account at Example Inference' });
     expect(within(form).queryByLabelText('Current password')).toBeNull();
     fireEvent.click(within(form).getByRole('button', { name: 'Send code' }));
     await waitFor(() =>
@@ -340,7 +340,7 @@ describe('the provider on the Account page', () => {
     vi.mocked(self.getOwnAccount).mockResolvedValue(IDENTITY);
     vi.mocked(self.startProviderLink).mockRejectedValue(new APIError(code, words, status));
     render(<AccountSecurity />);
-    await open('Link a Example Inference account');
+    await open('Link an account at Example Inference');
     fireEvent.change(screen.getByLabelText('Current password'), {
       target: { value: 'Oldpass123' },
     });
