@@ -11,13 +11,15 @@ const UNCLOSED = new RegExp(`<${NAME}>[\\s\\S]*?(?=\\n[ \\t]*\\n|$)`, 'g');
 const STRAY_END = new RegExp(`</${NAME}>`, 'g');
 
 /** A fenced block, to its fence or to the end of the text. */
-const FENCE = /^ {0,3}(`{3,}|~{3,})[^\n]*(?:\n[\s\S]*?(?:\n {0,3}\1[ \t]*(?=\n|$)|(?![\s\S]))|(?![\s\S]))/gm;
+const FENCE =
+  /^ {0,3}(`{3,}|~{3,})[^\n]*(?:\n[\s\S]*?(?:\n {0,3}\1[ \t]*(?=\n|$)|(?![\s\S]))|(?![\s\S]))/gm;
 /** A code span on one line. */
 const SPAN = /(`+)[^`\n][^\n]*?\1(?!`)/g;
 
 function codeRanges(text: string): [number, number][] {
   const ranges: [number, number][] = [];
-  for (const match of text.matchAll(FENCE)) ranges.push([match.index, match.index + match[0].length]);
+  for (const { index, 0: whole } of text.matchAll(FENCE))
+    ranges.push([index, index + whole.length]);
   let from = 0;
   const prose: [number, number][] = [];
   for (const [start, end] of ranges) {

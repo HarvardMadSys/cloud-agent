@@ -3,7 +3,7 @@ import type { AgentThreadMessageApi } from '@/lib/api/agents';
 import { mapThreadMessage } from './threadMessage';
 
 const message = (role: 'user' | 'assistant', content: string) =>
-  ({ id: 'm1', role, content, job_id: 'j1' }) as AgentThreadMessageApi;
+  ({ id: 1, role, content, job_id: 'j1' }) as AgentThreadMessageApi;
 
 describe('mapThreadMessage', () => {
   it('leaves the runtime notices out of a stored reply', () => {

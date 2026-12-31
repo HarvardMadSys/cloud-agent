@@ -47,9 +47,9 @@ describe('withoutReminders', () => {
   });
 
   it('keeps the blank lines of code beside a dropped notice', () => {
-    expect(
-      withoutReminders('<system-reminder>x</system-reminder>\n\n~~~\na\n\n\n\nb\n~~~'),
-    ).toBe('~~~\na\n\n\n\nb\n~~~');
+    expect(withoutReminders('<system-reminder>x</system-reminder>\n\n~~~\na\n\n\n\nb\n~~~')).toBe(
+      '~~~\na\n\n\n\nb\n~~~',
+    );
   });
 
   it('leaves nothing of a reply that was only a notice', () => {
