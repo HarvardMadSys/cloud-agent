@@ -547,7 +547,9 @@ async def _read_bounded(response: httpx.Response) -> bytes:
     if encoding in {"", "identity"}:
         chunks, inflater = response.aiter_bytes(chunk_size=64 * 1024), None
     elif encoding in {"gzip", "deflate"}:
-        chunks, inflater = response.aiter_raw(chunk_size=64 * 1024), _new_inflater()
+        # 32 more than the window's size reads the header of gzip and of zlib alike.
+        inflater = zlib.decompressobj(zlib.MAX_WBITS | 32)
+        chunks = response.aiter_raw(chunk_size=64 * 1024)
     else:
         raise WebSearchError("Web search returned an invalid response.", kind="invalid_response")
     body = bytearray()
@@ -556,32 +558,14 @@ async def _read_bounded(response: httpx.Response) -> bytes:
         received += len(chunk)
         if inflater is None:
             body += chunk
-        else:
-            inflater = _inflate(inflater, chunk, body)
+        elif not inflater.eof:  # What follows the compressed answer is counted and not read.
+            try:
+                body += inflater.decompress(chunk, _MAX_RESPONSE_BYTES + 1 - len(body))
+            except zlib.error as exc:
+                raise httpx.DecodingError("the compressed response is damaged") from exc
         if max(received, len(body)) > _MAX_RESPONSE_BYTES:
             raise WebSearchError("Web search returned too much data.", kind="response_too_large")
     return bytes(body)
-
-
-def _new_inflater() -> zlib._Decompress:
-    # 32 more than the window's size reads the header of gzip and of zlib alike.
-    return zlib.decompressobj(zlib.MAX_WBITS | 32)
-
-
-def _inflate(inflater: zlib._Decompress, chunk: bytes, body: bytearray) -> zlib._Decompress:
-    """Add ``chunk`` to ``body``, decompressed up to one byte past the cap.
-
-    Returns the inflater for the next chunk: each member of a gzip body takes a new one.
-    """
-    try:
-        while chunk and len(body) <= _MAX_RESPONSE_BYTES:
-            body += inflater.decompress(chunk, _MAX_RESPONSE_BYTES + 1 - len(body))
-            chunk = inflater.unused_data
-            if inflater.eof:
-                inflater = _new_inflater()
-    except zlib.error as exc:
-        raise httpx.DecodingError("the compressed response is damaged") from exc
-    return inflater
 
 
 def _bounded_result(

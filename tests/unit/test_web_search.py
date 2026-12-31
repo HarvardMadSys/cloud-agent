@@ -612,18 +612,33 @@ async def test_the_size_cap_holds_while_an_answer_is_decompressed(
     assert peak < 4 * web_search._MAX_RESPONSE_BYTES
 
 
-async def test_an_answer_that_decompresses_to_nothing_is_capped_too(
+async def test_what_follows_a_compressed_answer_is_capped_too(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(web_search, "_MAX_RESPONSE_BYTES", 1024)
+    answer = httpx.ByteStream(gzip.compress(_ANSWER) + bytes(1024))
     with pytest.raises(web_search.WebSearchError) as caught:
-        await _search_answered(monkeypatch, "gzip", httpx.ByteStream(gzip.compress(b"") * 100))
+        await _search_answered(monkeypatch, "gzip", answer)
     assert caught.value.kind == "response_too_large"
 
 
-async def test_every_member_of_a_gzip_answer_is_read(monkeypatch: pytest.MonkeyPatch) -> None:
-    members = gzip.compress(_ANSWER[:20]) + gzip.compress(_ANSWER[20:])
-    result = await _search_answered(monkeypatch, "gzip", httpx.ByteStream(members))
+class _InChunks(httpx.AsyncByteStream):
+    def __init__(self, *chunks: bytes) -> None:
+        self.chunks = chunks
+
+    async def __aiter__(self) -> AsyncIterator[bytes]:
+        for chunk in self.chunks:
+            yield chunk
+
+
+@pytest.mark.parametrize("rest", [bytes(512), b"\r\n", b"junk"], ids=["zeros", "crlf", "junk"])
+@pytest.mark.parametrize("apart", [False, True])
+async def test_what_follows_a_compressed_answer_is_ignored(
+    monkeypatch: pytest.MonkeyPatch, rest: bytes, apart: bool
+) -> None:
+    answer = gzip.compress(_ANSWER)
+    stream = _InChunks(answer, rest, rest) if apart else _InChunks(answer + rest)
+    result = await _search_answered(monkeypatch, "gzip", stream)
     assert [item["link"] for item in result["organic"]] == ["https://example.com/1"]
 
 
