@@ -54,7 +54,7 @@ class PostgresAdminOverviewQueries:
         return PendingApplications(
             count=int(row["waiting"]),
             oldest_submitted_at=row["oldest"],
-            names=[account.user_name or account.label for account in accounts],
+            names=[account.user_name or account.admin_label for account in accounts],
         )
 
     async def unfinished_turns(self) -> UnfinishedTurns:

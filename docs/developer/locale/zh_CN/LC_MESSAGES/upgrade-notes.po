@@ -2,9 +2,9 @@
 # See docs/developer/translations.md.
 msgid ""
 msgstr ""
-"Project-Id-Version: HybridInference Cloud Agent \n"
+"Project-Id-Version: HybridInference Cloud Agent\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-30 17:54+0000\n"
+"POT-Creation-Date: 2026-12-30 23:01+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: The HybridInference contributors\n"
 "Language: zh_CN\n"
@@ -3785,7 +3785,10 @@ msgid ""
 "former paths, and change in a later release. The edge in this repository "
 "refuses `/api/v1/host/` from the internet. A parent site's proxy must do "
 "the same before the update."
-msgstr "控制平面也在 `/v1/host/` 下接受主机的调用：`/v1/host/claim` 即 `/v1/agent/worker/claim`。主机继续调用原来的路径，在之后的版本中再更换。本仓库的入口拒绝来自互联网的 `/api/v1/host/` 请求。上级站点的代理必须在更新之前也这样做。"
+msgstr ""
+"控制平面也在 `/v1/host/` 下接受主机的调用：`/v1/host/claim` 即 "
+"`/v1/agent/worker/claim`。主机继续调用原来的路径，在之后的版本中再更换。本仓库的入口拒绝来自互联网的 "
+"`/api/v1/host/` 请求。上级站点的代理必须在更新之前也这样做。"
 
 #: ../developer/upgrade-notes.md:1832
 msgid "When a change needs a note here"
@@ -3815,4 +3818,29 @@ msgstr "新固定的 Postgres 或 nginx 镜像：下一次部署会重启对应�
 #: ../developer/upgrade-notes.md:1843
 msgid "A note stays until every deployment has upgraded past it."
 msgstr "一条说明会一直保留，直到每个部署都升级到了它之后的版本。"
+
+#: ../developer/upgrade-notes.md:1845
+msgid "Administrators see the email the sign-in provider names"
+msgstr "管理员可以看到登录提供方给出的邮箱"
+
+#: ../developer/upgrade-notes.md:1847
+msgid ""
+"`0216_provider_email` adds a nullable column to "
+"`agent_local_login_identities` for the verified email a sign-in "
+"provider's token may carry ([signing in with another service](local-"
+"accounts.md#signing-in-with-another-service)). The control plane being "
+"replaced serves on the revision and ignores the column. The revision "
+"waits at most five seconds for its lock and fails without a change when "
+"it cannot get it; apply it again. The downgrade drops the column."
+msgstr ""
+"`0216_provider_email` 为 `agent_local_login_identities` "
+"增加一个可为空的列，保存登录提供方的令牌可能带有的已验证邮箱（[使用其他服务登录](local-accounts.md#signing-in-"
+"with-another-"
+"service)）。正在被替换的控制平面可以在此修订版上继续服务，并忽略该列。该修订版最多等待锁五秒，拿不到锁时会失败且不作任何更改；重新应用即可。降级会删除该列。"
+
+#: ../developer/upgrade-notes.md:1854
+msgid ""
+"An account already linked gets its email the next time it signs in with "
+"the provider."
+msgstr "已关联的账号会在下次使用该提供方登录时获得其邮箱。"
 

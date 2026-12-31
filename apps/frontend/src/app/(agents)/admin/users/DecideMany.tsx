@@ -93,7 +93,7 @@ function useSessionEndHeld(held: boolean) {
 function Person({ account, children }: { account: AccountEntry; children?: ReactNode }) {
   const t = useT();
   const name = accountName(account);
-  const label = signInLabel(account);
+  const label = signInLabel(account, t);
   return (
     <li className="space-y-1 border-b border-border/60 py-2.5 last:border-b-0">
       <p className="break-words">

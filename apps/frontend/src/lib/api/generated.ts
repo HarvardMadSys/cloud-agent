@@ -33,6 +33,7 @@ export interface ApiSchemas {
     is_admin: boolean;
     last_active_at?: string | null;
     last_login_at?: string | null;
+    provider_email?: string | null;
     reviewed_by?: string | null;
     running_turns: ApiSchemas['AccountRunningTurns'];
     same_name?: ApiSchemas['SameNameAccounts'] | null;
@@ -5489,6 +5490,7 @@ export interface ApiSchemas {
     is_admin: boolean;
     /** How it signs in: its email, else login name or phone, else id. */
     label: string;
+    provider_email?: string | null;
   };
   /** The other accounts that have an application's name, compared without case. */
   SameNameAccounts: {

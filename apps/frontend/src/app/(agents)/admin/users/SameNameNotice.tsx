@@ -7,7 +7,7 @@ import Link from 'next/link';
 import { useT } from '@/components/providers/LocaleProvider';
 import type { AccountEntry } from '@/lib/api/accounts';
 import { accountPage } from './accountStates';
-import { accountName } from './naming';
+import { accountName, markedLabel } from './naming';
 
 export function SameNameNotice({
   account,
@@ -38,10 +38,10 @@ export function SameNameNotice({
                 href={accountPage({ id: other.id })}
                 className="ui-focus-ring truncate rounded text-accent hover:underline [@media(pointer:coarse)]:py-3"
               >
-                {other.label}
+                {markedLabel(other, t)}
               </Link>
             ) : (
-              <span className="truncate">{other.label}</span>
+              <span className="truncate">{markedLabel(other, t)}</span>
             )}
             {other.is_admin && (
               <span className="shrink-0 text-xs font-normal tracking-normal text-secondary">

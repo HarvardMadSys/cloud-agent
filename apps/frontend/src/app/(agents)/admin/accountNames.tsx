@@ -13,7 +13,7 @@ import { shortId } from '@/lib/shortId';
 import { AccountAnchor } from './AccountAnchor';
 import type { SameName, Shown } from './AccountCard';
 import { adminUserHref } from './adminLinks';
-import { accountLabel, accountName, signInLabel } from './users/naming';
+import { accountLabel, accountName, markedLabel, signInLabel } from './users/naming';
 
 /** The most ids the server accepts in one lookup. */
 const BATCH = 200;
@@ -212,12 +212,12 @@ const SAME_NAME_SHOWN = 3;
  * An application waiting for review carries the server's answer, which counts every account; for
  * any other account it is those this page has loaded, so no read scans every account.
  */
-export function sameNameAs(account: AccountEntry): SameName | null {
+export function sameNameAs(account: AccountEntry, t: Translator): SameName | null {
   const server = account.same_name;
   if (server && server.total > 0) {
     return {
       total: server.total,
-      accounts: server.accounts.map(({ id, label }) => ({ id, label })),
+      accounts: server.accounts.map((other) => ({ id: other.id, label: markedLabel(other, t) })),
     };
   }
   const name = accountName(account);
@@ -228,7 +228,7 @@ export function sameNameAs(account: AccountEntry): SameName | null {
     total: others.length,
     accounts: others.slice(0, SAME_NAME_SHOWN).map((other) => ({
       id: other.id,
-      label: signInLabel(other),
+      label: signInLabel(other, t),
     })),
   };
 }
@@ -254,7 +254,7 @@ function describe(
       : { primary: shortId(id), secondary: null, idOnly: true };
   }
   const name = accountName(account);
-  const label = signInLabel(account);
+  const label = signInLabel(account, t);
   const contact = label !== account.id ? label : null;
   if (name) return { primary: name, secondary: contact, idOnly: false };
   if (contact) return { primary: contact, secondary: null, idOnly: false };
@@ -426,7 +426,7 @@ export function AccountName({
       href={account ? adminUserHref(accountId) : null}
       missing={account === null}
       state={state}
-      same={account ? sameNameAs(account) : null}
+      same={account ? sameNameAs(account, t) : null}
       t={t}
       lang={lang}
       name={
@@ -480,7 +480,7 @@ export function ListedAccountName({
       href={href}
       missing={false}
       state={stateOf(account, { deleted: false, erased: false }, t)}
-      same={sameNameAs(account)}
+      same={sameNameAs(account, t)}
       t={t}
       lang={lang}
       name={name}

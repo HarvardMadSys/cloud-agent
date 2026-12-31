@@ -451,6 +451,90 @@ async def test_an_owner_links_the_provider_after_confirming_and_then_signs_in_wi
     ) == [{"action": "agent.local_account.link_provider"}]
 
 
+async def test_administrators_read_the_email_the_provider_named_last(env, provider):
+    async def entry(http) -> dict[str, Any]:
+        found = await http.get("/v1/admin/accounts", params={"q": "ADA@"}, headers=_ADMIN)
+        assert found.status_code == 200, found.text
+        (account,) = found.json()["accounts"]
+        return account
+
+    async with _browser(env) as http:
+        provider.claims = {"email": "Ada@example.org", "email_verified": True}
+        created = await _continue_with(http, provider, "gateway-ada")
+        account = await entry(http)
+        assert account["id"] == created.json()["session"]["id"]
+        assert account["provider_email"] == "Ada@example.org"
+        # It is no identity: the account has no email, and waits as any other does.
+        assert account["email"] is None
+        assert account["waitlist"]["status"] != "approved"
+
+        provider.claims = {"email": "ada@new.example", "email_verified": True}
+        await _continue_with(http, provider, "gateway-ada")
+        assert (await entry(http))["provider_email"] == "ada@new.example"
+
+        provider.claims = {}
+        await _continue_with(http, provider, "gateway-ada")
+        gone = await http.get("/v1/admin/accounts", params={"q": "ada@"}, headers=_ADMIN)
+        assert gone.json()["accounts"] == []
+
+
+async def test_a_sign_in_and_a_link_outlive_an_email_that_cannot_be_kept(
+    env, pool, provider, monkeypatch
+):
+    accounts = env.state.services.storage.local_accounts
+
+    async def broken(*_args: Any) -> None:
+        raise ConnectionError
+
+    monkeypatch.setattr(type(accounts), "record_provider_email", broken)
+    provider.claims = {"email": "ada@example.org", "email_verified": True}
+    account_id = await make_account(env.state.services.storage, "fay@example.org")
+    async with _browser(env) as http:
+        assert (await _continue_with(http, provider, "gateway-ada")).status_code == 200
+    async with _browser(env) as http:
+        await http.post(
+            "/v1/auth/login", json={"identifier": "fay@example.org", "password": PASSWORD}
+        )
+        started = await http.post("/v1/auth/provider/link", json={"password": PASSWORD})
+        linked = await _finish(
+            http, *provider.authorize(started.json()["authorization_url"], "gateway-fay")
+        )
+        assert linked.json() == {"outcome": "linked"}
+    assert await _rows(
+        pool,
+        "SELECT target_user_id FROM agent_admin_audit_log "
+        "WHERE action = 'agent.local_account.link_provider'",
+    ) == [{"target_user_id": account_id}]
+
+
+async def test_a_provider_email_finds_and_promotes_no_account(env, provider):
+    settings_email = "root@example.org"
+    _configure(**{"accounts.admin_emails": settings_email})
+    existing = await make_account(env.state.services.storage, settings_email)
+    provider.claims = {"email": settings_email, "email_verified": True}
+    async with _browser(env) as http:
+        created = await _continue_with(http, provider, "gateway-root")
+        assert created.json()["outcome"] == "created"
+        session = created.json()["session"]
+        assert session["id"] != existing
+        assert session["agent_access"]["allowed"] is False
+
+
+async def test_linking_keeps_the_email_and_unlinking_removes_it(env, provider):
+    account_id = await make_account(env.state.services.storage, "eve@example.org")
+    provider.claims = {"email": "eve@provider.example", "email_verified": True}
+    async with _browser(env) as http:
+        await http.post(
+            "/v1/auth/login", json={"identifier": "eve@example.org", "password": PASSWORD}
+        )
+        started = await http.post("/v1/auth/provider/link", json={"password": PASSWORD})
+        await _finish(http, *provider.authorize(started.json()["authorization_url"], "gateway-eve"))
+        accounts = env.state.services.storage.local_accounts
+        assert (await accounts.get_account(account_id)).provider_email == "eve@provider.example"
+        await http.request("DELETE", "/v1/auth/account/provider", json={"password": PASSWORD})
+        assert (await accounts.get_account(account_id)).provider_email is None
+
+
 async def test_a_provider_account_links_to_one_account_here_only(env, provider):
     async with _browser(env) as http:
         await _continue_with(http, provider, "gateway-taken")

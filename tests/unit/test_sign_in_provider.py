@@ -118,7 +118,13 @@ def provider(signing_key) -> Provider:
 
 
 async def identify(provider: Provider, keys: flow.ProviderKeys | None = None) -> str:
-    subject, _token = await flow.identify(
+    return (await identity(provider, keys)).subject
+
+
+async def identity(
+    provider: Provider, keys: flow.ProviderKeys | None = None
+) -> flow.ProviderIdentity:
+    named, _token = await flow.identify(
         PROVIDER,
         code="one-time-code",
         verifier="v" * 64,
@@ -127,7 +133,7 @@ async def identify(provider: Provider, keys: flow.ProviderKeys | None = None) ->
         resolve=public,
         transport=provider.transport,
     )
-    return subject
+    return named
 
 
 # ── Settings ─────────────────────────────────────────────────────────────
@@ -319,6 +325,28 @@ async def test_a_token_that_is_not_for_this_deployment_now_is_refused(provider, 
     with pytest.raises(Refused) as refused:
         await identify(provider)
     assert refused.value.type == "provider_sign_in_refused"
+
+
+@pytest.mark.parametrize(
+    ("claims", "email"),
+    [
+        ({}, None),
+        ({"email": "Ada@example.org", "email_verified": True}, "Ada@example.org"),
+        ({"email": "ada@example.org"}, None),
+        ({"email": "ada@example.org", "email_verified": False}, None),
+        ({"email": "ada@example.org", "email_verified": "true"}, None),
+        ({"email": "not an@address", "email_verified": True}, None),
+        ({"email": "ada\n@example.org", "email_verified": True}, None),
+        ({"email": "ada", "email_verified": True}, None),
+        ({"email": f"{'a' * 320}@example.org", "email_verified": True}, None),
+        ({"email": ["ada@example.org"], "email_verified": True}, None),
+    ],
+)
+async def test_the_token_may_name_a_verified_email_and_a_bad_one_refuses_nobody(
+    provider, claims, email
+):
+    provider.claims = claims
+    assert await identity(provider) == flow.ProviderIdentity("user-42", email)
 
 
 async def test_a_minute_of_clock_difference_is_allowed(provider):

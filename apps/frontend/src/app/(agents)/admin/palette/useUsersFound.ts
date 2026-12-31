@@ -30,7 +30,7 @@ function namesOf({ label, kind = '' }: PaletteItem, asked: string): string[] {
 }
 
 function personOf(account: AccountEntry, asked: string, t: Translator): Findable<PaletteItem> {
-  const signsIn = signInLabel(account);
+  const signsIn = signInLabel(account, t);
   const label = accountName(account) ?? accountLabel(account, t);
   const kind = signsIn === label || signsIn === account.id ? undefined : signsIn;
   const state =

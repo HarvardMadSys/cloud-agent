@@ -39,6 +39,7 @@ from cloud_agent.domain.sign_in_provider import (
     CALLBACK_PATH,
     KEY_APPROVE,
     KEY_CREATE,
+    MAX_EMAIL_CHARS,
     MAX_SUBJECT_CHARS,
     SIGN_IN_PROVIDER_GROUP,
     IdentityProvider,
@@ -502,8 +503,34 @@ def _usable_subject(value: Any) -> bool:
     )
 
 
-def subject_of(provider: IdentityProvider, token: str, key: RSAPublicKey) -> str:
-    """The subject of an identity token ``key`` signed for this deployment, or the refusal."""
+@dataclass(frozen=True)
+class ProviderIdentity:
+    """Who signed in at the provider: its subject, and the verified email it named, if any."""
+
+    subject: str
+    email: str | None = None
+
+
+def _named_email(claims: dict[str, Any]) -> str | None:
+    """The email the token names, if it is usable and the token says it is verified.
+
+    It is only shown, so an unusable one is left out rather than refusing the sign-in.
+    """
+    email = claims.get("email")
+    if (
+        not isinstance(email, str)
+        or not 3 <= len(email) <= MAX_EMAIL_CHARS
+        or "@" not in email
+        or not email.isprintable()
+        or any(char.isspace() for char in email)
+        or claims.get("email_verified") is not True
+    ):
+        return None
+    return email
+
+
+def identity_of(provider: IdentityProvider, token: str, key: RSAPublicKey) -> ProviderIdentity:
+    """Who an identity token ``key`` signed for this deployment names, or the refusal."""
     try:
         claims = jwt.decode(
             token,
@@ -523,24 +550,29 @@ def subject_of(provider: IdentityProvider, token: str, key: RSAPublicKey) -> str
     subject = claims.get("sub")
     if not _usable_subject(subject):
         raise _refused(provider)
-    return str(subject)
+    return ProviderIdentity(str(subject), _named_email(claims))
 
 
-async def verified_subject(
+async def verified_identity(
     provider: IdentityProvider,
     token: str,
     *,
     keys: ProviderKeys | None = None,
     resolve: Callable[[str, int], Awaitable[Iterable[str]]] | None = None,
     transport: httpx.AsyncBaseTransport | None = None,
-) -> str:
-    """The subject of a token, checked with the keys the provider publishes, or the refusal."""
+) -> ProviderIdentity:
+    """Who a token names, checked with the keys the provider publishes, or the refusal."""
     if len(token) > _MAX_TOKEN_CHARS:
         raise _refused(provider)
     key = await (keys or PROVIDER_KEYS).key(
         provider, _key_id(provider, token), resolve=resolve, transport=transport
     )
-    return subject_of(provider, token, key)
+    return identity_of(provider, token, key)
+
+
+async def verified_subject(provider: IdentityProvider, token: str) -> str:
+    """The subject of a token, as :func:`verified_identity` checks it."""
+    return (await verified_identity(provider, token)).subject
 
 
 async def identify(
@@ -552,8 +584,8 @@ async def identify(
     keys: ProviderKeys | None = None,
     resolve: Callable[[str, int], Awaitable[Iterable[str]]] | None = None,
     transport: httpx.AsyncBaseTransport | None = None,
-) -> tuple[str, str]:
-    """Who the provider says signed in: the subject, and the checked token that names it."""
+) -> tuple[ProviderIdentity, str]:
+    """Who the provider says signed in, and the checked token that names them."""
     token = await exchange_code(
         provider,
         code=code,
@@ -562,10 +594,10 @@ async def identify(
         resolve=resolve,
         transport=transport,
     )
-    subject = await verified_subject(
+    identity = await verified_identity(
         provider, token, keys=keys, resolve=resolve, transport=transport
     )
-    return subject, token
+    return identity, token
 
 
 def _changed() -> Refused:
@@ -602,6 +634,21 @@ async def sign_in_linked(
     return SignedIn(
         token=token, account=await flows.promote_if_listed(opened), session_id=session_id
     )
+
+
+async def keep_email(
+    flows: LocalAccountFlows, provider: IdentityProvider, identity: ProviderIdentity
+) -> None:
+    """Keep the email the provider named; a failure is logged, since it is only shown."""
+    try:
+        await flows.accounts.record_provider_email(
+            provider.identity_key(identity.subject), identity.email
+        )
+    except Exception as exc:
+        logger.warning(
+            "agent_provider_email_unrecorded",
+            extra={"event": "agent_provider_email_unrecorded", "reason": type(exc).__name__},
+        )
 
 
 async def create_linked_account(
@@ -644,7 +691,11 @@ _LINK_KEPT: dict[ProviderLinkKept, tuple[str, str]] = {
 
 
 async def link(
-    flows: LocalAccountFlows, provider: IdentityProvider, *, account_id: str, subject: str
+    flows: LocalAccountFlows,
+    provider: IdentityProvider,
+    *,
+    account_id: str,
+    identity: ProviderIdentity,
 ) -> None:
     """Link the provider account to the signed-in account.
 
@@ -655,7 +706,9 @@ async def link(
     """
     try:
         linked = await flows.accounts.link_provider(
-            account_id=account_id, subject=subject, identity_key=provider.identity_key(subject)
+            account_id=account_id,
+            subject=identity.subject,
+            identity_key=provider.identity_key(identity.subject),
         )
     except ProviderLinkTaken as taken:
         code, way_out = _LINK_KEPT[taken.reason]
@@ -667,6 +720,7 @@ async def link(
     except IdentifierTaken:
         raise _changed() from None
     if linked:
+        await keep_email(flows, provider, identity)
         return
     current = await flows.accounts.get_account(account_id)
     if current is not None and current.status == "active" and current.provider_key is not None:

@@ -44,7 +44,7 @@ export function AccountHead({ account, own }: { account: AccountEntry; own: bool
   const t = useT();
   const { status } = account.waitlist;
   const [label, tone] = Object.hasOwn(ACCESS, status) ? ACCESS[status] : [null, 'neutral' as const];
-  const signsIn = signInLabel(account);
+  const signsIn = signInLabel(account, t);
   const fewer = whyFewer(account, own);
   return (
     <div className="mt-2 flex flex-wrap items-baseline gap-x-4 gap-y-1 text-sm leading-5">
@@ -180,6 +180,7 @@ export function AccountFacts({ account }: { account: AccountEntry }) {
       ['adminAccounts.fact.email', emailOf(account)],
       ['adminAccounts.fact.username', identity?.login_name],
       ['adminAccounts.fact.phone', identity?.phone],
+      ['adminAccounts.fact.providerEmail', account.provider_email],
     ] satisfies [TranslationKey, ReactNode][]
   ).filter(([, value]) => value);
   return (

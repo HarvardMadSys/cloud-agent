@@ -24,7 +24,7 @@ import { SameNameNotice } from './SameNameNotice';
 /** The account an action is for, by its name and how it signs in. */
 export function Whom({ account }: { account: AccountEntry }) {
   const t = useT();
-  const label = signInLabel(account);
+  const label = signInLabel(account, t);
   return (
     <p className="[overflow-wrap:anywhere]">
       <span className="font-medium text-foreground">

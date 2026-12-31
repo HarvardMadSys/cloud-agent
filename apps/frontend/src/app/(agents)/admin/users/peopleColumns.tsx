@@ -35,7 +35,7 @@ function User({
 }) {
   const t = useT();
   const name = accountName(account);
-  const label = signInLabel(account);
+  const label = signInLabel(account, t);
   const mono = label === account.id ? 'font-mono' : '';
   const unnamed = t('adminAccounts.unnamed');
   return (

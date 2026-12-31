@@ -35,6 +35,8 @@ MAX_ISSUER_CHARS = 512
 MAX_CLIENT_ID_CHARS = 128
 #: The longest subject a token may name; a longer one is refused, not cut.
 MAX_SUBJECT_CHARS = 255
+#: The longest email a token may name; a longer one is left out.
+MAX_EMAIL_CHARS = 320
 
 
 def _url(value: str) -> bool:

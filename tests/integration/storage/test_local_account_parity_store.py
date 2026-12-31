@@ -863,6 +863,11 @@ async def test_an_application_names_the_other_accounts_that_have_its_name(storag
     await name(applicant, " Grace  Hopper ")
     await name(other, "Grace Hopper Jr")
 
+    # Shown beside the label, which stays what the account itself proved.
+    key = "https://provider.example lead"
+    await accounts.link_provider(account_id=lead, subject="lead", identity_key=key)
+    await accounts.record_provider_email(key, "lead@provider.example")
+
     found = await accounts.same_name_accounts([applicant, other, unnamed])
 
     # Administrators first, then the oldest; the total counts those not named too.
@@ -870,9 +875,19 @@ async def test_an_application_names_the_other_accounts_that_have_its_name(storag
         applicant: {
             "total": 4,
             "accounts": [
-                {"id": lead, "label": "lead@example.edu", "is_admin": True},
-                {"id": member, "label": "member@example.edu", "is_admin": False},
-                {"id": _ULID_A, "label": "grace-ops", "is_admin": False},
+                {
+                    "id": lead,
+                    "label": "lead@example.edu",
+                    "provider_email": "lead@provider.example",
+                    "is_admin": True,
+                },
+                {
+                    "id": member,
+                    "label": "member@example.edu",
+                    "provider_email": None,
+                    "is_admin": False,
+                },
+                {"id": _ULID_A, "label": "grace-ops", "provider_email": None, "is_admin": False},
             ],
         }
     }

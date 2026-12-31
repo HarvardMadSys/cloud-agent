@@ -62,6 +62,7 @@ from cloud_agent.schemas.session import ProviderFinishResponse
 if TYPE_CHECKING:
     from cloud_agent.application.accounts.accounts import LocalAccountFlows, SignedIn
     from cloud_agent.application.accounts.model_account_link import Models
+    from cloud_agent.application.accounts.sign_in_provider import ProviderIdentity
     from cloud_agent.domain.account_records import SessionOwner
     from cloud_agent.domain.accounts import AccountRecord
     from cloud_agent.domain.sign_in_provider import IdentityProvider
@@ -240,13 +241,13 @@ async def finish_provider_sign_in(
         browser_value=_flow_cookie(request),
         account_id=owner.account.id if owner is not None else None,
     )
-    subject, token = await provider_flow.identify(
+    identity, token = await provider_flow.identify(
         provider, code=body.code, verifier=verifier, callback=callback
     )
     flows = local_flows(request)
     if flow == "link":
         assert owner is not None  # a link's state is bound to the signed-in account
-        await provider_flow.link(flows, provider, account_id=owner.account.id, subject=subject)
+        await provider_flow.link(flows, provider, account_id=owner.account.id, identity=identity)
         await required_storage(request).local_accounts.record_account_audit(
             action="agent.local_account.link_provider",
             actor_id=f"self:{owner.account.id}",
@@ -261,11 +262,11 @@ async def finish_provider_sign_in(
                 require_store(app_storage(request)),
                 shared,
                 user_id=owner.account.id,
-                identity_key=provider.identity_key(subject),
+                identity_key=provider.identity_key(identity.subject),
                 token=token,
             )
         return ProviderFinishResponse(outcome="linked")
-    outcome, signed_in = await _sign_in(request, response, flows, provider, subject)
+    outcome, signed_in = await _sign_in(request, response, flows, provider, identity)
     session = await signed_in_response(request, response, owners, signed_in)
     return ProviderFinishResponse(outcome=outcome, session=session)
 
@@ -275,17 +276,18 @@ async def _sign_in(
     response: Response,
     flows: LocalAccountFlows,
     provider: IdentityProvider,
-    subject: str,
+    identity: ProviderIdentity,
 ) -> tuple[Literal["signed_in", "created"], SignedIn]:
-    """Sign in to the account linked to ``subject``, made first when there is none."""
-    identity_key = provider.identity_key(subject)
-    identifier = f"provider:{subject}"
+    """Sign in to the account linked to ``identity``, made first when there is none."""
+    identity_key = provider.identity_key(identity.subject)
+    identifier = f"provider:{identity.subject}"
     account = await flows.accounts.find_provider_account(identity_key)
     outcome: Literal["signed_in", "created"] = "signed_in"
     try:
         if account is None:
-            account, outcome = await _create(request, flows, provider, subject)
+            account, outcome = await _create(request, flows, provider, identity.subject)
         signed_in = await provider_flow.sign_in_linked(flows, account, identity_key)
+        await provider_flow.keep_email(flows, provider, identity)
         browser = await joinable_browser(request, signed_in)
         await complete_sign_in(request, response, browser, signed_in)
     except tuple(FAILURE_REASONS) as exc:

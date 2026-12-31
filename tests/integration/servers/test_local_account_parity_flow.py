@@ -1006,7 +1006,14 @@ async def test_an_application_with_an_administrators_name_names_that_administrat
         (applicant,) = waiting.json()["accounts"]
         assert applicant["same_name"] == {
             "total": 1,
-            "accounts": [{"id": lead, "label": "lead@example.edu", "is_admin": True}],
+            "accounts": [
+                {
+                    "id": lead,
+                    "label": "lead@example.edu",
+                    "provider_email": None,
+                    "is_admin": True,
+                }
+            ],
         }
         one = await http.get(f"/v1/admin/accounts/{applicant['id']}", headers=_ADMIN)
         assert one.json()["same_name"] == applicant["same_name"]
