@@ -334,6 +334,16 @@ describe('a subagent of Claude Code', () => {
     const again = subagentRows(attempt, { call: 1, threads: [] }, ENDED);
     expect(again.every((row, at) => row === rows[at])).toBe(true);
   });
+
+  it('leaves out the notices of the runtime that it repeated', () => {
+    const repeated = attemptLog([
+      call('Agent', { prompt: 'Explore' }, 'Report'),
+      text('40% done.\n<system-reminder> Progress [2/5]', { agent: 1 }),
+    ]);
+    expect(subagentRows(repeated, { call: 1, threads: [] }, ENDED).map(said)).toEqual([
+      'message: 40% done.',
+    ]);
+  });
 });
 
 describe('a thread of Codex', () => {
