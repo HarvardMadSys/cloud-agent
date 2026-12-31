@@ -5,14 +5,19 @@ from __future__ import annotations
 import asyncio
 import gzip
 import json
+import tracemalloc
+import zlib
 from datetime import date
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import httpx
 import pytest
 
 from cloud_agent import settings
 from cloud_agent.providers import web_search
+
+if TYPE_CHECKING:
+    from collections.abc import AsyncIterator
 
 
 def _configure(
@@ -571,6 +576,80 @@ async def test_search_asks_for_an_uncompressed_answer_and_reads_either(
         result = await web_search.search({"query": "anything"}, client=client)
     assert [item["link"] for item in result["organic"]] == ["https://example.com/1"]
     assert asked == ["identity"]
+
+
+async def _search_answered(
+    monkeypatch: pytest.MonkeyPatch, encoding: str, stream: httpx.AsyncByteStream
+) -> dict[str, Any]:
+    """A search whose provider answers ``stream``, as ``encoding``."""
+    _configure(monkeypatch, serper_key="configured-key")
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, headers={"content-encoding": encoding}, stream=stream)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        return await web_search.search({"query": "anything"}, client=client)
+
+
+_ANSWER = json.dumps({"organic": [{"title": "T", "link": "https://example.com/1"}]}).encode()
+
+
+@pytest.mark.parametrize("encoding", ["gzip", "deflate"])
+async def test_the_size_cap_holds_while_an_answer_is_decompressed(
+    monkeypatch: pytest.MonkeyPatch, encoding: str
+) -> None:
+    """It was checked only once a whole chunk, here 64 MiB in 64 KiB, had been decompressed."""
+    compress = gzip.compress if encoding == "gzip" else zlib.compress
+    answer = httpx.ByteStream(compress(b" " * (64 * 1024 * 1024)))
+    tracemalloc.start()
+    try:
+        with pytest.raises(web_search.WebSearchError) as caught:
+            await _search_answered(monkeypatch, encoding, answer)
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    assert caught.value.kind == "response_too_large"
+    assert peak < 4 * web_search._MAX_RESPONSE_BYTES
+
+
+async def test_an_answer_that_decompresses_to_nothing_is_capped_too(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(web_search, "_MAX_RESPONSE_BYTES", 1024)
+    with pytest.raises(web_search.WebSearchError) as caught:
+        await _search_answered(monkeypatch, "gzip", httpx.ByteStream(gzip.compress(b"") * 100))
+    assert caught.value.kind == "response_too_large"
+
+
+async def test_every_member_of_a_gzip_answer_is_read(monkeypatch: pytest.MonkeyPatch) -> None:
+    members = gzip.compress(_ANSWER[:20]) + gzip.compress(_ANSWER[20:])
+    result = await _search_answered(monkeypatch, "gzip", httpx.ByteStream(members))
+    assert [item["link"] for item in result["organic"]] == ["https://example.com/1"]
+
+
+class _BreaksOff(httpx.AsyncByteStream):
+    async def __aiter__(self) -> AsyncIterator[bytes]:
+        yield gzip.compress(_ANSWER)[:-20]
+        raise httpx.ReadError("gone")
+
+
+@pytest.mark.parametrize(
+    ("encoding", "stream", "kind"),
+    [
+        ("gzip", _BreaksOff(), "network_error"),
+        ("gzip", httpx.ByteStream(b"not gzip"), "network_error"),
+        ("gzip", httpx.ByteStream(gzip.compress(_ANSWER)[:-20]), "invalid_response"),
+        ("br", httpx.ByteStream(_ANSWER), "invalid_response"),
+        ("gzip, gzip", httpx.ByteStream(gzip.compress(gzip.compress(_ANSWER))), "invalid_response"),
+    ],
+    ids=["breaks-off", "not-gzip", "cut-short", "unknown", "stacked"],
+)
+async def test_an_answer_that_cannot_be_decompressed_is_refused(
+    monkeypatch: pytest.MonkeyPatch, encoding: str, stream: httpx.AsyncByteStream, kind: str
+) -> None:
+    with pytest.raises(web_search.WebSearchError) as caught:
+        await _search_answered(monkeypatch, encoding, stream)
+    assert caught.value.kind == kind
 
 
 async def test_search_rejects_a_key_reflected_in_an_allowed_provider_field(
