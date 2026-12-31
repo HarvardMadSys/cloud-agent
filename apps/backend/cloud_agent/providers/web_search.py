@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import json
 import re
+import zlib
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
@@ -537,11 +538,32 @@ def _raise_for_status(status_code: int) -> None:
 
 
 async def _read_bounded(response: httpx.Response) -> bytes:
-    """Read the provider body, refusing one over the response size cap."""
+    """Read the provider body, refusing one over the response size cap.
+
+    The cap holds for what arrives and for what it decompresses to. httpx would decompress a
+    whole chunk, up to a thousand times its size, before the result could be counted.
+    """
+    encoding = response.headers.get("content-encoding", "").strip().lower()
+    if encoding in {"", "identity"}:
+        chunks, inflater = response.aiter_bytes(chunk_size=64 * 1024), None
+    elif encoding in {"gzip", "deflate"}:
+        # 32 more than the window's size reads the header of gzip and of zlib alike.
+        inflater = zlib.decompressobj(zlib.MAX_WBITS | 32)
+        chunks = response.aiter_raw(chunk_size=64 * 1024)
+    else:
+        raise WebSearchError("Web search returned an invalid response.", kind="invalid_response")
     body = bytearray()
-    async for chunk in response.aiter_bytes(chunk_size=64 * 1024):
-        body.extend(chunk)
-        if len(body) > _MAX_RESPONSE_BYTES:
+    received = 0
+    async for chunk in chunks:
+        received += len(chunk)
+        if inflater is None:
+            body += chunk
+        elif not inflater.eof:  # What follows the compressed answer is counted and not read.
+            try:
+                body += inflater.decompress(chunk, _MAX_RESPONSE_BYTES + 1 - len(body))
+            except zlib.error as exc:
+                raise httpx.DecodingError("the compressed response is damaged") from exc
+        if max(received, len(body)) > _MAX_RESPONSE_BYTES:
             raise WebSearchError("Web search returned too much data.", kind="response_too_large")
     return bytes(body)
 
