@@ -50,6 +50,15 @@ describe('what the agent and the owner wrote', () => {
     ]);
   });
 
+  it('leaves out the notices of the runtime that the model repeated', () => {
+    expect(
+      rowsOf([
+        text('Done.\n<system-reminder> Agents report: a29e</system-reminder>'),
+        text('<system-reminder>\nonly\n</system-reminder>'),
+      ]).map(said),
+    ).toEqual(['message: Done.']);
+  });
+
   it('is no row until there are words', () => {
     expect(
       rowsOf([
@@ -324,6 +333,16 @@ describe('a subagent of Claude Code', () => {
     // Read again, nothing is drawn again.
     const again = subagentRows(attempt, { call: 1, threads: [] }, ENDED);
     expect(again.every((row, at) => row === rows[at])).toBe(true);
+  });
+
+  it('leaves out the notices of the runtime that it repeated', () => {
+    const repeated = attemptLog([
+      call('Agent', { prompt: 'Explore' }, 'Report'),
+      text('40% done.\n<system-reminder> Progress [2/5]', { agent: 1 }),
+    ]);
+    expect(subagentRows(repeated, { call: 1, threads: [] }, ENDED).map(said)).toEqual([
+      'message: 40% done.',
+    ]);
   });
 });
 
