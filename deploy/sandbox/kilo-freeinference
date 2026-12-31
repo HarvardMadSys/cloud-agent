@@ -194,6 +194,9 @@ def main() -> None:
         # Without it, a question that the owner skips ends the turn without an answer.
         # It also covers a refused permission, but the bridge grants each one asked for.
         "experimental": {"continue_loop_on_deny": True},
+        # Kilo's built-in provider, at kilo.ai. While it is on, Kilo names a new chat with
+        # its small model, so the whole first prompt goes there.
+        "disabled_providers": ["kilo"],
         "plugin": plugin_sources(),
         # The image build disables every project config source, including legacy MCP.
         "mcp": mcp_servers(),
