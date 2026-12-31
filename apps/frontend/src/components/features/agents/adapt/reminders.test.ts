@@ -28,6 +28,12 @@ describe('withoutReminders', () => {
     expect(withoutReminders('7 of 8 done!\n<system-reminder> Agents: ae0b')).toBe('7 of 8 done!');
   });
 
+  it('keeps the line of a fence after a notice without an end', () => {
+    expect(withoutReminders('Text <system-reminder>open\n```\ncode\n```')).toBe(
+      'Text \n```\ncode\n```',
+    );
+  });
+
   it('drops an end whose start is not in the reply', () => {
     expect(withoutReminders('10. **Foundation** - logging</result-reminder>\n\nDone.')).toBe(
       '10. **Foundation** - logging\n\nDone.',

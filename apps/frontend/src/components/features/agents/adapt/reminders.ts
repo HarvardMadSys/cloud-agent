@@ -6,7 +6,7 @@ const NAME = '[a-z]+(?:-[a-z]+)*-reminder';
 /** A notice with its end. */
 const CLOSED = new RegExp(`<(${NAME})>[\\s\\S]*?</\\1>`, 'g');
 /** A notice whose end the model never wrote goes as far as its paragraph. */
-const UNCLOSED = new RegExp(`<${NAME}>[\\s\\S]*?(?=\\n[ \\t]*\\n|$)`, 'g');
+const UNCLOSED = new RegExp(`<${NAME}>[\\s\\S]*?(?=\\n[ \\t]*(?:\\n|$)|$)`, 'g');
 /** An end whose start was cut off, or written by the model alone. */
 const STRAY_END = new RegExp(`</${NAME}>`, 'g');
 
