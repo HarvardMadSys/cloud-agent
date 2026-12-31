@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import gzip
 import json
+import logging
 import socket
 import tracemalloc
 from contextlib import asynccontextmanager
@@ -18,6 +19,7 @@ from tests.servers.test_github_relay import (
     _app,
     _basic,
     _GitHub,
+    _logged,
     _pkt,
     _placeholder,
     _send,
@@ -268,7 +270,7 @@ async def _create_answered(
         )
 
 
-async def test_only_so_much_of_the_answer_about_a_new_pull_request_is_read():
+async def test_only_so_much_of_the_answer_about_a_new_pull_request_is_read(caplog):
     """All of it was read, 100 MiB here, and held until the sandbox had it."""
     read = 0
 
@@ -286,10 +288,12 @@ async def test_only_so_much_of_the_answer_about_a_new_pull_request_is_read():
     assert "too large" in response.json()["message"]
     assert "may have been carried out" in response.json()["message"]
     assert store.recorded == []
+    [logged] = _logged(caplog.records, "agent_github_relay_pull_request_unread")
+    assert logged.levelno == logging.WARNING and "too large" in logged.reason
     assert limits.in_flight == 0
 
 
-async def test_an_answer_about_a_new_pull_request_is_never_decompressed():
+async def test_an_answer_about_a_new_pull_request_is_never_decompressed(caplog):
     """The relay asks for it plain, so that what it counts is what it holds."""
     answer = httpx.ByteStream(gzip.compress(b" " * (64 << 20)))
     limits, store = GitHubLimits(), _Store()
@@ -302,6 +306,8 @@ async def test_an_answer_about_a_new_pull_request_is_never_decompressed():
     assert peak < 8 << 20
     assert response.status_code == 502
     assert "may have been carried out" in response.json()["message"]
+    [logged] = _logged(caplog.records, "agent_github_relay_pull_request_unread")
+    assert logged.levelno == logging.WARNING and logged.reason == "broke off"
     assert limits.in_flight == 0
 
 

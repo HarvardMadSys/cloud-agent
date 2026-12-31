@@ -868,6 +868,10 @@ async def _forward(
             await close()
         if problem is not None:
             # The request arrived, so what it asked for may have been done.
+            logger.warning(
+                "agent_github_relay_pull_request_unread",
+                extra={"event": "agent_github_relay_pull_request_unread", "reason": problem},
+            )
             return refusal(
                 host,
                 502,
