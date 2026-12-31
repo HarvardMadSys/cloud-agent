@@ -830,7 +830,7 @@ async def test_git_lfs_is_told_that_its_repository_was_renamed(rest, status):
 
 
 async def test_a_git_lfs_answer_without_end_is_not_held(monkeypatch):
-    monkeypatch.setattr(github_relay, "_MAX_LFS_ANSWER", 100)
+    monkeypatch.setattr(github_relay, "_MAX_READ_ANSWER", 100)
     response = await _lfs(_GitHub(body=_lfs_objects()), {"operation": "download", "objects": []})
     assert response.status_code == 502
     assert "too large" in response.json()["message"]

@@ -3,7 +3,11 @@
 from __future__ import annotations
 
 import asyncio
+import gzip
+import json
+import logging
 import socket
+import tracemalloc
 from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Any
 
@@ -15,6 +19,7 @@ from tests.servers.test_github_relay import (
     _app,
     _basic,
     _GitHub,
+    _logged,
     _pkt,
     _placeholder,
     _send,
@@ -242,3 +247,80 @@ async def test_a_write_waits_for_the_owners_token_only_while_its_turn_runs(monke
     )
     assert response.status_code == (401 if stopped else 200)
     assert len(github.requests) == (0 if stopped else 1)
+
+
+async def _create_answered(
+    stream: httpx.AsyncByteStream, headers: dict[str, str], limits: GitHubLimits, store: _Store
+) -> httpx.Response:
+    """What a sandbox that creates a pull request is told when GitHub answers ``stream``."""
+
+    def handle(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(201, headers=headers, stream=stream)
+
+    async with github_relay.relay_client(httpx.MockTransport(handle)) as upstream:
+        return await _send(
+            store,
+            _GitHub(),
+            "POST",
+            "https://api.github.com/repos/owner/repo/pulls",
+            auth=f"token {_placeholder()}",
+            json={"title": "Fix", "head": "fix", "base": "dev"},
+            upstream=upstream,
+            limits=limits,
+        )
+
+
+async def test_only_so_much_of_the_answer_about_a_new_pull_request_is_read(caplog):
+    """All of it was read, 100 MiB here, and held until the sandbox had it."""
+    read = 0
+
+    class Long(httpx.AsyncByteStream):
+        async def __aiter__(self) -> AsyncIterator[bytes]:
+            nonlocal read
+            for _ in range(100):
+                read += 1 << 20
+                yield b" " * (1 << 20)
+
+    limits, store = GitHubLimits(), _Store()
+    response = await _create_answered(Long(), {}, limits, store)
+    assert read <= 4 << 20
+    assert response.status_code == 502
+    assert "too large" in response.json()["message"]
+    assert "may have been carried out" in response.json()["message"]
+    assert store.recorded == []
+    [logged] = _logged(caplog.records, "agent_github_relay_pull_request_unread")
+    assert logged.levelno == logging.WARNING and "too large" in logged.reason
+    assert limits.in_flight == 0
+
+
+async def test_an_answer_about_a_new_pull_request_is_never_decompressed(caplog):
+    """The relay asks for it plain, so that what it counts is what it holds."""
+    answer = httpx.ByteStream(gzip.compress(b" " * (64 << 20)))
+    limits, store = GitHubLimits(), _Store()
+    tracemalloc.start()
+    try:
+        response = await _create_answered(answer, {"content-encoding": "gzip"}, limits, store)
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    assert peak < 8 << 20
+    assert response.status_code == 502
+    assert "may have been carried out" in response.json()["message"]
+    [logged] = _logged(caplog.records, "agent_github_relay_pull_request_unread")
+    assert logged.levelno == logging.WARNING and logged.reason == "broke off"
+    assert limits.in_flight == 0
+
+
+async def test_the_answer_about_a_pull_request_with_a_long_description_is_passed_on():
+    """GitHub takes 65,536 characters, each up to six bytes of the answer."""
+    created = {
+        "number": 42,
+        "html_url": "https://github.com/owner/repo/pull/42",
+        "body": "\x01" * 65_536,
+    }
+    limits, store = GitHubLimits(), _Store()
+    answer = httpx.ByteStream(json.dumps(created).encode())
+    response = await _create_answered(answer, {}, limits, store)
+    assert response.status_code == 201 and response.json() == created
+    assert [row["number"] for row in store.recorded] == [42]
+    assert limits.in_flight == 0

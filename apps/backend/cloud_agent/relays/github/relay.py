@@ -35,6 +35,7 @@ from cloud_agent.api._held_answers import RelayedAnswer
 from cloud_agent.api.deps import get_agent_app_credentials, get_storage
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.outbound.clients import AddressPolicy
+from cloud_agent.outbound.http_body import iter_response_bytes
 from cloud_agent.relays.bodies import BodyLate, BodyTooLarge, arriving, whole_body
 from cloud_agent.relays.forwarding import (
     UPSTREAM_TIMEOUT,
@@ -141,9 +142,9 @@ _JSON_BODY_DEADLINE_S = 60.0
 #: KB/s.
 UNREAD_ANSWER_S = 300.0
 _BODY_LATE = "The request body did not arrive in time."
-#: The most of an answer about Git LFS objects held: ``git lfs`` asks for 100 at a time, at about
-#: 1 KB each.
-_MAX_LFS_ANSWER = 2 << 20
+#: The most of an answer the relay reads itself. ``git lfs`` asks for 100 objects at a time, at about
+#: 1 KB each, and a new pull request comes back with its description, of up to 65,536 characters.
+_MAX_READ_ANSWER = 2 << 20
 _PULL_REQUEST_URL = re.compile(
     r"https://github\.com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)/pull/([0-9]+)"
 )
@@ -245,13 +246,17 @@ def _upstream_url(request: Request, host: str) -> httpx.URL:
 
 
 def _upstream_headers(
-    request: Request, *, authorization: str | None, content_type: str | None, answer_read: bool
+    request: Request,
+    *,
+    authorization: str | None,
+    content_type: str | None,
+    accept_encoding: str | None,
 ) -> dict[str, str]:
     """The request's headers as GitHub is sent them.
 
     Never this hop's, a method override or the caller's credential. With ``content_type``, the
-    body is the relay's own. With ``answer_read``, the relay reads the answer, so GitHub may
-    encode it only as the relay can decode it.
+    body is the relay's own. ``accept_encoding`` replaces the encodings the caller offers, for an
+    answer that the relay reads.
     """
     dropped = _METHOD_OVERRIDE_HEADERS | (
         _BODY_HEADERS if content_type is not None else frozenset()
@@ -266,8 +271,8 @@ def _upstream_headers(
     # The answer goes back encoded as GitHub sent it. httpx offers gzip for a request that names
     # no encoding, and plain curl, which names none, could not read the answer.
     headers.setdefault("accept-encoding", "identity")
-    if answer_read:
-        headers["accept-encoding"] = "gzip"
+    if accept_encoding is not None:
+        headers["accept-encoding"] = accept_encoding
     if authorization is not None:
         headers["authorization"] = authorization
     if content_type is not None:
@@ -661,7 +666,7 @@ async def _lfs_answer(caller: dict[str, Any], token: str, answer: httpx.Response
         body = bytearray()
         async for chunk in answer.aiter_bytes():
             body += chunk
-            if len(body) > _MAX_LFS_ANSWER:
+            if len(body) > _MAX_READ_ANSWER:
                 raise AnswerWithheld(
                     "GitHub's answer about these Git LFS objects is too large to be passed on. Ask "
                     "for fewer at a time (git config lfs.transfer.batchSize)."
@@ -783,6 +788,19 @@ async def _forward_as_sent(
     return await _forward(request, http, slot, host=host, authorization=authorization)
 
 
+async def _whole_answer(answer: httpx.Response) -> tuple[bytes, str | None]:
+    """The body of an answer asked for unencoded, and what is wrong if that is not all of it."""
+    body = bytearray()
+    try:
+        async for chunk in iter_response_bytes(answer):
+            body += chunk
+            if len(body) > _MAX_READ_ANSWER:
+                return b"", "is too large to be passed on"
+    except httpx.HTTPError:
+        return b"", "broke off"
+    return bytes(body), None
+
+
 async def _forward(
     request: Request,
     http: httpx.AsyncClient,
@@ -799,8 +817,10 @@ async def _forward(
 
     ``slot`` is given back once the answer has been relayed, or the request refused or failed.
     ``content`` replaces the body, and ``content_type`` all the request said of it.
-    ``read`` makes the response from GitHub's answer, in place of the answer itself.
+    ``read`` makes the response from GitHub's answer, in place of the answer itself. ``buffer``
+    reads the answer whole, so it is asked for unencoded: what is counted is what is held.
     """
+    accept_encoding = "identity" if buffer else "gzip" if read is not None else None
     try:
         url = _upstream_url(request, host)
     except (httpx.InvalidURL, UnicodeDecodeError):
@@ -817,7 +837,7 @@ async def _forward(
                 request,
                 authorization=authorization,
                 content_type=content_type,
-                answer_read=buffer or read is not None,
+                accept_encoding=accept_encoding,
             ),
             content=content,
         )
@@ -843,17 +863,21 @@ async def _forward(
             await close()
     if buffer:
         try:
-            body = await answer.aread()
-        except httpx.HTTPError:
+            body, problem = await _whole_answer(answer)
+        finally:
+            await close()
+        if problem is not None:
             # The request arrived, so what it asked for may have been done.
+            logger.warning(
+                "agent_github_relay_pull_request_unread",
+                extra={"event": "agent_github_relay_pull_request_unread", "reason": problem},
+            )
             return refusal(
                 host,
                 502,
-                "GitHub's answer broke off, so the request may have been carried out. Before "
+                f"GitHub's answer {problem}, so the request may have been carried out. Before "
                 "creating a pull request again, list the open ones.",
             )
-        finally:
-            await close()
         return Response(body, status_code=answer.status_code, headers=_decoded_headers(answer))
     return RelayedAnswer(
         answer.aiter_raw(),
