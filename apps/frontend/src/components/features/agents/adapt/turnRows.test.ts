@@ -50,6 +50,15 @@ describe('what the agent and the owner wrote', () => {
     ]);
   });
 
+  it('leaves out the notices of the runtime that the model repeated', () => {
+    expect(
+      rowsOf([
+        text('Done.\n<system-reminder> Agents report: a29e</system-reminder>'),
+        text('<system-reminder>\nonly\n</system-reminder>'),
+      ]).map(said),
+    ).toEqual(['message: Done.']);
+  });
+
   it('is no row until there are words', () => {
     expect(
       rowsOf([

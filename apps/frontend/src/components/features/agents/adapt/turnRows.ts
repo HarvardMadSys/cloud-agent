@@ -8,6 +8,7 @@ import { isOver } from '@/lib/trajectory/trajectory';
 import { callDuration, startsWork } from '@/lib/trajectory/spans';
 import type { AgentEvent, CallResult, ToolUseEvent } from '../types';
 import { eventRow, lifecyclePhaseLabel, readableValue, resultOf } from './events';
+import { withoutReminders } from './reminders';
 
 /** What of a turn's row says how its calls came out. */
 export type TurnState = Pick<AgentJobApi, 'state' | 'cancel_requested' | 'current_attempt_id'>;
@@ -64,7 +65,7 @@ export function isBeingWritten({ state, facts }: ToldSpan): boolean {
 }
 
 function textRow(span: ToldSpan, { live, underGoal }: Standing): AgentEvent | null {
-  const text = readableValue(span.output);
+  const text = withoutReminders(readableValue(span.output));
   if (!text.trim()) return null;
   return {
     kind: 'message',
