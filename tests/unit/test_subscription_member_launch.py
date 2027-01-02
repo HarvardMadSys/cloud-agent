@@ -153,6 +153,37 @@ def test_a_login_file_in_the_home_becomes_a_link_into_the_login_dir(tmp_path, ho
     assert os.readlink(home / "auth.json") == str(logins / "chat" / "auth.json")
 
 
+@pytest.mark.parametrize("linked", ["logins", "logins/chat"])
+def test_a_link_where_the_login_dir_should_be_is_replaced_never_followed(
+    tmp_path, home, linked
+) -> None:
+    run, disk = tmp_path / "run", tmp_path / "disk"
+    (disk / "other").mkdir(parents=True)
+    (run / linked).parent.mkdir(parents=True)
+    (run / linked).symlink_to(disk)
+    sign_in = ("sh", "-c", 'printf "the login" > "$1"', "sh", str(home / "auth.json"))
+
+    assert _place(tmp_path, "1", ["auth.json"], *sign_in).returncode == 0
+
+    assert [path.name for path in disk.rglob("*")] == ["other"]
+    login = run / "logins" / "chat"
+    assert login.resolve() == login
+    assert (login / "auth.json").read_text() == "the login"
+    assert login.stat().st_mode & 0o777 == 0o700
+
+
+def test_a_login_and_an_open_sign_in_in_a_real_login_dir_stay(tmp_path, home) -> None:
+    login = tmp_path / "run" / "logins" / "chat"
+    (login / ".sign-in.a1b2c3").mkdir(parents=True)
+    (login / ".sign-in.a1b2c3" / "auth.json").write_text("half done")
+    (login / "auth.json").write_text("the login")
+
+    assert _place(tmp_path, "1", ["auth.json"]).returncode == 0
+
+    assert (login / "auth.json").read_text() == "the login"
+    assert (login / ".sign-in.a1b2c3" / "auth.json").read_text() == "half done"
+
+
 def test_a_cli_that_keeps_its_login_in_the_dir_leaves_none_in_the_home(tmp_path, home) -> None:
     (home / ".credentials.json").write_text("left on the disk")
     (home / ".credentials.json.tmp.1a2b3c4d").write_text("an unfinished write")
