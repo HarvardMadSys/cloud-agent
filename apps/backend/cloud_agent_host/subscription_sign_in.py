@@ -54,7 +54,9 @@ _SESSIONS_CLOSED = 78
 
 # Run as the member before the CLI's own command, with the member's login dir, its provider home,
 # whether the login files are links (1) or must be absent from the home (0), the login file
-# names, ``--``, the session dirs, ``--``, and the command. The login dir's siblings are the
+# names, ``--``, the session dirs, ``--``, and the command. A link at the login dir or its parent
+# is removed first, so that folder is on the tmpfs (a link further down, in a vendor's own
+# subfolder, is not looked for). The login dir's siblings are the
 # logins of chats this slot held before; only this chat's is kept. A login file in the home is on
 # the sandbox's disk: it is replaced by a link into the login dir or removed, with the leftovers
 # of an unfinished write. Each session dir in the login dir links to the home, on the disk. One
@@ -64,6 +66,8 @@ _LOGIN_PLACE = (
     'if test ! -d "$home" || test -L "$home"; then '
     "echo \"This chat's agent has not started in this sandbox yet. Send a message first, "
     'then sign in." >&2; exit 1; fi; '
+    'for place in "${login%/*}" "$login"; do '
+    'if test -L "$place"; then rm -f -- "$place"; fi; done; '
     'mkdir -p -- "$login"; '
     'find "${login%/*}" -mindepth 1 -maxdepth 1 ! -name "${login##*/}" -exec rm -rf -- {} +; '
     'while test "$1" != "--"; do '

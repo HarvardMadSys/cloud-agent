@@ -52,11 +52,13 @@ _STATE = (
     'then mark=$(head -c 96 -- "$marker" | tr -cd 0-9a-z); at=$(stat -c %Y -- "$marker"); fi; '
     'printf "%s %s %s\\n" "$digest" "${mark:--}" "$at"'
 )
-# The kept file from stdin, then its marker, each by rename. A link at the login dir or at the
-# file's own directory is removed first, so the write stays on the tmpfs.
+# The kept file from stdin, then its marker, each by rename. A link at the login dir, its parent
+# or the file's own directory is removed first, so the write stays on the tmpfs.
 _RESTORE = (
     'set -eu; login="$1"; file="$login/$2"; marker="$login/$3"; digest="$4"; umask 077; '
-    'if test -L "$login"; then rm -f -- "$login"; fi; mkdir -p -- "$login"; '
+    'for place in "${login%/*}" "$login"; do '
+    'if test -L "$place"; then rm -f -- "$place"; fi; done; '
+    'mkdir -p -- "$login"; '
     'dir="${file%/*}"; if test "$dir" != "$login"; then '
     'if test -L "$dir"; then rm -f -- "$dir"; fi; mkdir -p -- "$dir"; fi; '
     'new=$(mktemp "$dir/.kept.XXXXXX"); trap \'rm -f -- "$new"\' EXIT; '

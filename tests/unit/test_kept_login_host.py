@@ -253,6 +253,28 @@ def test_a_link_where_a_login_dir_should_be_is_replaced_never_followed(login, tm
     assert (login / "muse" / "auth.json").read_bytes() == _KEPT_FILE
 
 
+def test_a_link_where_the_logins_should_be_is_replaced_never_followed(login, tmp_path) -> None:
+    disk = tmp_path / "disk"
+    disk.mkdir()
+    login.parent.parent.mkdir(parents=True)
+    login.parent.symlink_to(disk)
+    assert _sync(_Sandbox(), _kept()) == "restore"
+    assert list(disk.iterdir()) == []
+    assert login.resolve() == login
+    assert (login / "auth.json").read_bytes() == _KEPT_FILE
+
+
+def test_a_kept_sign_in_leaves_what_else_a_real_logins_dir_holds(login) -> None:
+    other = login.parent / "other-chat" / "auth.json"
+    open_sign_in = login / ".sign-in.a1b2c3" / "auth.json"
+    for path in (other, open_sign_in):
+        path.parent.mkdir(parents=True)
+        path.write_bytes(_OWN_FILE)
+    assert _sync(_Sandbox(), _kept()) == "restore"
+    assert (login / "auth.json").read_bytes() == _KEPT_FILE
+    assert other.read_bytes() == open_sign_in.read_bytes() == _OWN_FILE
+
+
 def test_the_end_of_a_turn_copies_out_only_a_new_sign_in_or_a_refresh(login) -> None:
     assert _read(_Sandbox()) is None
     # The chat's own login, made where nothing was kept: never read.
