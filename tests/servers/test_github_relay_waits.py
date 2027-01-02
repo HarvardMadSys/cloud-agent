@@ -311,6 +311,90 @@ async def test_an_answer_about_a_new_pull_request_is_never_decompressed(caplog):
     assert limits.in_flight == 0
 
 
+async def test_an_answer_about_git_lfs_objects_is_never_decompressed(caplog):
+    """A few hundred KB of gzip took hundreds of MiB before the limit refused it."""
+    asked: list[str] = []
+    answer = httpx.ByteStream(gzip.compress(b" " * (64 << 20)))
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        asked.append(request.headers["accept-encoding"])
+        return httpx.Response(200, headers={"content-encoding": "gzip"}, stream=answer)
+
+    limits = GitHubLimits()
+    async with github_relay.relay_client(httpx.MockTransport(handle)) as upstream:
+        tracemalloc.start()
+        try:
+            response = await _send(
+                _Store(),
+                _GitHub(),
+                "POST",
+                "https://github.com/owner/repo.git/info/lfs/objects/batch",
+                auth=_basic(_placeholder()),
+                json={"operation": "download", "objects": []},
+                upstream=upstream,
+                limits=limits,
+            )
+            _, peak = tracemalloc.get_traced_memory()
+        finally:
+            tracemalloc.stop()
+    assert peak < 8 << 20
+    assert asked == ["identity"]
+    assert response.status_code == 502
+    [logged] = _logged(caplog.records, "agent_github_relay_lfs_answer_unread")
+    assert logged.levelno == logging.WARNING and logged.reason == "broke off"
+    assert limits.in_flight == 0
+
+
+@pytest.mark.parametrize(
+    ("url", "body"),
+    [
+        (
+            "https://github.com/owner/repo.git/info/lfs/objects/batch",
+            {"operation": "download", "objects": []},
+        ),
+        (
+            "https://api.github.com/repos/owner/repo/pulls",
+            {"title": "Fix", "head": "fix", "base": "dev"},
+        ),
+    ],
+    ids=["lfs", "pull-request"],
+)
+@pytest.mark.parametrize("status", [401, 307, 429])
+async def test_an_error_that_comes_back_compressed_still_says_what_it_is(url, body, status):
+    """Its body is not read, and its status and headers hold without it."""
+
+    def handle(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            status,
+            headers={"content-encoding": "gzip", "retry-after": "7"},
+            stream=httpx.ByteStream(gzip.compress(b'{"message": "GitHub"}')),
+        )
+
+    limits, store = GitHubLimits(), _Store()
+    async with github_relay.relay_client(httpx.MockTransport(handle)) as upstream:
+        response = await _send(
+            store,
+            _GitHub(),
+            "POST",
+            url,
+            auth=_basic(_placeholder()),
+            json=body,
+            upstream=upstream,
+            limits=limits,
+        )
+    assert "content-encoding" not in response.headers
+    # A dead token is forgotten, so that the owner reconnects.
+    assert store.cleared == (["user_1"] if status == 401 else [])
+    if "lfs" in url and status != 429:
+        assert response.status_code == 403
+        said = "was renamed or moved" if status == 307 else "must reconnect GitHub"
+        assert said in response.json()["message"]
+    else:
+        assert (response.status_code, response.content) == (status, b"")
+        assert response.headers["retry-after"] == "7"
+    assert limits.in_flight == 0
+
+
 async def test_the_answer_about_a_pull_request_with_a_long_description_is_passed_on():
     """GitHub takes 65,536 characters, each up to six bytes of the answer."""
     created = {

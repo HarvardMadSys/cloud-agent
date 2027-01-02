@@ -35,7 +35,7 @@ from cloud_agent.api._held_answers import RelayedAnswer
 from cloud_agent.api.deps import get_agent_app_credentials, get_storage
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.outbound.clients import AddressPolicy
-from cloud_agent.outbound.http_body import iter_response_bytes
+from cloud_agent.outbound.http_body import iter_response_bytes, require_identity_encoding
 from cloud_agent.relays.bodies import BodyLate, BodyTooLarge, arriving, whole_body
 from cloud_agent.relays.forwarding import (
     UPSTREAM_TIMEOUT,
@@ -660,11 +660,26 @@ def _checked_body_type(decision: Decision) -> str | None:
     return "application/json" if decision.inspect_json else None
 
 
+async def _unencoded(answer: httpx.Response) -> AsyncIterator[bytes]:
+    """The body of an answer asked for unencoded, never decompressed if it is encoded all the same.
+
+    A success is then an error to read. Anything else counts as empty: what its status and headers
+    say holds without its body.
+    """
+    if not answer.is_success:
+        try:
+            require_identity_encoding(answer)
+        except httpx.DecodingError:
+            return
+    async for chunk in iter_response_bytes(answer):
+        yield chunk
+
+
 async def _lfs_answer(caller: dict[str, Any], token: str, answer: httpx.Response) -> Response:
     """GitHub's answer to a Git LFS download, written out again from what may be relayed."""
     try:
         body = bytearray()
-        async for chunk in answer.aiter_bytes():
+        async for chunk in _unencoded(answer):
             body += chunk
             if len(body) > _MAX_READ_ANSWER:
                 raise AnswerWithheld(
@@ -678,6 +693,15 @@ async def _lfs_answer(caller: dict[str, Any], token: str, answer: httpx.Response
                 media_type=LFS_MEDIA_TYPE,
             )
     except httpx.HTTPError:
+        logger.warning(
+            "agent_github_relay_lfs_answer_unread",
+            extra={
+                "event": "agent_github_relay_lfs_answer_unread",
+                "thread_id": caller["thread_id"],
+                "job_id": caller["job_id"],
+                "reason": "broke off",
+            },
+        )
         return lfs_refusal(502, "GitHub's answer about these Git LFS objects broke off. Try again.")
     except AnswerWithheld as exc:
         logger.warning(
@@ -792,7 +816,7 @@ async def _whole_answer(answer: httpx.Response) -> tuple[bytes, str | None]:
     """The body of an answer asked for unencoded, and what is wrong if that is not all of it."""
     body = bytearray()
     try:
-        async for chunk in iter_response_bytes(answer):
+        async for chunk in _unencoded(answer):
             body += chunk
             if len(body) > _MAX_READ_ANSWER:
                 return b"", "is too large to be passed on"
@@ -818,9 +842,9 @@ async def _forward(
     ``slot`` is given back once the answer has been relayed, or the request refused or failed.
     ``content`` replaces the body, and ``content_type`` all the request said of it.
     ``read`` makes the response from GitHub's answer, in place of the answer itself. ``buffer``
-    reads the answer whole, so it is asked for unencoded: what is counted is what is held.
+    reads the answer whole. Either is asked for unencoded: what is counted is what is held.
     """
-    accept_encoding = "identity" if buffer else "gzip" if read is not None else None
+    accept_encoding = "identity" if buffer or read is not None else None
     try:
         url = _upstream_url(request, host)
     except (httpx.InvalidURL, UnicodeDecodeError):
