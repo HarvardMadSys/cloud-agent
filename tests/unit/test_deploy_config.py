@@ -1342,6 +1342,9 @@ def test_the_wrapper_writes_config_sets_offline_flags_and_execs(
     assert config["mcp"] == {}
     # Otherwise the turn ends when the owner skips a question.
     assert config["experimental"] == {"continue_loop_on_deny": True}
+    if name == "kilo":
+        # Otherwise Kilo sends the first prompt to kilo.ai to name the chat.
+        assert config["disabled_providers"] == ["kilo"]
 
 
 @pytest.mark.parametrize("name,wrapper,prefix,model_var,config_var", _MCP_WRAPPERS)
