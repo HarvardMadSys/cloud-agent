@@ -664,7 +664,7 @@ async def _lfs_answer(caller: dict[str, Any], token: str, answer: httpx.Response
     """GitHub's answer to a Git LFS download, written out again from what may be relayed."""
     try:
         body = bytearray()
-        async for chunk in answer.aiter_bytes():
+        async for chunk in iter_response_bytes(answer):
             body += chunk
             if len(body) > _MAX_READ_ANSWER:
                 raise AnswerWithheld(
@@ -818,9 +818,9 @@ async def _forward(
     ``slot`` is given back once the answer has been relayed, or the request refused or failed.
     ``content`` replaces the body, and ``content_type`` all the request said of it.
     ``read`` makes the response from GitHub's answer, in place of the answer itself. ``buffer``
-    reads the answer whole, so it is asked for unencoded: what is counted is what is held.
+    reads the answer whole. Either is asked for unencoded: what is counted is what is held.
     """
-    accept_encoding = "identity" if buffer else "gzip" if read is not None else None
+    accept_encoding = "identity" if buffer or read is not None else None
     try:
         url = _upstream_url(request, host)
     except (httpx.InvalidURL, UnicodeDecodeError):
